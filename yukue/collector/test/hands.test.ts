@@ -204,7 +204,7 @@ test('予算の案件：閣議案件（首相官邸）の「…補正予算（�
   const at = (name: string, ministry: string) => {
     const zenName = name.replace(/\d+/g, s => zen(Number(s)));
     const items = kakugiToItems([{ section: '一般案件', title: `${name}（決定）`, raw: `${zenName}（決定）`, ministry }], '2026121001', 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121001.html', new Date('2026-12-10T12:00:00Z'));
-    assert.ok(items.length === 1 && items[0]!.summary === '12月10日の閣議で決定されました。' && !items[0]!.noise, '閣議案件の要約は「X月X日の閣議で決定されました。」');
+    assert.ok(items.length === 1 && items[0]!.summary === '2026年12月10日（木）の閣議で決定されました。' && !items[0]!.noise, '閣議案件の要約は「X年X月X日（X）の閣議で決定されました。」');
     const ms = buildMatters({ items, hidden: [], defs: start, gian: {}, prev: [] }).matters;
     return Object.fromEntries(ms.filter(m => m.updateIds.includes(items[0]!.id)).map(m => [m.id, [m.cur, ...m.events.filter(e => e.updateId === items[0]!.id).map(e => e.at)]]));
   };

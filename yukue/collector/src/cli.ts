@@ -453,7 +453,7 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   // 議案の記録の経過の出来事の成立の印も、成立させた議決にだけ付け直す（sources/shugiin.ts の billEventsAgain）
   const billEvents = reclassifyBillEvents(DATA_DIR, false);
   for (const id of billEvents.slice(0, 40)) console.log(`  議案の記録（state/gian.json）の経過の出来事の成立の印を、いまの決まりに   ${id}`);
-  // 案件の一覧（matters.json）：国会の議案の案件の説明を、いまの書き方に、段階の並びと止まった印を、いまの決まりと議案の記録にそろえる（rewordMatters）。
+  // 案件の一覧（matters.json）：国会の議案の案件の分野を議案の項目に、説明をいまの書き方に、段階の並びと止まった印を、いまの決まりと議案の記録にそろえる（rewordMatters）。
   // 人が定義した案件は、いまの定義（matters/curated.json）と一覧の動きから、collect と同じに組み立て直す（syncCuratedMatters。題・金額・次の節目・
   // まだ決まっていないこと・リンクの直しも、足した案件・消した案件も映す）。書きまちがいで読めない定義が1つでもあるときは、人が定義した案件を
   // どれも保存したままにして（読めない案件を一覧から外さず、読めた案件だけを書きかえることもしない）、わけを言って、終了コードを1にする。
@@ -464,7 +464,7 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const definedFile = join(DATA_DIR, 'matters/curated.json');
   const defined = loadCuratedMatters(definedFile);
   for (const e of defined.errors) console.error(`  × 人が定義した案件（matters/curated.json）を読めませんでした: ${e}`);
-  const reworded = matters ? rewordMatters(matters.items, defined.defs).items : [];
+  const reworded = matters ? rewordMatters(matters.items, defined.defs, undefined, bills).items : [];
   const synced = matters && existsSync(definedFile) && !defined.errors.length ? syncCuratedMatters(reworded, defined.defs, listed) : null;
   const beforeMatter = new Map((matters?.items ?? []).map(m => [m.id, m] as const));
   const mattersNow = synced?.items ?? (defined.errors.length ? reworded.map(m => (m.origin === 'bill' ? m : beforeMatter.get(m.id)!)) : reworded);
@@ -510,7 +510,8 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   if (listChanged) {
     writeJson(file, { generatedAt: latest.generatedAt, items: listed } satisfies UpdatesFile);
     // 保管用ファイルに入るのは、集めた項目だけ（人が書いた動きは curated.json にある）
-    if (r.changed.length) writeArchive(DATA_DIR, r.changed, now);
+    // 集め直したのではないので、保管用ファイルの作成日時は、いまの時刻ではなく、一覧を集めた日時にする
+    if (r.changed.length) writeArchive(DATA_DIR, r.changed, new Date(latest.generatedAt));
   }
   // 一覧の項目の分を重ねたあとで、保管用ファイルのほかの項目を当て直す（一覧の項目は、同じ規則なので2度目は変わらない）
   if (archived.length) reclassifyArchive(DATA_DIR, classifyDefs(), true, { grants: byId });

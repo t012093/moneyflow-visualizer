@@ -4,6 +4,7 @@ import { importanceOf, MEMBER_STAGES, STAGES, themeOf } from '../classify.ts';
 import { addDays, jstDate, lawName, parseJaDate, shortJaDate, toHalfWidth } from '../text.ts';
 import { hostNames, isOfficialUrl, officialSites, offSiteNote } from './official.ts';
 import type { BillEvent, BillState, CollectorState, Source } from './types.ts';
+import { JA_DAY, jaDates } from './wording.ts';
 
 const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
 /** 経過と本文のリンクとして認めるサイト（衆議院の下だけ） */
@@ -326,15 +327,27 @@ const DONE_BY = /(?:提出|付託|可決|否決|修正|議決|公布)$/;
 /** いまの状態のうち、「いまは…です。」と言えるもの（「参議院で審議中」）。ほかの状態は、一覧のことばをかぎかっこに入れて言う（「いまの状況は「撤回」です。」） */
 const STATUS_IS = /審議中$/;
 
+/** 説明の文に入れる出来事（日付は YYYY-MM-DD。古い順） */
+type Told = Pick<Step, 'date' | 'text'>;
+
 /**
- * 議案の説明の文（です・ます。wording.ts の plainSentence）：「内閣提出の法案です。10月13日に提出、11月24日に衆議院で可決されました。いまは参議院で審議中です。」。
- * 出来事（「10月13日に提出」）は、並べた最後に「されました」（DONE_BY のことば）か「となりました」（ほかのことば）を付ける
- * （法律の番号のかっこは、そのあと：「12月2日に公布されました（法律第90号）。」）。
+ * 議案の説明の文（です・ます。wording.ts の plainSentence）：「内閣提出の法案です。2026年10月13日（火）に提出、11月24日（火）に衆議院で可決されました。いまは参議院で審議中です。」。
+ * 日付は、年をはじめと変わったところに、曜日をどれにも書く（wording.ts の jaDates）
+ */
+function billSummary(by: string, steps: readonly Told[], status: string | null, undated = false): string {
+  const days = jaDates(steps.map(s => s.date));
+  return billText(by, steps.map((s, i) => `${days[i]}に${s.text}`), status, undated);
+}
+
+/**
+ * 議案の説明の文を、出来事のことば（「…に提出」）といまの状態から組み立てる。
+ * 出来事は、並べた最後に「されました」（DONE_BY のことば）か「となりました」（ほかのことば）を付ける
+ * （法律の番号のかっこは、そのあと：「…に公布されました（法律第90号）。」）。
  * いまの状態は、審議中なら「いまは参議院で審議中です。」、ほかの状態なら「いまの状況は「撤回」です。」。
  * 成立・公布した法案には、いまの状態の文を付けない（status が null）。一覧の状態の欄が空のときも付けない。
  * 成立した法案で、成立させた議決の日が記録した出来事に無いもの（undated。passingVote）には、終わりにそのことを言う1文（UNDATED）
  */
-function billSummary(by: string, steps: string[], status: string | null, undated = false): string {
+function billText(by: string, steps: string[], status: string | null, undated: boolean): string {
   const [, last, note] = /^(.*?)(（[^（）]*）)?$/.exec(steps.join('、'))!;
   const told = steps.length ? `${last}${DONE_BY.test(last!) ? 'されました' : 'となりました'}${note ?? ''}。` : '';
   const now = !status ? '' : STATUS_IS.test(status) ? `いまは${status}です。` : `いまの状況は「${status}」です。`;
@@ -369,23 +382,45 @@ function oldBillSummary(by: string, steps: string[], status: string | null): str
   return `${by}。${steps.length ? `${steps.join('、')}。` : ''}${status === null ? '' : `いまは${status}。`}`;
 }
 
-/**
- * 説明の文の出来事（「10月13日に提出」「12月2日に公布されました（法律第90号）」「11月6日に衆議院で閉会中審査となりました」）。
- * 3つ目は「されました」「となりました」を除いた出来事の名前
- */
-const STEP = /(\d{1,2})月(\d{1,2})日に([^、。]+)/g;
+/** 説明の文の出来事（「2026年10月13日（火）に提出」「12月2日（水）に公布されました（法律第90号）」と、年と曜日の無い前の書き方「10月13日に提出」） */
+const STEP = new RegExp(`(${JA_DAY})に([^、。]+)`, 'g');
+/** 出来事の名前（「されました」「となりました」を除く） */
 const stepText = (raw: string): string => raw.trim().replace(/(?:されました|となりました)(?=（|$)/, '');
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/**
+ * 説明の文（body）の出来事を読み戻す。いまの書き方では、はじめの日付と、年が変わったところに年が書いてある。
+ * 前の書き方には年が無いので、項目の日付（date。いちばん新しい出来事の日）から、さかのぼって年を決める
+ */
+function stepsIn(body: string, date: string): Told[] {
+  const found = [...body.matchAll(STEP)].map(m => {
+    const [, year, month, day] = /^(?:(\d+)年)?(\d+)月(\d+)日/.exec(m[1]!)!;
+    return { year: year ? Number(year) : 0, md: `${pad2(Number(month))}-${pad2(Number(day))}`, text: stepText(m[2]!) };
+  });
+  if (found[0]?.year) {
+    found.forEach((f, i) => { f.year ||= found[i - 1]!.year; });
+  } else {
+    let [year, later] = [Number(date.slice(0, 4)), date.slice(5)];
+    for (const f of [...found].reverse()) {
+      if (f.md > later) year--;
+      f.year = year;
+      later = f.md;
+    }
+  }
+  return found.map(f => ({ date: `${f.year}-${f.md}`, text: f.text }));
+}
 /** 説明の終わりの、いまの状態の文（「いまは参議院で審議中です。」「いまの状況は「撤回」です。」と、前の書き方の「いまは参議院で審議中。」） */
 const STATUS_TAIL = /(?:いまは([^。]*?)(?:です)?|いまの状況は「([^。]*)」です)。$/;
 
 /**
  * 保存した議案の項目の説明を、いまの書き方（billSummary）にする（reclassify。通信はしない）。
- * 説明が、収集システムが書いた書き方（いまの書き方・です・ますにそろえた最初の書き方・その前の書き方）のときだけ、
+ * 説明が、収集システムが書いた書き方（いまの書き方・年と曜日を書く前の書き方・です・ますにそろえた最初の書き方・その前の書き方）のときだけ、
  * 出来事といまの状態を文から読み戻して、そのまま書き直す（出来事を足したり除いたりしない）。ほかの形の説明は、そのまま返す。
+ * date は、いちばん新しい出来事の日（年の無い書き方の、年を決めるのに使う：stepsIn）。
  * done（成立・公布した法案か）を渡すと、成立させた議決の日が文の出来事に無い（passingVote）成立した法案に、そのことを言う1文（UNDATED）を付け、
  * ほかの法案からは外す。渡さなければ、その1文は、あるなら残す（前の書き方の1文も、いまの書き方の UNDATED にする）
  */
-export function billSummaryAgain(summary: string, done?: boolean): string {
+export function billSummaryAgain(summary: string, date: string, done?: boolean): string {
   const first = /^([^。]*?)(?:です)?。/.exec(summary);
   // 最初の文は、収集システムが書く出し手の名前（KIND の by か「法案」）だけを読む
   if (!first || !BY_NAMES.has(first[1]!)) return summary;
@@ -393,12 +428,13 @@ export function billSummaryAgain(summary: string, done?: boolean): string {
   const tail = STATUS_TAIL.exec(text.slice(first[0].length));
   const status = tail ? (tail[1] ?? tail[2])! : null;
   const body = text.slice(first[0].length, tail ? text.length - tail[0].length : text.length);
-  const found = [...body.matchAll(STEP)];
-  const steps = found.map(m => `${m[1]}月${m[2]}日に${stepText(m[3]!)}`);
+  const steps = stepsIn(body, date);
   const by = first[1]!;
-  const undated = done === undefined ? had : done && status === null && passingVote(found.map(m => stepText(m[3]!))) < 0;
-  const now = billSummary(by, steps, status, undated);
-  return [billSummary(by, steps, status), firstPoliteBillSummary(by, steps, status), oldBillSummary(by, steps, status)].includes(text) ? now : summary;
+  const undated = done === undefined ? had : done && status === null && passingVote(steps.map(s => s.text)) < 0;
+  // 前の書き方の出来事（「10月13日に提出」）
+  const short = steps.map(s => `${shortJaDate(s.date)}に${s.text}`);
+  const written = [billSummary(by, steps, status), billText(by, short, status, false), firstPoliteBillSummary(by, short, status), oldBillSummary(by, short, status)];
+  return written.includes(text) ? billSummary(by, steps, status, undated) : summary;
 }
 
 function billType(title: string): 'law' | 'tax' {
@@ -564,7 +600,7 @@ function billOf(row: BillRow, parts: BillParts, now: Date): { item: UpdateItem; 
   // 成立した法案でも、成立させた議決の日が経過の出来事に無ければ（経過のページから読めないか、記録に無ければ）、説明でそう言う
   // （どの出来事にも成立の印を付けない：placeSteps）
   const undated = done && passingVote(timeline.map(s => s.text)) < 0;
-  const summary = billSummary(kind.by, steps.map(s => `${shortJaDate(s.date)}に${s.text}`), done ? null : row.status, undated);
+  const summary = billSummary(kind.by, steps, done ? null : row.status, undated);
   // 成立したあとは「法律案」ではなく「法律」と呼ぶ（「…特別措置法案」は「…特別措置法」）
   const title = done ? lawName(row.title) : row.title;
   // 長く動きのない継続審議の法案は、重要度を下げる
@@ -595,35 +631,19 @@ export function billToItem(row: BillRow, keika: Record<string, string>, now: Dat
   return billProgress(row, keika, now).item;
 }
 
-const pad2 = (n: number) => String(n).padStart(2, '0');
-
 /**
  * 経過の出来事を記録する前に集めた法案のために、収集システム自身が書いた要約の文（billSummary。「…衆議院で閉会中審査となりました。」
  * 「いまの状況は「撤回」です。」の形も、です・ますにそろえた最初の書き方も、その前の
  * 「内閣提出の法案。10月13日に提出、11月6日に衆議院で可決、…、11月20日に公布（法律第87号）。」も）から、出来事を読み戻す。
- * 文には年がないので、項目の日付（いちばん新しい出来事の日）から、さかのぼって年を決める。
+ * 前の書き方の文には年がないので、項目の日付（いちばん新しい出来事の日）から、さかのぼって年を決める（stepsIn）。
  * AIや人が書き直した要約は読まない（形がちがうため）。
  */
 export function billEventsFromSummary(item: UpdateItem): BillEvent[] {
   if (item.sourceId !== 'shugiin' || item.enriched !== 'rules' || !item.stage) return [];
   const { text } = withoutUndated(item.summary);
   const body = text.replace(/^[^。]*。/, '').replace(STATUS_TAIL, '');
-  const found = [...body.matchAll(STEP)];
-  if (!found.length) return [];
-  const steps: Step[] = [];
-  let year = Number(item.date.slice(0, 4));
-  let later = item.date.slice(5);
-  const dates: string[] = [];
-  for (let i = found.length - 1; i >= 0; i--) {
-    const md = `${pad2(Number(found[i][1]))}-${pad2(Number(found[i][2]))}`;
-    if (md > later) year--;
-    dates[i] = `${year}-${md}`;
-    later = md;
-  }
-  found.forEach((m, i) => {
-    const text = stepText(m[3]!);
-    steps.push({ date: dates[i], kind: stepKind(text), text });
-  });
+  const steps = stepsIn(body, item.date).map((s): Step => ({ ...s, kind: stepKind(s.text) }));
+  if (!steps.length) return [];
   // 出来事は、項目の段階の並びの上に置く（前の並びのまま保存した議員の法案の項目でも、項目と同じ並び。案件は、そのあと billEventsOn で置き直す）
   const done = item.stage.index >= billAt(item.stage.steps, '成立');
   return placeSteps(steps, item.stage.steps, done);

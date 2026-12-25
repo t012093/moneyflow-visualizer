@@ -317,26 +317,28 @@ const storedBills = (): Record<string, BillState> => readJson<Record<string, Bil
 
 /**
  * 保存した案件の一覧（matters.json）を、いまの書き方と決まりにそろえる（reclassify コマンド。通信はしない）。
- * 国会の議案の案件は、議案の項目と同じ書き直し（billSummaryAgain）にし、段階を提出した者の種類の並びに置き直し（billStepsAgain。
- * 出来事も、その文から置く段階を決める：billEventsOn）、出来事の成立の印を、成立させた議決にだけ付け直し（markPassed。成立した法案で、
+ * 国会の議案の案件は、分野を議案の項目（bills。いまの決まりを当て直したもの）と同じにし、説明を議案の項目と同じ書き直し（billSummaryAgain）にし、
+ * 段階を提出した者の種類の並びに置き直し（billStepsAgain。出来事も、その文から置く段階を決める：billEventsOn）、出来事の成立の印を、成立させた議決にだけ付け直し（markPassed。成立した法案で、
  * 成立させた議決の日が記録した出来事に無ければ、どの出来事にも付けず、説明でそう言う）、止まった印（stop）を、議案の記録（gian。既定は state/gian.json）の
  * 審議状況から付け直し、閣議で法律案を決めた日と公布を決めた日の出来事を、案件の閣議案件のリンクから作り直す（withCabinet）。
  * 人が定義した案件は、matters/curated.json の説明と「何が変わる／だれに関係／いつから」の文にし、成立を記録した予算の案件は、成立した日から執行の段階にし、
  * 次の節目を決算にする（budgetUnderway）。人が定義した案件のほかの欄（題・金額・まだ決まっていないこと・リンクなど）と、足した案件・消した案件・並びは、
  * このあと syncCuratedMatters が映す。changed は変わった案件
  */
-export function rewordMatters(items: Matter[], defs: CuratedMatterDef[], gian: Record<string, BillState> = storedBills()): { items: Matter[]; changed: Matter[] } {
+export function rewordMatters(items: Matter[], defs: CuratedMatterDef[], gian: Record<string, BillState> = storedBills(), bills: readonly UpdateItem[] = []): { items: Matter[]; changed: Matter[] } {
   const byId = new Map(defs.map(d => [d.id, d] as const));
+  const themes = new Map(bills.map(b => [b.id, b.theme] as const));
   const changed: Matter[] = [];
   const out = items.map(m => {
     const next: Matter = { ...m };
     const def = byId.get(m.id);
     if (m.origin === 'bill') {
+      next.theme = themes.get(m.id) ?? m.theme;
       const status = gian[m.id]?.status;
       // 成立・公布した法案か：議案の記録の審議状況が「成立」か、公布の出来事がある（記録の無い議案は、着いた段階が成立より先か）
       const promulgated = m.events.some(e => /^公布/.test(e.text));
       const done = status !== undefined ? status === '成立' || promulgated : promulgated || (m.steps.indexOf('成立') >= 0 && m.cur >= m.steps.indexOf('成立'));
-      if (m.summary !== undefined) next.summary = billSummaryAgain(m.summary, done);
+      if (m.summary !== undefined) next.summary = billSummaryAgain(m.summary, m.updatedAt, done);
       const again = billStepsAgain(m.id, m.type, m.steps, m.cur);
       if (again) {
         next.steps = again.steps;
@@ -414,7 +416,7 @@ export function syncCuratedMatters(stored: Matter[], defs: CuratedMatterDef[], i
 }
 
 /**
- * reclassify で変わった案件の、変わった欄の名前（コマンドの出力で言う）：題・金額・段階の並び（steps と cur）・出来事の文（成立の印。出来事の text）・
+ * reclassify で変わった案件の、変わった欄の名前（コマンドの出力で言う）：題・分野（theme）・金額・段階の並び（steps と cur）・出来事の文（成立の印。出来事の text）・
  * 出来事の段階（出来事の at）・止まった印（stop。付けたときも外したときも）・説明（summary と qa）・注目の印（top）・次の節目（next）・
  * まだ決まっていないこと（open）・リンク（links）・ひも付く動き（updateIds）。どれでもない欄だけなら「そのほかの欄」
  */
@@ -422,6 +424,7 @@ export function matterChanges(before: Matter, after: Matter): string[] {
   const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
   const out: string[] = [];
   if (before.title !== after.title) out.push('題');
+  if (before.theme !== after.theme) out.push('分野');
   if (before.amount !== after.amount) out.push('金額');
   if (!same([before.steps, before.cur], [after.steps, after.cur])) out.push('段階の並び');
   if (!same(before.events.map(e => e.text), after.events.map(e => e.text))) out.push('出来事の文');

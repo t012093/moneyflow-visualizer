@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { Briefing, MattersFile, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { cabinetMismatches } from '../src/sources/kakugi.ts';
 import { classifyDefs } from '../src/sources/registry.ts';
+import { jaDate } from '../src/sources/wording.ts';
 import { buildBriefing, dataJsonFiles, radicalSpots, readArchive, reclassify, syncCurated } from '../src/store.ts';
 
 // 集めて保存したデータ（yukue/data）が、いまの決まりに合っているか。
@@ -36,7 +37,7 @@ test('実際のデータ：閣議案件は、どれもページの欄と印を�
   // 配った資料は、どれも「資料として配布」と書き、段階を持たない
   const handed = items.filter(i => i.section === '配布');
   assert.ok(handed.length > 0);
-  assert.ok(handed.every(i => /^\d+月\d+日の閣議で、資料として配布されました。/.test(i.summary) && !i.stage), handed.map(i => i.id).join(' '));
+  assert.deepEqual(handed.filter(i => i.stage || !i.summary.startsWith(`${jaDate(i.date)}の閣議で、資料として配布されました。`)).map(i => i.id), []);
 });
 
 test('実際のデータ：きょうの3件は、いまの決まりで、作った日のままで選び直しても同じ', () => {

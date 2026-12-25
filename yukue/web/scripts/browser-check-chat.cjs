@@ -300,7 +300,7 @@ async function fallbackPass(browser, F) {
     await page.click(width < STEP.words ? '.tabbar button:has-text("AIに聞く")' : '.hdr .btn-ai');
     await page.waitForSelector('#shell.dock-open');
     await page.fill('#q', '防衛費は何に使われているの？');
-    await page.keyboard.press('Enter');
+    await page.press('#q', 'Enter');
     await page.waitForSelector('.dock .msg.ai');
     await page.waitForSelector('.dock .send[aria-label="送信"]', { timeout: 20000 });
     await sweep('かんたん応答');
@@ -1173,7 +1173,7 @@ async function runOne(browser, c, size, scheme, where) {
   const ask = async q => {
     await openDock();
     await page.fill('#q', q);
-    await page.keyboard.press('Enter');
+    await page.press('#q', 'Enter');
   };
   /** 入力欄が画面の中に見えているか（長い答えで下へ押し出されていないか） */
   const composerVisible = async () => {
@@ -1968,6 +1968,14 @@ async function runOne(browser, c, size, scheme, where) {
           (going.length ? bl.t.startsWith(`いま審議中の法案は${going.length}件です（このサイトに載せている${bills.length}件の中`) && rowsOf(bl.t).length === Math.min(5, going.length) : /ありません/.test(bl.t)) && bl.hash === '#home',
           { t: bl.t, going: going.length, bills: bills.length, hash: bl.hash }
         );
+        // 答えの文は、文節の切れ目でだけ折り、日付は曜日の前で行を分けない（「12月8日 / （火）」）
+        const said = await lastMsg().evaluate(m => ({ dates: [...m.querySelectorAll('.bub .up-nw')].map(e => ({ t: e.textContent, lines: e.getClientRects().length })), cuts: m.querySelectorAll('.bub wbr').length }));
+        check(
+          where,
+          'かんたん応答：答えの中の日付は、曜日の前で行を分けない（文節の切れ目に折れ目がある）',
+          said.cuts > 0 && (!going.length || said.dates.some(d => /月\d+日（.）/.test(d.t))) && said.dates.every(d => d.lines === 1),
+          { cuts: said.cuts, dates: said.dates.filter(d => d.lines !== 1).concat(said.dates.slice(0, 2)) }
+        );
         await shot('chat-bills');
         await noOverflow('かんたん応答（法案のゆくえ）');
 
@@ -2281,7 +2289,7 @@ async function runOne(browser, c, size, scheme, where) {
       const items = updates.items;
       const bareReal = cases.real(items.find(u => !u.noise && u.type === 'system' && !u.stage && !u.qa));
       // 題に「」がある閣議の案件は、上の確かめ（題に「」の入った閣議の案件）で聞いているので、ここでは除く
-      const cabinetReal = cases.reals(items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary) && !/[「」]/.test(u.title)));
+      const cabinetReal = cases.reals(items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && cases.CABINET_DECIDED.test(u.summary) && !/[「」]/.test(u.title)));
       // データに無い種類は、実際の動きを写して作り（cases.cjs の bareSystem・decidedKakugi）、作ったものを足した動きのファイルで答える文脈で聞く
       let upd = updates;
       const made = [];

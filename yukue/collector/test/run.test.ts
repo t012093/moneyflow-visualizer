@@ -400,7 +400,7 @@ test('議案：経過のページに日付が無いまま7日たったら、記�
   logs.length = 0;
   const r = await shugiinSource().run({ ...ctx, now: at(7.01) });
   assert.deepEqual(calls, [LIST, `${KEIKA}AAA1.htm`]);
-  assert.deepEqual(r.items.map(i => [i.id, i.date, i.stage?.label, i.summary]), [[K, '2026-10-09', '参議院で審議中', '内閣提出の法案です。10月9日に提出されました。いまは参議院で審議中です。']]);
+  assert.deepEqual(r.items.map(i => [i.id, i.date, i.stage?.label, i.summary]), [[K, '2026-10-09', '参議院で審議中', '内閣提出の法案です。2026年10月9日（金）に提出されました。いまは参議院で審議中です。']]);
   assert.deepEqual(state.gian[K], { ...before, status: '参議院で審議中' });
   assert.deepEqual(logs, ['議案 gian:kaku-222-7 の経過のページに、7日のあいだ日付が1つもありませんでした。記録した経過は残して審議状況（参議院で審議中）を記録し、項目は記録した経過から出し直します']);
   assert.ok(state.http[LIST], '前は、一覧とページを、日付が戻るまで毎回読みつづけた');
@@ -700,7 +700,7 @@ test('議案：経過のページに日付が無いまま7日たった法案の�
   const { r, state, logs, K, events } = await datelessPastLimit('撤回');
   // 項目は、記録した出来事と一覧の行から（前は項目を出さず、一覧・案件・人が書いた動きの写しは「参議院で審議中」のまま止まった）
   assert.deepEqual(r.items.map(i => [i.id, i.date, i.stage?.steps[i.stage.index], i.stage?.label]), [[K, '2026-11-06', '国会審議', '撤回']]);
-  assert.equal(r.items[0]!.summary, '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまの状況は「撤回」です。');
+  assert.equal(r.items[0]!.summary, '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。いまの状況は「撤回」です。');
   assert.equal(state.gian[K].status, '撤回');
   assert.deepEqual(state.gian[K].events, events, '記録した出来事は、そのまま');
   assert.equal(logs.at(-1), '議案 gian:kaku-222-7 の経過のページに、7日のあいだ日付が1つもありませんでした。記録した経過は残して審議状況（撤回）を記録し、項目は記録した経過から出し直します');
@@ -716,7 +716,7 @@ test('議案：経過のページに日付が無いまま7日たった法案の�
   const item = r.items[0]!;
   assert.deepEqual([r.items.length, item.id, item.title, item.originalTitle, item.stage?.steps[item.stage.index], item.stage?.label], [1, K, lawName('◯◯の整備に関する法律案'), '◯◯の整備に関する法律案', '成立', '成立']);
   assert.equal(item.title, '◯◯の整備に関する法律');
-  assert.equal(item.summary, `内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。${UNDATED}`);
+  assert.equal(item.summary, `内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。${UNDATED}`);
   assert.equal(item.date, '2026-11-06', 'いちばん新しい議決の日');
   assert.deepEqual(state.gian[K].events, events, '衆議院の可決は、成立させた議決ではない（参議院の議決がまだ無い）ので、どの出来事にも成立の印を付けない');
   assert.ok(state.gian[K].events?.every(e => !e.text.endsWith('し、成立')));
@@ -753,7 +753,7 @@ test('議案：記録した経過の出来事から作る項目と出来事は�
   const stored = [{ date: '2026-11-26', at: 2, text: '提出' }, { date: '2026-12-01', at: 3, text: '衆議院で可決し、成立' }, { date: '2026-12-03', at: 2, text: '参議院の災害対策及び東日本大震災復興特別委員会に付託' }];
   const again = billProgressFromEvents({ ...row, kind: '衆法', title: '豪雪地帯対策特別措置法の一部を改正する法律案', status: '成立' }, stored, NOW);
   assert.deepEqual(again.events.map(e => [e.at, e.text]), [[0, '提出'], [0, '衆議院で可決'], [0, '参議院の災害対策及び東日本大震災復興特別委員会に付託']]);
-  assert.equal(again.item.summary, `衆議院議員提出の法案です。11月26日に提出、12月1日に衆議院で可決されました。${UNDATED}`, '説明の出来事に、各院の委員会への付託は入れない');
+  assert.equal(again.item.summary, `衆議院議員提出の法案です。2026年11月26日（木）に提出、12月1日（火）に衆議院で可決されました。${UNDATED}`, '説明の出来事に、各院の委員会への付託は入れない');
 });
 
 test('議案・閣議案件・Jグランツ：中身が1件も読み取れないときは、空で上書きせずに失敗として知らせる', async () => {

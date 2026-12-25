@@ -47,13 +47,13 @@ test('重ね合わせ：国会の議案は、題と段階が同じでも、日�
   const old = item({
     id: 'gian:shu-222-6', sourceId: 'shugiin', type: 'law', importance: 75, date: '2026-11-06', firstSeen: '2026-11-07T22:05:08.299Z',
     title: '豪雪地帯対策特別措置法の一部を改正する法律', originalTitle: '豪雪地帯対策特別措置法の一部を改正する法律案', stage: stageOf('law', 3),
-    summary: '衆議院議員提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。成立した日は、この記録にはまだありません（衆議院の議案経過で確かめられます）。',
+    summary: '衆議院議員提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。成立した日は、この記録にはまだありません（衆議院の議案経過で確かめられます）。',
     enrichChecked: '2026-11-08T22:00:00.000Z', ...derived
   });
   const again = item({
     id: old.id, sourceId: 'shugiin', type: 'law', importance: 75, date: '2026-11-13', firstSeen: NOW.toISOString(),
     title: old.title, originalTitle: old.originalTitle, stage: stageOf('law', 3),
-    summary: '衆議院議員提出の法案です。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決されました。'
+    summary: '衆議院議員提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決、11月13日（金）に参議院で可決されました。'
   });
   assert.equal(old.stage?.label, '成立');
   const r = mergeUpdates([old], [], [again], NOW);
@@ -423,7 +423,7 @@ test('AIの整形：国会の議案は、AIがほかの種類（制度・ニュ�
   const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3456.htm';
   const enacted = item({
     id: 'gian:kaku-222-7', sourceId: 'shugiin', type: 'law', importance: 80, date: '2026-11-20', title: '◯◯の整備に関する法律', originalTitle: '◯◯の整備に関する法律案',
-    summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決、11月20日に参議院で可決されました。', stage: stageOf('law', 3), links: [{ name: '衆議院 議案経過', url: KEIKA }]
+    summary: '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決、11月20日（金）に参議院で可決されました。', stage: stageOf('law', 3), links: [{ name: '衆議院 議案経過', url: KEIKA }]
   });
   const sent: string[] = [];
   const enricher: Enricher = { async enrich(it) { sent.push(it.id); return { ...fields, type: 'system' }; } };
@@ -478,7 +478,7 @@ test('AIの整形：人が書いた動きは、AIへ送らない。法案の規�
   const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm';
   // 人が「国会審議」と書いた法案が成立した：一覧の写しは、法案の規則で作った題と説明になり、書き手の印も rules になる（store.ts の liveHand）
   const hand = item({ id: 'curated:vat', sourceId: 'curated', enriched: 'curated', type: 'tax', importance: 92, date: '2026-11-06', title: '消費税率を下げる法案、参議院で審議中', summary: '人が書いた要約です。', stage: stageOf('tax', 3), links: [{ name: '衆議院 議案経過', url: KEIKA }] });
-  const bill = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'tax', importance: 80, title: '消費税法', originalTitle: '消費税法案', summary: '内閣提出の法案です。11月24日に参議院で可決されました。', stage: stageOf('tax', 4), links: [{ name: '衆議院 議案経過', url: KEIKA }] });
+  const bill = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'tax', importance: 80, title: '消費税法', originalTitle: '消費税法案', summary: '内閣提出の法案です。2026年11月24日（火）に参議院で可決されました。', stage: stageOf('tax', 4), links: [{ name: '衆議院 議案経過', url: KEIKA }] });
   const other = item({ id: 'gian:kaku-222-5', sourceId: 'shugiin', type: 'law', importance: 70, title: '別の法律案', stage: stageOf('law', 2, '衆議院で審議中'), links: [{ name: '衆議院 議案経過', url: KEIKA.replace('1DE342E', '1DE3442') }] });
   const merged = mergeUpdates([], [hand], [bill, other], NOW);
   const copy = merged.items.find(i => i.id === 'curated:vat')!;
@@ -740,7 +740,7 @@ test('重ね合わせ：議員の法案を前の並び（閣議決定のある�
   const old = item({
     id: 'gian:shu-222-2', sourceId: 'shugiin', type: 'law', importance: 75, ministry: '衆議院議員提出の法案',
     title: '〇〇法の一部を改正する法律', originalTitle: '〇〇法の一部を改正する法律案',
-    summary: '衆議院議員提出の法案です。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布されました（法律第81号）。',
+    summary: '衆議院議員提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決、11月13日（金）に参議院で可決、11月20日（金）に公布されました（法律第81号）。',
     links: [{ name: '衆議院', url: 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE0001.htm' }],
     stage: stageOf('law', 4, '公布'), enrichChecked: marked
   });

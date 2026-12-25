@@ -16,6 +16,17 @@ export function jaDate(iso: string): string {
 }
 
 /**
+ * 1つの文に並べる日付（古い順）：「2026年10月16日（金）」「10月30日（金）」「2027年1月21日（木）」。
+ * 年は、はじめの日付と、前の日付から年が変わったところにだけ書く。曜日は、どれにも添える
+ */
+export function jaDates(days: readonly string[]): string[] {
+  return days.map((day, i) => (i > 0 && days[i - 1]!.slice(0, 5) === day.slice(0, 5) ? jaDate(day).replace(/^\d+年/, '') : jaDate(day)));
+}
+
+/** 文の中の日付の形（正規表現の部品）：いまの書き方（jaDate・jaDates）と、年と曜日の無い前の書き方（「12月4日」） */
+export const JA_DAY = '(?:\\d{4}年)?\\d{1,2}月\\d{1,2}日(?:（[日月火水木金土]）)?';
+
+/**
  * 説明の文は、です・ます（画面のほかの文と同じ形）で書く。規則で作る説明（閣議案件・意見募集・補助金・国会の議案）も、
  * 人が書いた動きと案件（updates/curated.json・matters/curated.json）の説明も、AIが書く説明（enrich.ts）も。
  * 発表元の文をそのまま写したもの（フィードの説明など）は、発表元のことばなので書き直さない（ここでは見ない）。

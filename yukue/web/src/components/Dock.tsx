@@ -9,7 +9,7 @@
  * だれが答えるか（AI か、決まった規則の「かんたん応答」か）は、見出しの札・入力欄の下の1行・答えのいちばん上の印で、いつも本当のことを言う。
  * 答えの下には、画面を動かすボタン、出典のリンク（新しいタブで開く）、知らせ（上限・止めた・待ち時間 など）を出す。
  */
-import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode, type RefObject } from 'react';
+import { Fragment, memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode, type RefObject } from 'react';
 import { replyButtons, type ChatMessage } from '../chat/controller.ts';
 import { profileForAi } from '../chat/request.ts';
 import { screenAi, screenLabel, suggestions } from '../chat/screen.ts';
@@ -29,6 +29,7 @@ import type { SourceLink } from '../types.ts';
 import { AiSwitch } from './AiSwitch.tsx';
 import { askPeek, backAtRule, endOf, leaveStep, movedByReader, moreBelow, panePlace, type Pane, type Result } from './dockScroll.ts';
 import { Ic } from './Icons.tsx';
+import { KeepDates } from './KeepDates.tsx';
 import { SaveFileAct, StaleLine, useStale } from './Unsaved.tsx';
 import { AiTag } from './UpdateBits.tsx';
 import { canTakeFocus } from './viewFocus.ts';
@@ -83,6 +84,19 @@ function Sources({ links }: { links: readonly SourceLink[] }) {
   );
 }
 
+/** 答えの1行。変わらない行は描き直さない（少しずつ届くあいだに描き直すのは、いま書いている行だけ） */
+const Line = memo(KeepDates);
+
+/** 答えの文。行ごとに、文節の切れ目で折る。日付は、曜日の前で行を分けない（「12月8日 / （火）」） */
+function Said({ text }: { text: string }) {
+  return text.split('\n').map((line, i) => (
+    <Fragment key={i}>
+      {i > 0 && '\n'}
+      <Line text={line} />
+    </Fragment>
+  ));
+}
+
 /** 1つの答え。中身が変わらない答えは描き直さない（少しずつ届くあいだに、前の答えまで描き直さないため） */
 const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
   const { chat } = useApp();
@@ -106,7 +120,11 @@ const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
         </p>
       )}
       {m.thinking && !activity && <div className="bub thinking">考えています…</div>}
-      {showText && <div className="bub">{m.text}</div>}
+      {showText && (
+        <div className="bub">
+          <Said text={m.text} />
+        </div>
+      )}
       {activity && (
         <p className="ch-act" aria-hidden="true">
           <span className="ch-dot" />

@@ -269,7 +269,7 @@ async function places(R, width, at) {
   await openDock(page);
   const before = await page.locator('.dock .msg').count();
   await page.fill('#q', '締切が近い制度は？');
-  await page.keyboard.press('Enter');
+  await page.press('#q', 'Enter');
   await page.waitForFunction(n => document.querySelectorAll('.dock .msg').length > n + 1, before, { timeout: 60000 });
   await fontsSettled(page);
   const texts = await textsOf(page);

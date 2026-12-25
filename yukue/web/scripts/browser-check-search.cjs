@@ -1845,11 +1845,11 @@ async function run() {
   if (want('rows')) {
     const where0 = '政策の動きの行の段階';
     const bareReal = updates.items.find(u => !u.noise && u.type === 'system' && !u.stage && u.ministry);
-    const decidedReal = updates.items.find(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary) && !/^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
-    const early = updates.items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary) && /^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
+    const decidedReal = updates.items.find(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && cases.CABINET_DECIDED.test(u.summary) && !/^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
+    const early = updates.items.filter(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && cases.CABINET_DECIDED.test(u.summary) && /^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
     check(where0, '閣議で決めた制度の案件に、決める前の段階（検討・意見募集）を付けていない（データ）', early.length === 0, early.map(u => `${u.id} ${u.stage.label}`));
     // 閣議で配っただけの資料（説明が「…の閣議で、資料として配布されました。」）は、決めたことではないので段階を言わない。定型の扱いなので「定例の発表も出す」（n=1）で見る
-    const handedReal = updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布されました。/.test(u.summary) && u.ministry);
+    const handedReal = updates.items.find(u => u.sourceId === 'kakugi' && cases.CABINET_HANDED.test(u.summary) && u.ministry);
     // データに無い種類は、実際の動きを写して作り（cases.cjs の bareSystem・decidedKakugi・cabinetHandout）、作ったものを足した動きのファイルで答える文脈で見る
     const made = [];
     let upd = updates;

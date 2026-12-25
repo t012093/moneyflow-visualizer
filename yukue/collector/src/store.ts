@@ -3,6 +3,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { jsonTrouble } from '../../shared/jsonTrouble.ts';
 import type { Briefing, JGrant, RunReport, SourceStatus, Stage, UpdateItem, UpdatesFile } from '../../shared/types.ts';
+import { themeOf } from './classify.ts';
 import { KEEP_DAYS, KEEP_DAYS_LOW, KEEP_DAYS_MID, KEEP_DAYS_NOISE, LATEST_LIMIT } from './config.ts';
 import { STOPPED } from './derive/matters.ts';
 import { rederiveGrantItem, shutGrantItem } from './sources/jgrants.ts';
@@ -12,6 +13,7 @@ import { billEventsAgain, billStageAgain, billStepsOf, billSummaryAgain } from '
 import { siteOf } from './sources/official.ts';
 import { classifyFor, type ClassifyDef, type KnownFailure } from './sources/rss.ts';
 import type { CollectorState, GrantsRead } from './sources/types.ts';
+import { JA_DAY } from './sources/wording.ts';
 import { addDays, jstDate, lawName, plainKanji, plainRadical, plainStrings, RADICALS } from './text.ts';
 
 /** 人が書いたファイルが読めないとき。わけは message に（コマンドは、これだけを言って、終了コード1で終わる：cli.ts） */
@@ -628,8 +630,8 @@ const REDERIVE: Record<string, (item: UpdateItem, grants?: GrantsById) => Update
 /**
  * 国会の議案の項目。段階は、提出した者の種類の並びに置き直す（議員が提出した法案は、閣議決定のない、提出から始まる並び：billStageAgain。
  * 段階の名前と呼び名はそのまま。集めたときと同じ並び。前の並びのまま保存した項目も、これでそろう）。
- * 説明は、いまの書き方（です・ます）にする（billSummaryAgain。出来事といまの状態は、説明の文のまま。成立した法案で、成立させた議決の日が
- * 出来事に無いものには、そのことを言う1文を付ける）。
+ * 説明は、いまの書き方（です・ますと、年と曜日のある日付）にする（billSummaryAgain。出来事といまの状態は、説明の文のまま。成立した法案で、
+ * 成立させた議決の日が出来事に無いものには、そのことを言う1文を付ける）。分野は、集めたときと同じ決まり（題を themeOf に）で決め直す。
  * 成立・公布したものは、題を法律の名前にする（集めたときと同じ決まり。
  * 経過を読み直すのは、成立したあと、成立させた議決と公布を記録するまで（45日まで。sources/shugiin.ts の followUpBills）なので、そのあとは、前の決まりで付けた題を
  * ここで直す）。AIや人が整えた題と説明には触らない
@@ -640,11 +642,10 @@ function rederiveBillItem(given: UpdateItem): UpdateItem {
   const item = stage === given.stage ? given : { ...given, stage };
   if (item.enriched !== 'rules') return item;
   const done = item.stage?.label === '成立' || item.stage?.label === '公布';
-  // 成立した法案で、成立させた議決の日が説明の出来事に無いものには、そのことを言う1文を付ける（sources/shugiin.ts の UNDATED）
-  const summary = billSummaryAgain(item.summary, done);
-  const said = summary === item.summary ? item : { ...item, summary };
-  if (!done) return said;
   const original = item.originalTitle ?? item.title;
+  // 成立した法案で、成立させた議決の日が説明の出来事に無いものには、そのことを言う1文を付ける（sources/shugiin.ts の UNDATED）
+  const said: UpdateItem = { ...item, theme: themeOf(original, ''), summary: billSummaryAgain(item.summary, item.date, done) };
+  if (!done) return said;
   const title = lawName(original);
   if (title === item.title) return said;
   return { ...said, title, ...(title !== original ? { originalTitle: original } : {}) };
@@ -655,7 +656,7 @@ function rederiveBillItem(given: UpdateItem): UpdateItem {
  * 規則を直したあとに reclassify コマンドで当てる。
  * 対象は、規則で分類した項目（フィードや新着ページから集めたもの）と、Jグランツ・パブリック・コメントの項目。
  * 閣議案件は、一般案件などの種類と段階を（公布・法律案・政令の欄は、欄で段階が決まるので触らない）。
- * 国会の議案は、説明をいまの書き方にし、成立・公布したものの題を直す。人やAIが整えたものは触らない。
+ * 国会の議案は、分野を決め直し、説明をいまの書き方にし、成立・公布したものの題を直す。人やAIが整えたものは触らない。
  * grants は、補助金の一覧のいまの姿（渡せば、Jグランツの項目の締切・金額・題を、それにそろえる）。
  * changed は作り直して中身が変わったもの、removed は一覧から外したもの。
  */
@@ -780,12 +781,12 @@ function housesIn(text: string): string[] {
   return [...new Set([...text.matchAll(IN_HOUSE)].map(m => SHORT_HOUSE.get(m[1]!) ?? m[1]!))];
 }
 
-/** 法案の説明の文の、日付のある院の出来事（「11月6日に衆議院で可決」「12月14日に参議院で議決不要」） */
-const HOUSE_EVENT = /\d{1,2}月\d{1,2}日に(衆議院|参議院)で/g;
+/** 法案の説明の文の、日付のある院の出来事（「11月6日（金）に衆議院で可決」「12月14日（月）に参議院で議決不要」と、曜日の無い前の書き方） */
+const HOUSE_EVENT = new RegExp(`${JA_DAY}に(衆議院|参議院)で`, 'g');
 
 /**
  * 法案が、もう出た院（議決した院）。収集システムが書いた説明（書き手の印 rules。sources/shugiin.ts の billSummary）の、日付のある院の出来事の院
- * （「内閣提出の法案です。10月13日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。」なら衆議院）。
+ * （「内閣提出の法案です。2026年10月13日（火）に提出、11月6日（金）に衆議院で可決されました。いまは参議院で審議中です。」なら衆議院）。
  * AIが書き直した説明は、出来事を同じ形で書くとは限らないので読まない。
  * 経過のページは一覧より遅れて書かれることがある（一覧は「参議院で審議中」なのに、衆議院の議決がまだ説明に無い）ので、法案の段階の呼び名が、
  * 最初の院でないほうの院にあると言うなら、最初の院も、もう出た院に入れる。最初の院は、説明の最初の議決の院、それが無ければ法案の種類から

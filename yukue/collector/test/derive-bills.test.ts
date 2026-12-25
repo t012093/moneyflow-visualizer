@@ -113,7 +113,9 @@ test('議案の出来事：記録する前に集めた法案は、収集シス�
   const carried = item({ id: 'gian:shu-221-1', sourceId: 'shugiin', type: 'law', date: '2026-10-05', stage: stageOf('law', 2, '衆議院で審議中'), summary: '衆議院議員提出の法案。10月5日に政治改革に関する特別委員会に付託。いまは衆議院で審議中。' });
   assert.deepEqual(billEventsFromSummary(carried), [{ date: '2026-10-05', at: 2, text: '政治改革に関する特別委員会に付託' }]);
   // です・ますの書き方（いまの billSummary）からも、同じ出来事を読み戻す
-  assert.deepEqual(billEventsFromSummary({ ...acrossYear, summary: '内閣提出の法案です。12月10日に提出、1月20日に衆議院で可決されました。いまは参議院で審議中です。' }), billEventsFromSummary(acrossYear));
+  for (const days of [['12月10日', '1月20日'], ['2026年12月10日（木）', '2027年1月20日（水）']]) {
+    assert.deepEqual(billEventsFromSummary({ ...acrossYear, summary: `内閣提出の法案です。${days[0]}に提出、${days[1]}に衆議院で可決されました。いまは参議院で審議中です。` }), billEventsFromSummary(acrossYear), days[0]);
+  }
   assert.deepEqual(billEventsFromSummary({ ...carried, summary: '衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまは衆議院で審議中です。' }), billEventsFromSummary(carried));
   // 結果の欄のことばが「可決」などでない法案の形（「…となりました。」「いまの状況は「…」です。」）と、です・ますにそろえた最初の書き方からも、同じ出来事を読み戻す
   const closed = item({ id: 'gian:kaku-222-5', sourceId: 'shugiin', type: 'law', date: '2026-11-06', stage: stageOf('law', 2, '衆議院で閉会中審査'), summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。' });
@@ -133,32 +135,43 @@ test('議案の出来事：記録する前に集めた法案は、収集シス�
   assert.deepEqual(billEventsFromSummary({ ...acrossYear, enriched: 'ai' }), []);
 });
 
-test('議案の説明：前の書き方（です・ますでない）は、出来事といまの状態を変えずに、です・ますの書き方にする。ほかの形の説明はそのまま', () => {
+test('議案の説明：前の書き方（年と曜日の無い日付、です・ますでない文）は、出来事といまの状態を変えずに、いまの書き方にする。ほかの形の説明はそのまま', () => {
   const keika = parseKeika(sjis('shugiin-keika-promulgated.html'));
   const it = billToItem(row({ no: '9', title: keika['議案件名'], status: '成立' }), keika, NOW);
-  assert.equal(it.summary, '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布されました（法律第88号）。');
-  assert.equal(billSummaryAgain('内閣提出の法案。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布（法律第88号）。'), it.summary);
-  assert.equal(billSummaryAgain(it.summary), it.summary, '2回かけても変わらない');
-  assert.equal(billSummaryAgain('内閣提出の法案。12月10日に提出、1月20日に衆議院で可決。いまは参議院で審議中。'), '内閣提出の法案です。12月10日に提出、1月20日に衆議院で可決されました。いまは参議院で審議中です。');
-  assert.equal(billSummaryAgain('衆議院議員提出の法案。いまは衆議院で審議中。'), '衆議院議員提出の法案です。いまは衆議院で審議中です。');
-  // 結果の欄のことばや、いまの状態が「可決」「審議中」でない法案：収集システムが書いた3つの書き方（です・ますでない形、どのことばにも
-  // 「されました」「いまは…です。」を付けた、です・ますにそろえた最初の形、いまの形）を、どれもいまの形にする
-  const CLOSED = '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。';
-  for (const s of ['内閣提出の法案。10月9日に提出、11月6日に衆議院で閉会中審査。いまは衆議院で閉会中審査。', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査されました。いまは衆議院で閉会中審査です。', CLOSED]) assert.equal(billSummaryAgain(s), CLOSED, s);
+  assert.equal(it.summary, '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決、11月13日（金）に参議院で可決、11月20日（金）に公布されました（法律第88号）。');
+  assert.equal(billSummaryAgain('内閣提出の法案。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布（法律第88号）。', it.date), it.summary);
+  assert.equal(billSummaryAgain('内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布されました（法律第88号）。', it.date), it.summary, '年と曜日を書く前の書き方');
+  assert.equal(billSummaryAgain(it.summary, it.date), it.summary, '2回かけても変わらない');
+  assert.equal(billSummaryAgain('衆議院議員提出の法案。いまは衆議院で審議中。', '2026-12-01'), '衆議院議員提出の法案です。いまは衆議院で審議中です。');
+  // 年は、はじめの日付と、年が変わったところに書く。前の書き方の年は、項目の日付（いちばん新しい出来事の日）からさかのぼって決める
+  const ACROSS = '内閣提出の法案です。2026年12月10日（木）に提出、2027年1月20日（水）に衆議院で可決、2月3日（水）に参議院で可決されました。';
+  for (const s of ['内閣提出の法案。12月10日に提出、1月20日に衆議院で可決、2月3日に参議院で可決。', '内閣提出の法案です。12月10日に提出、1月20日に衆議院で可決、2月3日に参議院で可決されました。', ACROSS]) assert.equal(billSummaryAgain(s, '2027-02-03'), ACROSS, s);
+  assert.equal(billSummaryAgain('衆議院議員提出の法案です。12月10日に提出されました。いまは衆議院で審議中です。', '2027-01-20'), '衆議院議員提出の法案です。2026年12月10日（木）に提出されました。いまは衆議院で審議中です。', '項目の日付が、文に入れない付託の日でも');
+  // 年のある文の年は、項目の日付によらず、文のとおりに読む
+  assert.equal(billSummaryAgain(ACROSS, '2028-02-03'), ACROSS);
+  // 結果の欄のことばや、いまの状態が「可決」「審議中」でない法案：収集システムが書いた4つの書き方（です・ますでない形、どのことばにも
+  // 「されました」「いまは…です。」を付けた、です・ますにそろえた最初の形、年と曜日を書く前の形、いまの形）を、どれもいまの形にする
+  const D = '2026-11-06';
+  const CLOSED = '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。';
+  for (const s of ['内閣提出の法案。10月9日に提出、11月6日に衆議院で閉会中審査。いまは衆議院で閉会中審査。', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査されました。いまは衆議院で閉会中審査です。', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。', CLOSED]) assert.equal(billSummaryAgain(s, D), CLOSED, s);
   // 撤回した法案（data/state/gian.json の3件の状態）
-  const WITHDRAWN = '衆議院議員提出の法案です。10月9日に提出されました。いまの状況は「撤回」です。';
-  for (const s of ['衆議院議員提出の法案。10月9日に提出。いまは撤回。', '衆議院議員提出の法案です。10月9日に提出されました。いまは撤回です。', WITHDRAWN]) assert.equal(billSummaryAgain(s), WITHDRAWN, s);
-  const rejected = '内閣提出の法案です。10月9日に提出、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。';
-  assert.equal(billSummaryAgain('内閣提出の法案です。10月9日に提出、11月6日に衆議院で否決されました。いまは本院議了です。'), rejected);
+  const WITHDRAWN = '衆議院議員提出の法案です。2026年10月9日（金）に提出されました。いまの状況は「撤回」です。';
+  for (const s of ['衆議院議員提出の法案。10月9日に提出。いまは撤回。', '衆議院議員提出の法案です。10月9日に提出されました。いまは撤回です。', '衆議院議員提出の法案です。10月9日に提出されました。いまの状況は「撤回」です。', WITHDRAWN]) assert.equal(billSummaryAgain(s, D), WITHDRAWN, s);
+  const rejected = '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で否決されました。いまの状況は「本院議了」です。';
+  assert.equal(billSummaryAgain('内閣提出の法案です。10月9日に提出、11月6日に衆議院で否決されました。いまは本院議了です。', D), rejected);
   // 一覧の状態の欄が空だった法案（「いまは。」「いまはです。」）は、状態の文のない形にする
-  for (const s of ['内閣提出の法案。10月9日に提出。いまは。', '内閣提出の法案です。10月9日に提出されました。いまはです。']) assert.equal(billSummaryAgain(s), '内閣提出の法案です。10月9日に提出されました。', s);
+  for (const s of ['内閣提出の法案。10月9日に提出。いまは。', '内閣提出の法案です。10月9日に提出されました。いまはです。']) assert.equal(billSummaryAgain(s, D), '内閣提出の法案です。2026年10月9日（金）に提出されました。', s);
   // 経過のページから作った文は、そのまま
   for (const [note, status] of [['閉会中審査', '衆議院で閉会中審査'], ['審議未了', '未了'], ['撤回', '撤回']]) {
     const s = billToItem(row({ title: '〇〇法の一部を改正する法律案', status }), { 衆議院議案受理年月日: '令和 8年10月 9日', '衆議院審議終了年月日／衆議院審議結果': `令和 8年11月 6日／${note}` }, NOW).summary;
-    assert.equal(billSummaryAgain(s), s, s);
+    assert.equal(billSummaryAgain(s, D), s, s);
   }
-  // 人やAIが書いた文は、形が合わないので変えない
-  for (const other of ['所得税法の改正案が成立した。', '消費税の軽減税率を見直す法案です。国会で審議されています。', '']) assert.equal(billSummaryAgain(other), other);
+  // 人やAIが書いた文は、形が合わないので変えない（曜日の合わない日付や、文の途中だけ年の無い日付も、収集システムが書いた文ではない）
+  for (const other of [
+    '所得税法の改正案が成立した。', '消費税の軽減税率を見直す法案です。国会で審議されています。', '',
+    '内閣提出の法案です。2026年10月9日（木）に提出されました。いまは衆議院で審議中です。',
+    '内閣提出の法案です。2026年10月9日に提出、11月6日（金）に衆議院で可決されました。いまは参議院で審議中です。'
+  ]) assert.equal(billSummaryAgain(other, D), other);
 });
 
 test('議案：人が書いた動きが指す法案は、経過を記録していなければ、一覧が変わっていなくても1回だけ読む', async () => {
@@ -420,22 +433,23 @@ test('人が書いた動きと法案の関係（handGap）：人が書いた院�
 
   // 法案がもう出た院（votedHouses）：収集システムが書いた説明の、日付のある院の出来事から読む。AIが書き直した説明からは読まない
   const said = (summary: string, label: string, over: Partial<UpdateItem> = {}) => votedHouses(billOn(stageOf('tax', 3, label), { summary, ...over }));
-  assert.deepEqual(said('内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。', '参議院で審議中'), ['衆議院']);
-  assert.deepEqual(said('参議院議員提出の法案です。12月2日に参議院で可決、12月10日に衆議院で修正、12月14日に参議院で可決されました。いまは衆議院で審議中です。', '衆議院で審議中', { id: 'gian:san-222-2' }), ['参議院', '衆議院']);
-  assert.deepEqual(said('内閣提出の法案です。10月9日に提出されました。いまは衆議院で審議中です。', '衆議院で審議中'), [], '「いまは衆議院で審議中」は議決ではない');
-  assert.deepEqual(said('内閣提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまは衆議院で閉会中審査です。', '衆議院で閉会中審査'), []);
-  assert.deepEqual(said('参議院議員提出の法案です。12月1日に提出されました。いまは参議院で審議中です。', '参議院で審議中', { id: 'gian:san-222-4' }), []);
+  assert.deepEqual(said('内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。いまは参議院で審議中です。', '参議院で審議中'), ['衆議院']);
+  assert.deepEqual(said('内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。', '参議院で審議中'), ['衆議院'], '年と曜日を書く前の書き方');
+  assert.deepEqual(said('参議院議員提出の法案です。2026年12月2日（水）に参議院で可決、12月10日（木）に衆議院で修正、12月14日（月）に参議院で可決されました。いまは衆議院で審議中です。', '衆議院で審議中', { id: 'gian:san-222-2' }), ['参議院', '衆議院']);
+  assert.deepEqual(said('内閣提出の法案です。2026年10月9日（金）に提出されました。いまは衆議院で審議中です。', '衆議院で審議中'), [], '「いまは衆議院で審議中」は議決ではない');
+  assert.deepEqual(said('内閣提出の法案です。2026年10月5日（月）に政治改革に関する特別委員会に付託されました。いまは衆議院で閉会中審査です。', '衆議院で閉会中審査'), []);
+  assert.deepEqual(said('参議院議員提出の法案です。2026年12月1日（火）に提出されました。いまは参議院で審議中です。', '参議院で審議中', { id: 'gian:san-222-4' }), []);
   // 経過のページが一覧より遅れて、最初の院の議決がまだ説明に無くても、一覧が「もう一方の院にある」と言うなら、最初の院はもう出ている
   // （最初の院は、法案の種類から：参法は参議院、ほかは衆議院）
-  assert.deepEqual(said('内閣提出の法案です。10月9日に提出されました。いまは参議院で審議中です。', '参議院で審議中'), ['衆議院']);
-  assert.deepEqual(said('参議院議員提出の法案です。12月1日に提出されました。いまは衆議院で審議中です。', '衆議院で審議中', { id: 'gian:san-222-4' }), ['参議院']);
+  assert.deepEqual(said('内閣提出の法案です。2026年10月9日（金）に提出されました。いまは参議院で審議中です。', '参議院で審議中'), ['衆議院']);
+  assert.deepEqual(said('参議院議員提出の法案です。2026年12月1日（火）に提出されました。いまは衆議院で審議中です。', '衆議院で審議中', { id: 'gian:san-222-4' }), ['参議院']);
   // AIが書き直した説明からは出来事を読まないが、一覧の言う院から、最初の院を出たことは分かる
   assert.deepEqual(said('衆議院で可決され、参議院で審議されている法案です。', '参議院で審議中', { enriched: 'ai' }), ['衆議院']);
   assert.deepEqual(said('衆議院で審議されている法案です。', '衆議院で審議中', { enriched: 'ai' }), []);
 
   // 一覧の写し（liveHand）と知らせ（handsBehind）は、法案の説明から読んだ院で決める
-  const sent = billOn(stageOf('tax', 3, '参議院で審議中'), { summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。' });
-  const before = billOn(stageOf('tax', 3, '衆議院で審議中'), { summary: '内閣提出の法案です。10月9日に提出されました。いまは衆議院で審議中です。' });
+  const sent = billOn(stageOf('tax', 3, '参議院で審議中'), { summary: '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。いまは参議院で審議中です。' });
+  const before = billOn(stageOf('tax', 3, '衆議院で審議中'), { summary: '内閣提出の法案です。2026年10月9日（金）に提出されました。いまは衆議院で審議中です。' });
   const early = handOn({ title: '消費税率を下げる法案、衆議院で可決し参議院で審議入り', qa: { what: '何が', who: 'だれに', when: '成立すれば来年から' } });
   assert.equal(liveHand(early, before), early, '先に進んでいる：人が書いたまま（段階も「衆議院で審議中」にしない）');
   assert.deepEqual(handsBehind([early], [before]), []);
@@ -450,7 +464,7 @@ test('人が書いた動きと法案の関係（handGap）：人が書いた院�
   const aiBill = { ...before, summary: '衆議院で審議されている法案です。', enriched: 'ai' as const };
   assert.equal(liveHand(early, aiBill), early);
   // 経過のページが一覧より遅れて、衆議院の議決がまだ説明に無くても、一覧が「参議院で審議中」と言えば、人が書いた「衆議院で審議中」は前のまま
-  const lagging = billOn(stageOf('tax', 3, '参議院で審議中'), { summary: '内閣提出の法案です。10月9日に提出されました。いまは参議院で審議中です。' });
+  const lagging = billOn(stageOf('tax', 3, '参議院で審議中'), { summary: '内閣提出の法案です。2026年10月9日（金）に提出されました。いまは参議院で審議中です。' });
   assert.equal(liveHand(late, lagging).title, lagging.title);
   assert.deepEqual(handsBehind([late], [lagging]).map(h => h.id), ['curated:vat']);
 });
@@ -497,11 +511,11 @@ test('人が書いた動きの写し（liveHand）：並んでいれば段階だ
   };
   const hand = handOn(earlier);
   // 並んでいる：人が書いた文と欄はそのまま、段階だけを法案の実際の経過に（法案は、衆議院で可決されて参議院へ）
-  const moving = billOn(stageOf('tax', 3, '参議院で審議中'), { summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。' });
+  const moving = billOn(stageOf('tax', 3, '参議院で審議中'), { summary: '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。いまは参議院で審議中です。' });
   assert.deepEqual(liveHand(hand, moving), { ...hand, stage: moving.stage });
   // 人が「成立」と書いた法案が公布された：人が書いた文と欄は残り、段階は公布に
   const enacted = handOn({ ...earlier, title: '消費税率を下げる法律が成立', stage: stageOf('tax', 4) });
-  const promulgated = billOn(stageOf('tax', 4, '公布'), { title: '消費税法', originalTitle: '消費税法案', date: '2026-12-21', summary: '内閣提出の法案です。12月21日に公布されました（法律第99号）。' });
+  const promulgated = billOn(stageOf('tax', 4, '公布'), { title: '消費税法', originalTitle: '消費税法案', date: '2026-12-21', summary: '内閣提出の法案です。2026年12月21日（月）に公布されました（法律第99号）。' });
   assert.deepEqual(liveHand(enacted, promulgated), { ...enacted, stage: promulgated.stage });
   // 先に進んでいる：人が書いたまま。段階も、法案の手前の段階にしない（前は、題「…が施行」に、段階「公布」を付けていた）
   const inForce = handOn({ ...earlier, title: '消費税率を下げる法律が施行', stage: stageOf('tax', 5) });
@@ -509,7 +523,7 @@ test('人が書いた動きの写し（liveHand）：並んでいれば段階だ
   assert.equal(liveHand(enacted, moving), enacted, '収集が遅れているあいだも、人が書いた「成立」のまま（前は、題「…が成立」に、段階「参議院で審議中」を付けていた）');
   // 前のまま：法案の集めた題・日付・説明・段階と、その書き手の印。ID・リンク・種類・分野・重要度・発表元・最初に見つけた日時は、人が書いたまま。
   // 前の状態のために書いた欄（何が／だれに／いつから・金額・締切・資料・ポイントと、それを確かめた日時）は、どれも出さない
-  const done = billOn(stageOf('tax', 4), { title: '消費税法', originalTitle: '消費税法案', date: '2026-12-14', summary: '内閣提出の法案です。12月14日に参議院で可決されました。' });
+  const done = billOn(stageOf('tax', 4), { title: '消費税法', originalTitle: '消費税法案', date: '2026-12-14', summary: '内閣提出の法案です。2026年12月14日（月）に参議院で可決されました。' });
   assert.deepEqual(liveHand(hand, done), {
     id: 'curated:vat', sourceId: 'curated', type: 'tax', theme: 'other', importance: 92, ministry: '財務省', firstSeen: hand.firstSeen, links: hand.links,
     title: '消費税法', originalTitle: '消費税法案', date: '2026-12-14', summary: done.summary, stage: done.stage, enriched: 'rules'
@@ -529,7 +543,7 @@ test('人が書いた動きの知らせ（handsBehind）：挙げるのは、前
   const on = (n: string, over: Partial<UpdateItem>) => handOn({ id: `curated:${n}`, links: [{ name: '衆議院 議案経過', url: page(n) }], ...over });
   const billAt = (n: string, stage: Stage, over: Partial<UpdateItem> = {}) => billOn(stage, { id: `gian:kaku-222-${n}`, links: [{ name: '衆議院 議案経過', url: page(n) }], ...over });
   /** 衆議院で可決されて、参議院で審議中の法案の説明 */
-  const sent = { summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。' };
+  const sent = { summary: '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。いまは参議院で審議中です。' };
   const curated = [
     on('1', { title: '国会審議と書いた法案', stage: stageOf('tax', 3) }),
     on('2', { title: '衆議院で審議中と書いた法案' }),
@@ -572,7 +586,7 @@ test('人が書いた動きの知らせ（handsBehind）：挙げるのは、前
 });
 
 test('重ね合わせと当て直し：法案は、人が書いた動きごとに、最初のリンクで選ぶ。集めたばかりの一覧を当て直しても、写しは変わらない', () => {
-  const bill = billOn(stageOf('tax', 4), { title: '消費税法', originalTitle: '消費税法案', date: '2026-11-24', summary: '内閣提出の法案です。11月24日に参議院で可決されました。' });
+  const bill = billOn(stageOf('tax', 4), { title: '消費税法', originalTitle: '消費税法案', date: '2026-11-24', summary: '内閣提出の法案です。2026年11月24日（火）に参議院で可決されました。' });
   const listed = item({ id: 'mof:a', date: '2026-11-24' });
   /** 集めて（mergeUpdates）、その一覧を、陰にした法案で当て直す（syncCurated。reclassify と同じ） */
   const collect = (curated: UpdateItem[]) => {
@@ -620,7 +634,7 @@ test('重ね合わせと案件：人が書いた動きが2つ目以降のリン�
     id: 'curated:hosei', sourceId: 'curated', enriched: 'curated', type: 'budget', importance: 95, date: '2026-11-21', title: '第2次補正予算案を閣議決定', summary: '人が書いた要約です。',
     stage: stageOf('budget', 1), links: [{ name: '財務省', url: 'https://www.mof.go.jp/hosei.html' }, { name: '関連の法案', url: PAGE }]
   });
-  const bill = billOn(stageOf('tax', 3, '参議院で審議中'), { summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。' });
+  const bill = billOn(stageOf('tax', 3, '参議院で審議中'), { summary: '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。いまは参議院で審議中です。' });
   const events = [{ date: '2026-10-09', at: 3, text: '提出' }, { date: '2026-11-06', at: 3, text: '衆議院で可決' }];
   /** 法案の案件（議案の記録に残した陰の法案も渡す：derive/run.ts の makeMatters と同じ） */
   const matterOf = (items: UpdateItem[], gian: Record<string, BillState>) => buildMatters({ items, hidden: hiddenBills(gian), defs: [], gian, prev: [] }).matters.find(m => m.id === bill.id);
@@ -703,7 +717,7 @@ test('議案の成立の日：成立の印は、成立させた議決にだけ�
     { date: '2026-12-03', at: 0, text: '参議院の災害対策及び東日本大震災復興特別委員会に付託' }
   ], '衆議院の議決は、成立させた議決ではない（そのあと参議院の委員会に付託）。どの出来事にも成立の印を付けない');
   assert.deepEqual([recorded.item.stage?.steps, recorded.item.stage?.index, recorded.item.stage?.label], [MEMBER_STAGES.law, 1, '成立'], '段階は一覧のとおり「成立」');
-  assert.equal(recorded.item.summary, `衆議院議員提出の法案です。11月26日に提出、12月1日に衆議院で可決されました。${UNDATED}`);
+  assert.equal(recorded.item.summary, `衆議院議員提出の法案です。2026年11月26日（木）に提出、12月1日（火）に衆議院で可決されました。${UNDATED}`);
   // 文が言うのは、この記録に無いことと、確かめられる所だけ（経過のページは、あとから参議院の議決と公布が書き足された：いまのページ）
   assert.equal(UNDATED, '成立した日は、この記録にはまだありません（衆議院の議案経過で確かめられます）。');
   assert.doesNotMatch(UNDATED, /載っていません/);
@@ -716,7 +730,7 @@ test('議案の成立の日：成立の印は、成立させた議決にだけ�
     ['2026-12-09', 1, '参議院で可決し、成立'],
     ['2026-12-16', 2, '公布（法律第95号）']
   ]);
-  assert.equal(now.item.summary, '衆議院議員提出の法案です。11月26日に提出、12月1日に衆議院で可決、12月9日に参議院で可決、12月16日に公布されました（法律第95号）。');
+  assert.equal(now.item.summary, '衆議院議員提出の法案です。2026年11月26日（木）に提出、12月1日（火）に衆議院で可決、12月9日（水）に参議院で可決、12月16日（水）に公布されました（法律第95号）。');
   assert.doesNotMatch(now.item.summary, /成立した日は/);
   // 記録したときの文からも、同じ出来事を読み戻す（成立の印は付けない）
   assert.deepEqual(billEventsFromSummary(recorded.item).map(e => e.text), ['提出', '衆議院で可決']);
@@ -761,24 +775,28 @@ test('議案の成立の日：記録した出来事（state/gian.json）の、�
   const pending = [{ date: '2026-10-09', at: 3, text: '提出' }, { date: '2026-11-06', at: 3, text: '衆議院で可決' }];
   assert.equal(billEventsAgain(pending, '参議院で審議中'), pending);
   // 説明の文：成立させた議決の日が無い成立した法案には、そのことを言う1文を付ける（2回かけても同じ）。成立していない法案と、日のある法案には付けない
-  const OLD = '衆議院議員提出の法案です。11月26日に提出、12月1日に衆議院で可決されました。';
-  assert.equal(billSummaryAgain(OLD, true), OLD + UNDATED);
-  assert.equal(billSummaryAgain(OLD + UNDATED, true), OLD + UNDATED);
-  assert.equal(billSummaryAgain(OLD + UNDATED), OLD + UNDATED, '成立したかを渡さなければ、その1文はそのまま');
-  assert.equal(billSummaryAgain(OLD), OLD);
-  assert.equal(billSummaryAgain(OLD + UNDATED, false), OLD);
-  const both = '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決されました。';
-  assert.equal(billSummaryAgain(both, true), both);
-  assert.equal(billSummaryAgain('衆議院議員提出の法案。11月26日に提出、12月1日に衆議院で可決。', true), OLD + UNDATED, '前の書き方も、いまの書き方にしてから');
+  const D = '2026-12-01';
+  const OLD = '衆議院議員提出の法案です。2026年11月26日（木）に提出、12月1日（火）に衆議院で可決されました。';
+  assert.equal(billSummaryAgain(OLD, D, true), OLD + UNDATED);
+  assert.equal(billSummaryAgain(OLD + UNDATED, D, true), OLD + UNDATED);
+  assert.equal(billSummaryAgain(OLD + UNDATED, D), OLD + UNDATED, '成立したかを渡さなければ、その1文はそのまま');
+  assert.equal(billSummaryAgain(OLD, D), OLD);
+  assert.equal(billSummaryAgain(OLD + UNDATED, D, false), OLD);
+  const both = '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決、11月13日（金）に参議院で可決されました。';
+  assert.equal(billSummaryAgain(both, '2026-11-13', true), both);
+  const short = '衆議院議員提出の法案です。11月26日に提出、12月1日に衆議院で可決されました。';
+  for (const s of ['衆議院議員提出の法案。11月26日に提出、12月1日に衆議院で可決。', short, short + UNDATED]) assert.equal(billSummaryAgain(s, D, true), OLD + UNDATED, '前の書き方も、いまの書き方にしてから');
   // 前の書き方の1文（経過のページに、いまも載っていないように読めた。2026-12-18 の保存データ）も読み、いまの書き方にする
   const BEFORE = '成立した日は、衆議院の議案経過にまだ載っていません。';
   const WORDS = '成立した日は、この記録にはまだありません（衆議院の議案経過で確かめられます）。';
-  assert.equal(billSummaryAgain(OLD + BEFORE, true), OLD + WORDS);
-  assert.equal(billSummaryAgain(OLD + BEFORE), OLD + WORDS, '成立したかを渡さなくても、1文はいまの書き方に');
-  assert.equal(billSummaryAgain(OLD + BEFORE, false), OLD);
+  for (const s of [OLD, short]) {
+    assert.equal(billSummaryAgain(s + BEFORE, D, true), OLD + WORDS);
+    assert.equal(billSummaryAgain(s + BEFORE, D), OLD + WORDS, '成立したかを渡さなくても、1文はいまの書き方に');
+    assert.equal(billSummaryAgain(s + BEFORE, D, false), OLD);
+  }
   // 前の書き方の1文のある説明からも、出来事を読み戻す
   const item: UpdateItem = { id: 'gian:shu-222-6', date: '2026-12-01', type: 'law', theme: 'other', title: '豪雪地帯対策特別措置法の一部を改正する法律', summary: OLD + BEFORE, ministry: '衆議院議員提出の法案', stage: { steps: MEMBER_STAGES.law, index: 1, label: '成立' }, links: [], sourceId: 'shugiin', firstSeen: '2026-12-04T22:05:08.299Z', importance: 75, enriched: 'rules' };
-  assert.deepEqual(billEventsFromSummary(item), [{ date: '2026-11-26', at: 0, text: '提出' }, { date: '2026-12-01', at: 0, text: '衆議院で可決' }]);
+  for (const summary of [OLD + BEFORE, short + BEFORE]) assert.deepEqual(billEventsFromSummary({ ...item, summary }), [{ date: '2026-11-26', at: 0, text: '提出' }, { date: '2026-12-01', at: 0, text: '衆議院で可決' }]);
 });
 
 /** 経過のページの形（項目と内容の2列の表）の HTML。欄の名前と値は、渡したもの */
@@ -801,7 +819,7 @@ test('議案の成立の日：内閣が提出した法案でも、参議院に�
     ['2026-11-24', 2, '衆議院の内閣委員会に付託'],
     ['2026-12-04', 3, '衆議院で可決し、成立']
   ]);
-  assert.equal(done.item.summary, '内閣提出の法案です。11月4日に提出、11月20日に参議院で可決、12月4日に衆議院で可決されました。');
+  assert.equal(done.item.summary, '内閣提出の法案です。2026年11月4日（水）に提出、11月20日（金）に参議院で可決、12月4日（金）に衆議院で可決されました。');
   assert.equal(done.item.date, '2026-12-04');
   // 両院が同じ日に議決したとき：成立の印は、あとから審議した衆議院の議決に付ける（前は、参議院の議決に付いた）
   const sameDay = { 参議院議案受理年月日: '令和 8年11月 4日', '参議院審議終了年月日／参議院審議結果': '令和 8年12月 4日／可決', 衆議院議案受理年月日: '令和 8年12月 4日', '衆議院審議終了年月日／衆議院審議結果': '令和 8年12月 4日／可決' };
@@ -813,7 +831,7 @@ test('議案の成立の日：内閣が提出した法案でも、参議院に�
   const inLower = { 参議院議案受理年月日: '令和 8年11月 4日', '参議院付託年月日／参議院付託委員会': '令和 8年11月 6日／内閣', '参議院審議終了年月日／参議院審議結果': '令和 8年11月20日／可決', 衆議院議案受理年月日: '令和 8年11月20日' };
   const moving = cabinet(inLower, '衆議院で審議中');
   assert.equal(moving.item.date, '2026-11-20');
-  assert.equal(moving.item.summary, '内閣提出の法案です。11月4日に提出、11月20日に参議院で可決されました。いまは衆議院で審議中です。');
+  assert.equal(moving.item.summary, '内閣提出の法案です。2026年11月4日（水）に提出、11月20日（金）に参議院で可決されました。いまは衆議院で審議中です。');
   assert.deepEqual(moving.events.map(e => e.text), ['提出', '参議院の内閣委員会に付託', '参議院で可決']);
 
   // 先に審議した院の読み方。参法は参議院、衆法は衆議院。閣法と、種類の分からない法案は、各院の受理の日と審議終了の日から
@@ -863,11 +881,11 @@ test('議案の成立の日：前の国会から持ち越した閣法で、参�
     ['2026-11-24', '衆議院の内閣委員会に付託'],
     ['2026-12-04', '衆議院で可決し、成立']
   ]);
-  assert.equal(done.item.summary, '内閣提出の法案です。10月5日に内閣委員会に付託、11月20日に参議院で可決、12月4日に衆議院で可決されました。');
+  assert.equal(done.item.summary, '内閣提出の法案です。2026年10月5日（月）に内閣委員会に付託、11月20日（金）に参議院で可決、12月4日（金）に衆議院で可決されました。');
   assert.equal(done.item.date, '2026-12-04');
   // 衆議院で審議しているあいだ：説明は参議院の可決まで
   const { '衆議院審議終了年月日／衆議院審議結果': _end, ...inLower } = carried;
-  assert.equal(cabinet(inLower, '衆議院で審議中').item.summary, '内閣提出の法案です。10月5日に内閣委員会に付託、11月20日に参議院で可決されました。いまは衆議院で審議中です。');
+  assert.equal(cabinet(inLower, '衆議院で審議中').item.summary, '内閣提出の法案です。2026年10月5日（月）に内閣委員会に付託、11月20日（金）に参議院で可決されました。いまは衆議院で審議中です。');
   // 衆議院から先に審議した法案を持ち越したとき（衆議院の受理の日が空で、参議院の受理の日は衆議院から送られてきた日）は、いままでどおり衆議院から
   const other = (name: string) => name.replace(/衆議院|参議院/g, house => (house === '衆議院' ? '参議院' : '衆議院'));
   const lowerFirst = Object.fromEntries(Object.entries(carried).map(([k, v]) => [other(k), v]));
@@ -927,7 +945,7 @@ test('議案：成立した法案は、一覧が変わっていなくても、�
   assert.deepEqual(state.gian[ID].events?.slice(-2).map(e => [e.date, e.text]), [['2026-12-03', '参議院の災害対策及び東日本大震災復興特別委員会に付託'], ['2026-12-09', '参議院で可決し、成立']]);
   const merged = mergeUpdates(stored, [], second.r.items, second.now);
   assert.deepEqual([mine(merged.items).date, mine(merged.items).stage?.label], ['2026-12-09', '成立'], '題と段階は同じでも、項目の日付は、成立させた議決の日になる（前は、衆議院の議決の日のまま）');
-  assert.equal(mine(merged.items).summary, '衆議院議員提出の法案です。11月26日に提出、12月1日に衆議院で可決、12月9日に参議院で可決されました。');
+  assert.equal(mine(merged.items).summary, '衆議院議員提出の法案です。2026年11月26日（木）に提出、12月1日（火）に衆議院で可決、12月9日（水）に参議院で可決されました。');
   assert.deepEqual(merged.touched.map(t => t.id), [ID], '保管用ファイルにも書く');
   // AIが整えた項目でも、日付が変わったら、集め直した項目に入れかえる（AIの文は、衆議院の議決までのことを言っている）
   const ai: UpdateItem = { ...mine(stored), title: 'やさしい題', summary: 'AIが書いた説明です。', enriched: 'ai' };
@@ -950,7 +968,7 @@ test('議案：成立した法案は、一覧が変わっていなくても、�
   assert.deepEqual(state.gian[ID].events?.slice(-2).map(e => [e.date, e.text]), [['2026-12-09', '参議院で可決し、成立'], ['2026-12-16', '公布（法律第95号）']]);
   const promulgated = mine(mergeUpdates(kept.items, [], fourth.r.items, fourth.now).items);
   assert.deepEqual([promulgated.date, promulgated.stage?.label], ['2026-12-16', '公布']);
-  assert.match(promulgated.summary, /12月16日に公布されました（法律第95号）。$/);
+  assert.match(promulgated.summary, /12月16日（水）に公布されました（法律第95号）。$/);
   assert.deepEqual([...followUpBills(state.gian, '2026-12-17')], []);
   // そのあとは、ふだんどおり（一覧が変わっていなければ何もしない）
   assert.deepEqual((await collect('2026-12-18')).r, { items: [], fetched: 0, unchanged: true });

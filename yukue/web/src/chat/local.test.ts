@@ -288,12 +288,12 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(quotedTitle('かっこの無い質問')).toBeUndefined();
     const titles = ['「日本国とアメリカ合衆国との間の協定」第2条に基づく施設の追加提供について', '「政府業務継続計画（首都直下地震対策）」の変更について'];
     const env: Env = { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date('2026-12-05T03:00:00Z') };
-    const items = titles.map((title, i) => update({ id: `kakugi:${i}`, date: '2026-12-04', type: 'system', theme: 'whole', title, summary: `12月4日の閣議で決定。（${i}）`, stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 2, label: '閣議決定' } }));
+    const items = titles.map((title, i) => update({ id: `kakugi:${i}`, date: '2026-12-04', type: 'system', theme: 'whole', title, summary: `2026年12月4日（金）の閣議で決定されました。（${i}）`, stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 2, label: '閣議決定' } }));
     const model = makeModel({ updates: { generatedAt: '2026-12-04T09:00:00.000Z', items } });
     const store = new AppStore(model, env);
     for (const [i, title] of titles.entries()) {
       const a = localAnswer(`「${title}」をわかりやすく説明して`, { model, state: store.getState(), screen: '', today: '2026-12-05' });
-      expect(a.text).toBe(`12月4日の閣議で決定。（${i}）\nいまの段階は「閣議決定」です。`);
+      expect(a.text).toBe(`2026年12月4日（金）の閣議で決定されました。（${i}）\nいまの段階は「閣議決定」です。`);
       expect(a.action).toEqual({ label: 'この動きを開く', run: { kind: 'update', id: `kakugi:${i}` } });
     }
   });
@@ -301,7 +301,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
   it('段階のない制度の発表（題と説明に段階を言うことばが無いもの。収集の規則は段階を付けない）：種類だけ添え、「いまの段階は」と言わない', () => {
     const items = [
       update({ id: 'mof:kokko', date: '2026-11-23', type: 'system', theme: 'whole', importance: 45, title: '国庫の状況報告書（財務省調査）', ministry: '財務省' }),
-      update({ id: 'kakugi:toshi', date: '2026-11-23', type: 'system', theme: 'other', importance: 63, title: '都市再生基本方針の一部変更について', summary: '11月23日の閣議で決定。', stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 2, label: '閣議決定' } })
+      update({ id: 'kakugi:toshi', date: '2026-11-23', type: 'system', theme: 'other', importance: 63, title: '都市再生基本方針の一部変更について', summary: '2026年11月23日（月）の閣議で決定されました。', stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 2, label: '閣議決定' } })
     ];
     const env: Env = { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date('2026-11-24T03:00:00Z') };
     const model = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items } });
@@ -309,7 +309,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
     const ask = (q: string) => localAnswer(q, { model, state: store.getState(), screen: screenLabel(model, store.getState()), today: '2026-11-24' });
     expect(ask('最近の動きは？').text).toBe('最近の動きです。\n・11月23日（月） 都市再生基本方針の一部変更について（制度・閣議決定）\n・11月23日（月） 国庫の状況報告書（財務省調査）（制度）');
     expect(ask('「国庫の状況報告書（財務省調査）」をわかりやすく説明して').text).toBe('国庫の状況報告書（財務省調査）');
-    expect(ask('「都市再生基本方針の一部変更について」をわかりやすく説明して').text).toBe('11月23日の閣議で決定。\nいまの段階は「閣議決定」です。');
+    expect(ask('「都市再生基本方針の一部変更について」をわかりやすく説明して').text).toBe('2026年11月23日（月）の閣議で決定されました。\nいまの段階は「閣議決定」です。');
   });
 
   it('制度：立場で絞る（設定がまだなら「制度をさがす」で立場を押した一覧と同じ数・同じ並び）。「題」で聞かれたら、その制度を答える', () => {

@@ -73,7 +73,7 @@ async function walk(v) {
   }
   // 入力して聞く
   await page.fill('#q', '最近の大きな動きをまとめて教えて');
-  await page.keyboard.press('Enter');
+  await page.press('#q', 'Enter');
   await page.waitForFunction(() => document.querySelectorAll('.dock .msg.ai .act').length >= 2, null, { timeout: 15000 });
   check(where, 'チャット：入力して聞くと、政策の動きを開く', (await page.evaluate(() => location.hash)) === '#updates', await page.evaluate(() => location.hash));
   {
@@ -120,7 +120,7 @@ async function walkNames(v) {
       await openDock();
       const before = await count('.dock .msg.ai');
       await page.fill('#q', `${PH}が決まったら教えて`);
-      await page.keyboard.press('Enter');
+      await page.press('#q', 'Enter');
       await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && document.querySelector('.dock .msgs[aria-busy="false"]'), before, { timeout: 15000 });
       const ans = await page.locator('.dock .msg.ai .bub').last().innerText();
       const now = await kept();
@@ -151,7 +151,7 @@ async function walkNames(v) {
       await openDock();
       const before = await count('.dock .msg.ai');
       await page.fill('#q', `${PH}が決まったら教えて`);
-      await page.keyboard.press('Enter');
+      await page.press('#q', 'Enter');
       await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && document.querySelector('.dock .msgs[aria-busy="false"]'), before, { timeout: 15000 });
       const ans = await page.locator('.dock .msg.ai .bub').last().innerText();
       const now = await kept();
@@ -176,7 +176,7 @@ async function made(R) {
     if (size.width < STEP.words) await page.click('.tabbar button');
     else await page.click('.hdr .btn-ai');
     await page.fill('#q', '「給付金の請求期限を延ばす法案」をわかりやすく説明して');
-    await page.keyboard.press('Enter');
+    await page.press('#q', 'Enter');
     await page.waitForSelector('.dock .msg.ai .act');
     const ans = await page.locator('.dock .msg.ai .bub').last().innerText();
     check(where, 'チャット：1件の動きを説明して開く', ans.includes('AIが整えた要約です。') && ans.includes('いまの段階は「審議中」です。') && (await page.evaluate(() => location.hash)).startsWith('#updates/'), ans + ' ／ ' + (await page.evaluate(() => location.hash)));
@@ -324,7 +324,7 @@ async function cutoffs(R) {
     }
     const before = await page.locator('.dock .msg.ai').count();
     await page.fill('#q', `「${u.title}」について教えて`);
-    await page.keyboard.press('Enter');
+    await page.press('#q', 'Enter');
     await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, before, { timeout: 15000 });
     await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 });
     const a = await page.locator('.dock .msg.ai .bub').last().innerText();
@@ -344,7 +344,7 @@ async function cutoffs(R) {
     const askNow = async q => {
       const before = await page.locator('.dock .msg.ai').count();
       await page.fill('#q', q);
-      await page.keyboard.press('Enter');
+      await page.press('#q', 'Enter');
       await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, before, { timeout: 15000 });
       await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 });
       return page.locator('.dock .msg.ai .bub').last().innerText();
@@ -371,7 +371,7 @@ if (lateMatter) {
   const askChat = async (page, q) => {
     const before = await page.locator('.dock .msg.ai').count();
     await page.fill('#q', q);
-    await page.keyboard.press('Enter');
+    await page.press('#q', 'Enter');
     await page.waitForFunction(k => {
       const ms = document.querySelectorAll('.dock .msg.ai');
       const last = ms[ms.length - 1];
@@ -733,7 +733,7 @@ async function panel(R) {
     const ask = async q => {
       const n = await page.locator('.dock .msg.ai').count();
       await page.fill('#q', q);
-      await page.keyboard.press('Enter');
+      await page.press('#q', 'Enter');
       await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && !!document.querySelector('.dock .msgs[aria-busy="false"]'), n, { timeout: 15000 });
       await page.waitForTimeout(150);
       return pane();
@@ -1111,7 +1111,7 @@ async function inPlace(R) {
     for (const q of ['いちばん大きい支出は？', '税収はどこから来ている？', '国の借金の返済にいくら使っている？']) {
       const n = await page.locator('.dock .msg.ai').count();
       await page.fill('#q', q);
-      await page.keyboard.press('Enter');
+      await page.press('#q', 'Enter');
       await answered(n);
     }
     const TYPED = '防衛費は、去年とくらべて';

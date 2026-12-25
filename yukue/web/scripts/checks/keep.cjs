@@ -249,7 +249,7 @@ async function saving(R) {
         await dockOpen();
         const before = await page.locator('.dock .msg.ai').count();
         await page.fill('#q', q);
-        await page.keyboard.press('Enter');
+        await page.press('#q', 'Enter');
         await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && document.querySelector('.dock .msgs[aria-busy="false"]'), before, { timeout: 15000 });
         const last = page.locator('.dock .msg.ai').last();
         return { text: await last.locator('.bub').last().innerText(), save: await last.locator('.keep-chat button:has-text("ファイルに保存")').count() };

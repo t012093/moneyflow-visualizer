@@ -281,7 +281,7 @@ test('定例の発表しか届いていない情報源：直近14日の項目が
 test('分類の当て直し：規則で分類した収集分だけを直し、人やAIが整えたもの・専用の読み方をするものは触らない', () => {
   const wrong = item({ id: 'soumu:a', title: '情報通信審議会の公募委員の募集について', type: 'grant', theme: 'industry', stage: stageOf('grant', 1), importance: 44 });
   const ai = item({ id: 'soumu:b', title: 'やさしく直した題', originalTitle: '情報通信審議会の公募委員の募集について', type: 'grant', enriched: 'ai' });
-  const bill = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', title: '消費税法の一部を改正する法律案', type: 'tax', stage: stageOf('tax', 3, '参議院で審議中') });
+  const bill = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', title: '消費税法の一部を改正する法律案', type: 'tax', theme: 'whole', stage: stageOf('tax', 3, '参議院で審議中') });
   const fine = item({ id: 'soumu:c', title: '令和8年度補正予算（第2号）の概要', type: 'budget', theme: 'whole' });
   const r = reclassify([wrong, ai, bill, fine], classifyDefs());
   assert.deepEqual(r.changed.map(i => i.id).sort(), ['soumu:a', 'soumu:c']);
@@ -316,10 +316,10 @@ test('分類の当て直し：成立・公布した議案で、題が「…法�
 });
 
 test('分類の当て直し：議員が提出した法案（衆法・参法）の項目を、前の並び（閣議決定のある並び）から提出で始まる並びに置き直す。AIが整えた項目も。閣法はそのまま', () => {
-  const member = item({ id: 'gian:san-222-3', sourceId: 'shugiin', type: 'tax', title: '〇〇の負担の軽減のために講ずべき措置に関する法律案', stage: stageOf('tax', 3, '参議院議了'), summary: '参議院議員提出の法案です。11月11日に提出、12月14日に参議院で否決されました。いまの状況は「参議院議了」です。' });
-  const law = item({ id: 'gian:shu-222-4', sourceId: 'shugiin', type: 'law', title: '〇〇法の一部を改正する法律', stage: stageOf('law', 3, '成立'), summary: '衆議院議員提出の法案です。11月25日に提出、11月26日に衆議院で可決、12月11日に参議院で可決されました。' });
+  const member = item({ id: 'gian:san-222-3', sourceId: 'shugiin', type: 'tax', title: '〇〇の負担の軽減のために講ずべき措置に関する法律案', stage: stageOf('tax', 3, '参議院議了'), summary: '参議院議員提出の法案です。2026年11月11日（水）に提出、12月14日（月）に参議院で否決されました。いまの状況は「参議院議了」です。' });
+  const law = item({ id: 'gian:shu-222-4', sourceId: 'shugiin', type: 'law', title: '〇〇法の一部を改正する法律', stage: stageOf('law', 3, '成立'), summary: '衆議院議員提出の法案です。2026年11月25日（水）に提出、11月26日（木）に衆議院で可決、12月11日（金）に参議院で可決されました。' });
   const ai = item({ id: 'gian:shu-222-5', sourceId: 'shugiin', type: 'law', title: 'やさしい題', originalTitle: '〇〇法案', enriched: 'ai', stage: stageOf('law', 2, '参議院で審議中') });
-  const cabinet = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'tax', title: '消費税法の一部を改正する法律案', stage: stageOf('tax', 3, '参議院で審議中') });
+  const cabinet = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'tax', theme: 'whole', title: '消費税法の一部を改正する法律案', stage: stageOf('tax', 3, '参議院で審議中') });
   const r = reclassify([member, law, ai, cabinet], classifyDefs());
   assert.deepEqual(r.changed.map(i => i.id), ['gian:san-222-3', 'gian:shu-222-4', 'gian:shu-222-5']);
   assert.deepEqual(r.items.map(i => i.stage), [
@@ -454,7 +454,7 @@ test('reclassify：月ごとの保管用ファイルの、一覧から外れた�
   // 前の並び（閣議決定のある並び）のまま、題も法律案のままの、公布した議員の法案（分類は同じ。段階の並びと題が変わる）
   const bill = item({
     id: 'gian:shu-222-2', sourceId: 'shugiin', type: 'law', date: '2026-10-20', importance: 75, ministry: '衆議院議員提出の法案', title: '〇〇法の一部を改正する法律案',
-    summary: '衆議院議員提出の法案です。10月9日に提出、10月14日に衆議院で可決、10月16日に参議院で可決、10月20日に公布されました（法律第81号）。',
+    summary: '衆議院議員提出の法案です。2026年10月9日（金）に提出、10月14日（水）に衆議院で可決、10月16日（金）に参議院で可決、10月20日（火）に公布されました（法律第81号）。',
     links: [{ name: '衆議院', url: 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE0001.htm' }], stage: stageOf('law', 4, '公布')
   });
   const archive: UpdatesFile = { generatedAt: '2026-10-07T00:00:00.000Z', items: [stale, procedure, bill] };
@@ -487,8 +487,8 @@ test('reclassify：人が書いた動きの陰の法案（state/gian.json）と�
   const setup = runCli(['reclassify', '--check'], undefined, {}, { generatedAt: '2026-11-24T22:00:00.000Z', items: [fine] });
   assert.equal(setup.code, 0, setup.out);
   const OLD = '内閣提出の法案。10月9日に提出、11月6日に衆議院で可決。いまは参議院で審議中。';
-  const NEW = '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。';
-  const hidden = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'tax', ministry: '内閣提出の法案', title: '消費税の法律案', stage: stageOf('tax', 3, '参議院で審議中'), summary: OLD });
+  const NEW = '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。いまは参議院で審議中です。';
+  const hidden = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', date: '2026-11-06', type: 'tax', ministry: '内閣提出の法案', title: '消費税の法律案', stage: stageOf('tax', 3, '参議院で審議中'), summary: OLD });
   const gian = {
     'gian:kaku-222-1': { status: '参議院で審議中', events: [{ date: '2026-10-09', at: 3, text: '提出' }], item: hidden },
     'gian:kaku-222-2': { status: '衆議院で審議中' }
@@ -498,22 +498,22 @@ test('reclassify：人が書いた動きの陰の法案（state/gian.json）と�
   mkdirSync(join(setup.dir, 'matters'), { recursive: true });
   const def = { id: 'm:x', title: '案件', type: 'budget', theme: 'whole', steps: ['a', 'b'], cur: 0, links: [], summary: '方針が決まりました。', qa: { what: '考え方が決まりました。', who: '国の事業すべてです。', when: '日は未公表です。' }, events: [{ date: '2026-11-01', at: 0, text: 'x' }], match: { any: ['当てはまらない言葉'] } };
   writeFileSync(join(setup.dir, 'matters/curated.json'), JSON.stringify({ items: [def] }));
-  const billMatter = { id: hidden.id, title: hidden.title, type: 'tax', theme: 'other', steps: hidden.stage!.steps, cur: 3, summary: OLD, events: [{ date: '2026-10-09', at: 3, text: '提出' }], links: hidden.links, updateIds: [hidden.id], origin: 'bill', updatedAt: '2026-10-09' };
+  const billMatter = { id: hidden.id, title: hidden.title, type: 'tax', theme: 'other', steps: hidden.stage!.steps, cur: 3, summary: OLD, events: [{ date: '2026-10-09', at: 3, text: '提出' }], links: hidden.links, updateIds: [hidden.id], origin: 'bill', updatedAt: '2026-11-06' };
   const handMatter = { id: 'm:x', title: '案件', type: 'budget', theme: 'whole', steps: ['a', 'b'], cur: 0, summary: '方針が決まった。', qa: { what: '考え方が決まった。', who: '国の事業すべて。', when: '日は未公表です。' }, events: [{ date: '2026-11-01', at: 0, text: 'x' }], open: [{ q: '規模', s: '規模', at: 1, basis: 'silent', by: 'ai' }], links: [], updateIds: [], origin: 'curated', updatedAt: '2026-11-01' };
-  const matters = { generatedAt: '2026-11-25T00:00:00.000Z', items: [handMatter, billMatter] };
+  const matters = { generatedAt: '2026-11-25T00:00:00.000Z', items: [billMatter, handMatter] };
   writeFileSync(join(setup.dir, 'matters.json'), JSON.stringify(matters));
   const run = (...args: string[]) => spawnSync(process.execPath, [CLI, 'reclassify', ...args], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: setup.dir } });
   const check = run('--check');
   assert.equal(check.status, 1, check.stdout + check.stderr);
   assert.match(check.stdout, /議案の記録（state\/gian\.json）の項目を、いまの分類と書き方に   消費税の法律案/);
-  assert.match(check.stdout, /案件の説明を、いまの決まりに   消費税の法律案/);
+  assert.match(check.stdout, /案件の分野・説明を、いまの決まりに   消費税の法律案/, '分野も、議案の項目と同じに（題から決め直す）');
   assert.match(check.stdout, /案件の一覧（matters\.json）で、2件が変わります/);
   assert.deepEqual(JSON.parse(readFileSync(join(setup.dir, 'matters.json'), 'utf8')), matters, '--check では書き出さない');
   assert.equal(run().status, 0);
   const g = JSON.parse(readFileSync(join(setup.dir, 'state/gian.json'), 'utf8'));
-  assert.deepEqual(g, { ...gian, 'gian:kaku-222-1': { ...gian['gian:kaku-222-1'], item: { ...hidden, summary: NEW } } }, '記録のほかの欄と、ほかの議案には触らない');
+  assert.deepEqual(g, { ...gian, 'gian:kaku-222-1': { ...gian['gian:kaku-222-1'], item: { ...hidden, theme: 'whole', summary: NEW } } }, '記録のほかの欄と、ほかの議案には触らない');
   const written = JSON.parse(readFileSync(join(setup.dir, 'matters.json'), 'utf8'));
-  assert.deepEqual(written, { ...matters, items: [{ ...handMatter, summary: def.summary, qa: def.qa }, { ...billMatter, summary: NEW }] }, '説明のほかは変えない。作成日時も進めない');
+  assert.deepEqual(written, { ...matters, items: [{ ...billMatter, theme: 'whole', summary: NEW }, { ...handMatter, summary: def.summary, qa: def.qa }] }, '分野と説明のほかは変えない。作成日時も進めない');
   const after = run('--check');
   assert.equal(after.status, 0, after.stdout + after.stderr);
   assert.match(after.stdout, /案件の一覧も、いまの決まりと matters\/curated\.json のとおりです/);
@@ -522,7 +522,7 @@ test('reclassify：人が書いた動きの陰の法案（state/gian.json）と�
 test('reclassify：議員が提出した法案の項目と案件の段階の並び、案件の止まった印をそろえ、案件ごとに変わった欄を言う', () => {
   const OLD_TAX = ['要望', '与党大綱', '閣議決定', '国会審議', '成立', '施行'];
   const MEMBER_TAX = ['国会審議', '成立', '施行'];
-  const SUMMARY = '参議院議員提出の法案です。11月11日に提出、12月14日に参議院で否決されました。いまの状況は「参議院議了」です。';
+  const SUMMARY = '参議院議員提出の法案です。2026年11月11日（水）に提出、12月14日（月）に参議院で否決されました。いまの状況は「参議院議了」です。';
   const it = item({ id: 'gian:san-222-3', sourceId: 'shugiin', type: 'tax', date: '2026-12-14', ministry: '参議院議員提出の法案', title: '負担の軽減のための法律案', stage: { steps: OLD_TAX, index: 3, label: '参議院議了' }, summary: SUMMARY });
   const setup = runCli(['reclassify', '--check'], undefined, {}, { generatedAt: '2026-12-16T22:00:00.000Z', items: [it] });
   mkdirSync(join(setup.dir, 'state'), { recursive: true });
@@ -591,9 +591,9 @@ test('fill-kakugi：保存した閣議案件に、写しのページから欄と
   assert.match(check.out, /閣議案件の4件が、ページの欄と印に合っていません/);
   assert.equal(run('reclassify').code, 0);
   const fixed = JSON.parse(readFileSync(join(setup.dir, 'updates/latest.json'), 'utf8')) as UpdatesFile;
-  assert.deepEqual(fixed.items.filter(i => i.section === '配布').map(i => [i.title, i.summary, i.stage ?? null]), [['労働力調査報告', '12月1日の閣議で、資料として配布されました。', null]]);
+  assert.deepEqual(fixed.items.filter(i => i.section === '配布').map(i => [i.title, i.summary, i.stage ?? null]), [['労働力調査報告', '2026年12月1日（火）の閣議で、資料として配布されました。', null]]);
   const fixedArchive = JSON.parse(readFileSync(join(setup.dir, 'updates/archive/2026-11.json'), 'utf8')) as UpdatesFile;
-  assert.ok(fixedArchive.items.filter(i => i.section === '配布').every(i => i.summary === '11月17日の閣議で、資料として配布されました。' && !i.stage));
+  assert.ok(fixedArchive.items.filter(i => i.section === '配布').every(i => i.summary === '2026年11月17日（火）の閣議で、資料として配布されました。' && !i.stage));
   const after = run('reclassify', '--check');
   assert.equal(after.code, 0, after.out);
   // 2回目は、欄を持たない項目の回だけ読む（合わせられなかった1件の回。写しがあるので通信しない）
@@ -779,7 +779,7 @@ test('人が書いた動きの写し：法案を指す動きの段階が、法�
 test('reclassify --check と health：自分の段階が法案の実際の経過より前のままの、人が書いた動きを挙げる（終了コードは変えない）', () => {
   const keika = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm';
   const law = hand({ id: 'curated:vat', date: '2026-11-06', type: 'tax', title: '消費税率を下げる法案、参議院で審議中', summary: '衆議院で可決されました。', stage: stageOf('tax', 3), links: [{ name: '衆議院 議案経過', url: keika }] });
-  const bill = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', date: '2026-12-14', type: 'tax', ministry: '内閣提出の法案', title: '消費税法', summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決、12月14日に参議院で可決されました。', stage: stageOf('tax', 4, '成立'), links: [{ name: '衆議院 議案経過', url: keika }] });
+  const bill = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', date: '2026-12-14', type: 'tax', ministry: '内閣提出の法案', title: '消費税法', summary: '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決、12月14日（月）に参議院で可決されました。', stage: stageOf('tax', 4, '成立'), links: [{ name: '衆議院 議案経過', url: keika }] });
   const fine = reclassify([item({ id: 'soumu:fine', title: '情報通信審議会の公募委員の募集について' })], classifyDefs()).items[0]!;
   const ok: SourceStatus = { id: 'soumu', name: '総務省', kind: 'rss', url: 'https://www.soumu.go.jp/', ok: true, fetched: 1, added: 0, ms: 1, failures: 0 };
   const setup = runCli(['reclassify'], report([ok]), {}, { generatedAt: '2026-12-15T00:00:00.000Z', items: [fine, { ...law, stage: bill.stage }] }, undefined, { generatedAt: '', items: [law] });
@@ -823,13 +823,13 @@ test('reclassify --check と health：同じ国会審議の中で、法案がも
   const curated = [moved, inForce, enacted, taxLaw, early, short, withdrawn];
   const bills = [
     // 法案1は、衆議院で可決されて参議院へ（説明の日付のある出来事から、衆議院を出たと読む：store.ts の votedHouses）
-    billAt('1', { stage: stageOf('law', 2, '参議院で審議中'), title: '法律案1', summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。' }),
+    billAt('1', { stage: stageOf('law', 2, '参議院で審議中'), title: '法律案1', summary: '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。いまは参議院で審議中です。' }),
     billAt('2', { stage: stageOf('law', 4) }),
     billAt('3', { stage: stageOf('law', 4) }),
     billAt('4', { type: 'tax', stage: stageOf('tax', 4, '公布'), title: '消費税法の一部を改正する法律' }),
     // 法案5は、参議院から先に審議する参法（最初の院は、法案の種類から参議院と読む：votedHouses）
-    billAt('5', { id: 'gian:san-222-5', ministry: '参議院議員提出の法案', stage: stageOf('law', 2, '参議院で審議中'), summary: '参議院議員提出の法案です。11月20日に提出されました。いまは参議院で審議中です。' }),
-    billAt('6', { stage: stageOf('law', 2, '参議院で審議中'), title: '法律案6', summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。' }),
+    billAt('5', { id: 'gian:san-222-5', ministry: '参議院議員提出の法案', stage: stageOf('law', 2, '参議院で審議中'), summary: '参議院議員提出の法案です。2026年11月20日（金）に提出されました。いまは参議院で審議中です。' }),
+    billAt('6', { stage: stageOf('law', 2, '参議院で審議中'), title: '法律案6', summary: '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。いまは参議院で審議中です。' }),
     billAt('7', { stage: stageOf('law', 2, '衆議院で審議中') })
   ];
   const ok: SourceStatus = { id: 'soumu', name: '総務省', kind: 'rss', url: 'https://www.soumu.go.jp/', ok: true, fetched: 1, added: 0, ms: 1, failures: 0 };
@@ -868,13 +868,13 @@ test('reclassify --check と health：同じ国会審議の中で、法案がも
 test('rebuild：人が書いた動きの陰の法案（state/gian.json にだけ残した項目）も重ね、写しを法案に合わせたまま作り直す（作り直したあとも reclassify --check を通る）', () => {
   const page = (n: string) => `https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/${n}.htm`;
   const on = (n: string, over: Partial<UpdateItem> & { id: string }) => hand({ date: '2026-11-06', type: 'tax', summary: '人が書いた説明です。', qa: { what: '何が', who: 'だれに', when: 'いつから' }, links: [{ name: '衆議院 議案経過', url: page(n) }], ...over });
-  const billAt = (n: string, over: Partial<UpdateItem>) => item({ id: `gian:kaku-222-${n}`, sourceId: 'shugiin', date: '2026-12-14', type: 'tax', ministry: '内閣提出の法案', title: `法律${n}`, summary: `内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。`, links: [{ name: '衆議院 議案経過', url: page(n) }], ...over });
+  const billAt = (n: string, over: Partial<UpdateItem>) => item({ id: `gian:kaku-222-${n}`, sourceId: 'shugiin', date: '2026-12-14', type: 'tax', ministry: '内閣提出の法案', title: `法律${n}`, summary: `内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。いまは参議院で審議中です。`, links: [{ name: '衆議院 議案経過', url: page(n) }], ...over });
   // 1) 並んでいる動き（写しの段階は、法案の「参議院で審議中」）  2) 前のままの動き（写しは、成立した法案の題と説明）
   const level = on('1', { id: 'curated:level', title: '消費税率を下げる法案', stage: stageOf('tax', 3) });
   const behind = on('2', { id: 'curated:behind', title: '支援金の法案', stage: stageOf('tax', 3) });
   const bills = [
     billAt('1', { stage: stageOf('tax', 3, '参議院で審議中') }),
-    billAt('2', { stage: stageOf('tax', 4, '成立'), summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決、12月14日に参議院で可決し、成立しました。' })
+    billAt('2', { stage: stageOf('tax', 4, '成立'), summary: '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決、12月14日（月）に参議院で可決し、成立しました。' })
   ];
   const setup = runCli(['health'], undefined, {}, { generatedAt: '2026-12-15T00:00:00.000Z', items: [level, behind] }, undefined, { generatedAt: '', items: [level, behind] });
   mkdirSync(join(setup.dir, 'state'), { recursive: true });

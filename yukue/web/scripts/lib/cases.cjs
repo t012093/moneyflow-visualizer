@@ -38,6 +38,12 @@ const copy = x => JSON.parse(JSON.stringify(x));
 const isSyn = item => !!item && typeof item.id === 'string' && /^syn/.test(item.id);
 /** 「2027年1月17日」（データの statusText の書き方。人が書いた制度の文と同じで、年から書き、曜日は付けない） */
 const fullJa = ymd => `${Number(ymd.slice(0, 4))}年${md(ymd)}`;
+/** 「2026年12月4日（金）」（収集システムが書く説明の文の日付：collector/src/sources/wording.ts の jaDate） */
+const saidDay = ymd => `${fullJa(ymd)}（${'日月火水木金土'[new Date(`${ymd}T00:00:00Z`).getUTCDay()]}）`;
+const SAID_DAY = '\\d{4}年\\d+月\\d+日（[日月火水木金土]）';
+/** 収集システムが書く、閣議の案件の説明の1文目（collector/src/sources/kakugi.ts）：決めた・了解した案件と、配っただけの資料 */
+const CABINET_DECIDED = new RegExp(`^${SAID_DAY}の閣議で(決定|了解)されました。`);
+const CABINET_HANDED = new RegExp(`^${SAID_DAY}の閣議で、資料として配布されました。`);
 
 /**
  * 受付中にした制度の、受付の状態の文（statusText）を、作った締切と手順の期限から書き直す。写したもとの文は、もとの回の締切や
@@ -135,7 +141,7 @@ const BARE_KAKUGI = {
 
 /**
  * 閣議で配っただけの資料（首相官邸の閣議案件のページの「配布」の欄。定型の扱いで、収集では7日で一覧から外れる）。
- * 閣議の実際の案件を写し、収集システムがその欄の案件に付けるもの（説明「N月N日の閣議で、資料として配布されました。」・欄「配布」・
+ * 閣議の実際の案件を写し、収集システムがその欄の案件に付けるもの（説明「N年N月N日（曜）の閣議で、資料として配布されました。」・欄「配布」・
  * 定型の印。段階・印・要点は無い）にする。日付はデータの日
  */
 function cabinetHandout(data, today) {
@@ -147,7 +153,7 @@ function cabinetHandout(data, today) {
     date: today,
     type: 'system',
     title: MARK + src.title,
-    summary: `${md(today)}の閣議で、資料として配布されました。`,
+    summary: `${saidDay(today)}の閣議で、資料として配布されました。`,
     section: '配布',
     noise: true,
     importance: 15,
@@ -179,19 +185,18 @@ function bareSystem(data) {
 }
 
 /**
- * 閣議で決めた制度の案件（説明「N月N日の閣議で決定されました。」と、収集システムが閣議決定に付ける段階）。閣議の実際の案件を写す。
+ * 閣議で決めた制度の案件（説明「N年N月N日（曜）の閣議で決定されました。」と、収集システムが閣議決定に付ける段階）。閣議の実際の案件を写す。
  * 決めた案件があれば、その段階と説明のまま。無ければ、閣議の案件の説明と段階を、その形にする（日付は案件の日）
  */
 function decidedKakugi(data) {
-  const DECIDED = /^\d+月\d+日の閣議で(決定|了解)されました。/;
   // 題に「」の無いものから写す（題に「」のある閣議の案件は、別の確かめ：quotedKakugi）
   const plain = u => u.sourceId === 'kakugi' && u.type === 'system' && !/[「」]/.test(u.title);
-  const done = data.updates.items.find(u => plain(u) && DECIDED.test(u.summary || '') && u.stage && !/^(検討|意見募集)/.test(u.stage.label));
+  const done = data.updates.items.find(u => plain(u) && CABINET_DECIDED.test(u.summary || '') && u.stage && !/^(検討|意見募集)/.test(u.stage.label));
   const src = done || data.updates.items.find(plain) || { ...BARE_KAKUGI, date: data.updates.generatedAt.slice(0, 10) };
   const item = markUpdate(src, 'decided');
   delete item.noise;
   delete item.section;
-  if (!done) Object.assign(item, { summary: `${md(item.date)}の閣議で決定されました。`, stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 2, label: '閣議決定' } });
+  if (!done) Object.assign(item, { summary: `${saidDay(item.date)}の閣議で決定されました。`, stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 2, label: '閣議決定' } });
   return { item, from: src.id, files: withUpdates(data, item) };
 }
 
@@ -724,4 +729,4 @@ function report() {
   }
 }
 
-module.exports = { FORCE, real, reals, SYN, MARK, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, timedProgram, timedGrant, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, fileOf, serve, open, ran, report };
+module.exports = { FORCE, real, reals, SYN, MARK, CABINET_DECIDED, CABINET_HANDED, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, timedProgram, timedGrant, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, fileOf, serve, open, ran, report };

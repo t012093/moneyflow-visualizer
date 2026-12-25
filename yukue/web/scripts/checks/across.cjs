@@ -293,7 +293,7 @@ async function hour(R) {
   const ask = async q => {
     const n = await page.locator('.dock .msg.ai').count();
     await page.fill('#q', q);
-    await page.keyboard.press('Enter');
+    await page.press('#q', 'Enter');
     await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, n, { timeout: 15000 });
     await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 });
     return (await page.locator('.dock .msg.ai .bub').last().innerText()).replace(/\s+/g, '');

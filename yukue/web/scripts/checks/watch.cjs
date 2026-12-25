@@ -368,7 +368,7 @@ async function walk(v) {
     await openDock();
     const before = await count('.dock .msg.ai');
     await page.fill('#q', '締切が近いものは？');
-    await page.keyboard.press('Enter');
+    await page.press('#q', 'Enter');
     await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && document.querySelectorAll('.dock .msg.ai .act').length > 0, before, { timeout: 15000 });
     await page.waitForTimeout(300);
     const ans = await page.locator('.dock .msg.ai .bub').last().innerText();
@@ -1672,7 +1672,7 @@ async function cutoffDays(R) {
         }
         const k = await count('.dock .msg.ai');
         await page.fill('#q', '締切が近いものは？');
-        await page.keyboard.press('Enter');
+        await page.press('#q', 'Enter');
         await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k && document.querySelectorAll('.dock .msg.ai .act').length > 0, k, { timeout: 15000 });
         await page.waitForTimeout(200);
         const ans = await page.locator('.dock .msg.ai .bub').last().innerText();

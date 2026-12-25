@@ -219,9 +219,9 @@ async function walk(v) {
   await bareC.done();
   // 閣議で決めた・了解した制度の案件（集めたときの説明が「…の閣議で決定されました。」「…の閣議で了解されました。」）は、決める前の段階（検討・意見募集）を言わない。
   // 行の札があり、段階の点のいまの印は3つめ（決定）かそのあと。開いた中の段階の線にも、いまの段階が1つだけ（前は、規則が分からないときの「検討」を、
-  // 「12月4日の閣議で決定。」のすぐ横に出していた）
+  // 「…の閣議で決定されました。」のすぐ横に出していた）
   // データに無ければ、閣議の実際の案件を写して、閣議で決めた案件の形にしたもので見る（cases.cjs の decidedKakugi）
-  const cabinetReal = visible.filter(u => u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary));
+  const cabinetReal = visible.filter(u => u.sourceId === 'kakugi' && u.type === 'system' && cases.CABINET_DECIDED.test(u.summary));
   const cabinetC = await caseOf(
     '閣議で決めた制度の案件：決める前の段階を言わない',
     cabinetReal[0],
@@ -261,7 +261,7 @@ async function walk(v) {
   // 「労働力調査報告」に閣議決定の札を付けていた）。定型の扱いなので、「すべての発表を表示」で見る
   const handedC = await caseOf(
     '閣議で配った資料：段階も「決定」も言わない',
-    data.updates.items.find(u => u.sourceId === 'kakugi' && /^\d+月\d+日の閣議で、資料として配布されました。/.test(u.summary)),
+    data.updates.items.find(u => u.sourceId === 'kakugi' && cases.CABINET_HANDED.test(u.summary)),
     () => cases.cabinetHandout(data, today),
     'データに、閣議で配った資料が無い（定型の扱いで、7日で一覧から外れる）',
     '#updates'
