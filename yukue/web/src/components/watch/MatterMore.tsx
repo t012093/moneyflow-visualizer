@@ -13,7 +13,7 @@ import { stoppedState } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { Matter } from '../../types.ts';
 import { SrcLinks } from '../Bits.tsx';
-import { P } from '../Kit.tsx';
+import { DayInColumn, P } from '../Kit.tsx';
 import { KeepDates } from '../KeepDates.tsx';
 import { StaleRecord } from '../StaleLine.tsx';
 import { AiTag } from '../UpdateBits.tsx';
@@ -114,7 +114,9 @@ function Events({ m, fresh }: { m: Matter; fresh: ReadonlySet<number> }) {
           const isNew = fresh.has(i);
           return (
             <li key={i} id={`wev-${m.id}-${i}`} tabIndex={-1}>
-              <time dateTime={e.date}>{eventDateLabel(e.date, today)}</time>
+              <time dateTime={e.date}>
+                <DayInColumn text={eventDateLabel(e.date, today)} />
+              </time>
               <span>
                 {isNew && <NewMark />}
                 {isNew ? (
