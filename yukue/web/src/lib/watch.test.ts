@@ -1074,12 +1074,12 @@ describe('前回見たときからの変化', () => {
     const w: WatchState = { ...base, seen: now, matters: base.matters.map(m => ({ ...m, cur: matters.get(m.id)?.cur ?? m.cur })) };
     const sum = summarizeWatch(w, index, deps, TODAY);
     expect(sum.changes).toEqual([]);
-    expect(sum.upcoming.map(r => [r.kind, r.date, r.text, r.of])).toEqual([
-      ['deadline', '2026-12-10', '中小企業の省エネルギー設備導入支援事業（省エネ補助金）の締切', 'あと8日'],
-      ['deadline', '2027-01-31', '【東京都】省エネ型設備の導入支援の締切', 'あと60日'],
-      ['matter', null, '国会に提出', '令和8年度 第2次補正予算 ・ 日程は未公表'],
-      ['matter', null, '次は「公布」', '省エネ法の一部を改正する法律案 ・ 日付は未記録'],
-      ['matter', null, '次は「成立」', '動きのない案件 ・ 時期は未記録']
+    expect(sum.upcoming.map(r => [r.kind, r.date, r.text, r.of, r.note])).toEqual([
+      ['deadline', '2026-12-10', '中小企業の省エネルギー設備導入支援事業（省エネ補助金）の締切', 'あと8日', undefined],
+      ['deadline', '2027-01-31', '【東京都】省エネ型設備の導入支援の締切', 'あと60日', undefined],
+      ['matter', null, '国会に提出', '令和8年度 第2次補正予算', '日程は未公表'],
+      ['matter', null, '次は「公布」', '省エネ法の一部を改正する法律案', '日付は未記録'],
+      ['matter', null, '次は「成立」', '動きのない案件', '時期は未記録']
     ]);
   });
 
@@ -1150,13 +1150,13 @@ describe('前回見たときからの変化', () => {
     expect(next.upcoming.map(r => r.text)).toEqual(['次は「公募」']);
   });
 
-  it('人が書いた動きの「いつから」が先の日を言うときは、その文を、案件の名前より先に', () => {
+  it('人が書いた動きの「いつから」が先の日を言うときは、時期のことばに、その文を', () => {
     const law: Matter = matter({ id: 'gian:kaku-222-1', title: '負担の軽減のための法律', type: 'tax', origin: 'bill', steps: ['国会審議', '成立', '施行'], cur: 1, events: [{ date: '2026-11-14', at: 1, text: '参議院で可決し、成立' }], updateIds: ['curated:law'], updatedAt: '2026-11-14' });
     const hand = update({ id: 'curated:law', date: '2026-11-14', enriched: 'curated', sourceId: 'curated', title: '税率を下げる法律が成立', qa: { what: '下がります。', who: 'すべての人です。', when: '引き下げは、2027年4月1日からです。' } });
     const w: WatchState = { ...base, matters: [{ id: law.id, cur: 1, title: '' }], conds: [], deadlines: [] };
-    const of = (upById: ReadonlyMap<string, UpdateItem>) => summarizeWatch(w, { ...index, upById }, { matterOf: id => (id === law.id ? law : null), themeName }, TODAY).upcoming.map(r => [r.text, r.of]);
-    expect(of(new Map([[hand.id, hand]]))).toEqual([['次は「施行」', '引き下げは、2027年4月1日からです ・ 負担の軽減のための法律']]);
-    expect(of(new Map())).toEqual([['次は「施行」', '負担の軽減のための法律 ・ 時期は未記録']]);
+    const of = (upById: ReadonlyMap<string, UpdateItem>) => summarizeWatch(w, { ...index, upById }, { matterOf: id => (id === law.id ? law : null), themeName }, TODAY).upcoming.map(r => [r.text, r.of, r.note]);
+    expect(of(new Map([[hand.id, hand]]))).toEqual([['次は「施行」', '負担の軽減のための法律', '引き下げは、2027年4月1日からです']]);
+    expect(of(new Map())).toEqual([['次は「施行」', '負担の軽減のための法律', '時期は未記録']]);
   });
 
   it('審議が止まった案件（否決して「本院議了」）は、これからの予定に「次は…」を出さない', () => {
@@ -1236,12 +1236,12 @@ describe('前回見たときからの変化', () => {
       const now = '2026-12-02T03:00:00.000Z';
       const up = summarizeWatch({ ...empty, seen: now, matters: [{ id: AI, cur: 1, title: '' }, { id: 'm:human', cur: 1, title: '' }], deadlines: [{ key: 'up:' + AI, title: '', date: '2026-12-11' }] }, ix, dps, TODAY);
       expect(up.changes).toEqual([]);
-      expect(flag(up.upcoming)).toEqual([
+      expect(up.upcoming.map(r => [...flag([r])[0]!, r.note ?? null])).toEqual([
         // 札は題のすぐあと（「の締切」の横ではない）
-        ['AIの題：省令の改正案への意見募集の締切', 'あと9日', { first: T }],
-        // 1行目（次の節目）は人が書いた文。札は、2行目の案件の名前のすぐあと（「・ 未定」の横ではない）
-        ['省令の決定', `${T} ・ 未定`, { second: T }],
-        ['次は「国会に提出」', '人が定義した案件 ・ 時期は未記録', null]
+        ['AIの題：省令の改正案への意見募集の締切', 'あと9日', { first: T }, null],
+        // 1行目（次の節目）は人が書いた文。札は、2行目の案件の名前のすぐあと（時期のことば「未定」の横ではない）
+        ['省令の決定', T, { second: T }, '未定'],
+        ['次は「国会に提出」', '人が定義した案件', null, '時期は未記録']
       ]);
     });
   });

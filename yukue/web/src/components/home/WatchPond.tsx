@@ -6,10 +6,10 @@ import { useMemo, type ReactNode } from 'react';
 import { aiMarked } from '../../lib/aiMark.ts';
 import { dayText } from '../../lib/dates.ts';
 import { rowAmt, watchedDue } from '../../lib/due.ts';
-import { homeWatch, pondDeadlines } from '../../lib/homeWatch.ts';
+import { homeWatch, pondDeadlines, pondMeta } from '../../lib/homeWatch.ts';
 import { removedKey, watchWith } from '../../lib/removed.ts';
 import { grantMeta } from '../../lib/homeGrants.ts';
-import { changeMeta, hasWatches, summarizeWatch, type DeadlineTile } from '../../lib/watch.ts';
+import { hasWatches, summarizeWatch, type DeadlineTile, type UpcomingRow, type WatchChange } from '../../lib/watch.ts';
 import { BAND_ANSWER, bandState, unreadText, type BandState } from '../../lib/watchRow.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
@@ -52,23 +52,28 @@ export function WatchPond() {
     if (r) return { key: removedKey(r), soon: false, body: <UndoLine name={r.item.title} onBack={() => undo.back(r)} /> };
     return { key: d.key, soon: watchedDue(d, today).soon, body: <Deadline d={d} today={today} onDrop={() => drop(d)} /> };
   });
+  /** 行の2行目と、読み上げに足す名前。人が書いた短い題で言う案件には、案件の題のAIの札を付けない */
+  const meta = (r: WatchChange | UpcomingRow): Pick<Parameters<typeof PondGo>[0], 'of' | 'sub'> => {
+    const { name, text } = pondMeta(r, r.kind === 'matter' ? model.matterOf(r.target.slice('wm-'.length)) : null, model.upById);
+    const ai = name === r.of ? r.ai?.second : null;
+    return { of: aiMarked(name, ai), sub: <AiAfter text={text} ai={ai} /> };
+  };
   const lines: Line[] = [
     ...w.changes.map(c => ({
       key: `c:${c.key}`,
       soon: false,
       body: (
-        <PondGo when={c.undated ? '日付は未記録' : dayText(c.date, today)} onGo={() => store.showWatch(c.target)} of={aiMarked(c.of, c.ai?.second)} sub={<AiAfter text={changeMeta(c.kind, c.of)} ai={c.ai?.second} />}>
+        <PondGo when={c.undated ? '日付は未記録' : dayText(c.date, today)} onGo={() => store.showWatch(c.target)} {...meta(c)}>
           <AiAfter text={c.text} ai={c.ai?.first} />
         </PondGo>
       )
     })),
     ...due,
-    // of は「題 ・ 時期」。時期は、下の行が言う
     ...w.next.map(r => ({
       key: `n:${r.target}:${r.text}`,
       soon: false,
       body: (
-        <PondGo when="これから" onGo={() => store.showWatch(r.target)} of={aiMarked(r.of.split(' ・ ')[0]!, r.ai?.second)} sub={<AiAfter text={changeMeta(r.kind, r.of)} ai={r.ai?.second} />}>
+        <PondGo when="これから" onGo={() => store.showWatch(r.target)} {...meta(r)}>
           <AiAfter text={r.text} ai={r.ai?.first} />
         </PondGo>
       )
