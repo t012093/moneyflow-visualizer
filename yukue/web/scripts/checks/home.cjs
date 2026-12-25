@@ -719,8 +719,10 @@ async function midnight(R) {
 
 /** 審議が止まった法案をウォッチしても（checks/shared/stages.cjs）、ホームの「これからの節目と締切」に「次は…」を出さない */
 async function stopped(R) {
-  const { NOW_MS } = R;
+  const { NOW_MS, data, today } = R;
   const { stopped } = stageFacts(R);
+  // 数えはじめたのは、集めたあと：動きが無いとは言わず、いつ集めた情報までかを言う（watch.unread と同じ）
+  const news = forms.unread([data.updates.generatedAt, data.jgrants && data.jgrants.generatedAt].filter(Boolean).sort().pop(), today);
   for (const [width, scheme] of STOP_FRAMES) {
     const where = `止まった法案・議員の法案/${width}/${scheme}`;
     console.log(`\n== ${where} ==`);
@@ -738,10 +740,10 @@ async function stopped(R) {
     await page.reload();
     await page.waitForSelector('section.view[data-view="home"]');
     await closeDock();
-    await page.waitForFunction(() => /これからの締切や節目も、いまはありません/.test((document.querySelector('.hm-pond') || {}).textContent || '') || document.querySelector('#homeWatchRows li'), undefined, { timeout: 15000 }).catch(() => undefined);
+    await page.waitForFunction(() => /これからの締切や節目は、いまはありません/.test((document.querySelector('.hm-pond') || {}).textContent || '') || document.querySelector('#homeWatchRows li'), undefined, { timeout: 15000 }).catch(() => undefined);
     const rows = (await page.locator('#homeWatchRows li').allTextContents()).map(flat);
     const said = flat(await page.locator('#v-home .hm-pond .hm-p').innerText().catch(() => ''));
-    check(where, 'ウォッチした止まった法案は、ホームに「次は…」の行を出さない（これからの節目は無い、と言う）', said.includes('これからの締切や節目も、いまはありません。') && !rows.some(r => /次は/.test(r) || r.includes(flat(stopped.title))), { rows, said });
+    check(where, 'ウォッチした止まった法案は、ホームに「次は…」の行を出さない（これからの節目は無い、と言う）', said === `${news.answer}${news.body}これからの締切や節目は、いまはありません。` && !rows.some(r => /次は/.test(r) || r.includes(flat(stopped.title))), { rows, said });
     await done();
   }
 }
