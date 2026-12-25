@@ -3,6 +3,7 @@
  * 条件は URL の「そのさき」に書く（#projects/q=…&m=…&c=…&sort=…&tab=…）。打っている間は履歴を積まず、
  * 府省や区分をえらんだときは履歴を積む（「戻る」で1つ前の条件に戻れる）。
  * 条件が無いときは、一覧の前に全体の姿（府省ごと・主要経費ごとの順位）を出す。
+ * 帯の答えの数は、条件があるあいだは、一覧と同じ、条件に合う数（政策の動きの帯と同じ決まり）。
  * 2つめの切りかえ「支出先」では、法人を名前か法人番号でさがす。さがす欄は帯にあり、どちらでも、待っているあいだも読めないときも、同じ1つの欄。
  */
 import { useDeferredValue, useMemo } from 'react';
@@ -56,6 +57,9 @@ export function ProjectsView() {
   const index = ix.status === 'ready' ? ix.value : null;
   const names = useMemo(() => (index ? ministryNames(index) : new Map<string, string>()), [index]);
   const payees = query.tab === 'payees';
+  // 一覧と帯が、同じ件数を言うように、絞り込みはここで1回だけ
+  const projects = useProjects(index, ix.status === 'error', query);
+  const corps = useCorps(query, payees);
   // 全体の姿は、何も絞らず、いつもの並べ方のときだけ（並べ方を変えたら、一覧を見たいとき）
   const overview = !payees && !hasConditions(query) && query.sort === 'budget';
 
@@ -72,10 +76,10 @@ export function ProjectsView() {
 
   return (
     <section className="view pj" id="v-projects" data-view="projects">
-      <ProjectsBand query={query} index={index} failed={ix.status === 'error'} setTab={setTab} />
+      <ProjectsBand query={query} index={index} failed={ix.status === 'error'} found={payees ? corps.found : projects.found} setTab={setTab} />
       {!payees && <Conditions index={index} failed={ix.status === 'error'} names={names} query={query} set={set} onList={overview ? toListHead : null} />}
       {payees ? (
-        <CorpsTab query={query} />
+        <CorpsTab query={query} of={corps} />
       ) : ix.status === 'error' ? (
         <LazyFailure state={ix} what="事業のデータ" size="section">
           <a className="lnk" href={routeHref('flow')}>
@@ -85,7 +89,7 @@ export function ProjectsView() {
       ) : index ? (
         <>
           {overview && <Ranks index={index} names={names} onMinistry={m => pick({ m })} onCategory={c => pick({ c })} />}
-          <ProjectsList index={index} names={names} query={query} set={set} />
+          <ProjectsList of={projects} names={names} query={query} set={set} />
         </>
       ) : (
         <RsWait what="事業のデータ" />
@@ -96,16 +100,42 @@ export function ProjectsView() {
   );
 }
 
+/* ---------- 絞り込み ---------- */
+
+/** 条件に合う数。undefined：条件が無い（か、データを読めない）ので、載せている数を言う。null：条件はあるが、まだ数えられない */
+type Found = number | null | undefined;
+
+/** 条件に合う事業。打つたびに全件を絞り直すので、打つ手を止めないように、ことばは少し遅れて追いかける */
+function useProjects(index: RsIndexFile | null, failed: boolean, query: ProjectsQuery) {
+  const words = useDeferredValue(query.q);
+  const q = useMemo(() => parseQuery(words), [words]);
+  const matched = useMemo(() => (index ? filterProjects(rowsOf(index), { q, m: query.m, c: query.c }) : null), [index, q, query.m, query.c]);
+  const found: Found = !failed && hasConditions({ q: words, m: query.m, c: query.c }) ? (matched?.length ?? null) : undefined;
+  return { q, matched: matched ?? [], found };
+}
+
+/** ことばに合う支出先。大きなファイルは、支出先を見るとき（on）にだけ読む */
+function useCorps(query: ProjectsQuery, on: boolean) {
+  const pz = useLazyHeld(useLazy(loadRsPayees, 'rs/payees', on), 'rs/payees');
+  const words = useDeferredValue(query.q);
+  const q = useMemo(() => parseQuery(words), [words]);
+  const rows = pz.status === 'ready' ? corpsOf(pz.value) : null;
+  const matched = useMemo(() => (rows && on ? filterCorps(rows, q) : []), [rows, q, on]);
+  const found: Found = pz.status !== 'error' && q.terms.length ? (rows ? matched.length : null) : undefined;
+  return { pz, q, rows, matched, found };
+}
+
 /* ---------- 帯 ---------- */
 
 interface BandProps {
   query: ProjectsQuery;
   index: RsIndexFile | null;
   failed: boolean;
+  found: Found;
   setTab: (tab: ProjectsTab) => void;
 }
 
-function ProjectsBand({ query, index, failed, setTab }: BandProps) {
+function ProjectsBand({ query, index, failed, found, setTab }: BandProps) {
   const payees = query.tab === 'payees';
   // 載せている数は、収集の記録（小さなファイル）から。数のために、大きな支出先のファイルは読まない
   const run = useLazy(loadDatasetsRun, 'runs/datasets');
@@ -124,7 +154,15 @@ function ProjectsBand({ query, index, failed, setTab }: BandProps) {
           ]}
         />
       }
-      answer={payees ? <Held of="支出先" n={held.payees} unit="法人" waiting={run.status === 'loading'} /> : <Held of="国の事業" n={held.projects} unit="件" waiting={run.status === 'loading' || (!index && !failed)} />}
+      answer={
+        found !== undefined ? (
+          <Matched of={payees ? '支出先' : '事業'} n={found} unit={payees ? '法人' : '件'} />
+        ) : payees ? (
+          <Held of="支出先" n={held.payees} unit="法人" waiting={run.status === 'loading'} />
+        ) : (
+          <Held of="国の事業" n={held.projects} unit="件" waiting={run.status === 'loading' || (!index && !failed)} />
+        )
+      }
     >
       <WordField query={query} />
       {payees ? (
@@ -150,8 +188,21 @@ function Held({ of, n, unit, waiting }: { of: string; n: number | null; unit: st
   return (
     <>
       <Ja text={`載せている${of}は、`} />
-      <span className={n == null ? 'pj-hold' : undefined} aria-hidden={n == null || undefined}>
+      <span className={n == null ? 'pj-ans pj-hold' : 'pj-ans'} aria-hidden={n == null || undefined}>
         <Num n={n ?? '0,000'} after={`${unit}。`} />
+      </span>
+    </>
+  );
+}
+
+/** 条件に合う数の1文。一覧の見出しの数と同じ。0件は、大きな数にしない。まだ数えられないあいだは、見えない数で場所をとる */
+function Matched({ of, n, unit }: { of: string; n: number | null; unit: string }) {
+  if (n === 0) return <Ja text={`条件に合う${of}は、0${unit}です。`} />;
+  return (
+    <>
+      <Ja text={`条件に合う${of}は、`} />
+      <span className={n == null ? 'pj-ans pj-hold' : 'pj-ans'} aria-hidden={n == null || undefined}>
+        <Num n={n ?? '000'} after={`${unit}。`} />
       </span>
     </>
   );
@@ -188,21 +239,36 @@ function SheetVersion({ index }: { index: RsIndexFile | null }) {
   if (!index)
     return (
       <p className="k-sup is-s pj-ver pj-hold" aria-hidden="true">
-        <KeepDates text="令和0年度（2000年度）のシート ・ 00月00日（土）の版" />
+        <Version sheet="令和0年度（2000年度）のシート" version="00月00日（土）の版" />
       </p>
     );
   const date = index.asOf && parseYmd(index.asOf) ? dayText(index.asOf, today) : null;
-  const text = `${fyFull(index.sheetYear)}のシート${date ? ` ・ ${date}の版` : ''}`;
+  const text = <Version sheet={`${fyFull(index.sheetYear)}のシート`} version={date && `${date}の版`} />;
   return (
     <p className="k-sup is-s pj-ver">
       {isHttps(index.source.url) ? (
         <Out href={index.source.url} title={`出典：${index.source.name}`}>
-          <KeepDates text={text} />
+          {text}
         </Out>
       ) : (
-        <KeepDates text={text} />
+        text
       )}
     </p>
+  );
+}
+
+/** 年度と版。あいだは、あきだけ（政策の動きの帯の、集めた日時の行と同じ）。せまい幅では、版が次の行に */
+function Version({ sheet, version }: { sheet: string; version: string | null }) {
+  return (
+    <>
+      <KeepDates text={sheet} />
+      {version && (
+        <>
+          <span className="pj-ver-s"> </span>
+          <KeepDates text={version} />
+        </>
+      )}
+    </>
   );
 }
 
@@ -274,13 +340,8 @@ function RateKey({ over }: { over: boolean }) {
   );
 }
 
-function ProjectsList({ index, names, query, set }: { index: RsIndexFile; names: Map<string, string>; query: ProjectsQuery; set: (patch: Partial<ProjectsQuery>) => void }) {
+function ProjectsList({ of: { q, matched }, names, query, set }: { of: ReturnType<typeof useProjects>; names: Map<string, string>; query: ProjectsQuery; set: (patch: Partial<ProjectsQuery>) => void }) {
   const st = useUi();
-  const rows = rowsOf(index);
-  // 打つたびに全件を絞り直すので、打つ手を止めないように、ことばは少し遅れて追いかける
-  const words = useDeferredValue(query.q);
-  const q = useMemo(() => parseQuery(words), [words]);
-  const matched = useMemo(() => filterProjects(rows, { q, m: query.m, c: query.c }), [rows, q, query.m, query.c]);
   const sorted = useMemo(() => sortProjects(matched, query.sort), [matched, query.sort]);
   const sum = useMemo(() => sumProjects(matched), [matched]);
   // 線の目盛りは、置いている範囲ではなく、絞り込んだ全部から（「もっと見る」のたびに線が伸び縮みしないように）
@@ -321,14 +382,9 @@ function ProjectsList({ index, names, query, set }: { index: RsIndexFile; names:
 
 /* ---------- 支出先（法人）の一覧 ---------- */
 
-function CorpsTab({ query }: { query: ProjectsQuery }) {
+function CorpsTab({ query, of: { pz, q, rows, matched } }: { query: ProjectsQuery; of: ReturnType<typeof useCorps> }) {
   const { store } = useApp();
   const st = useUi();
-  const pz = useLazyHeld(useLazy(loadRsPayees, 'rs/payees'), 'rs/payees');
-  const words = useDeferredValue(query.q);
-  const q = useMemo(() => parseQuery(words), [words]);
-  const rows = pz.status === 'ready' ? corpsOf(pz.value) : null;
-  const matched = useMemo(() => (rows ? filterCorps(rows, q) : []), [rows, q]);
   const max = useMemo(() => barMax(matched, r => r.c.a), [matched]);
   const paging = useListPaging(st.arg, matched.length);
   useSayCount(st.arg, !rows ? '' : matched.length ? `${count(matched.length)}法人` : null);

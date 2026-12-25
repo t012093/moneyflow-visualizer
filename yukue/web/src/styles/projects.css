@@ -26,10 +26,14 @@
 
 /* ---------- 帯（事業と支出先） ---------- */
 .pj-hold{visibility:hidden}
+/* 答えの高さは、数が変わっても（0件でも）同じに。打っている欄が、上下に動かないように */
+#v-projects .k-ans{min-height:2.02em}
 .pj .k-band .srcl{color:inherit;font-weight:500}
 .k-sup .srcl{padding:0;font-size:inherit}
 div.k-sup>p{display:inline}
 div.k-sup>.srcl{margin-left:12px}
+/* 年度と版のあいだ：1字ほどのあき。ここで折れたら、あきは消える */
+.pj-ver-s{word-spacing:.8em}
 .pj .k-ask+.k-sup{margin-top:16px}
 
 /* 条件と並べ方：帯のすぐ下、右の列に */
@@ -205,6 +209,7 @@ div.k-sup>.srcl{margin-left:12px}
   .pj>.state.lf,.pj>.state.nh{padding-top:44px;padding-bottom:44px}
 }
 @container main (max-width:719.98px){
+  #v-projects .k-ans{min-height:2.16em}
   .pj-sels{gap:14px}
   .pj-field{flex:1 1 0}
   .pj-sels .sel{padding:0 6px 0 12px;font-size:16px}
@@ -238,16 +243,23 @@ div.k-sup>.srcl{margin-left:12px}
   .pj-yr{display:block}
   .pj-yr-l{margin-bottom:4px;font-size:19px}
   .pj-yr-b{grid-template-columns:auto minmax(0,1fr) 104px;gap:2px 12px}
-  .pj-share{display:inline;margin-left:14px;font-size:16px}
+  /* 割合は、数の途中で折らない。金額に列の幅をぜんぶ使えるように、契約の中身のボタンは、その下の行に */
+  .pj-share{display:inline-block;margin-left:14px;font-size:16px;white-space:nowrap}
   .pj-ct li{display:block}
   .pj-ct-v{text-align:left}
-  .pj-pg .k-more-b,.pj-pp .pj-pp-w,.pj-pp .pj-pp-s{justify-self:start}
+  .pj-pp .pj-pp-w,.pj-pp .pj-pp-s{justify-self:start}
+  .k-row.pj-pg .k-more-b{grid-column:1/-1;justify-self:start;margin:6px 0 0;text-align:left}
   .pj-pp .pj-pp-w{order:3;grid-column:1/-1}
   .pj-pp .pj-pp-s{order:5;grid-column:1/-1}
   .pj-pager .btn{width:100%;max-width:320px}
   .pj-tbl .tbl th,.pj-tbl .tbl td{padding-left:12px}
   .pj-tbl .tbl th:first-child{padding-left:0}
   .pj-more-note .lnk{display:block;width:fit-content;margin:4px 0 0}
+}
+@container main (max-width:459.98px){
+  /* 数は、いつも2行めに */
+  #v-projects .k-ans{min-height:3.5em}
+  .pj-ans{display:block}
 }
 /* 押すところは高さ44pxから。文の中のものは、行の高さを変えずに、押せる所だけを上下に広げる */
 @media (max-width:1023.98px),(pointer:coarse){
@@ -260,7 +272,7 @@ div.k-sup>.srcl{margin-left:12px}
   .pj-crumb span{line-height:44px}
   .pj .pj-term,.pj .k-sup .srcl,.pj-meta .srcl{display:inline-block;margin-block:-10px;padding-block:10px}
   .pj .pj-term::after{inset:0 -2px}
-  .pj .k-band .k-sup .srcl{margin-block:0}
+  .pj .k-band .pj-ver .srcl{margin-block:0}
   .pj-meta{row-gap:2px}
 }
 
