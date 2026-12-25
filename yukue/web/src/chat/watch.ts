@@ -905,7 +905,7 @@ const TELL_DUE = /(?:締め?切り?日?|〆切り?|しめきり|期限)[はを�
 /** 「子供」「こども」は「子ども」に（書き方のゆれ） */
 const oneKid = (s: string): string => s.replace(/子供|こども/g, '子ども');
 /** 名前をくらべる形（nameKey。かぎかっこと区切りの字も除き、「手当て」は「手当」に） */
-const progKey = (s: string): string => oneKid(nameKey(s).replace(/[「」『』、。・]/g, '').replace(/手当て/g, '手当'));
+export const progKey = (s: string): string => oneKid(nameKey(s).replace(/[「」『』、。・]/g, '').replace(/手当て/g, '手当'));
 /** 型・枠・コースを、名前のあとや前に「の」で付けた言い方（「持続化補助金の創業型」「創業型の持続化補助金」）と、「次の」を、かっこ書きと同じ形に */
 const progSaid = (s: string): string =>
   s
@@ -936,7 +936,7 @@ function progStart(body: string, ctx: ChatContext): string {
  * 呼ばれる名前そのもの（progNames）か、名前の中のことば（3字以上。「就学支援金」のように名前にそのままあれば2字以上）に、種類のことばをじかに付けたもの
  * （「新事業進出補助金」「デジタル化補助金」）。「デジタル化の補助金」（話題と種類）や「デジタル化」（話題）は、制度の名前とは読まない（待ち受けの条件）
  */
-function progsNamed(said: string, ctx: ChatContext): Program[] {
+export function progsNamed(said: string, ctx: ChatContext): Program[] {
   // 型・枠・回だけが、名前から「の」で離れているときは、残りの名前でさがして、その型・枠・回のものだけに
   const part = progPart(said);
   const body = progSaid(said);
@@ -965,7 +965,7 @@ function progsNamed(said: string, ctx: ChatContext): Program[] {
  * 略した名前（「休眠預金」「出産一時金」「雇調金」「もの補助」。3字以上。「デジタル化」のような話題と、「一時金」「新制度」のような種類は、ちがう）の制度：字が、この順で、1つの制度の名前にだけ出てくるもの。
  * 話題のことばにも当たりうるので、ほかの読み方（案件・待ち受け）が無いときと、締切と言われたときだけ使う
  */
-function progLike(body: string, ctx: ChatContext): Program[] {
+export function progLike(body: string, ctx: ChatContext): Program[] {
   const b = [...progKey(progSaid(body)).replace(/費$/, '')];
   if (b.length < 3 || /化$|^新?制度$/.test(b.join('')) || !b.join('').replace(PROG_KIND, '')) return [];
   const has = (name: string): boolean => {

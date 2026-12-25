@@ -38,6 +38,7 @@ import { billAnswer } from './bills.ts';
 import { budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
 import { absentIn, needsIn, whichAsk, withoutNeeds, type Absent } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
+import { sidesAsk } from './sides.ts';
 import { besideLine, besideTax, taxFirst } from './taxes.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
 import { nameSaid, nameScorer, watchAnswer } from './watch.ts';
@@ -423,6 +424,10 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   // 段階で聞かれた国会の法案（「審議中の法案は？」「否決された法案は？」：chat/bills.ts）。どちらもせまく読むので、ウォッチの規則より先に見る
   const due = dueAnswer(q, ctx) ?? billAnswer(q, ctx, () => ansUpdates(undefined, true, ctx));
   if (due) return due;
+  // 2つ以上の制度を、名前でならべて（「児童手当と児童扶養手当のちがいは？」「持続化補助金とIT導入補助金、どっちがいい？」：chat/sides.ts）。
+  // 1つの名前をさがす規則（下の quotedTitle・calledProgram・ansNeed・namedPrograms）は、片方しか答えないので、先に見る
+  const both = ansSides(q, ctx, hits);
+  if (both) return both;
   // 「令和9年度予算はいつ決まる？」は、その予算の案件の答え（いまの段階と、次の節目の時期）
   const when = budgetWhenAsk(q, model.matters);
   const w = (when && watchAnswer(when, ctx)) || watchAnswer(q, ctx);
@@ -1724,13 +1729,16 @@ function ansNeed(q: string, ctx: ChatContext, hits: SiteHits): ChatReply | null 
       ...first,
       lead,
       ...list.flatMap(p => [`・${p.name}：${amtState(p, ctx, true)}`, `　使える人：${rowWho(p)}`]),
-      'くわしい条件は、下のボタンで開く制度の中で見られます。申請の前に、公式ページで最新の条件を確かめてください。',
+      SEE_MORE,
       ...end
     ].join('\n'),
     actions: [...list.map((p): ReplyAction => ({ label: `${p.name}を開く`, run: { kind: 'program', id: p.id } })), ...(jg ? [jg.act] : [])],
     sources: programLinks(list)
   };
 }
+
+/** 制度を1件ずつ並べ、どれを開くかは読む人がえらぶ答えの、終わりの文 */
+const SEE_MORE = 'くわしい条件は、下のボタンで開く制度の中で見られます。申請の前に、公式ページで最新の条件を確かめてください。';
 
 /** 一覧に載せていない制度を聞かれたとき（「介護の支援は？」「奨学金の返済が苦しい」）：載せていないと言う。動きや事業に当たれば、さがすボタン */
 function ansAbsent({ say, word }: Absent & { word: string }, city: readonly string[], hits: SiteHits): ChatReply {
@@ -1889,6 +1897,55 @@ function ansCalled(p: Program, said: string, q: string, ctx: ChatContext): ChatR
   const lead = town ? `${town}が独自に行う${ownKind(said)}は、このサイトには載せていません。国の制度の${p.name}は、次のとおりです。` : `「${said}」にあたる国の制度は、${p.name}です。${nameSaid(p, said)}`;
   const a = p.apply && papersAsk(q) ? ansApply(p, ctx, q) : ansProgram(p, ctx, q);
   return { ...a, text: `${lead}\n${a.text}` };
+}
+
+/**
+ * 2つ以上の制度をならべて聞かれたとき（見分けは chat/sides.ts。そうでなければ null）：どの制度も、対象・金額・いまの状態を同じ順に並べ、開くボタンを1つずつ
+ * （画面は動かさない）。「どっちがいい？」には、このサイトでは決められないことと、くらべるところを先に。ほかの呼び方・前の名前で言った制度には、その名前のことを添える。
+ * 一覧に無い名前は、無いと先に言って、当たるものがあれば、さがすボタン。同じ制度の2つの名前（「子ども手当と児童手当のちがいは？」）なら、その制度の答え
+ */
+function ansSides(q: string, ctx: ChatContext, hits: SiteHits): ChatReply | null {
+  const asked = sidesAsk(q, ctx);
+  if (!asked) return null;
+  const { sides, want, topic } = asked;
+  const ps = [...new Set(sides.flatMap(s => s.ps))];
+  // 一覧に無い名前。載せている制度の名前の中にあることば（「雇用保険と失業保険のちがいは？」の「雇用保険」）は、入れない
+  const gone = sides.filter(s => !s.ps.length && !ps.some(p => p.name.includes(s.said))).map(s => s.said);
+  const [one] = ps;
+  /** その制度を言ったことばが、ほかの呼び方なら、そのことば */
+  const alias = (p: Program): string | undefined => sides.find(s => s.ps.includes(p) && p.aka?.some(w => spelled(w).test(s.said)))?.said;
+  if (one && ps.length === 1 && !gone.length) {
+    const said = alias(one);
+    return said ? ansCalled(one, said, q, ctx) : null;
+  }
+  const opens = ps.map((p): ReplyAction => ({ label: `「${p.name}」を開く`, run: { kind: 'program', id: p.id } }));
+  if (want === 'papers') {
+    const eg = ps.find(p => p.apply) ?? one!;
+    return { text: `そろえる書類は、制度ごとにちがいます。「${eg.name}の必要な書類は？」のように、1つずつ聞いてください。`, actions: opens, sources: programLinks(ps) };
+  }
+  const row = (p: Program): string[] => {
+    const said = alias(p);
+    const note = sides.map(s => (s.ps.includes(p) ? nameSaid(p, s.said) : '')).find(Boolean) ?? (said ? `「${said}」にあたる国の制度です。` : '');
+    // 「だれのため」の文に「金額は、子ども1人の場合」とある制度は、それを金額のほうに添える
+    const [, who = rowWho(p), of = ''] = /^(.*)。金額は、(.+)$/.exec(rowWho(p)) ?? [];
+    return [`・${p.name}`, ...(note ? [`　${note}`] : []), `　対象：${who}`, `　金額：${rowAmt(p)}${of ? `（${of}）` : ''}`, `　いまの状態：${programStateText(p, ctx.today)}`];
+  };
+  const found = gone.filter(w => hits(w) !== false);
+  return {
+    text: [
+      ...(want === 'best' ? [`${sides.length > 2 ? 'どれ' : 'どちら'}がいいかは、このサイトでは決められません。対象にあたるか、いま申し込めるか、いくら出るかをくらべてください。`] : []),
+      ...(want === 'both' ? ['いっしょに使えるかどうかは、制度ごとの条件で決まります。下のボタンで開く制度の条件と、それぞれの窓口で確かめてください。'] : []),
+      ...(gone.length
+        ? [`${gone.map(w => `「${w}」`).join('')}という名前の制度は、このサイトの制度の一覧にはありません。載せている制度は、次のとおりです。`]
+        : want === 'compare'
+          ? [`${topic ? `「${topic}」のことは、決まった規則では答えられません。` : ''}対象・金額・いまの状態は、それぞれ次のとおりです。`]
+          : []),
+      ...ps.flatMap(row),
+      SEE_MORE
+    ].join('\n'),
+    actions: [...opens, ...found.map((w): ReplyAction => ({ label: searchLabel(w), run: { kind: 'search', query: w } }))],
+    sources: programLinks(ps)
+  };
 }
 
 /** そろえる書類を聞いているか（「必要な書類は？」。対象の条件を聞いているときは、ちがう） */
