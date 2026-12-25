@@ -6,7 +6,7 @@ import { plainSearchArg } from '../../lib/search/arg.ts';
 import { quoteText } from '../../lib/search/engine.ts';
 import { fewerWords } from '../../lib/search/fewer.ts';
 import { KIND_NAMES, SEARCH_KINDS } from '../../lib/search/types.ts';
-import { noHitHelp, PART_DONE, PART_NAME, stateWord } from '../../lib/search/view.ts';
+import { noHitHelp, PART_DONE, PART_NAME, SEARCHED_APART, stateWord } from '../../lib/search/view.ts';
 import { routeHref } from '../../state/route.ts';
 import { LOAD_FAILED } from '../FileNote.tsx';
 import { P, Section } from '../Kit.tsx';
@@ -48,7 +48,7 @@ export function NoHits({ results, data, onClear }: ResultsProps) {
           </Line>
         )}
         <Line name="書き方を変える">
-          <P>ひらがなとカタカナ、全角と半角は区別しません。漢字とかなは区別します（「子ども」と「子供」は別のことば）。</P>
+          <P>{`ひらがなとカタカナ、全角と半角は区別しません。漢字とかなは区別します（${SEARCHED_APART.map(w => `「${w}」`).join('と')}は別のことば）。`}</P>
         </Line>
         <Line name="さがしたもの">
           <P>{`${names.join('、')}（${searched.length}種類）`}</P>

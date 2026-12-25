@@ -29,6 +29,7 @@ import {
   rowDate,
   rowDue,
   rowsMaxYen,
+  SEARCHED_APART,
   shortSay,
   stateOf,
   stateWord,
@@ -292,6 +293,11 @@ describe('短いカタカナのことばが、長いことばの一部に当た�
 });
 
 describe('見つからなかったときの次の手', () => {
+  it('「書き方を変える」の例の2つの書き方は、ほんとうに別のことばとしてさがす（片方でさがすと、もう片方だけで書いてあるものは見つからない）', () => {
+    const titles = SEARCHED_APART.map(w => `${w}のある人の支援`);
+    const corpus: Corpora = { projects: { kind: 'projects', fields: [{ key: 't', w: 30, name: true }], docs: titles.map(t => makeDoc([t], 0)), raw: i => [titles[i] ?? ''], hit: i => ({ kind: 'projects', id: String(i), title: titles[i] ?? '', context: '', href: '#', external: false }) } };
+    for (const [i, w] of SEARCHED_APART.entries()) expect(searchAll(corpus, w).kinds.projects?.hits.map(h => h.title), w).toEqual([titles[i]]);
+  });
   it('さがせなかった種類と、読み込み中の種類（ことばを1つ減らすのは fewer.test.ts）', () => {
     expect(noHitHelp(FAILED)).toEqual({ skipped: ['projects', 'payees', 'datasets'], loading: [] });
     expect(noHitHelp(LOADING)).toEqual({ skipped: [], loading: ['projects', 'payees', 'datasets'] });

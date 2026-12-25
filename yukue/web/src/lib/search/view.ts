@@ -274,6 +274,9 @@ export function shortSay(results: SearchResults, list: readonly KindTally[], fil
 /** 読み込み中の種類があるあいだの、数の前のことば */
 export const SO_FAR = 'いまのところ';
 
+/** 何も無いときの案内（NoHits.tsx）の例：漢字とかなで、別のことばとしてさがす2つの書き方。どちらでも同じものが見つかる組は、例にできない */
+export const SEARCHED_APART = ['障害', '障がい'] as const;
+
 /** 「事業と支出先」の一覧を、同じことばで開くリンク（#projects/q=… と #projects/tab=payees&q=…） */
 export function listHref(kind: 'projects' | 'payees', q: string): string {
   return routeHref('projects', kind === 'payees' ? paramsArg({ tab: 'payees', q }) : paramsArg({ q }));
