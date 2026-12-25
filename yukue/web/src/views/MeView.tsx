@@ -10,6 +10,7 @@ import { InfoSection } from '../components/me/InfoSection.tsx';
 import { DoneApps, LiveApps } from '../components/me/MyApps.tsx';
 import { goKind, MySettings } from '../components/me/MySettings.tsx';
 import { SaveSection } from '../components/me/SaveSection.tsx';
+import { StaleLine } from '../components/StaleLine.tsx';
 import { unsavedNames, useSaveFile } from '../components/Unsaved.tsx';
 import { fitList, groupPrograms } from '../lib/find.ts';
 import { shortName } from '../lib/due.ts';
@@ -113,6 +114,7 @@ export function MeView() {
             {head.lines.slice(0, off ? 1 : 2).map(l => (
               <SupLine key={l.before} line={l} />
             ))}
+            <StaleLine />
             <p className="k-sup me-saved" role="status">
               {msg}
             </p>

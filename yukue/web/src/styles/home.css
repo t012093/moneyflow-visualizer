@@ -66,6 +66,7 @@
 
 /* ---------- 受付中の補助金 ---------- */
 .hm-due .hm-p{max-width:36em}
+.hm-old{font-weight:700}
 .hm-due .f2-fall{margin-top:35px}
 .hm-due.is-wait{min-height:1360px}
 .hm-gr{display:grid;gap:26px}

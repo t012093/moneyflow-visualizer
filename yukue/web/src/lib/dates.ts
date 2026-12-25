@@ -210,11 +210,11 @@ export function dateTimeText(iso: string | null | undefined, today: string): str
   return s && t ? `${dayText(s.ymd, today)}${t}` : null;
 }
 
-/** その日が、きょうから何日前か：「きょう」「きのう」「3日前」（先の日も「きょう」）。読めなければ null */
+/** その日が、きょうから何日前か：「きょう」「きのう」「3日前」。読めないとき・先の日（端末の時計が、集めた日より前）のときは null */
 export function ageText(ymd: string, today: string): string | null {
   const n = daysBetween(ymd, today);
-  if (n == null) return null;
-  return n <= 0 ? 'きょう' : n === 1 ? 'きのう' : `${n}日前`;
+  if (n == null || n < 0) return null;
+  return n === 0 ? 'きょう' : n === 1 ? 'きのう' : `${n}日前`;
 }
 
 /** 集めた日時の部品（ことばのまとまりの途中で折り返さないように、画面が分けて置くとき）。読めない日時は null */
@@ -223,8 +223,8 @@ export interface CollectedParts {
   day: string;
   /** 「7:05」 */
   time: string;
-  /** 「きょう」「きのう」「3日前」 */
-  age: string;
+  /** 「きょう」「きのう」「3日前」。先の日なら null（ageText） */
+  age: string | null;
 }
 
 /** 集めた日時の部品（collectedText と同じもの）。読めない日時は null */
@@ -232,16 +232,17 @@ export function collectedParts(iso: string | null | undefined, today: string): C
   const s = stampJst(iso);
   const time = timeText(iso);
   const age = s ? ageText(s.ymd, today) : null;
-  return s && time && age ? { day: dayText(s.ymd, today), time, age } : null;
+  return s && time ? { day: dayText(s.ymd, today), time, age } : null;
 }
 
 /**
  * 集めた日時と、その古さ：「12月5日（土）7:05（3日前）」。きょうなら「（きょう）」、きのうなら「（きのう）」。
+ * 端末の時計が集めた日より前なら、古さは書かない（「12月5日（土）7:05」）。
  * ホームの上と下・政策の動き・このサイトについて・かんたん応答は、どれもこれで書く。読めない日時は null
  */
 export function collectedText(iso: string | null | undefined, today: string): string | null {
   const p = collectedParts(iso, today);
-  return p ? `${p.day}${p.time}（${p.age}）` : null;
+  return p ? `${p.day}${p.time}${p.age ? `（${p.age}）` : ''}` : null;
 }
 
 /* ---------- 年度 ---------- */

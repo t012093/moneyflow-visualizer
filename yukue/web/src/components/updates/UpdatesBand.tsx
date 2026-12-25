@@ -5,10 +5,12 @@
 import { TYPES, TYPE_IDS } from '../../content.ts';
 import { routineLeft, typeCounts } from '../../lib/updates.ts';
 import { collectedText } from '../../lib/dates.ts';
+import { staleOf } from '../../lib/stale.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { Ic } from '../Icons.tsx';
 import { KeepDates } from '../KeepDates.tsx';
 import { Band, Local, P } from '../Kit.tsx';
+import { StaleLine } from '../StaleLine.tsx';
 import type { UpdateCond } from './conds.ts';
 
 /** 集めた日時と、その古さ、集めている所。ことばのまとまりの途中では折らない。日時が読めなければ、集めている所だけ */
@@ -86,7 +88,8 @@ export function UpdatesBand({ n, conds, open, onOpen }: Props) {
             </div>
           )}
           {left > 0 && <P className="k-sup up-left">{`定例の発表（人事・入札・会見など）${left.toLocaleString('ja-JP')}件は、数に入れていません。`}</P>}
-          <Collected today={st.today} />
+          {/* 古くなったら、いつまでの情報かの1行に替える（同じ日付を2回言わない） */}
+          {staleOf(model.data.updates.generatedAt, st.today) ? <StaleLine /> : <Collected today={st.today} />}
         </>
       }
       action={

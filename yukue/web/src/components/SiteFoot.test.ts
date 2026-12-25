@@ -18,6 +18,8 @@ describe('ページの終わり（SiteFoot）', () => {
   it('いつ集めた内容か・だれが決めるか・名前が仮であることを言う。読み込む前は、日時の文を出さない', () => {
     const out = text(html({ view: 'find', collectedAt: '2026-12-16T19:30:00Z', today: '2026-12-23' }));
     expect(out).toContain('動きと補助金は、12月17日（木）4:30に集めたものです。');
+    // 1週間を過ぎたら、何日前かも
+    expect(text(html({ view: 'find', collectedAt: '2026-12-16T19:30:00Z', today: '2026-12-25' }))).toContain('動きと補助金は、12月17日（木）4:30（8日前）に集めたものです。');
     expect(out).toContain('対象かどうかは、担当の窓口が決めます。');
     expect(out).toContain('「ゆくえ」は仮の名前です。');
     expect(text(html({ view: 'find' }))).not.toContain('集めたもの');

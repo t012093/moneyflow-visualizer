@@ -12,6 +12,7 @@ import { GrantList, GrantSearch, useGrants, type Grants } from '../components/Gr
 import { Band, Ja, jumpTo, Local, Num, P } from '../components/Kit.tsx';
 import { AllList, AudPick, FitList } from '../components/ProgramLists.tsx';
 import { focusSetting } from '../components/ProfileForm.tsx';
+import { StaleLine } from '../components/StaleLine.tsx';
 import { NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
 import { AUD } from '../content.ts';
@@ -246,7 +247,12 @@ export function FindView() {
         title="制度をさがす"
         local={local}
         answer={mode === 'jgrants' ? grantsAnswer(grants) : mode === 'all' ? allCount : answerOf(answer)}
-        support={support}
+        support={
+          <>
+            {support}
+            <StaleLine />
+          </>
+        }
         action={
           mode !== 'jgrants' && (
             <button className="btn" type="button" data-open="settings" aria-expanded={!!edit} aria-controls={SETTINGS_ID} onClick={() => (edit ? close() : setEdit({ field: null }))}>

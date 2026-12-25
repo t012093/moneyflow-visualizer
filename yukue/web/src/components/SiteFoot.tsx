@@ -4,8 +4,9 @@
  */
 import type { ReactNode } from 'react';
 import { NAV_FOOT, type ViewId } from '../content.ts';
-import { dateTimeText } from '../lib/dates.ts';
+import { collectedText, dateTimeText } from '../lib/dates.ts';
 import { navCurrent } from '../lib/nav.ts';
+import { staleOf } from '../lib/stale.ts';
 import { routeHref } from '../state/route.ts';
 import { KeepDates } from './KeepDates.tsx';
 
@@ -19,7 +20,8 @@ interface Props {
 }
 
 export function SiteFoot({ view, collectedAt, today, before, after }: Props) {
-  const at = today ? dateTimeText(collectedAt, today) : null;
+  // 集めてから1週間を過ぎたら、何日前かも（lib/stale.ts）
+  const at = today ? (staleOf(collectedAt, today) ? collectedText : dateTimeText)(collectedAt, today) : null;
   return (
     <footer className="foot">
       {before}

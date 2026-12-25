@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CalendarEntry, CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
-import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
+import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, score, staleNote, terms, YMD_RE, type Amountish } from './text.ts';
 
 /**
  * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
@@ -170,7 +170,7 @@ const WRITTEN_BY: Record<string, string> = { curated: '人が確かめて書い�
 export const RS_CAVEATS = [
   '行政事業レビューの対象の事業だけです。国の支出のすべてではありません。',
   '支出先の金額は、事業の中で支出の段階（国から法人へ、その法人からさらに先へ）が重なると、二重に数えていることがあります。',
-  '金額は円です。今年度の当初予算は、一般会計と特別会計の合計です。'
+  '金額は円です。当初予算は、シートの年度（sheetYear）のもので、一般会計と特別会計の合計です。'
 ];
 
 const themeName = (data: DataStore, t: string): string => data.budget()?.themes[t as ThemeId]?.name ?? THEME_NAMES[t as ThemeId] ?? t;
@@ -838,6 +838,15 @@ function datasetLite(c: CatalogItem, orgName: string) {
   return { id: c.id, title: c.t, org: orgName, formats: c.f, updated: c.m, files: c.n, url: `https://data.e-gov.go.jp/data/dataset/${encodeURIComponent(c.id)}` };
 }
 
+/**
+ * いつ集めた記録か。1週間より前なら、そのあとの動きが入っていないことを note で（「いま」の段階や状態は、集めた日までのこと）。
+ * note を先に置くのは、長い結果が途中で切られても残るように
+ */
+function asOf(iso: string, today: string): { generatedAt: string; note?: string } {
+  const note = staleNote(iso, today);
+  return { generatedAt: iso, ...(note ? { note } : {}) };
+}
+
 const unavailable = (what: string) => ({ available: false, note: `${NOT_LOADED}（${what}）`, total: 0, items: [] as unknown[], sources: [] as SourceLink[] });
 
 /* ---------- 道具 ---------- */
@@ -965,7 +974,7 @@ const listUpdates = tool({
     const limit = capLimit(q.limit);
     const items = hits.slice(0, limit);
     return {
-      generatedAt: idx.generatedAt,
+      ...asOf(idx.generatedAt, today),
       today,
       total: hits.length,
       limit,
@@ -995,6 +1004,7 @@ const getUpdate = tool({
     const { stage: step, ...call } = callNow(data, u, { today, now }) ?? {};
     return {
       found: true,
+      ...asOf(idx.generatedAt, today),
       today,
       id: u.id,
       date: u.date,
@@ -1087,6 +1097,8 @@ const findPrograms = tool({
         const items = hits.slice(0, limit);
         out.jgrants = { generatedAt: jg.generatedAt, total: hits.length, items: items.map(g => jgrantLite(data, g, clock)) };
         sources.push(...items.map(g => ({ name: `Jグランツ：${g.title}`, url: g.url })));
+        const old = staleNote(jg.generatedAt, today);
+        if (old) notes.push(old);
         if (q.audience) notes.push('Jグランツの補助金には立場の情報がないため、立場では絞り込んでいません。');
         if (!q.includeClosed) notes.push('Jグランツの補助金は、締切を過ぎたものを除いています。');
         const procedures = jg.list.filter(x => !jgrantIsCall(x.item) && jgrantNotClosed(x.item, today)).length;
@@ -1196,7 +1208,7 @@ const listMatters = tool({
   summary: '法案や予算の編成など、時間をかけて進む案件と、いまの段階を返します',
   label: '案件の進み具合を調べています',
   description:
-    '時間をかけて進む案件（国会に出ている法案、来年度予算・補正予算の編成など）を一覧します。いまの段階、次に起きること、まだ決まっていないことの数を返します。' +
+    '時間をかけて進む案件（国会に出ている法案、次の年度の予算・補正予算の編成など）を一覧します。いまの段階、次に起きること、まだ決まっていないことの数を返します。' +
     '「いま国会で審議中の法案は？」「予算の編成はどこまで進んだ？」「追いかける価値のある動きは？」などを聞かれたら使います。1件をくわしく見るときは get_matter。' +
     CALL_RULE,
   input: z.object({
@@ -1214,7 +1226,7 @@ const listMatters = tool({
     const hits = ts.length ? rank(mt.list, ts, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1), keep) : mt.list.map(x => x.item).filter(keep);
     const limit = capLimit(q.limit);
     const items = hits.slice(0, limit);
-    return { generatedAt: mt.generatedAt, today, total: hits.length, limit, items: items.map(m => matterLite(data, m, { today, now })), sources: dedupeSources(items.flatMap(m => m.links.slice(0, 1))) };
+    return { ...asOf(mt.generatedAt, today), today, total: hits.length, limit, items: items.map(m => matterLite(data, m, { today, now })), sources: dedupeSources(items.flatMap(m => m.links.slice(0, 1))) };
   }
 });
 
@@ -1242,6 +1254,8 @@ const getMatter = tool({
     });
     return {
       found: true,
+      ...asOf(mt.generatedAt, today),
+      today,
       id: m.id,
       title: m.title,
       type: TYPE_NAMES[m.type] ?? m.type,
@@ -1283,7 +1297,7 @@ const searchProjects = tool({
   summary: '行政事業レビューの事業を、ことば・府省庁・区分でさがします',
   label: '国の事業を調べています',
   description:
-    '行政事業レビューに載っている国の事業（約5,800件）を、ことば・府省庁・主要経費の区分でさがし、今年度の当初予算、前年度の執行額と執行率、翌年度の要求額を返します。' +
+    '行政事業レビューに載っている国の事業（約5,800件）を、ことば・府省庁・主要経費の区分でさがし、レビューシートの年度（sheetYear）の当初予算、その前年度の執行額と執行率、翌年度の要求額を返します。' +
     '「〇〇の事業にいくら使われている？」「〇〇省の大きい事業は？」と、予算の内訳より細かい事業の単位で聞かれたら使います。金額は円。' +
     'レビューの対象の事業だけで国の支出のすべてではないこと、支出の段階が重なると合計が二重になることがあることを、答えに添えてください。' +
     '執行率が100%を超えて書かれた事業は、シートの数字が合わない（記入のまちがいかもしれない）ので、執行率を返さず lastYearCheck で知らせます。そのときは執行率を答えず、合わないことを伝えてください。1件をくわしく見るときは get_project。',
@@ -1448,10 +1462,11 @@ const searchDatasets = tool({
 const getCalendar = tool({
   name: 'get_calendar',
   title: 'これからの予定を見る',
-  summary: 'これからの締切や会議などの予定を、日付の近い順に返します',
+  summary: '国会や予算などの、これからの予定を、日付の近い順に返します',
   label: 'これからの予定を見ています',
   description:
-    'これからの予定（締切、会議、予算の決定の時期など）を、日付の近い順に返します。「今月の締切は？」「来週なにがある？」と聞かれたら使います。日付が決まっていないものは、目安の時期（「12月下旬」など）で書いてあります。',
+    '国会や予算などの、これからの予定（会議、決定の時期など）を、日付の近い順に返します。「来週なにがある？」「予算案はいつ決まる？」と聞かれたら使います。日付が決まっていないものは、目安の時期（「12月下旬」など）で書いてあります。' +
+    '補助金・制度の締切は、ここにはそろっていません。「今月の締切は？」のように締切を聞かれたら、find_programs（deadlineWithinDays）で調べてください。',
   input: z.object({
     days: daysArg('きょうから何日先までか（既定60、最大366）'),
     limit: limitArg
@@ -1476,7 +1491,11 @@ const getCalendar = tool({
       return { date: c.date, when: calendarWhenText(c.date, c.when, today), title: c.title, note: c.note, ...(u ? { update: { id: u.id, title: u.title } } : {}) };
     });
     const linked = hits.slice(0, n).flatMap(c => (c.updateId ? (up?.byId.get(c.updateId)?.links.slice(0, 1) ?? []) : []));
-    return { today, until, total: hits.length, limit: n, items, sources: dedupeSources(linked) };
+    // 予定の表は人が書くので、集めた日時は動きのもの（終わった予定・決まった日を、いつまで見ているか）
+    const at = up ? asOf(up.generatedAt, today) : {};
+    const none = hits.length ? null : 'この期間の予定は、記録にありません。補助金・制度の締切は、find_programs で調べてください。';
+    const note = [none, 'note' in at ? at.note : null].filter(Boolean).join('');
+    return { ...at, ...(note ? { note } : {}), today, until, total: hits.length, limit: n, items, sources: dedupeSources(linked) };
   }
 });
 

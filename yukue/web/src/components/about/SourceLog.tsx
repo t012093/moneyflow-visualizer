@@ -31,7 +31,7 @@ function Checked({ iso }: { iso: string | null | undefined }) {
   if (!at) return null;
   return (
     <span className="ab-sub">
-      {[...at.day.split(/(?<=^\d{4}年)/), at.time, `（${at.age}）に確認`].map((w, i) => (
+      {[...at.day.split(/(?<=^\d{4}年)/), at.time, `${at.age ? `（${at.age}）` : ''}に確認`].map((w, i) => (
         <span key={i} className="ab-pc">
           {w}
         </span>

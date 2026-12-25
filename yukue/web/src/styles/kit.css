@@ -40,6 +40,7 @@
 .k-sup+.k-sup{margin-top:0}
 .k-sup b{color:var(--on-deep)}
 .k-sup.is-s{font-size:17px}
+.k-sup.k-stale{margin-top:4px;color:var(--on-deep);font-size:17px}
 .k-band .lnk{text-decoration-color:var(--deep-line)}
 .k-band-b{display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:26px}
 .k-band-b .btn{width:var(--b);padding-left:12px;padding-right:12px}
@@ -192,6 +193,8 @@
    丸から次の丸まで線を引く。着いた所は太い青、いまは二重の丸、まだの所は白い丸。
    --n は段階の数、--n1 はそれより1つ少ない数（終わりの列は、ことばの幅だけ） */
 .life{display:grid;grid-template-columns:repeat(var(--n1,5),minmax(0,1fr)) auto;margin-top:20px}
+/* 載せている記録が古いとき、段階の線のすぐ下に（components/StaleLine.tsx） */
+.life-asof{margin-top:12px;font-size:16px;line-height:1.7}
 .life li{position:relative;min-width:0;padding:22px 12px 0 0;color:var(--quiet);font-size:16px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere}
 .life li:last-child{padding-right:0}
 .life li::before{content:"";position:absolute;left:0;right:0;top:6px;height:2px;background:var(--track)}
@@ -359,7 +362,7 @@
   .k-ans{font-size:36px}
   .k-top{margin-bottom:6px;font-size:20px}
   .k-sup{font-size:17px;line-height:1.65}
-  .k-sup.is-s{font-size:16px}
+  .k-sup.is-s,.k-sup.k-stale{font-size:16px}
   .k-band-b{padding-top:14px}
   .k-rim{height:60px}
   .k-sec{padding-top:48px;scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) - 16px)}
