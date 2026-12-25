@@ -290,6 +290,30 @@ async function places(R, width, at) {
 
 const STALE_BANDS = ['制度をさがす', 'すべての制度', '受付中の補助金', 'ウォッチ', 'マイページ', '申請の準備', '政策の動き', 'さがす（結果）', '制度をさがす（はじめて）', 'ウォッチ（はじめて）', 'マイページ（はじめて）'];
 
+/** 画面の文 sel（はじめのもの）の中で、ことば word が1行にあるか。途中で折れていれば false、文に無ければ null（空白は、どちらも数えない） */
+const oneLine = (page, sel, word) =>
+  page.evaluate(
+    ({ sel, word }) => {
+      const el = [...document.querySelectorAll(sel)].find(e => e.getClientRects().length && e.textContent.replace(/[\s\u200b]+/g, '').includes(word));
+      if (!el) return null;
+      const chars = [];
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) for (let k = 0; k < n.data.length; k++) if (!/[\s\u200b]/.test(n.data[k])) chars.push([n, k]);
+      const from = chars.map(([n, k]) => n.data[k]).join('').indexOf(word);
+      const mids = chars.slice(from, from + word.length).map(([n, k]) => {
+        const g = document.createRange();
+        g.setStart(n, k);
+        g.setEnd(n, k + 1);
+        const b = g.getBoundingClientRect();
+        return (b.top + b.bottom) / 2;
+      });
+      return Math.max(...mids) - Math.min(...mids) < 8;
+    },
+    { sel, word }
+  );
+/** 日付の、年のうしろ（細い列では、年のあとでだけ折れてよい） */
+const pastYear = day => day.replace(/^\d{4}年/, '');
+
 /** 集めた日から days 日あとに、いつまでの情報かを言う所（days が 0 なら、どこにも出ない） */
 async function stale(R, width, pin, days) {
   const { data } = R;
@@ -327,6 +351,7 @@ async function stale(R, width, pin, days) {
       if (!days) check(`${where} ${p.name}`, '古い情報：集めた日には、何も言わない', s.lines.length === 0, s.lines);
       else {
         check(`${where} ${p.name}`, '古い情報：いつまでの情報かを、帯で1回だけ言い、どこも切れない', s.lines.length === 1 && s.lines[0].t === line && s.lines[0].whole && s.over <= 0, { got: s, want: line });
+        check(`${where} ${p.name}`, '古い情報：日付は、曜日の前で折れない', (await oneLine(page, '#main .k-stale', pastYear(until))) === true, until);
         if (width >= STEP.dock) check(`${where} ${p.name}`, '古い情報：はじめに押すものは、最初の画面に残る', !!s.button && s.button.ok, s.button);
       }
     }
@@ -359,6 +384,8 @@ async function yearEnd(R, width) {
   }));
   const said = `${fy.label}は、3月31日（${forms.dowOf(`${year}-03-31`)}）に終わりました。`;
   check(where, 'お金の流れの段階の線：執行は済み（〜年.03）で、「いまここ」は無く、年度が終わったことを言う', got.run.length === 1 && got.run[0].includes(`〜${year}.03`) && got.now === 0 && !got.said.includes('いまここ') && got.said.includes(said), { run: got.run, now: got.now, want: said });
+  const ended = /3月31日（.）/.exec(said)[0];
+  check(where, 'お金の流れの段階の線：年度が終わった日は、途中で折れない', (await oneLine(page, '#v-flow .mn-note', ended)) === true, ended);
   return context.close();
 }
 

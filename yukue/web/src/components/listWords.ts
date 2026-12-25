@@ -43,13 +43,14 @@ const SAY_DELAY = 900;
  * null は0件：0件の知らせ（components/States.tsx の NoResults）が、何で絞ったかを言う文で読むので、ここでは読まない（2回言わない）
  */
 export function useSayCount(arg: string, text: string | null): void {
-  // いま出ている条件と件数。出したときと同じなら読まない（開発サーバーでは、出したときに effect が2回動く）
-  const last = useRef<string | null>(null);
+  /** 前に見た条件と件数。同じものでは読まない：開発用の StrictMode（src/main.tsx）は、画面を出したときの effect を2回動かすので、2回目を「条件が変わった」と読みちがえない */
+  const seen = useRef<string | null>(null);
   useEffect(() => {
-    const now = text === '' ? '' : `${arg}\n${text ?? ''}`, before = last.current;
-    if (before !== null || now) last.current = now;
-    if (!now || before === null || before === now) return;
-    if (text === null) return;
+    if (text === '') return;
+    const now = `${arg}\n${text}`;
+    const before = seen.current;
+    seen.current = now;
+    if (before === null || before === now || text === null) return;
     const t = window.setTimeout(() => say(text), SAY_DELAY);
     return () => window.clearTimeout(t);
   }, [arg, text]);
