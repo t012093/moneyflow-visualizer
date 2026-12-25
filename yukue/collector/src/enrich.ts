@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { parse } from 'node-html-parser';
 import { z } from 'zod';
+import { clockText } from '../../shared/clock.ts';
 import type { UpdateItem } from '../../shared/types.ts';
 import { importanceOf, STAGES, type StagedType } from './classify.ts';
 import { ENRICH_MODEL } from './config.ts';
@@ -71,7 +72,7 @@ export function createClaudeEnricher(client: Anthropic = new Anthropic(), model 
             `日付：${item.date}`,
             `題：${item.originalTitle ?? item.title}`,
             item.stage ? `集めた日の段階（規則による判定）：${item.stage.label}` : '',
-            item.deadline ? `締切（集めたデータの値）：${jaDate(item.deadline)}` : '',
+            item.deadline ? `締切（集めたデータの値）：${jaDate(item.deadline)}${clockText(item.deadlineTime)}` : '',
             `本文（先頭の抜粋）：\n${pageText || '（本文は取得できませんでした。題だけで判断してください）'}`
           ].filter(Boolean).join('\n')
         }]

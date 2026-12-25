@@ -5,9 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { MattersFile, UpdateItem, UpdatesFile } from '../../shared/types.ts';
+import type { JGrantsFile, MattersFile, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { stageOf } from '../src/classify.ts';
+import { grantFromApi, grantToItem } from '../src/sources/jgrants.ts';
 import type { BillState } from '../src/sources/types.ts';
+import { addDays } from '../src/text.ts';
 
 /**
  * collect を、ネットワークにつながずに最初から最後まで動かす（衆議院の議案だけ）。
@@ -197,6 +199,42 @@ test('collect：前回までの一覧にも、いまの分類の規則を当て�
   assert.equal(by.has('jgrants:a0W2'), false);
   const archive = readFileSync(join(dir, `updates/archive/${today.slice(0, 7)}.json`), 'utf8');
   assert.match(archive, /Jグランツに掲載された補助金です。/, '当て直した項目は、保管用ファイルにも最後の姿で書く');
+});
+
+test('collect：Jグランツの公式の説明で受付の終わりが分かったら、一覧から外れた項目（保管用ファイル）もそろえる。集めたあとも reclassify --check は通る', () => {
+  const dir = setup();
+  const at = (days: number, time: string) => `${addDays(today, days)}T${time}:00.000Z`;
+  const row = (id: string, title: string) => ({ id, title, target_area_search: '全国', subsidy_max_limit: 5_000_000, acceptance_start_datetime: at(-60, '00:00'), acceptance_end_datetime: at(90, '08:00') });
+  const list = [row('a0Wover', '省エネ設備導入補助金'), row('a0Wdue', '人材の育成の助成金'), row('a0Wopen', '販路開拓の支援事業')];
+  const early = addDays(today, 30);
+  const [y, m, d] = early.split('-').map(Number) as [number, number, number];
+  const details = { a0Wover: '予算の上限に達したため、受付を終了しました。', a0Wdue: `申請期限：令和${y - 2018}年${m}月${d}日`, a0Wopen: '販路の開拓を助けます。' };
+  writeFileSync(join(dir, 'offline-jgrants.json'), JSON.stringify({ list, details }));
+  // どれも、前に「動き」に出して、いまは一覧から外れた窓口。a0Wgone は、補助金の一覧からも消えている
+  const old = new Date(Date.now() - 50 * 86_400_000);
+  const items = [...list, row('a0Wgone', '前に受け付けていた補助金')].map(r => grantToItem(grantFromApi(r)!, old));
+  mkdirSync(join(dir, 'updates/archive'), { recursive: true });
+  const file = join(dir, `updates/archive/${items[0]!.date.slice(0, 7)}.json`);
+  writeFileSync(file, JSON.stringify({ generatedAt: old.toISOString(), items } satisfies UpdatesFile));
+  writeFileSync(join(dir, 'state/seen.json'), JSON.stringify(Object.fromEntries(items.map(i => [i.id, i.firstSeen]))));
+  const collected = spawnSync(process.execPath, ['--import', OFFLINE, CLI, 'collect', '--only', 'jgrants'], {
+    encoding: 'utf8', timeout: 60_000,
+    env: { ...process.env, YUKUE_DATA_DIR: dir, ANTHROPIC_API_KEY: '', YUKUE_MIN_INTERVAL_MS: '500', GITHUB_STEP_SUMMARY: '', OFFLINE_JGRANTS: join(dir, 'offline-jgrants.json') }
+  });
+  assert.equal(collected.status, 0, collected.stdout + collected.stderr);
+  const grants = (JSON.parse(readFileSync(join(dir, 'programs/jgrants.json'), 'utf8')) as JGrantsFile).items;
+  assert.deepEqual(grants.map(g => [g.id, g.end, g.procedure ?? false]).sort(), [['a0Wdue', early, false], ['a0Wopen', addDays(today, 90), false], ['a0Wover', addDays(today, 90), true]]);
+  const kept = (JSON.parse(readFileSync(file, 'utf8')) as UpdatesFile).items;
+  assert.deepEqual(kept.map(i => [i.id, i.stage?.label, i.deadline, i.deadlineTime]), [
+    ['jgrants:a0Wover', undefined, undefined, undefined],
+    ['jgrants:a0Wdue', '公募中', early, undefined],
+    ['jgrants:a0Wopen', '公募中', addDays(today, 90), '17:00'],
+    ['jgrants:a0Wgone', '公募中', addDays(today, 90), '17:00']
+  ]);
+  assert.match(kept[0]!.summary, /新しい申請を受け付けていない窓口です。/);
+  assert.deepEqual(kept.slice(2), items.slice(2), '変わらない窓口と、補助金の一覧から消えた窓口の項目は、そのまま');
+  const check = spawnSync(process.execPath, [CLI, 'reclassify', '--check'], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: dir } });
+  assert.equal(check.status, 0, check.stdout + check.stderr);
 });
 
 test('collect --dry-run：何も書き出さない', () => {

@@ -2,7 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 
 import { dirname, join, relative, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { jsonTrouble } from '../../shared/jsonTrouble.ts';
-import type { Briefing, RunReport, SourceStatus, Stage, UpdateItem, UpdatesFile } from '../../shared/types.ts';
+import type { Briefing, JGrant, RunReport, SourceStatus, Stage, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { KEEP_DAYS, KEEP_DAYS_LOW, KEEP_DAYS_MID, KEEP_DAYS_NOISE, LATEST_LIMIT } from './config.ts';
 import { STOPPED } from './derive/matters.ts';
 import { rederiveGrantItem, shutGrantItem } from './sources/jgrants.ts';
@@ -11,7 +11,7 @@ import { rederiveCaseItem } from './sources/pubcomment.ts';
 import { billEventsAgain, billStageAgain, billStepsOf, billSummaryAgain } from './sources/shugiin.ts';
 import { siteOf } from './sources/official.ts';
 import { classifyFor, type ClassifyDef, type KnownFailure } from './sources/rss.ts';
-import type { CollectorState } from './sources/types.ts';
+import type { CollectorState, GrantsRead } from './sources/types.ts';
 import { addDays, jstDate, lawName, plainKanji, plainRadical, plainStrings, RADICALS } from './text.ts';
 
 /** 人が書いたファイルが読めないとき。わけは message に（コマンドは、これだけを言って、終了コード1で終わる：cli.ts） */
@@ -53,8 +53,16 @@ export function loadState(dataDir: string): CollectorState {
   return {
     http: readJson(join(dataDir, 'state/http.json'), {}),
     seen: readJson(join(dataDir, 'state/seen.json'), {}),
-    gian: readJson(join(dataDir, 'state/gian.json'), {})
+    gian: readJson(join(dataDir, 'state/gian.json'), {}),
+    grants: loadGrantsRead(dataDir)
   };
+}
+
+/** Jグランツの公式の説明から読んだこと（state/grants.json）。ファイルが無い・形がちがうときは、まだ何も読んでいないことにする */
+export function loadGrantsRead(dataDir: string): GrantsRead {
+  const v = readJson<Partial<GrantsRead> | null>(join(dataDir, 'state/grants.json'), null);
+  const windows = v?.windows;
+  return { ...(typeof v?.refusedAt === 'string' ? { refusedAt: v.refusedAt } : {}), windows: windows && typeof windows === 'object' && !Array.isArray(windows) ? windows : {} };
 }
 
 export function saveState(dataDir: string, state: CollectorState, now: Date): void {
@@ -65,6 +73,7 @@ export function saveState(dataDir: string, state: CollectorState, now: Date): vo
   writeJson(join(dataDir, 'state/http.json'), sortKeys(state.http));
   writeJson(join(dataDir, 'state/seen.json'), seen);
   writeJson(join(dataDir, 'state/gian.json'), sortKeys(state.gian));
+  if (state.grants) writeJson(join(dataDir, 'state/grants.json'), { ...state.grants, windows: sortKeys(state.grants.windows) } satisfies GrantsRead);
 }
 
 export const byNewest = (a: UpdateItem, b: UpdateItem) => b.date.localeCompare(a.date) || b.importance - a.importance || a.id.localeCompare(b.id);
@@ -601,12 +610,16 @@ export function mergeReportSources(prev: RunReport | null, order: string[], curr
   return order.map(id => now.get(id) ?? before.get(id)).filter((s): s is SourceStatus => !!s);
 }
 
+/** 補助金の一覧（programs/jgrants.json）の窓口を、「動き」の項目の ID（jgrants:…）で引くもの */
+export type GrantsById = ReadonlyMap<string, JGrant>;
+export const grantsById = (grants: readonly JGrant[]): GrantsById => new Map(grants.map(g => [`jgrants:${g.id}`, g]));
+
 /**
- * 専用の読み方で作る項目のうち、項目に残っている値だけから、いまの決まりで作り直せるもの。
+ * 専用の読み方で作る項目のうち、項目に残っている値（補助金は、補助金の一覧のいまの姿も）だけから、いまの決まりで作り直せるもの。
  * null を返したものは、いまの決まりでは一覧に載せない（Jグランツの採択のあとの手続きなど）。
  */
-const REDERIVE: Record<string, (item: UpdateItem) => UpdateItem | null> = {
-  jgrants: rederiveGrantItem,
+const REDERIVE: Record<string, (item: UpdateItem, grants?: GrantsById) => UpdateItem | null> = {
+  jgrants: (item, grants) => rederiveGrantItem(item, grants?.get(item.id)),
   kakugi: rederiveKakugiItem,
   pubcomment: rederiveCaseItem,
   shugiin: rederiveBillItem
@@ -643,15 +656,16 @@ function rederiveBillItem(given: UpdateItem): UpdateItem {
  * 対象は、規則で分類した項目（フィードや新着ページから集めたもの）と、Jグランツ・パブリック・コメントの項目。
  * 閣議案件は、一般案件などの種類と段階を（公布・法律案・政令の欄は、欄で段階が決まるので触らない）。
  * 国会の議案は、説明をいまの書き方にし、成立・公布したものの題を直す。人やAIが整えたものは触らない。
+ * grants は、補助金の一覧のいまの姿（渡せば、Jグランツの項目の締切・金額・題を、それにそろえる）。
  * changed は作り直して中身が変わったもの、removed は一覧から外したもの。
  */
-export function reclassify(items: UpdateItem[], defs: Map<string, ClassifyDef>, opts: { twins?: boolean } = {}): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
+export function reclassify(items: UpdateItem[], defs: Map<string, ClassifyDef>, opts: { twins?: boolean; grants?: GrantsById } = {}): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
   // 変わった項目は、id ではなく一覧の中の位置で覚える（同じ id の項目が2つ渡されても、変わったほうだけを返す）
   const changedAt = new Set<number>();
   const removed: UpdateItem[] = [];
   const out: UpdateItem[] = [];
   for (const item of items) {
-    const made = again(item, defs);
+    const made = again(item, defs, opts.grants);
     if (!made) { removed.push(item); continue; }
     if (made === item || JSON.stringify(made) === JSON.stringify(item)) { out.push(item); continue; }
     // 題か段階が変わったら、AIによる整形を試した印は外す（集め直したときと同じ。mergeUpdates）
@@ -666,9 +680,9 @@ export function reclassify(items: UpdateItem[], defs: Map<string, ClassifyDef>, 
   return { items: linked.items, changed: linked.items.filter((i, k) => changedAt.has(k) || i !== out[k]), removed };
 }
 
-function again(item: UpdateItem, defs: Map<string, ClassifyDef>): UpdateItem | null {
+function again(item: UpdateItem, defs: Map<string, ClassifyDef>, grants?: GrantsById): UpdateItem | null {
   const rederive = REDERIVE[item.sourceId];
-  if (rederive) return rederive(item);
+  if (rederive) return rederive(item, grants);
   const def = defs.get(item.sourceId);
   if (!def || item.enriched !== 'rules') return item;
   const c = classifyFor(def, item.title, item.summary);
@@ -1062,15 +1076,17 @@ const KEPT: Record<string, (item: UpdateItem) => UpdateItem> = { jgrants: shutGr
  * 月ごとの保管用ファイルの項目にも、いまの規則を当て直す（reclassify コマンド。通信はしない）。
  * 一覧から外れた項目も、規則を直したあとの分類にそろえる（前の規則の誤った段階を、保管用に残さない）。
  * いまの規則では一覧に載せない項目（reclassify の removed）も、保管用からは外さず、KEPT の姿にして残す（前の決まりの「公募中」を残さない）。
+ * grants は、補助金の一覧のいまの姿。一覧に残っている窓口の項目は、締切などをそれにそろえる（一覧から消えた窓口の項目は、最後の姿のまま）。
+ * 公式の説明は毎日少しずつ読むので、集めたとき（collect）にも、only: 'jgrants' で、補助金の項目だけに当てる。
  * write が false のときは書き出さず、変わる項目を、前と後の姿で返すだけ（コマンドは、変わった欄の名前を言う：itemChanges）。
  * ファイルの作成日時（generatedAt）は進めない。
  */
-export function reclassifyArchive(dataDir: string, defs: Map<string, ClassifyDef>, write: boolean): ItemChange[] {
+export function reclassifyArchive(dataDir: string, defs: Map<string, ClassifyDef>, write: boolean, opts: { grants?: GrantsById; only?: string } = {}): ItemChange[] {
   const changed: ItemChange[] = [];
   for (const file of archiveFiles(dataDir)) {
     const data = readJson<UpdatesFile>(file, { generatedAt: '', items: [] });
     // 同じ件の知らせのリンクは、一覧（latest.json）の全体で決めたものを、書き出した姿のまま残す（月の中だけでは、相手が別の月にいることがある）
-    const r = reclassify(data.items, defs, { twins: false });
+    const r = reclassify(opts.only ? data.items.filter(i => i.sourceId === opts.only) : data.items, defs, { twins: false, grants: opts.grants });
     const kept = r.removed.flatMap(i => {
       const k = KEPT[i.sourceId]?.(i) ?? i;
       return JSON.stringify(k) === JSON.stringify(i) ? [] : [k];

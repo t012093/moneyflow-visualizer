@@ -825,8 +825,10 @@ test('閣議案件：案件を読み取れない回は見たことにせず、�
 test('Jグランツ：言葉を変えて何度か尋ねた結果をまとめ、動きに出すのは初めて見た全国向けだけ', async () => {
   const { ctx, calls, state } = site(url => (url.startsWith('https://api.jgrants-portal.go.jp/exp/v1/public/subsidies?') ? new Response(bytes('jgrants.json'), { headers: { 'content-type': 'application/json' } }) : undefined));
   const first = await jgrantsSource.run(ctx);
-  assert.equal(calls.length, 4);
-  assert.ok(calls.every(u => /[?&]acceptance=1(&|$)/.test(u)), '受付中のものだけを尋ねる');
+  // 一覧を4つの言葉で尋ねたあと、公式の説明を読みに行く（1件ずつの記録。test/grant-details.test.ts）
+  const lists = calls.filter(u => !u.includes('/id/'));
+  assert.equal(lists.length, 4);
+  assert.ok(lists.every(u => /[?&]acceptance=1(&|$)/.test(u)), '受付中のものだけを尋ねる');
   assert.equal(first.grants?.length, 5, '同じ補助金は1件にまとめる');
   assert.deepEqual(first.items.map(i => i.id).sort(), ['jgrants:a0WfQ000003lu8IUAQ', 'jgrants:a0WfQ0000049swXUAQ']);
   assert.equal(Object.keys(state.seen).filter(k => k.startsWith('jgrants:')).length, 5);
@@ -843,5 +845,5 @@ test('Jグランツ：採択のあとの手続きは、上限額が大きくて�
   const r = await jgrantsSource.run(ctx);
   assert.deepEqual(r.items.map(i => i.id), ['jgrants:a0WC1']);
   assert.deepEqual(r.grants?.map(g => [g.id, g.procedure ?? false]).sort(), [['a0WC1', false], ['a0WP1', true], ['a0WP2', true]]);
-  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日（火）です。対象地域は全国です。');
+  assert.equal(r.items[0].summary, 'Jグランツに掲載された補助金です。締切は2031年1月21日（火）17時です。対象地域は全国です。');
 });

@@ -52,6 +52,8 @@ export interface UpdateItem {
   stage?: Stage;
   /** 締切（補助金・意見募集。YYYY-MM-DD） */
   deadline?: string;
+  /** 締切の時刻（日本時間、HH:MM）。その日の終わりまで受け付けるものと、時刻の分からないものには付かない */
+  deadlineTime?: string;
   /** 何が変わる／だれに関係／いつから。人かAIが書いたときだけ入る */
   qa?: { what: string; who: string; when: string };
   /** 一次情報 */
@@ -376,30 +378,33 @@ export interface JGrant {
   maxAmount: number | null;
   /**
    * 受付の始まりの日と、申し込める最後の日（日本時間、YYYY-MM-DD）。終わりがちょうど0時の窓口は、前の日を最後の日にする。
-   * 公式の説明に、もっと早い締切が書いてあると確かめたものは、end はその日（told に、もとの文と、Jグランツに載っている日）
+   * 公式の説明に、もっと早い締切が書いてあれば、end はその日（told に、もとの文と、Jグランツに載っている日）
    */
   start: string | null;
   end: string | null;
+  /** 締切の時刻（日本時間、HH:MM）。その日の終わりまで受け付けるものと、時刻の分からないものには付かない */
+  endTime?: string;
   /** 対象の従業員規模（APIの表記のまま） */
   employees: string | null;
   url: string;
-  /** 締切を、Jグランツに載っている日ではなく、公式の説明に書いてある、もっと早い日にしたとき：そのもとの文と、Jグランツに載っている日 */
+  /** 公式の説明から読んだ、受付の終わり（受付は終わったという文か、Jグランツに載っている日より早い締切）。読んでいない・書いていないものには付かない */
   told?: GrantTold;
   /**
    * 新しい申請を受け付けていない窓口：採択のあとの手続き（交付申請・実績報告・各種の報告や届・請求）、公募が終わった補助金の窓口、練習用など。
-   * 題の言葉と、確かめた窓口の一覧から、収集システムが付ける（collector/src/sources/jgrants.ts）。ないときは公募として扱ってよい
+   * 題の言葉と、公式の説明（told）から、収集システムが付ける（collector/src/sources/jgrants.ts）。ないときは公募として扱ってよい
    */
   procedure?: boolean;
 }
 
-/** Jグランツの公式の説明（公開APIの、1件ずつの記録の説明）に書いてある、申請の締切。収集システムが付ける（collector/src/sources/jgrants.ts の EARLIER_ENDS） */
+/** Jグランツの公式の説明（公開APIの、1件ずつの記録の説明）から読んだこと。収集システムが少しずつ読んで付ける（collector/src/sources/jgrantsDetail.ts） */
 export interface GrantTold {
-  /** 説明の文（そのまま） */
+  /** 説明の文（そのまま）。受付は終わったという文か、申請の締切の書いてある所 */
   quote: string;
   /** 読んだ日（日本時間、YYYY-MM-DD） */
   read: string;
-  /** Jグランツに載っている、受付の終わりの日（YYYY-MM-DD） */
-  listed: string;
+  /** 締切を、説明に書いてある日にしたとき：Jグランツに載っている、受付の終わりの日（YYYY-MM-DD）と、その時刻（HH:MM。その日の終わりまでなら無い） */
+  listed?: string;
+  listedTime?: string;
 }
 
 export interface JGrantsFile {

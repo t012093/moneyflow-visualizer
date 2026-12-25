@@ -154,5 +154,5 @@ export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: 
  */
 export function toldText(g: Pick<JGrant, 'told'>, today: string): string | null {
   const t = g.told;
-  return t ? `Jグランツの説明の文に「${t.quote}」とあります（${dayText(t.read, today)}に確認）。受付の終わりとして載っている日は、${dayText(t.listed, today)}です。` : null;
+  return t?.listed ? `Jグランツの説明の文に「${t.quote}」とあります（${dayText(t.read, today)}に確認）。受付の終わりとして載っている日は、${dayText(t.listed, today)}です。` : null;
 }

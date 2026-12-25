@@ -852,7 +852,7 @@ function jgrantLite(g: JGrant, today: string) {
     start: g.start,
     end: far ? null : g.end,
     // 締切が、Jグランツのページに出る日付とちがう補助金：そのわけ（画面のカードの、たたんだ文と同じ。web の src/lib/jgrants.ts の toldText）
-    ...(g.told
+    ...(g.told?.listed
       ? { endNote: `Jグランツの説明の文に「${g.told.quote}」とあります（${dayText(g.told.read, today)}に確認）。受付の終わりとして載っている日は、${dayText(g.told.listed, today)}です。` }
       : g.end && far
         ? { endNote: `締切の定めなし（Jグランツの記載は${dayText(g.end, today)}）` }

@@ -103,6 +103,8 @@ jobs:
           YUKUE_ATTACH_LIMIT: ${{ vars.YUKUE_ATTACH_LIMIT }}
           # 1回の実行でAIがポイントを作る資料の数（既定5、0で止める。ANTHROPIC_API_KEY があるときだけ動く）
           YUKUE_POINTS_LIMIT: ${{ vars.YUKUE_POINTS_LIMIT }}
+          # 1回の実行で公式の説明を読む、Jグランツの窓口の数（既定10、0で止める）
+          YUKUE_GRANT_READ_LIMIT: ${{ vars.YUKUE_GRANT_READ_LIMIT }}
           ONLY: ${{ inputs.only }}
         run: |
           args=()
@@ -148,7 +150,7 @@ jobs:
           fi
 
       # yukue/data の下の変化（新しいファイルと消えたファイルも）を、1つのパッチにする。
-      # 一覧（updates/）、きょうの3件、案件（matters.json）、次の実行のための記録（state/：議案の経過の出来事もここに入る）が、すべて含まれる
+      # 一覧（updates/）、きょうの3件、案件（matters.json）、次の実行のための記録（state/：議案の経過の出来事と、Jグランツの公式の説明を読んだ記録もここに入る）が、すべて含まれる
       - name: Package the data
         id: package
         if: env.DRY_RUN != 'true'

@@ -68,6 +68,12 @@ export const KEEP_DAYS_NOISE = 7;
 /** フィード1本から1回に取り込む件数の上限。 */
 export const FEED_ENTRY_LIMIT = 80;
 
+/**
+ * Jグランツの公式の説明（公開APIの、1件ずつの記録）を読む段。1回の実行で読む件数の上限（0で止める）。
+ * 続けて100件ほど取りに行くと断られる（429）ので、1日に何回か、少しずつ読む
+ */
+export const GRANT_READ_LIMIT = num('YUKUE_GRANT_READ_LIMIT', 10, 0);
+
 /** AIによる整形（任意）。1回の実行で整える件数の上限と、使うモデル。 */
 export const ENRICH_LIMIT = num('YUKUE_ENRICH_LIMIT', 25, 0);
 export const ENRICH_MODEL = env('YUKUE_MODEL') ?? 'claude-opus-5-5';

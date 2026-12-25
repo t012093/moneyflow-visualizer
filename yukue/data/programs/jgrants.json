@@ -2,6 +2,37 @@
   "generatedAt": "2026-12-16T19:30:13.035Z",
   "items": [
     {
+      "id": "a0WJ200000CDL8JMAX",
+      "title": "令和6年度補正予算 商用車等の電動化促進事業",
+      "area": "全国",
+      "maxAmount": 29500000000,
+      "start": "2025-03-31",
+      "end": "2026-01-30",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDL8JMAX",
+      "told": {
+        "quote": "受付期間は、令和７年３月３１日（月）から、令和８年1月３０日（金）となります。",
+        "read": "2026-12-24",
+        "listed": "2027-02-28"
+      }
+    },
+    {
+      "id": "a0WJ200000CDdtHMAT",
+      "title": "がんばろう赤磐中小企業省エネ設備更新支援補助金",
+      "area": "岡山県",
+      "maxAmount": null,
+      "start": "2026-08-17",
+      "end": "2026-09-07",
+      "employees": "900名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdtHMAT",
+      "told": {
+        "quote": "エントリー申請受付期間 令和8年8月17日（月）～9月7日（月）",
+        "read": "2026-12-24",
+        "listed": "2027-03-31",
+        "listedTime": "17:00"
+      }
+    },
+    {
       "id": "a0WJ200000CDX1KMAX",
       "title": "中小企業人材確保のための奨学金返還支援事業【令和8年度企業登録】",
       "area": "東京都",
@@ -62,17 +93,6 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYBxMAP"
     },
     {
-      "id": "a0WJ200000CDaTEMA1",
-      "title": "女性の活躍推進に向けた職場環境改善奨励金 撤回届",
-      "area": "東京都",
-      "maxAmount": 1800000,
-      "start": "2026-10-01",
-      "end": "2026-12-18",
-      "employees": "300名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTEMA1",
-      "procedure": true
-    },
-    {
       "id": "a0WfQ000003wLYbUAM",
       "title": "令和8年度 宿泊事業者向け省力化推進事業補助金",
       "area": "東京都",
@@ -81,16 +101,6 @@
       "end": "2026-12-18",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003wLYbUAM"
-    },
-    {
-      "id": "a0WfQ000004BTqnUAG",
-      "title": "令和8年度在宅医療現場における防犯機器等導入支援事業",
-      "area": "東京都",
-      "maxAmount": 50000,
-      "start": "2026-11-24",
-      "end": "2026-12-19",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004BTqnUAG"
     },
     {
       "id": "a0WfQ000003xRGzUAM",
@@ -149,6 +159,7 @@
       "maxAmount": 750000,
       "start": "2026-04-01",
       "end": "2026-12-25",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDddWMAT"
     },
@@ -159,6 +170,7 @@
       "maxAmount": 240000,
       "start": "2026-04-01",
       "end": "2026-12-25",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDddXMAT"
     },
@@ -213,16 +225,6 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDddZMAT"
     },
     {
-      "id": "a0WJ200000CDY2TMAX",
-      "title": "既存住宅流通活性化緊急促進事業",
-      "area": "北海道・宮城県・茨城県など15地域",
-      "maxAmount": 158000000,
-      "start": "2026-03-23",
-      "end": "2026-12-25",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY2TMAX"
-    },
-    {
       "id": "a0WJ200000CDYUlMAP",
       "title": "令和8度誰もが楽しめる自然体験型観光推進事業補助金",
       "area": "東京都",
@@ -259,6 +261,7 @@
       "maxAmount": 8000000,
       "start": "2026-11-24",
       "end": "2026-12-25",
+      "endTime": "16:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000041nyrUAA"
     },
@@ -269,8 +272,20 @@
       "maxAmount": 3000000,
       "start": "2026-11-24",
       "end": "2026-12-25",
+      "endTime": "16:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000041oIDUAY"
+    },
+    {
+      "id": "a0WfQ000004BTqnUAG",
+      "title": "令和8年度在宅医療現場における防犯機器等導入支援事業",
+      "area": "東京都",
+      "maxAmount": 50000,
+      "start": "2026-11-24",
+      "end": "2026-12-26",
+      "endTime": "09:00",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004BTqnUAG"
     },
     {
       "id": "a0WfQ000003qLZhUAM",
@@ -279,6 +294,7 @@
       "maxAmount": null,
       "start": "2026-11-16",
       "end": "2026-12-28",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003qLZhUAM"
     },
@@ -289,6 +305,7 @@
       "maxAmount": 300000,
       "start": "2026-04-01",
       "end": "2026-12-28",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYTvMAP"
     },
@@ -299,6 +316,7 @@
       "maxAmount": 200000,
       "start": "2026-06-24",
       "end": "2026-12-28",
+      "endTime": "17:15",
       "employees": "20名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbpCMAT"
     },
@@ -319,6 +337,7 @@
       "maxAmount": 5000000,
       "start": "2026-07-01",
       "end": "2026-12-28",
+      "endTime": "17:00",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbPLMA1"
     },
@@ -329,6 +348,7 @@
       "maxAmount": 35000000,
       "start": "2025-10-27",
       "end": "2026-12-28",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDVkeMAH",
       "procedure": true
@@ -340,6 +360,7 @@
       "maxAmount": 500000,
       "start": "2026-04-01",
       "end": "2026-12-28",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY6KMAX"
     },
@@ -360,6 +381,7 @@
       "maxAmount": 50000,
       "start": "2026-10-01",
       "end": "2026-12-28",
+      "endTime": "16:30",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004W0x3UAC"
     },
@@ -370,6 +392,7 @@
       "maxAmount": null,
       "start": "2022-04-01",
       "end": "2026-12-28",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0W2x000007CStOEAW"
     },
@@ -380,6 +403,7 @@
       "maxAmount": null,
       "start": "2023-04-03",
       "end": "2026-12-28",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0W2x000007CStEEAW"
     },
@@ -390,6 +414,7 @@
       "maxAmount": null,
       "start": "2024-10-30",
       "end": "2026-12-28",
+      "endTime": "23:45",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDKBZMA5",
       "procedure": true
@@ -401,6 +426,7 @@
       "maxAmount": null,
       "start": "2026-06-17",
       "end": "2026-12-28",
+      "endTime": "23:45",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYUPMA5"
     },
@@ -411,6 +437,7 @@
       "maxAmount": 3000000,
       "start": "2026-06-17",
       "end": "2026-12-28",
+      "endTime": "23:45",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYUQMA5"
     },
@@ -492,9 +519,19 @@
       "procedure": true
     },
     {
+      "id": "a0WJ200000CDWZ9MAP",
+      "title": "令和7年度補正予算 商用車等の電動化促進事業",
+      "area": "全国",
+      "maxAmount": 17500000000,
+      "start": "2026-04-24",
+      "end": "2026-12-31",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDWZ9MAP"
+    },
+    {
       "id": "a0WJ200000CDaTCMA1",
       "title": "令和8年_設備投資_事業化状況報告",
-      "area": "栃木県・群馬県・埼玉県など7地域",
+      "area": "栃木県、群馬県、埼玉県、千葉県、東京都、神奈川県、山梨県",
       "maxAmount": 200000000,
       "start": "2026-09-07",
       "end": "2026-12-31",
@@ -539,6 +576,7 @@
       "maxAmount": null,
       "start": "2026-12-08",
       "end": "2027-01-07",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004CX4LUAW"
     },
@@ -559,8 +597,20 @@
       "maxAmount": null,
       "start": "2026-12-11",
       "end": "2027-01-12",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000046M0LUAU"
+    },
+    {
+      "id": "a0WJ200000CDaTEMA1",
+      "title": "女性の活躍推進に向けた職場環境改善奨励金 撤回届",
+      "area": "東京都",
+      "maxAmount": 1800000,
+      "start": "2026-10-01",
+      "end": "2027-01-14",
+      "employees": "300名以下",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDaTEMA1",
+      "procedure": true
     },
     {
       "id": "a0WJ200000CDaTGMA1",
@@ -614,22 +664,13 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDe4iMAD"
     },
     {
-      "id": "a0WJ200000CDWZ9MAP",
-      "title": "令和7年度補正予算 商用車等の電動化促進事業",
-      "area": "全国",
-      "maxAmount": 17500000000,
-      "start": "2026-04-24",
-      "end": "2027-01-15",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDWZ9MAP"
-    },
-    {
       "id": "a0WJ200000CDeC1MAL",
       "title": "2026年度「ディープテック・スタートアップ支援基金／国際共同研究開発」の公募",
       "area": "全国",
       "maxAmount": null,
       "start": "2026-10-07",
       "end": "2027-01-20",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDeC1MAL"
     },
@@ -640,6 +681,7 @@
       "maxAmount": 4000000000,
       "start": "2026-12-14",
       "end": "2027-01-22",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004XbmTUAS"
     },
@@ -650,6 +692,7 @@
       "maxAmount": 4000000000,
       "start": "2026-12-14",
       "end": "2027-01-22",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004HcxpUAC"
     },
@@ -660,6 +703,7 @@
       "maxAmount": null,
       "start": "2026-12-09",
       "end": "2027-01-25",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004LT4jUAG"
     },
@@ -670,6 +714,7 @@
       "maxAmount": null,
       "start": "2026-05-15",
       "end": "2027-01-28",
+      "endTime": "17:00",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYq2MAH"
     },
@@ -690,6 +735,7 @@
       "maxAmount": null,
       "start": "2026-12-11",
       "end": "2027-01-29",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004MkbNUAS",
       "procedure": true
@@ -701,6 +747,7 @@
       "maxAmount": 1000000,
       "start": "2026-10-16",
       "end": "2027-01-29",
+      "endTime": "16:30",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDVn4MAH"
     },
@@ -711,6 +758,7 @@
       "maxAmount": 1000000,
       "start": "2026-10-16",
       "end": "2027-01-29",
+      "endTime": "16:30",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDVn9MAH"
     },
@@ -721,6 +769,7 @@
       "maxAmount": null,
       "start": "2026-07-17",
       "end": "2027-01-29",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdPBMA1"
     },
@@ -731,6 +780,7 @@
       "maxAmount": 15000000,
       "start": "2026-05-14",
       "end": "2027-01-29",
+      "endTime": "17:00",
       "employees": "900名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0W5h00000ZuemGEAR"
     },
@@ -745,12 +795,24 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDMSsMAP"
     },
     {
+      "id": "a0WJ200000CDY2TMAX",
+      "title": "既存住宅流通活性化緊急促進事業",
+      "area": "北海道、宮城県、茨城県、埼玉県、千葉県、東京都、神奈川県、愛知県、滋賀県、京都府、大阪府、兵庫県、広島県、福岡県、佐賀県",
+      "maxAmount": 158000000,
+      "start": "2026-03-23",
+      "end": "2027-01-29",
+      "endTime": "17:00",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY2TMAX"
+    },
+    {
       "id": "a0WJ200000CDXH1MAP",
       "title": "熊谷市中小企業SDGs経営・ジギョケイ策定支援奨励金",
       "area": "埼玉県",
       "maxAmount": null,
       "start": "2026-04-01",
       "end": "2027-01-29",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXH1MAP"
     },
@@ -761,6 +823,7 @@
       "maxAmount": 1431000000,
       "start": "2026-03-19",
       "end": "2027-01-29",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXRpMAP"
     },
@@ -781,6 +844,7 @@
       "maxAmount": 2766000000,
       "start": "2026-12-11",
       "end": "2027-01-29",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004MnxRUAS"
     },
@@ -801,6 +865,7 @@
       "maxAmount": null,
       "start": "2026-04-08",
       "end": "2027-01-29",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYSPMA5"
     },
@@ -811,6 +876,7 @@
       "maxAmount": 2000000,
       "start": "2026-12-01",
       "end": "2027-01-29",
+      "endTime": "17:00",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004WLztUAG"
     },
@@ -911,6 +977,7 @@
       "maxAmount": null,
       "start": "2026-01-01",
       "end": "2027-02-01",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYUUMA5"
     },
@@ -921,6 +988,7 @@
       "maxAmount": null,
       "start": "2026-04-27",
       "end": "2027-02-01",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYvPMAX"
     },
@@ -951,6 +1019,7 @@
       "maxAmount": null,
       "start": "2026-12-11",
       "end": "2027-02-08",
+      "endTime": "16:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PHPxUAO"
     },
@@ -961,6 +1030,7 @@
       "maxAmount": null,
       "start": "2026-12-14",
       "end": "2027-02-15",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004F3t9UAC"
     },
@@ -971,6 +1041,7 @@
       "maxAmount": 7297000000,
       "start": "2026-12-15",
       "end": "2027-02-15",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYiwMAH"
     },
@@ -981,6 +1052,7 @@
       "maxAmount": 7297000000,
       "start": "2026-12-15",
       "end": "2027-02-15",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYjRMAX"
     },
@@ -991,6 +1063,7 @@
       "maxAmount": 7297000000,
       "start": "2026-12-15",
       "end": "2027-02-15",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYkCMAX"
     },
@@ -1001,6 +1074,7 @@
       "maxAmount": 7297000000,
       "start": "2026-12-15",
       "end": "2027-02-15",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYkHMAX"
     },
@@ -1011,6 +1085,7 @@
       "maxAmount": 7297000000,
       "start": "2026-12-15",
       "end": "2027-02-15",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYk0MAH"
     },
@@ -1021,6 +1096,7 @@
       "maxAmount": null,
       "start": "2026-12-15",
       "end": "2027-02-15",
+      "endTime": "14:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004PoIfUAK"
     },
@@ -1041,6 +1117,7 @@
       "maxAmount": 500000000,
       "start": "2026-07-30",
       "end": "2027-02-19",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdMCMA1"
     },
@@ -1051,6 +1128,7 @@
       "maxAmount": null,
       "start": "2026-06-04",
       "end": "2027-02-26",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYCmMAP"
     },
@@ -1086,6 +1164,7 @@
       "maxAmount": 50000,
       "start": "2026-04-15",
       "end": "2027-02-26",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbyyMAD"
     },
@@ -1096,6 +1175,7 @@
       "maxAmount": null,
       "start": "2026-04-01",
       "end": "2027-02-26",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDddUMAT"
     },
@@ -1126,6 +1206,7 @@
       "maxAmount": 400000,
       "start": "2026-04-15",
       "end": "2027-02-26",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY5VMAX"
     },
@@ -1166,6 +1247,7 @@
       "maxAmount": null,
       "start": "2026-04-08",
       "end": "2027-02-26",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYSFMA5"
     },
@@ -1176,6 +1258,7 @@
       "maxAmount": null,
       "start": "2026-04-08",
       "end": "2027-02-26",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYSAMA5"
     },
@@ -1256,6 +1339,7 @@
       "maxAmount": 150000,
       "start": "2026-04-01",
       "end": "2027-02-28",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXk9MAH"
     },
@@ -1270,29 +1354,20 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdm6MAD"
     },
     {
-      "id": "a0WJ200000CDL8JMAX",
-      "title": "令和6年度補正予算 商用車等の電動化促進事業",
-      "area": "全国",
-      "maxAmount": 29500000000,
-      "start": "2025-03-31",
-      "end": "2027-02-28",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDL8JMAX",
-      "procedure": true
-    },
-    {
       "id": "a0WJ200000CDYk5MAH",
       "title": "令和8年度「年収の壁突破」総合対策促進奨励金",
       "area": "東京都",
       "maxAmount": 500000,
       "start": "2026-05-18",
       "end": "2027-02-28",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYk5MAH",
       "told": {
         "quote": "【交付申請受付期間】 令和8年5月18日（月）～令和9年2月28日（日）17：00",
         "read": "2026-12-24",
-        "listed": "2027-04-30"
+        "listed": "2027-04-30",
+        "listedTime": "12:00"
       }
     },
     {
@@ -1322,6 +1397,7 @@
       "maxAmount": null,
       "start": "2026-01-01",
       "end": "2027-03-01",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYUVMA5"
     },
@@ -1332,6 +1408,7 @@
       "maxAmount": 100000,
       "start": "2026-05-11",
       "end": "2027-03-01",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY6GMAX"
     },
@@ -1352,6 +1429,7 @@
       "maxAmount": 100000,
       "start": "2026-04-01",
       "end": "2027-03-12",
+      "endTime": "17:15",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbyzMAD"
     },
@@ -1372,6 +1450,7 @@
       "maxAmount": null,
       "start": "2026-01-01",
       "end": "2027-03-19",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYUWMA5"
     },
@@ -1382,6 +1461,7 @@
       "maxAmount": null,
       "start": "2026-01-01",
       "end": "2027-03-19",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYUTMA5"
     },
@@ -1392,6 +1472,7 @@
       "maxAmount": 2000000,
       "start": "2026-07-01",
       "end": "2027-03-19",
+      "endTime": "20:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDd5XMAT"
     },
@@ -1402,6 +1483,7 @@
       "maxAmount": 3000000,
       "start": "2026-07-01",
       "end": "2027-03-19",
+      "endTime": "20:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdA6MAL"
     },
@@ -1412,6 +1494,7 @@
       "maxAmount": 1000000,
       "start": "2026-07-01",
       "end": "2027-03-19",
+      "endTime": "20:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDd9xMAD"
     },
@@ -1422,6 +1505,7 @@
       "maxAmount": 5000000,
       "start": "2026-07-01",
       "end": "2027-03-19",
+      "endTime": "20:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDd9wMAD"
     },
@@ -1432,6 +1516,7 @@
       "maxAmount": 1000000,
       "start": "2026-07-01",
       "end": "2027-03-19",
+      "endTime": "20:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdABMA1"
     },
@@ -1442,6 +1527,7 @@
       "maxAmount": 40000000,
       "start": "2026-01-23",
       "end": "2027-03-23",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDX4vMAH",
       "procedure": true
@@ -1463,6 +1549,7 @@
       "maxAmount": 1000000,
       "start": "2026-04-01",
       "end": "2027-03-31",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDZz6MAH"
     },
@@ -1473,6 +1560,7 @@
       "maxAmount": 5000000,
       "start": "2026-04-27",
       "end": "2027-03-31",
+      "endTime": "17:00",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYUXMA5"
     },
@@ -1553,6 +1641,7 @@
       "maxAmount": 120000,
       "start": "2026-04-01",
       "end": "2027-03-31",
+      "endTime": "16:00",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYffMAH"
     },
@@ -1563,6 +1652,7 @@
       "maxAmount": null,
       "start": "2026-04-01",
       "end": "2027-03-31",
+      "endTime": "16:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYfdMAH"
     },
@@ -1573,6 +1663,7 @@
       "maxAmount": null,
       "start": "2026-03-27",
       "end": "2027-03-31",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYCrMAP"
     },
@@ -1583,6 +1674,7 @@
       "maxAmount": 100000,
       "start": "2026-04-01",
       "end": "2027-03-31",
+      "endTime": "09:55",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXk8MAH"
     },
@@ -1605,17 +1697,6 @@
       "end": "2027-03-31",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYCnMAP"
-    },
-    {
-      "id": "a0WJ200000CDdtHMAT",
-      "title": "がんばろう赤磐中小企業省エネ設備更新支援補助金",
-      "area": "岡山県",
-      "maxAmount": null,
-      "start": "2026-08-17",
-      "end": "2027-03-31",
-      "employees": "900名以下",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdtHMAT",
-      "procedure": true
     },
     {
       "id": "a0WJ200000CDYW4MAP",
@@ -1684,6 +1765,7 @@
       "maxAmount": 500000,
       "start": "2026-04-01",
       "end": "2027-03-31",
+      "endTime": "17:15",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbz0MAD"
     },
@@ -1694,6 +1776,7 @@
       "maxAmount": 2000000,
       "start": "2026-05-18",
       "end": "2027-03-31",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYefMAH"
     },
@@ -1704,6 +1787,7 @@
       "maxAmount": null,
       "start": "2026-04-01",
       "end": "2027-03-31",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYvRMAX"
     },
@@ -1714,6 +1798,7 @@
       "maxAmount": 80000000,
       "start": "2026-05-19",
       "end": "2027-03-31",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYvnMAH"
     },
@@ -1724,6 +1809,7 @@
       "maxAmount": 80000000,
       "start": "2026-05-19",
       "end": "2027-03-31",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYviMAH"
     },
@@ -1734,6 +1820,7 @@
       "maxAmount": 1123811000,
       "start": "2026-03-25",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY88MAH"
     },
@@ -1744,6 +1831,7 @@
       "maxAmount": 1123811000,
       "start": "2026-03-25",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY89MAH"
     },
@@ -1754,6 +1842,7 @@
       "maxAmount": 1123811000,
       "start": "2026-03-25",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY9BMAX"
     },
@@ -1764,6 +1853,7 @@
       "maxAmount": 1123811000,
       "start": "2026-03-25",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY96MAH"
     },
@@ -1774,6 +1864,7 @@
       "maxAmount": 1123811000,
       "start": "2026-03-25",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY91MAH"
     },
@@ -1784,6 +1875,7 @@
       "maxAmount": 1123811000,
       "start": "2026-03-25",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY8DMAX"
     },
@@ -1794,6 +1886,7 @@
       "maxAmount": 1123811000,
       "start": "2026-03-25",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY7yMAH"
     },
@@ -1804,6 +1897,7 @@
       "maxAmount": 1123811000,
       "start": "2026-03-25",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY7tMAH"
     },
@@ -1814,6 +1908,7 @@
       "maxAmount": 2212849000,
       "start": "2026-05-19",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYuSMAX"
     },
@@ -1824,6 +1919,7 @@
       "maxAmount": 2212849000,
       "start": "2026-05-19",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYucMAH"
     },
@@ -1834,6 +1930,7 @@
       "maxAmount": 2212849000,
       "start": "2026-05-19",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYurMAH"
     },
@@ -1844,6 +1941,7 @@
       "maxAmount": 2212849000,
       "start": "2026-05-19",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYumMAH"
     },
@@ -1854,6 +1952,7 @@
       "maxAmount": 2212849000,
       "start": "2026-05-19",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYuhMAH"
     },
@@ -1864,6 +1963,7 @@
       "maxAmount": 2212849000,
       "start": "2026-05-19",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYuXMAX"
     },
@@ -1874,6 +1974,7 @@
       "maxAmount": 2212849000,
       "start": "2026-05-19",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYuIMAX"
     },
@@ -1884,6 +1985,7 @@
       "maxAmount": 2212849000,
       "start": "2026-05-19",
       "end": "2027-03-31",
+      "endTime": "18:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYu3MAH"
     },
@@ -1944,6 +2046,7 @@
       "maxAmount": 150000,
       "start": "2026-04-01",
       "end": "2027-03-31",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYfwMAH"
     },
@@ -1964,6 +2067,7 @@
       "maxAmount": null,
       "start": "2026-04-01",
       "end": "2027-03-31",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004CHdtUAG"
     },
@@ -1974,6 +2078,7 @@
       "maxAmount": 200000,
       "start": "2026-04-01",
       "end": "2027-03-31",
+      "endTime": "17:15",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000047HWTUA2"
     },
@@ -1984,6 +2089,7 @@
       "maxAmount": null,
       "start": "2026-08-27",
       "end": "2027-03-31",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDeTAMA1"
     },
@@ -1994,6 +2100,7 @@
       "maxAmount": 200000,
       "start": "2026-03-30",
       "end": "2027-03-31",
+      "endTime": "23:45",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXqMMAX"
     },
@@ -2004,6 +2111,7 @@
       "maxAmount": 50000,
       "start": "2025-04-01",
       "end": "2027-03-31",
+      "endTime": "23:45",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYCpMAP"
     },
@@ -2020,7 +2128,7 @@
     {
       "id": "a0WJ200000CDXoBMAX",
       "title": "設備投資支援事業_事業完了後申請（令和8年）",
-      "area": "茨城県・栃木県・群馬県など8地域",
+      "area": "茨城県、栃木県、群馬県、埼玉県、千葉県、東京都、神奈川県、山梨県",
       "maxAmount": 200000000,
       "start": "2026-04-01",
       "end": "2027-03-31",
@@ -2035,6 +2143,7 @@
       "maxAmount": null,
       "start": "2026-04-01",
       "end": "2027-03-31",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYvXMAX"
     },
@@ -2045,6 +2154,7 @@
       "maxAmount": null,
       "start": "2026-01-30",
       "end": "2027-03-31",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXORMA5"
     },
@@ -2055,6 +2165,7 @@
       "maxAmount": null,
       "start": "2026-01-30",
       "end": "2027-03-31",
+      "endTime": "14:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXFjMAP"
     },
@@ -2085,6 +2196,7 @@
       "maxAmount": null,
       "start": "2026-09-15",
       "end": "2027-03-31",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003CWvFUAW"
     },
@@ -2115,6 +2227,7 @@
       "maxAmount": null,
       "start": "2026-01-30",
       "end": "2027-03-31",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXENMA5"
     },
@@ -2127,6 +2240,10 @@
       "end": "2027-03-31",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ20000087jeOMAQ",
+      "told": {
+        "quote": "昨年度（令和６年度）に補助金の交付を受けた医療機関・薬局様へ　消費税及び地方消費税の仕入控除税額報告を受け付けております。",
+        "read": "2026-12-24"
+      },
       "procedure": true
     },
     {
@@ -2138,6 +2255,10 @@
       "end": "2027-03-31",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDRArMAP",
+      "told": {
+        "quote": "●重要なお知らせ（令和８年３月２日更新）本事業の今年度新規申請受付は終了いたしました。",
+        "read": "2026-12-24"
+      },
       "procedure": true
     },
     {
@@ -2197,6 +2318,7 @@
       "maxAmount": 20000000,
       "start": "2026-04-01",
       "end": "2027-03-31",
+      "endTime": "17:00",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY9gMAH"
     },
@@ -2258,6 +2380,7 @@
       "maxAmount": null,
       "start": "2026-07-10",
       "end": "2027-05-31",
+      "endTime": "19:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdL9MAL"
     },
@@ -2288,6 +2411,7 @@
       "maxAmount": null,
       "start": "2026-04-30",
       "end": "2027-06-30",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYimMAH",
       "procedure": true
@@ -2309,8 +2433,13 @@
       "maxAmount": 3000000,
       "start": "2024-06-10",
       "end": "2028-01-01",
+      "endTime": "16:45",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ2000000pSPQMA2",
+      "told": {
+        "quote": "本年度の支援申込受付は終了いたしました。",
+        "read": "2026-12-24"
+      },
       "procedure": true
     },
     {
@@ -2320,6 +2449,7 @@
       "maxAmount": null,
       "start": "2026-04-03",
       "end": "2028-03-31",
+      "endTime": "17:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdtMMAT",
       "procedure": true
@@ -2427,7 +2557,7 @@
       "area": "東京都",
       "maxAmount": null,
       "start": "2022-11-13",
-      "end": "2029-02-15",
+      "end": "2029-02-14",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ2000008Av8bMAC",
       "procedure": true
@@ -2509,7 +2639,7 @@
     {
       "id": "a0WJ200000CDRafMAH",
       "title": "危機管理対策促進事業_事業完了後の各種申請",
-      "area": "茨城県・栃木県・群馬県など8地域",
+      "area": "茨城県、栃木県、群馬県、埼玉県、千葉県、東京都、神奈川県、山梨県",
       "maxAmount": 15000000,
       "start": "2024-05-13",
       "end": "2029-12-31",
@@ -2524,6 +2654,7 @@
       "maxAmount": 30000000,
       "start": "2025-04-01",
       "end": "2030-03-31",
+      "endTime": "23:45",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDXK4MAP"
     },
@@ -2534,6 +2665,7 @@
       "maxAmount": 10000000,
       "start": "2025-03-07",
       "end": "2030-03-31",
+      "endTime": "20:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDJWIMA5",
       "procedure": true
@@ -2545,6 +2677,7 @@
       "maxAmount": 900000,
       "start": "2025-04-01",
       "end": "2030-03-31",
+      "endTime": "23:45",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0W5h00000UbQnSEAV"
     },
@@ -2567,6 +2700,10 @@
       "end": "2030-11-14",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDNiaMAH",
+      "told": {
+        "quote": "本年度の支援申込受付は、令和7年11月14日(金)をもちまして終了いたしました。",
+        "read": "2026-12-24"
+      },
       "procedure": true
     },
     {
@@ -2578,6 +2715,10 @@
       "end": "2030-11-14",
       "employees": "300名以下",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYkAMAX",
+      "told": {
+        "quote": "本年度の支援申込受付は、令和8年11月13日(金)をもちまして終了いたしました。",
+        "read": "2026-12-24"
+      },
       "procedure": true
     },
     {
@@ -2642,6 +2783,7 @@
       "maxAmount": null,
       "start": "2026-10-01",
       "end": "2040-12-31",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kp5pUAA",
       "procedure": true
@@ -2653,6 +2795,7 @@
       "maxAmount": null,
       "start": "2026-10-01",
       "end": "2040-12-31",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kpQnUAI",
       "procedure": true
@@ -2664,6 +2807,7 @@
       "maxAmount": null,
       "start": "2026-10-01",
       "end": "2040-12-31",
+      "endTime": "12:00",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kpc5UAA",
       "procedure": true
@@ -2685,6 +2829,7 @@
       "maxAmount": 2798000,
       "start": "2023-04-01",
       "end": "2124-03-31",
+      "endTime": "17:30",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0W2x000007CrSAEA0"
     }

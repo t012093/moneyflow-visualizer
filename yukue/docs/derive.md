@@ -233,4 +233,5 @@ node src/cli.ts survey https://www.example.go.jp/ --limit 8
 | `data/matters/curated.json` | 人 | 人が定義する案件 |
 | `data/matters.json` | 収集システム | 案件の一覧 |
 | `data/state/gian.json` | 収集システム | 法案ごとの審議状況、経過のページのURL、経過の出来事、一覧が「成立」になったのを初めて見た日（`passedSeen`。成立したあと経過を読み直しつづける45日を、ここから数える）、人が書いた動きの陰にある法案の項目 |
+| `data/state/grants.json` | 収集システム | Jグランツの公式の説明を読んだ記録：窓口ごとの、読んだ日と、そのときの一覧の締切、受付が終わったという文か、一覧より早い締切とその文、取れなかった日。断られた日時（1日休む）。補助金の一覧の締切と印は、ここから付け直せる（[`programs-sources.md`](programs-sources.md#ended-read)） |
 | `data/sources/candidates.json` | `survey` | 情報源の候補（人が確かめるまで、どこからも使わない） |

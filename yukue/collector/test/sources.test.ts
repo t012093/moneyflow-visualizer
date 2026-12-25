@@ -5,12 +5,12 @@ import type { UpdateItem } from '../../shared/types.ts';
 import { classify } from '../src/classify.ts';
 import { parseFeed } from '../src/feeds.ts';
 import { decodeBody } from '../src/http.ts';
-import { areaLabel, EARLIER_ENDS, grantFromApi, grantToItem, markGrant, rederiveGrantItem, shutGrantItem } from '../src/sources/jgrants.ts';
+import { CLOSED_WINDOWS, grantFromApi, grantToItem, rederiveGrantItem, shutGrantItem } from '../src/sources/jgrants.ts';
 import { cabinetItem, itemUrl, kakugiToItems, parseKakugiIndex, parseKakugiMeeting } from '../src/sources/kakugi.ts';
 import { pubcommentItems } from '../src/sources/pubcomment.ts';
 import { entriesToItems } from '../src/sources/rss.ts';
 import { billKey, billProgress, billToItem, oneRowPerBill, parseBillList, parseKeika, type BillRow } from '../src/sources/shugiin.ts';
-import { jaDate, plainSentence } from '../src/sources/wording.ts';
+import { plainSentence } from '../src/sources/wording.ts';
 
 const bytes = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
 const utf8 = (name: string) => bytes(name).toString('utf8');
@@ -359,44 +359,18 @@ test('Jグランツ：新しい申請を受け付けていない窓口（採択�
   ];
   for (const t of procedures) assert.equal(grantFromApi({ id: 'a0W1', title: t })?.procedure, true, t);
   for (const t of calls) assert.equal('procedure' in grantFromApi({ id: 'a0W1', title: t })!, false, t);
-  // 題では分からず、説明に「受付は終わった」と書いてある窓口は、IDで決める。同じ題でも、次の年度の窓口（別のID）は公募
-  const es = '令和8年度【1年目申請用】ES（社員満足度）向上による若手人材確保・定着事業助成金';
-  assert.equal(grantFromApi({ id: 'a0WJ200000CDYkAMAX', title: es })!.procedure, true);
-  assert.equal('procedure' in grantFromApi({ id: 'a0W1', title: es.replace('令和8年度', '令和9年度') })!, false);
+  // 題でも、公式の説明を自動で読んでも分からない窓口は、IDで決める（読んで確かめた文が付く）。同じ題でも、ほかのIDの窓口は公募
+  const dx = '令和6年度 こどもDX推進に向けた医療機関等におけるマイナンバーカード利活用推進事業補助金';
+  const [id, known] = [...CLOSED_WINDOWS][0];
+  assert.deepEqual([grantFromApi({ id, title: dx })!.procedure, grantFromApi({ id, title: dx })!.told], [true, known]);
+  assert.equal('procedure' in grantFromApi({ id: 'a0W1', title: dx })!, false);
   // 公式の案内（1〜23次締切で終わり）より新しい回が出たら、公募として出す
   assert.equal('procedure' in grantFromApi({ id: 'a0W1', title: '【経済産業省】ものづくり・商業・サービス生産性向上促進補助金（24次締切）' })!, false);
 });
 
-test('Jグランツ：公式の説明のほうが早く締め切る補助金は、締切を説明の日にして、もとの文とJグランツの日を残す', () => {
-  const [id, early] = [...EARLIER_ENDS][0]!;
-  // 一覧のAPIの終わりの日時：日本時間で、その日の終わり（23:59）
-  const row = (listed: string) => ({ id, title: '令和8年度の支援補助金', acceptance_start_datetime: '2026-10-27T15:00:00.000Z', acceptance_end_datetime: `${listed}T14:59:00.000Z` });
-  const g = grantFromApi(row(early.listed))!;
-  assert.equal(g.end, early.end);
-  assert.deepEqual(g.told, { quote: early.quote, read: early.read, listed: early.listed });
-  // 何度当てても同じ（保存した一覧に、reclassify で当て直しても変わらない）
-  assert.deepEqual(markGrant(g), g);
-  assert.equal(JSON.stringify(markGrant(markGrant(g))), JSON.stringify(g));
-  // まだ直していない、保存した一覧（Jグランツの日のまま）にも当たる
-  const { told: _, ...old } = { ...g, end: early.listed };
-  assert.deepEqual(markGrant(old), g);
-  // Jグランツの日が、説明を読んだときと変わっていたら（延ばした・書き直した）、説明の日に直さない。もとの文も付けない
-  const moved = grantFromApi(row('2027-06-30'))!;
-  assert.deepEqual([moved.end, 'told' in moved], ['2027-06-30', false]);
-  // 表から外れた窓口は、残しておいたJグランツの日に戻る
-  assert.deepEqual(markGrant({ ...g, id: 'a0W1' }), { ...old, id: 'a0W1' });
-  // 同じ窓口の「動き」の項目：締切も説明の文も、説明の日。人やAIが整えた項目は、文は変えず、締切だけ
-  const item = grantToItem({ ...old, end: early.listed }, NOW);
-  const again = rederiveGrantItem({ ...item, id: `jgrants:${id}` })!;
-  assert.equal(again.deadline, early.end);
-  assert.ok(again.summary.includes(`締切は${jaDate(early.end)}です。`), again.summary);
-  assert.deepEqual(rederiveGrantItem(again), again);
-  const written = { ...item, id: `jgrants:${id}`, enriched: 'ai' as const, summary: 'AIが書いた説明です。' };
-  assert.deepEqual(rederiveGrantItem(written), { ...written, deadline: early.end });
-});
-
 test('Jグランツ：新しい申請を受け付けていないと分かった窓口の「動き」の項目は、保管用には、公募中とも締切とも言わない姿で残す', () => {
-  const id = 'a0WJ200000CDL8JMAX';
+  // 説明を読んで、IDで置いた窓口（題は、公募と変わらない）
+  const [id] = [...CLOSED_WINDOWS][0]!;
   const g = grantFromApi({ id, title: '令和6年度補正予算 商用車等の電動化促進事業', target_area_search: '北海道 / 青森県', subsidy_max_limit: 29_500_000_000, acceptance_end_datetime: '2027-02-28T08:00:00.000Z' })!;
   // 受付中だったころの項目（題に「、受付中」を付けていた前の書き方も）
   const item = grantToItem(g, NOW);
@@ -411,16 +385,58 @@ test('Jグランツ：新しい申請を受け付けていないと分かった�
     assert.equal(JSON.stringify(shutGrantItem(shut)), JSON.stringify(shut), '何度当てても同じ');
     assert.equal(rederiveGrantItem(shut), null, '一覧を作り直しても、戻さない');
   }
+  // 自動で読んだ公式の説明で分かった窓口（IDの表には無い）も同じ。一覧から消えたあとも、残した項目の説明で見分けて、公募中に戻さない
+  const { procedure: _p, told: _t, ...open } = { ...g, id: 'a0W1' };
+  const told = { ...open, procedure: true as const, told: { quote: '受付は終了しました。', read: '2026-12-24' } };
+  const known = grantToItem(open, NOW);
+  assert.equal(rederiveGrantItem(known, told), null);
+  const kept = shutGrantItem(known);
+  assert.equal(rederiveGrantItem(kept), null);
+  // 説明が書きかわって、また受け付けていれば、公募の姿に戻る
+  assert.deepEqual(rederiveGrantItem(kept, open), known);
 });
 
-test('Jグランツ：対象地域は、全国ならひとことに、多いときは数にまとめる', () => {
-  assert.equal(areaLabel('全国'), '全国');
-  assert.equal(areaLabel('全国 / 北海道 / 青森県 / 岩手県 / 沖縄県'), '全国');
-  assert.equal(areaLabel('三重県'), '三重県');
-  assert.equal(areaLabel('東京都 / 神奈川県'), '東京都・神奈川県');
-  assert.equal(areaLabel('北海道 / 宮城県 / 茨城県 / 埼玉県 / 千葉県 / 東京都'), '北海道・宮城県・茨城県など6地域');
-  assert.equal(areaLabel(''), '指定なし');
-  assert.equal(grantFromApi({ id: 'a0W1', title: '電波遮へい対策事業', target_area_search: '全国 / 北海道 / 青森県' })?.area, '全国');
+test('Jグランツ：対象地域は、全国ならひとことに。ほかは、名前をどれも残し、説明の文でだけ、多いときに数でまとめる', () => {
+  const area = (raw: string) => grantFromApi({ id: 'a0W1', title: '電波遮へい対策事業', target_area_search: raw })!;
+  assert.equal(area('全国').area, '全国');
+  assert.equal(area('全国 / 北海道 / 青森県').area, '全国');
+  assert.equal(area('全国/北海道/青森県/岩手県/沖縄県').area, '全国');
+  assert.equal(area('三重県').area, '三重県');
+  assert.equal(area('東京都 / 神奈川県').area, '東京都、神奈川県');
+  assert.equal(area('').area, '指定なし');
+  // 縮めて残すと、「千葉県」でさがしたときに見つからない
+  const six = area('北海道/宮城県/茨城県/埼玉県/千葉県/東京都');
+  assert.equal(six.area, '北海道、宮城県、茨城県、埼玉県、千葉県、東京都');
+  assert.match(grantToItem(six, NOW).summary, /対象地域は北海道・宮城県・茨城県など6地域です。$/);
+  assert.match(grantToItem(area('東京都/神奈川県'), NOW).summary, /対象地域は東京都・神奈川県です。$/);
+  // 一覧から外れた項目（保管用ファイル）は、説明の文から読む。書き直しても、同じ文のまま
+  for (const g of [six, area('東京都/神奈川県'), area('三重県'), area('')]) {
+    const item = grantToItem(g, NOW);
+    assert.deepEqual(rederiveGrantItem(item), item);
+  }
+});
+
+test('Jグランツ：締切は、申請できる最後の日と時刻。0時ちょうどに閉じる窓口は前の日、その日の終わりまで受け付けるものは日付だけ', () => {
+  const due = (acceptance_end_datetime: string | null) => {
+    const g = grantFromApi({ id: 'a0W1', title: '〇〇補助金', acceptance_end_datetime })!;
+    return [g.end, g.endTime];
+  };
+  assert.deepEqual(due('2026-12-15T08:00:00.000Z'), ['2026-12-15', '17:00']);
+  assert.deepEqual(due('2026-12-11T03:00:00.000Z'), ['2026-12-11', '12:00']);
+  assert.deepEqual(due('2027-03-31T14:59Z'), ['2027-03-31', undefined], '23時59分まで');
+  // 公式の説明に「申請期限：令和9年1月29日」とある窓口（a0WJ200000CDMQvMAP）は、1月30日0時に閉じる。1月30日には、もう申請できない
+  assert.deepEqual(due('2027-01-29T15:00:00.000Z'), ['2027-01-29', undefined]);
+  assert.deepEqual(due('2026-12-31T15:00:00.000Z'), ['2026-12-31', undefined], '年をまたいでも、前の日');
+  assert.deepEqual(due('2026-12-15T15:01:00.000Z'), ['2026-12-16', '00:01']);
+  assert.deepEqual(due(null), [null, undefined]);
+  assert.deepEqual(due('未定'), [null, undefined]);
+  // 動きの項目にも、時刻をそのまま。説明の文は、日付のすぐあとに続ける
+  const at = (acceptance_end_datetime: string) => grantToItem(grantFromApi({ id: 'a0W1', title: '〇〇補助金', target_area_search: '全国', acceptance_end_datetime })!, NOW);
+  assert.deepEqual([at('2026-12-15T08:00:00.000Z').deadline, at('2026-12-15T08:00:00.000Z').deadlineTime], ['2026-12-15', '17:00']);
+  assert.equal(at('2026-12-15T08:00:00.000Z').summary, 'Jグランツに掲載された補助金です。締切は2026年12月15日（火）17時です。対象地域は全国です。');
+  assert.equal(at('2026-12-15T07:30:00.000Z').summary, 'Jグランツに掲載された補助金です。締切は2026年12月15日（火）16時30分です。対象地域は全国です。');
+  assert.equal(at('2026-12-11T03:00:00.000Z').summary, 'Jグランツに掲載された補助金です。締切は2026年12月11日（金）正午です。対象地域は全国です。');
+  assert.equal('deadlineTime' in at('2027-03-31T14:59Z'), false);
 });
 
 test('動きに書く上限額は、画面と同じく丸めない（shared/yen.ts の capText）', () => {

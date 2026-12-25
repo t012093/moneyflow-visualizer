@@ -26,6 +26,13 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
     const page = new URL(`../kakugi-sections-${meeting[1]}.html`, import.meta.url);
     return existsSync(page) ? new Response(readFileSync(page), { headers: { 'content-type': 'text/html; charset=utf-8' } }) : new Response('not found', { status: 404 });
   }
+  // Jグランツの公開API：テストが OFFLINE_JGRANTS に置いたファイル（list：一覧の行、details：窓口ごとの公式の説明）のとおりに返す
+  if (url.hostname === 'api.jgrants-portal.go.jp' && process.env.OFFLINE_JGRANTS) {
+    const { list, details } = JSON.parse(readFileSync(process.env.OFFLINE_JGRANTS, 'utf8')) as { list: { id: string }[]; details: Record<string, string> };
+    const id = /\/subsidies\/id\/(\w+)$/.exec(url.pathname)?.[1];
+    if (!id) return Response.json({ result: list });
+    return id in details ? Response.json({ result: [{ id, detail: details[id] }] }) : new Response('not found', { status: 404 });
+  }
   if (url.hostname.endsWith('.go.jp') && url.pathname.endsWith('.html')) {
     return new Response('<html><body><nav><a href="/menu.pdf">メニュー</a></nav><main><h1>発表</h1><a href="./gaiyo.pdf">概要（PDF：100KB）</a></main></body></html>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
   }

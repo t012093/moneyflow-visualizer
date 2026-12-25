@@ -656,11 +656,22 @@ export function cleanCalendar(v: unknown): CalendarEntry[] | null {
   return out;
 }
 
+/**
+ * 公式の説明から読んだこと（JGrant.told。収集システムが付ける）：文と、読んだ日。締切を説明の日にしたものだけ、Jグランツに載っている日も。
+ * どれかが読めなければ、無いものとする
+ */
+function cleanTold(v: unknown): JGrant['told'] {
+  if (!isObj(v) || !isStr(v.quote) || !v.quote || !isDay(v.read)) return undefined;
+  if (v.listed === undefined) return { quote: v.quote, read: v.read };
+  return isDay(v.listed) ? { quote: v.quote, read: v.read, listed: v.listed } : undefined;
+}
+
 export function cleanJGrants(v: unknown): JGrantsFile | null {
   if (!isObj(v) || !Array.isArray(v.items)) return null;
   const items: JGrant[] = [];
   for (const g of v.items) {
     if (!isObj(g) || !isStr(g.id) || !isStr(g.title)) continue;
+    const told = cleanTold(g.told);
     items.push({
       id: g.id,
       title: g.title,
@@ -670,8 +681,7 @@ export function cleanJGrants(v: unknown): JGrantsFile | null {
       end: isStr(g.end) && g.end ? g.end : null,
       employees: isStr(g.employees) && g.employees ? g.employees : null,
       url: strOr(g.url, ''),
-      // 締切を、公式の説明に書いてある、もっと早い日にした補助金の、もとの文とJグランツに載っている日（収集システムが付ける）
-      ...(isObj(g.told) && isStr(g.told.quote) && g.told.quote && isDay(g.told.read) && isDay(g.told.listed) ? { told: { quote: g.told.quote, read: g.told.read, listed: g.told.listed } } : {}),
+      ...(told ? { told } : {}),
       // 新しい申請を受け付けていない窓口の印（収集システムが付ける）。公募として数えない（lib/jgrants.ts の jgrantPhase）
       ...(g.procedure === true ? { procedure: true } : {})
     });

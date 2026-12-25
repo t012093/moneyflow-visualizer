@@ -39,6 +39,28 @@ export interface BillState {
   item?: UpdateItem;
 }
 
+/** Jグランツの窓口1つの、公式の説明から読んだこと（yukue/data/state/grants.json の windows の1件）。どの欄も無ければ、書いてあることは特に無かった */
+export interface GrantWindow {
+  /** 説明を最後に読んだ日（日本時間、YYYY-MM-DD）。まだ1度も読めていなければ無い */
+  read?: string;
+  /** 読んだときの、一覧の締切（YYYY-MM-DD）。一覧のほうが変わったら、読み直す */
+  end?: string;
+  /** 新しい申請の受付は終わった・採択された人だけの窓口だ、と言う文 */
+  over?: string;
+  /** 一覧の日付より早い、申請の締切と、その文 */
+  due?: { date: string; time?: string; quote: string };
+  /** 最後に取りに行って、取れなかった・説明を読み取れなかった日（読めたら消える）。前に読んだことは残す */
+  tried?: string;
+}
+
+/** Jグランツの1件ずつの記録を読んだ記録（yukue/data/state/grants.json） */
+export interface GrantsRead {
+  /** 相手に断られた（429・403・5xx・robots.txt）日時。しばらくは、1件ずつの記録を取りに行かない */
+  refusedAt?: string;
+  /** JグランツのID → 読んだこと。一覧から消えた窓口の分は消す */
+  windows: Record<string, GrantWindow>;
+}
+
 /** 実行をまたいで持ち越す状態（yukue/data/state）。 */
 export interface CollectorState {
   http: HttpState;
@@ -46,6 +68,8 @@ export interface CollectorState {
   seen: Record<string, string>;
   /** 議案ごとの前回の審議状況と、経過の出来事 */
   gian: Record<string, BillState>;
+  /** Jグランツの公式の説明から読んだこと（無ければ、まだ何も読んでいない） */
+  grants?: GrantsRead;
 }
 
 export interface Ctx {

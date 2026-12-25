@@ -23,7 +23,7 @@ import { extractList } from './sources/list.ts';
 import { keepOfficialDocs, keepOfficialDocsOf } from './sources/official.ts';
 import { allSources, classifyDefs, knownFailures, officialSitesOf } from './sources/registry.ts';
 import type { CollectorState, Ctx } from './sources/types.ts';
-import { archiveFiles, archiveItems, buildBriefing, byNewest, HandFileError, handsBehind, healthVerdict, itemChanges, plainKanjiFiles, ROUTINE_ONLY_DAYS, routineOnlyStatuses, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, reclassifyArchive, reclassifyBillEvents, reclassifyHiddenBills, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
+import { archiveFiles, archiveItems, buildBriefing, byNewest, grantsById, HandFileError, handsBehind, healthVerdict, itemChanges, plainKanjiFiles, ROUTINE_ONLY_DAYS, routineOnlyStatuses, loadGrantsRead, loadState, mergeReportSources, mergeUpdates, readArchive, readJson, rebuildFromArchive, reclassify, reclassifyArchive, reclassifyBillEvents, reclassifyHiddenBills, saveState, syncCurated, trackHealth, writeArchive, writeJson, type HealthState } from './store.ts';
 import { jstDate, plainStrings } from './text.ts';
 
 /** ほかのファイルが持つコマンドの説明を、前後の改行の付け方によらず、空行1つで区切って並べる */
@@ -135,7 +135,8 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   for (const g of Object.values(state.gian)) if (g.events) g.events = billEventsAgain(g.events, g.status);
   // 前回までの項目と陰の法案にも、いまの分類の規則を当て直す（通信はしない。項目に残っている値から）
   const hidden = hiddenBills(state.gian, prevIds);
-  const held = reclassify(prev.items, classifyDefs());
+  // Jグランツの項目は、補助金の一覧のいまの姿（今回取れなければ、前の回のもの）に、締切などをそろえる（延びた締切・公式の説明で分かった締切）
+  const held = reclassify(prev.items, classifyDefs(), { grants: grantsById(grants ?? storedGrants()?.items ?? []) });
   if (held.changed.length || held.removed.length) console.log(`  ○ 前回までの一覧に規則を当て直し: ${held.changed.length}件を直し、${held.removed.length}件を外しました`);
   const merged = mergeUpdates([...held.items, ...hidden], curated, incoming, now);
   let items = merged.items;
@@ -235,6 +236,9 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
     // 保管用ファイルには、今回触った項目と、陰から出た法案と、あとの段で変えた項目（資料やポイントを付けた・開催の知らせを直した・
     // AIの文にした・AIによる整形を試した印を付けた）を、最後の姿で書く
     writeArchive(DATA_DIR, archiveItems([...merged.touched, ...unshadowed], [...derived.keys(), ...held.changed.map(c => c.id), ...aiChanged], items), now);
+    // 一覧から外れている補助金の項目も、補助金の一覧のいまの姿にそろえる（公式の説明で、受け付けていないと分かった・締切が早いと分かった・延びた。
+    // 一覧から外した窓口の項目も、「公募中」のまま残さない）
+    if (grants) reclassifyArchive(DATA_DIR, defs, true, { grants: grantsById(grants), only: 'jgrants' });
     writeJson(join(DATA_DIR, 'briefing.json'), briefing);
     if (grants) writeJson(join(DATA_DIR, 'programs/jgrants.json'), { generatedAt: now.toISOString(), items: grants } satisfies JGrantsFile);
     writeJson(join(DATA_DIR, 'matters.json'), plainStrings(matters.file));
@@ -371,6 +375,9 @@ function warnHandsBehind(curated: readonly UpdateItem[], bills: readonly UpdateI
   return behind.length;
 }
 
+/** 保存してある補助金の一覧（programs/jgrants.json） */
+const storedGrants = (): JGrantsFile | null => readJson<JGrantsFile | null>(join(DATA_DIR, 'programs/jgrants.json'), null);
+
 /**
  * 分類の規則を、手元の一覧と補助金の一覧に当て直す。人が書いた動き（updates/curated.json）も、一覧の中の写しへ映す。
  * きょうの3件も、作った日のままで選び直す。通信はしない。
@@ -382,7 +389,22 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const file = join(DATA_DIR, 'updates/latest.json');
   const latest = readJson<UpdatesFile | null>(file, null);
   if (!latest) { console.error('一覧（updates/latest.json）がありません。先に collect を実行してください。'); return 1; }
-  const r = reclassify(latest.items, classifyDefs());
+  // 補助金の一覧の締切と「新しい申請を受け付けていない窓口」の印を、いまの決まりと、公式の説明から読んだこと（state/grants.json）で付け直す。
+  // 一覧のJグランツの項目は、それにそろえる
+  const grants = storedGrants();
+  const read = loadGrantsRead(DATA_DIR);
+  const marked = grants?.items.map(g => markGrant(g, read.windows[g.id])) ?? [];
+  const differing = marked.map((g, n) => ({ g, old: grants!.items[n]! })).filter(({ g, old }) => JSON.stringify(g) !== JSON.stringify(old));
+  const until = (g: JGrant): string => [g.end ?? 'なし', g.endTime].filter(Boolean).join(' ');
+  for (const { g, old } of differing.slice(0, 40)) {
+    const what = [!!g.procedure !== !!old.procedure && (g.procedure ? '新しい申請を受け付けていない印を付ける' : '新しい申請を受け付けていない印を外す'), until(g) !== until(old) && `締切 ${until(old)} → ${until(g)}`].filter(Boolean).join('・');
+    console.log(`  補助金の一覧：${what || '公式の説明の文や、書き方をそろえる'}   ${g.title.slice(0, 44)}`);
+  }
+  const remarked = differing.length;
+  // 締切が変わったら、並びも、collect と同じ並べ方（締切の近い順）に
+  if (remarked) marked.sort(bySoonestEnd);
+  const byId = grantsById(marked);
+  const r = reclassify(latest.items, classifyDefs(), { grants: byId });
   const before = new Map(latest.items.map(i => [i.id, i] as const));
   const show = (x: UpdateItem) => `${x.type}/${x.theme}${x.stage ? `/${x.stage.label}` : ''} ${x.importance}${x.noise ? ' 定型' : ''}`;
   // 分類が同じなら、変わったところを言う（段階の並び：議員が提出した法案の段階を、提出から始まる並びに置き直したとき。sources/shugiin.ts の billStageAgain）
@@ -413,27 +435,15 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const lifted = hand.items.filter((i, n) => n > 0 && byNewest(hand.items[n - 1]!, i) > 0);
   for (const i of lifted.slice(0, 40)) console.log(`  並びを、すぐ上の項目より前に（${i.date}・重要度${i.importance}）   ${i.title.slice(0, 44)}`);
   if (lifted.length) console.log(`  一覧の並びを、collect と同じ並べ方（日付の新しい順、同じ日は重要度の高い順）にそろえます（ずれは${lifted.length}か所）。`);
-  // 補助金の一覧の「新しい申請を受け付けていない窓口」の印と、公式の説明で決まる締切も、付け直す
-  const grantsFile = join(DATA_DIR, 'programs/jgrants.json');
-  const grants = readJson<JGrantsFile | null>(grantsFile, null);
-  const marked = grants?.items.map(markGrant) ?? [];
-  const differing = marked.map((g, n) => ({ g, old: grants!.items[n]! })).filter(({ g, old }) => JSON.stringify(g) !== JSON.stringify(old));
-  for (const { g, old } of differing.slice(0, 40)) {
-    const what = [!!g.procedure !== !!old.procedure && (g.procedure ? '新しい申請を受け付けていない印を付ける' : '新しい申請を受け付けていない印を外す'), g.end !== old.end && `締切 ${old.end ?? 'なし'} → ${g.end ?? 'なし'}`].filter(Boolean).join('・');
-    console.log(`  補助金の一覧：${what || '並びや書き方をそろえる'}   ${g.title.slice(0, 44)}`);
-  }
-  const remarked = differing.length;
-  // 締切が変わったら、並びも、collect と同じ並べ方（締切の近い順）に
-  if (remarked) marked.sort(bySoonestEnd);
 
   console.log(`\n  ${r.changed.length}件の分類が変わりました（全${latest.items.length}件）。`);
   if (r.removed.length) console.log(`  ${r.removed.length}件は、いまの規則では一覧に載せないので外します。`);
-  if (remarked) console.log(`  補助金の一覧（programs/jgrants.json）で、新しい申請を受け付けていない窓口の印か、公式の説明で決まる締切が変わるものが、${remarked}件あります。`);
+  if (remarked) console.log(`  補助金の一覧（programs/jgrants.json）で、締切・新しい申請を受け付けていない窓口の印・公式の説明の文のどれかが変わるものが、${remarked}件あります。`);
   const handN = hand.changed.length + hand.removed.length;
   if (handN) console.log(`  人が書いた動き（updates/curated.json）の写しが${handN}件変わります。`);
   // 月ごとの保管用ファイル（一覧から外れた項目も残る）にも、同じ規則を当てる
   // （一覧にない項目ごとに、変わった欄の名前を言う：store.ts の itemChanges。一覧にある項目は、上の一覧の行で言う）
-  const archived = reclassifyArchive(DATA_DIR, classifyDefs(), false);
+  const archived = reclassifyArchive(DATA_DIR, classifyDefs(), false, { grants: byId });
   const offList = archived.filter(a => !before.has(a.after.id));
   for (const c of offList.slice(0, 40)) console.log(`  保管用ファイルの項目の${itemChanges(c.before, c.after).join('・')}を、いまの決まりに   ${c.after.title.slice(0, 44)}`);
   if (archived.length) console.log(`  保管用ファイル（updates/archive）で、${archived.length}件の分類が変わります（一覧にない項目は${offList.length}件）。`);
@@ -492,8 +502,8 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
       return 1;
     }
     if (curated) warnHandsBehind(curated.items, bills);
-    if (differs) console.error('  上に挙げたもの（保存した一覧とその並び・保管用ファイル・議案の記録・案件の一覧・補助金の一覧の「新しい申請を受け付けていない窓口」の印と、公式の説明で決まる締切・きょうの3件のどれか）が、いまの分類の規則か、人が書いたもの（updates/curated.json・matters/curated.json）と合っていません（人が定義した案件は、いまの定義 matters/curated.json から組み立て直したものと、案件の止まった印は、議案の記録 state/gian.json の審議状況と比べます）。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
-    else console.log(`  保存した一覧と保管用ファイルは、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}${!matters || defined.errors.length ? '' : synced ? '案件の一覧も、いまの決まりと matters/curated.json のとおりです。' : '案件の一覧も、いまの決まりのとおりです。'}${grants ? '補助金の一覧の「新しい申請を受け付けていない窓口」の印と、公式の説明で決まる締切も、いまの決まりのとおりです。' : ''}`);
+    if (differs) console.error('  上に挙げたもの（保存した一覧とその並び・保管用ファイル・議案の記録・案件の一覧・補助金の一覧の締切と「新しい申請を受け付けていない窓口」の印・きょうの3件のどれか）が、いまの分類の規則か、読んだ公式の説明（state/grants.json）か、人が書いたもの（updates/curated.json・matters/curated.json）と合っていません（人が定義した案件は、いまの定義 matters/curated.json から組み立て直したものと、案件の止まった印は、議案の記録 state/gian.json の審議状況と比べます）。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
+    else console.log(`  保存した一覧と保管用ファイルは、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}${!matters || defined.errors.length ? '' : synced ? '案件の一覧も、いまの決まりと matters/curated.json のとおりです。' : '案件の一覧も、いまの決まりのとおりです。'}${grants ? '補助金の一覧の締切と「新しい申請を受け付けていない窓口」の印も、いまの決まりと、読んだ公式の説明のとおりです。' : ''}`);
     return differs || defined.errors.length ? 1 : 0;
   }
   if (dryRun) { console.log('  --dry-run のため、書き出していません。'); return defined.errors.length ? 1 : 0; }
@@ -503,13 +513,13 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
     if (r.changed.length) writeArchive(DATA_DIR, r.changed, now);
   }
   // 一覧の項目の分を重ねたあとで、保管用ファイルのほかの項目を当て直す（一覧の項目は、同じ規則なので2度目は変わらない）
-  if (archived.length) reclassifyArchive(DATA_DIR, classifyDefs(), true);
+  if (archived.length) reclassifyArchive(DATA_DIR, classifyDefs(), true, { grants: byId });
   if (hiddenBills.length) reclassifyHiddenBills(DATA_DIR, classifyDefs(), true);
   if (billEvents.length) reclassifyBillEvents(DATA_DIR, true);
   // 案件の一覧の作成日時（generatedAt）は進めない（新しく集めたのではなく、手元の定義と決まりにそろえただけ）
   if (matters && mattersDiffer) writeJson(mattersFile, { ...matters, items: mattersNow } satisfies MattersFile);
   if (listChanged || rebrief) writeJson(briefingFile, briefing);
-  if (grants && remarked) writeJson(grantsFile, { generatedAt: grants.generatedAt, items: marked } satisfies JGrantsFile);
+  if (grants && remarked) writeJson(join(DATA_DIR, 'programs/jgrants.json'), { generatedAt: grants.generatedAt, items: marked } satisfies JGrantsFile);
   return defined.errors.length ? 1 : 0;
 }
 
@@ -647,8 +657,9 @@ function rebuildLatest(dryRun: boolean): number {
   // 保管用ファイルの項目は、そのときの規則で分類したままなので、いまの規則を当ててから戻す
   const defs = classifyDefs();
   const gian = readJson<CollectorState['gian']>(join(DATA_DIR, 'state/gian.json'), {});
-  const held = [...reclassify(latest.items, defs).items, ...hiddenBills(gian, new Set(latest.items.map(i => i.id)))];
-  const r = rebuildFromArchive(held, curated, reclassify(readArchive(DATA_DIR), defs).items, now);
+  const grants = grantsById(storedGrants()?.items ?? []);
+  const held = [...reclassify(latest.items, defs, { grants }).items, ...hiddenBills(gian, new Set(latest.items.map(i => i.id)))];
+  const r = rebuildFromArchive(held, curated, reclassify(readArchive(DATA_DIR), defs, { grants }).items, now);
   const before = new Set(latest.items.map(i => i.id));
   const after = new Set(r.items.map(i => i.id));
   const back = r.items.filter(i => !before.has(i.id));
