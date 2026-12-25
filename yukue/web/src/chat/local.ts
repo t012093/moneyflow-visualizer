@@ -38,7 +38,7 @@ import { aboutMe, briefAsk, CHANNEL_RE, DAY_WORD, dayAsk, doItForMeAsk, isNounLi
 import { absentIn, needsIn, whichAsk, withoutNeeds, type Absent } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
-import { byAge, cutOld, grantsNow, oldLead, oldOf } from './asOf.ts';
+import { byAge, cutOld, grantsNow, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
 import { vatNow, vatSays } from './vat.ts';
 import { nameSaid, nameScorer, watchAnswer } from './watch.ts';
 
@@ -1501,7 +1501,6 @@ function ansVat({ src, rates, ask }: VatHit, ctx: ChatContext): ChatReply {
   const { fy } = model;
   const law = rateLawOf(src.id, ctx);
   const old = oldOf(ctx);
-  const record = old ? [`${old.day}までの記録です。そのあとの動きは、入っていません。`] : [];
   const flow: ReplyAction = { label: `お金の流れ › ${src.name} を表示`, run: { kind: 'flow', id: src.id, drill: false } };
   if (law && ask.change && !ask.when && !ask.goods && (ask.pct === null || ask.pct === rates.low || ask.pct === rates.cut)) {
     const a = ansUpdate(law, ctx);
@@ -1511,7 +1510,7 @@ function ansVat({ src, rates, ask }: VatHit, ctx: ChatContext): ChatReply {
   const lines = [
     vatSays(rates, ask, today, `${fy.years.at(-1) ?? 0}-04-01`, !!old),
     ...(ask.goods ? [`「${ask.goods}」がどの税率かは、このサイトのデータにはありません。${guide ? '国税庁の「消費税率引下げ特設サイト」で確かめてください。' : ''}`] : []),
-    ...record,
+    ...oldRecord(ctx),
     ...(law && !guide ? [`関連する動きは${aiMark(aiTitle(law))}「${law.title}」${stageNote(law, ctx)}です。`] : []),
     ...(ask.sure ? [] : [`税収は、${fy.label}の当初予算で${amountText(src)}です。`])
   ];
@@ -1534,11 +1533,11 @@ function ansVat({ src, rates, ask }: VatHit, ctx: ChatContext): ChatReply {
 function ansUpdate(u: UpdateItem, ctx: ChatContext): ChatReply {
   const call = callNow(u, ctx);
   const lines: string[] = call ? [call.sentence] : [];
-  lines.push(u.summary ? `${aiMark(aiWritten(u))}${u.summary}` : `${aiMark(aiTitle(u))}${u.title}`);
+  lines.push(u.summary ? `${aiMark(aiWritten(u))}${pastNow(u.summary, ctx)}` : `${aiMark(aiTitle(u))}${u.title}`);
   if (u.qa) lines.push(`・何が変わる：${u.qa.what}`, `・だれに関係：${u.qa.who}`, `・いつから：${u.qa.when}`);
   // 段階のことばは、政策の動きの行と開いた中の段階の線と同じ（lib/updates.ts の updateStage）
   const s = callKind(u) ? null : (updateStage(u, ctx.model.matterOf(u.id))?.word ?? null);
-  if (s) lines.push(`いまの段階は「${s}」です。`);
+  if (s) lines.push(stageNow(s, `いまの段階は「${s}」です。`, ctx));
   return {
     text: lines.join('\n'),
     action: openUpdate(u),

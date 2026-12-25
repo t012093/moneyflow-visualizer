@@ -1850,7 +1850,8 @@ describe('AIに聞く：ウォッチの案件の、公募・意見募集の、�
   function setupOn(today: string) {
     let hash = 'home';
     const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date(`${today}T03:00:00Z`) };
-    const model = makeModel({ updates: { generatedAt: '2026-11-24T21:00:00.000Z', items } });
+    // 集めた日は、聞く日より前の1週間のうち（古いと「…までの記録では」と言う。それは when.test.ts が見る）
+    const model = makeModel({ updates: { generatedAt: '2026-12-03T21:00:00.000Z', items } });
     const store = new AppStore(model, env);
     const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today });
     const ask = (q: string) => {

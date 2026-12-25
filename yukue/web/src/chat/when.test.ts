@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { fyFull, fyLabel } from '../lib/dates.ts';
 import { staleOf, staleText } from '../lib/stale.ts';
+import { matterStageWord } from '../lib/updates.ts';
 import { vatRates } from '../lib/vatRate.ts';
+import { AppStore } from '../state/store.ts';
 import { addDays } from '../test/days.ts';
+import { makeModel, matter, update } from '../test/fixtures.ts';
 import { acts, ask, data, model, open, today } from '../test/realData.ts';
 import { grantsNow } from './asOf.ts';
 import { spanSaid, vatAsk, yearsSaid } from './asks.ts';
+import { localAnswer } from './local.ts';
 
 /**
  * かんたん応答が、いつのことかを知っているか：今年度・来年度がどの年度か、載せている情報がいつまでのものか、消費税の率がその日に何%か。
@@ -245,5 +249,74 @@ describe('載せている情報が古いとき：動き・法律・補助金の�
     const hit = (day: string) => said(wait, day);
     expect(hit(week)).toMatch(/^条件に合うものが、いま\d+件あります。$/);
     expect(hit(old)).toMatch(new RegExp(`^${staleOf(data.updates.generatedAt, old)!.day}までに集めた中では、条件に合うものが、いま\\d+件あります。$`));
+  });
+});
+
+describe('載せている情報が古いとき：案件の段階は「いま」と言わず、いつまでの記録かを言う', () => {
+  const [week, old] = [addDays(today, 7), addDays(today, 8)];
+  const { day } = staleOf(data.updates.generatedAt, old)!;
+  const REST = 'そのあとの動きは、入っていません。';
+  const bills = model.matters.filter(m => m.steps.length && !m.stop && /審議中$/.test(matterStageWord(m, model.upById) ?? ''));
+  const stopped = model.matters.filter(m => m.steps.length && m.stop && !/撤回|廃案/.test(m.stop));
+
+  it('「どうなった？」：段階の文に、記録の日と、そのあとは入っていないこと。新しければ、これまでどおり「いま」', () => {
+    expect(bills.length).toBeGreaterThan(0);
+    for (const m of bills.slice(0, 5)) {
+      const [q, word] = [`「${m.title}」はどうなった？`, matterStageWord(m, model.upById)];
+      for (const on of [today, week]) expect(at(q, on).split('\n')[0], m.title).toBe(`「${m.title}」は、いま「${word}」の段階です。`);
+      expect(at(q, old).split('\n')[0], m.title).toBe(`「${m.title}」は、${day}までの記録では、「${word}」の段階です。${REST}`);
+    }
+    for (const m of stopped) {
+      const q = `「${m.title}」はどうなった？`;
+      expect(at(q, today).split('\n')[0], m.title).toMatch(/いまの状況は「[^」]+」です。$/);
+      expect(at(q, old).split('\n')[0], m.title).toBe(at(q, today).split('\n')[0]!.replace('いまの状況は', `${day}までの記録では、状況は`) + REST);
+    }
+  });
+
+  it('どの案件を聞いても、古い記録を「いま」のこととして言わない。いつまでの記録かは、1回だけ', () => {
+    for (const m of model.matters) {
+      for (const q of [`「${m.title}」はどうなった？`, `「${m.title}」が決まったら教えて`]) {
+        const text = at(q, old);
+        expect(text, q).not.toMatch(/いまは「|いま「|いまの(?:段階|状況)/);
+        if (q.endsWith('どうなった？')) expect(text.split(REST).length, q).toBe(2);
+        expect(at(q, week), q).not.toContain(REST);
+      }
+    }
+  });
+
+  it('動きの説明：段階の行と、集めた文の中の「いまは…審議中です」も', () => {
+    const u = model.visibleUpdates.find(x => /いまは.議院で審議中です。/.test(x.summary ?? ''));
+    const q = (t: string) => `「${t}」をわかりやすく説明して`;
+    if (u) {
+      expect(at(q(u.title), today)).toMatch(/いまは.議院で審議中です。\nいまの段階は「/);
+      expect(at(q(u.title), old)).toContain(`${day}の時点では、`);
+    }
+    for (const x of model.visibleUpdates.filter(y => y.stage).slice(0, 40)) {
+      const text = at(q(x.title), old);
+      expect(text, x.title).not.toMatch(/いまは.議院で|いまの(?:段階|状況)は/);
+    }
+  });
+
+  it('同じ題の案件を並べるときは、終わりに1回だけ。ウォッチの一覧にも、いつまでの記録か', () => {
+    const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+    const twin = (id: string, house: string) => ({
+      m: matter({ id, title: '暮らしの法律の一部を改正する法律案', steps: LAW, cur: 2, updateIds: [id], summary: `${house}議員提出の法案です。` }),
+      u: update({ id, title: '暮らしの法律の一部を改正する法律案', ministry: `${house}議員提出の法案`, sourceId: 'shugiin', type: 'law', stage: { steps: LAW, index: 2, label: `${house}で審議中` } })
+    });
+    const two = [twin('gian:shu-222-9', '衆議院'), twin('gian:san-222-9', '参議院')];
+    const at0 = '2026-12-17T00:00:00.000Z';
+    const m2 = makeModel({ updates: { generatedAt: at0, items: two.map(x => x.u) }, matters: { generatedAt: at0, items: two.map(x => x.m) } });
+    const say = (q: string, on: string) => localAnswer(q, { model: m2, state: new AppStore(m2, { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date(`${on}T03:00:00Z`) }).getState(), screen: '', today: on }).text.split('\n');
+    const line = (house: string, s: string) => `・${house}議員提出の法案：${s}`;
+    const q = '「暮らしの法律の一部を改正する法律案」はどうなった？';
+    expect(say(q, '2026-12-18').slice(1, 3)).toEqual(['衆議院', '参議院'].map(h => line(h, `いまは「${h}で審議中」の段階です。`)));
+    expect(say(q, '2026-12-26').slice(1, 4)).toEqual([...['衆議院', '参議院'].map(h => line(h, `12月17日（木）までの記録では、「${h}で審議中」の段階です。`)), REST]);
+
+    const store = open();
+    store.watchMatter(bills[0]!.id);
+    const list = (on: string) => ask('ウォッチしているものは？', store, on).text;
+    expect(list(week)).not.toContain(REST);
+    // 「新しい情報は、まだありません。」のときは、いつ集めたものかを、もう言っている
+    expect(list(old)).toMatch(new RegExp(`${day}までの記録です。${REST}|いちばん新しい情報は、[^\\n]+に集めたものです。`));
   });
 });

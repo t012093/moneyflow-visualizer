@@ -62,7 +62,7 @@ import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { eventAi, matterAiTitle, matterCall, matterStageWord, matterStop, noStageText, safeLinks, stepLabel, twinOf, type CallState } from '../lib/updates.ts';
 import { argText } from '../state/route.ts';
 import { retryAct } from './actions.ts';
-import { oldLead, oldOf } from './asOf.ts';
+import { oldLead, oldOf, oldRecord, REST, stageNow, statusNow } from './asOf.ts';
 import type { ChatContext, ChatReply } from './types.ts';
 
 const WHEN_NEW = /出たら|でたら|始まったら/;
@@ -438,16 +438,17 @@ const noStageSentence = (m: Matter, ctx: ChatContext): string => noStageText(m, 
 /**
  * 案件のいまの段階を言う1文。公募・意見募集の段階は、きょうの状態と日付（callOf。
  * 締切を過ぎたら、終わったことと、その日）。それ以外と、締切の日付が分からないものは、画面と同じ、いまの段階のことば
- * （lib/updates.ts の matterStage：「政府案を編成中」「参議院で審議中」。公募は状態を言わない「公募」）。段階の無い案件は noStageSentence
+ * （lib/updates.ts の matterStage：「政府案を編成中」「参議院で審議中」。公募は状態を言わない「公募」）。段階の無い案件は noStageSentence。
+ * 載せている情報が古ければ「いまは」と言わず、いつまでの記録かを言う（chat/asOf.ts）
  */
 const stepSentence = (m: Matter, ctx: ChatContext): string => {
   const call = callOf(m, ctx);
   if (call) return call.sentence;
   // 審議が止まった案件は、ウォッチの案件の「審議の状況」の欄と同じく、記録だけ（「12月14日に参議院で否決されました。いまの状況は「参議院議了」です。」：lib/watch.ts の stoppedNote）
   const stop = hasStages(m) ? stoppedNote(m, ctx.today) : null;
-  if (stop) return `${stop}。`;
+  if (stop) return `${stop}。`.replace(/いまの状況は「([^」]*)」です。$/, (_, label: string) => statusNow(label, ctx));
   const word = matterStageWord(m, ctx.model.upById);
-  return word ? `いまは「${word}」の段階です。` : noStageSentence(m, ctx);
+  return word ? stageNow(word, `いまは「${word}」の段階です。`, ctx) : noStageSentence(m, ctx);
 };
 
 /**
@@ -615,8 +616,11 @@ function billSaidBy(name: string, quoted: string | undefined, min: number, ctx: 
   return null;
 }
 
-/** 同じ題の案件が2つ以上あり、どれのことか決められないときの行：出し手（whoOf）と、いまの状態の1文（stepSentence） */
-const twinLines = (ms: Matter[], ctx: ChatContext): string[] => ms.map(m => `・${whoOf(m, ctx) ?? titleOf(m, ctx)}：${stepSentence(m, ctx)}`);
+/** 同じ題の案件が2つ以上あり、どれのことか決められないときの行：出し手（whoOf）と、いまの状態の1文（stepSentence）。古い記録の「そのあとの動きは、入っていません。」は、終わりに1回だけ */
+function twinLines(ms: Matter[], ctx: ChatContext): string[] {
+  const lines = ms.map(m => `・${whoOf(m, ctx) ?? titleOf(m, ctx)}：${stepSentence(m, ctx)}`);
+  return lines.some(l => l.endsWith(REST)) ? [...lines.map(l => (l.endsWith(REST) ? l.slice(0, -REST.length) : l)), REST] : lines;
+}
 /** どれのことか、出し手を入れて聞き直してもらう1文（例は、はじめの案件の出し手。ほかにも同じ院・内閣のものがあれば、入れても決まらないので、開いてもらう） */
 const twinAsk = (ms: Matter[], ctx: ChatContext): string => {
   const by = ms.map(m => houseOf(m, ctx));
@@ -1317,7 +1321,9 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
     const changes = [
       ...(band === 'moved' ? [`前回から、${n}件の動きがあります。`] : band === 'calm' ? [BAND_ANSWER.calm] : band === 'unread' ? [`${BAND_ANSWER.unread}${unreadText(checkedAt, today, 'ウォッチとホーム')}`] : []),
       ...(unsure.waiting.length ? [`${fileNames(unsure.waiting)}を読み込んでいます…。${n ? '読み込めたら、ほかにも動きがあるかもしれません。' : '前回からの動きは、読み込めてから分かります。'}`] : []),
-      ...(unsure.failed.length ? [`${fileNames(unsure.failed)}を読み込めなかったので、前回からの動きを言い切れません。${RETRY_LINE}`] : [])
+      ...(unsure.failed.length ? [`${fileNames(unsure.failed)}を読み込めなかったので、前回からの動きを言い切れません。${RETRY_LINE}`] : []),
+      // 「新しい情報は、まだありません。」のつづき（unreadText）は、いつ集めたものかを言っている
+      ...(band === 'unread' ? [] : oldRecord(ctx))
     ];
     return {
       text: [
@@ -1400,16 +1406,19 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
   // （「…は、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。」。この先のことも、次の段階も言わない：lib/watch.ts の stoppedRecord）
   const stop = hasStages(m) ? stoppedRecord(m, today) : null;
   const record = stop && !('end' in stop) ? stop : null;
+  const staged = hasStages(m) ? matterStageWord(m, model.upById) : null;
   const lines = [
     call
       ? `${titleOf(m, ctx)}の${call.sentence}`
       : record
         ? record.told
-          ? `${titleOf(m, ctx)}は、${record.told}。いまの状況は「${record.label}」です。`
-          : `${titleOf(m, ctx)}の、いまの状況は「${record.label}」です。`
-        : hasStages(m)
-          ? `${titleOf(m, ctx)}は、いま「${matterStageWord(m, model.upById)}」の段階です。`
+          ? `${titleOf(m, ctx)}は、${record.told}。${statusNow(record.label, ctx)}`
+          : `${titleOf(m, ctx)}の、${statusNow(record.label, ctx)}`
+        : staged
+          ? `${titleOf(m, ctx)}は、${stageNow(staged, `いま「${staged}」の段階です。`, ctx)}`
           : `${titleOf(m, ctx)}は、${noStageSentence(m, ctx)}`,
+    // 段階・状況の文（stageNow・statusNow）のほかは、いつまでの記録かを、次の行で
+    ...(call || !(record || staged) ? oldRecord(ctx) : []),
     ...(vague(body) ? [] : alsoLike(m, body.replace(BEFORE_NAME, ''), ctx)),
     'これまでの動き',
     ...[...m.events]

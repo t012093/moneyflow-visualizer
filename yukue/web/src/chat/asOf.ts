@@ -32,3 +32,30 @@ export function grantsNow({ model, today }: Ctx, n: number): string {
   if (!old) return `受付中の補助金（Jグランツ）は${n}件です。`;
   return `${old.day}までに集めた補助金（Jグランツ）のうち、いま受付中${n ? `は${n}件です` : 'のものはありません'}。そのあとに始まった補助金は、入っていません。`;
 }
+
+/** 古い記録の文の終わり */
+export const REST = 'そのあとの動きは、入っていません。';
+
+/** 段階のことを言う答えに添える1行（「12月17日（木）までの記録です。そのあとの動きは、入っていません。」）。新しければ、何も添えない */
+export function oldRecord(ctx: Ctx): string[] {
+  const old = oldOf(ctx);
+  return old ? [`${old.day}までの記録です。${REST}`] : [];
+}
+
+/** 案件のいまの段階の文。新しければ fresh（「いまは「…」の段階です。」）。古ければ「12月17日（木）までの記録では、「…」の段階です。そのあとの動きは、入っていません。」 */
+export function stageNow(word: string, fresh: string, ctx: Ctx): string {
+  const old = oldOf(ctx);
+  return old ? `${old.day}までの記録では、「${word}」の段階です。${REST}` : fresh;
+}
+
+/** 審議が止まった案件の状況の文。古ければ「12月17日（木）までの記録では、状況は「参議院議了」です。そのあとの動きは、入っていません。」 */
+export function statusNow(label: string, ctx: Ctx): string {
+  const old = oldOf(ctx);
+  return old ? `${old.day}までの記録では、状況は「${label}」です。${REST}` : `いまの状況は「${label}」です。`;
+}
+
+/** 集める仕組みが議案の説明に書く文の「いま」（「いまは参議院で審議中です。」「いまの状況は「参議院議了」です。」：collector/src/sources/shugiin.ts）を、古ければ、その日の時点のことに */
+export function pastNow(text: string, ctx: Ctx): string {
+  const old = oldOf(ctx);
+  return old ? text.replace(/いまは(?=[^。「」]*審議中)/g, `${old.day}の時点では、`).replace(/いまの状況は/g, `${old.day}の時点の状況は`) : text;
+}
