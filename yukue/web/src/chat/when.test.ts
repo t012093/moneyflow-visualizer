@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { fyFull, fyLabel } from '../lib/dates.ts';
+import { staleOf, staleText } from '../lib/stale.ts';
 import { vatRates } from '../lib/vatRate.ts';
-import { acts, ask, data, model, open } from '../test/realData.ts';
+import { addDays } from '../test/days.ts';
+import { acts, ask, data, model, open, today } from '../test/realData.ts';
+import { grantsNow } from './asOf.ts';
 import { spanSaid, vatAsk, yearsSaid } from './asks.ts';
 
 /**
@@ -105,9 +108,8 @@ describe('消費税の率：画面の日の率を、いまの率として言う'
   const r = vatRates(src.desc)!;
   const law = model.visibleUpdates.find(u => u.id === 'curated:vat')!;
   const [first, last] = [r.from, r.to];
-  const dayOf = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
-  const [before, after] = [dayOf(first, -1), dayOf(last, 1)];
-  const FRESH = data.updates.generatedAt.slice(0, 10);
+  const [before, after] = [addDays(first, -1), addDays(last, 1)];
+  const FRESH = today;
   const line = (q: string, day: string) => at(q, day).split('\n')[0];
 
   it('「消費税は何%？」「食料品の消費税は？」は、始まる前・そのあいだ・終わったあとで、はじめの文が変わる', () => {
@@ -139,7 +141,7 @@ describe('消費税の率：画面の日の率を、いまの率として言う'
     expect(line(`${y2}年の消費税は？`, after)).toBe(`${y2}年の消費税は${r.base}%です。${r.cutOf}は、3月31日まで${r.cut}%、4月1日から${r.low}%です。${r.cut}%だったのは、${r.span}です。`);
     expect(line(`${y1 + 1}年の食料品の消費税は？`, after)).toBe(`${y1 + 1}年の${r.cutOf}の消費税は${r.cut}%でした。${r.cut}%だったのは、${r.span}です。`);
     // 「4月から」は、4月になっても、いまのこと
-    expect(line('消費税は4月からどうなる？', dayOf(first, 14))).toBe(`${y1}年4月からの消費税は${r.base}%です。${r.cutOf}は${r.cut}%です。${r.cut}%なのは、${r.span}です。`);
+    expect(line('消費税は4月からどうなる？', addDays(first, 14))).toBe(`${y1}年4月からの消費税は${r.base}%です。${r.cutOf}は${r.cut}%です。${r.cut}%なのは、${r.span}です。`);
     // 率が分からない前の年は、分からないと言って、いまの率
     for (const q of ['2019年の消費税は何%？', '去年の消費税は何%？']) expect(at(q, FRESH), q).toMatch(/^[^\n]+の税率は、このサイトのデータにはありません。\nいまの消費税は\d+%です。/);
     // 時期だけなら、税収のことかもしれないので、税収も1行。予算データの年度なら、これまでどおり税収
@@ -187,5 +189,61 @@ describe('消費税の率：画面の日の率を、いまの率として言う'
   it('率のことではない質問・ほかの税のことは、消費税の率で答えない', () => {
     for (const q of ['消費税の使いみちは？', '消費税の内訳は？', '消費税の法案は、その後どうなった？', '消費税のインボイスはいつから？', '消費税の申告は3月31日まで？', '地方消費税の税率は？', '海外の消費税は何%？', '消費税は？', '所得税の税率は？']) expect(vatAsk(q, FRESH), q).toBeNull();
     for (const q of ['所得税の税率はいつ変わる？', '消費税と所得税の税率は？', 'ガソリン税の税率はいつ下がる？']) expect(at(q, FRESH), q).not.toMatch(/^(?:飲食料品の)?消費税は\d+%/);
+  });
+});
+
+describe('載せている情報が古いとき：動き・法律・補助金の答えは、いつまでのものかを先に言う', () => {
+  /** 集めた日から7日あと（まだ言わない）と、8日あと */
+  const [week, old] = [addDays(today, 7), addDays(today, 8)];
+  const lead = staleText(data.updates.generatedAt, old)!;
+  const lines = (q: string, day: string) => at(q, day).split('\n');
+
+  it('動き・法律・税・法案の一覧：はじめに、いつまでのものか。見出しは「最近」と言わない', () => {
+    const heads: [string, string, string][] = [
+      ['今週の動きは？', '最近の動きです。', 'その時点で新しい動きです。'],
+      ['新しいニュースある？', '最近の動きです。', 'その時点で新しい動きです。'],
+      ['最近、成立した法律は？', '最近、成立・公布された法律です。', 'その時点までに成立・公布された法律です。'],
+      ['法案は？', '法律と法案の動きです。', 'その時点で新しい、法律と法案の動きです。'],
+      ['税の動きは？', '税の動きです。', 'その時点で新しい、税の動きです。'],
+      ['税の法律は？', '最近、成立・公布された、税の法律です。', 'その時点までに成立・公布された、税の法律です。'],
+      ['防衛の動きは？', `${model.themeName('defense')}に関係する動きです。`, `その時点で新しい、${model.themeName('defense')}に関係する動きです。`]
+    ];
+    for (const [q, fresh, stale] of heads) {
+      for (const day of [today, week]) expect(lines(q, day)[0], `${q} ${day}`).toBe(fresh);
+      expect(lines(q, old).slice(0, 2), q).toEqual([lead, stale]);
+      expect(lines(q, old).filter(l => l.startsWith('・')).length, q).toBe(lines(q, today).filter(l => l.startsWith('・')).length);
+      expect(ask(q, open(), old).action, q).toEqual(ask(q, open(), today).action);
+    }
+    for (const q of ['きょうのまとめは？', '厚労省の最近の動きは？', '予算はもう成立した？']) expect([lines(q, week)[0] === lead, lines(q, old)[0]], q).toEqual([false, lead]);
+    expect(at('厚労省は？', old)).toContain(`\n${staleOf(data.updates.generatedAt, old)!.day}までの動きを、新しいものから並べます。\n`);
+  });
+
+  it('話題が見つからないときも、いつまでのものかを先に。かわりに並べるものも「最近」と言わない', () => {
+    expect(lines('宇宙人の動きは？', old).slice(0, 2)).toEqual([lead, '「宇宙人」ということばは、このサイトのデータには見つかりませんでした。かわりに、その時点で新しい動きを並べます。']);
+    expect(lines('宇宙人の動きは？', today)[0]).toMatch(/かわりに、最近の動きを並べます。$/);
+    expect(lines('宇宙人の法律は？', old)[1]).toMatch(/かわりに、その時点までに成立・公布された法律を並べます。$/);
+  });
+
+  it('受付中の補助金（Jグランツ）の数は、いつまでに集めた分のうちかを言う。制度の説明と予算の額には付けない', () => {
+    const { day } = staleOf(data.jgrants.generatedAt, old)!;
+    const count = (q: string, on: string) => lines(q, on).find(l => l.includes('Jグランツ'));
+    for (const q of ['いま受付中の補助金は？', '中小企業が申請できる補助金は？', 'レジを買いたい。補助金はある？', 'お店を始めたい']) {
+      expect(count(q, week), q).toMatch(/^受付中の補助金（Jグランツ）は\d+件です。$/);
+      expect(count(q, old), q).toMatch(new RegExp(`^${day}までに集めた補助金（Jグランツ）のうち、いま受付中は\\d+件です。そのあとに始まった補助金は、入っていません。$`));
+      expect(at(q, old), q).not.toContain(lead);
+    }
+    // どれも締切を過ぎたら、0件とだけ言わず、そのあとのものが入っていないことも
+    expect(grantsNow({ model, today: old }, 0)).toBe(`${day}までに集めた補助金（Jグランツ）のうち、いま受付中のものはありません。そのあとに始まった補助金は、入っていません。`);
+    for (const q of ['防衛費はいくら？', '国の予算はいくら？', '持続化補助金は？', '雇用保険の基本手当は？']) expect(at(q, old), q).not.toMatch(/載せている情報は|関連する最近の動き/);
+  });
+
+  it('締切の近い補助金と、待ち受けに合うものの数にも、いつまでのものか', () => {
+    expect(lines('締切が近いものは？', old).slice(0, 2)).toEqual([lead, lines('締切が近いものは？', today)[0]]);
+    const said = (q: string, day: string) => lines(q, day).find(l => l.includes('条件に合うものが、'));
+    // いま合うものがある待ち受けの例（データによって変わる）
+    const wait = ['省エネの補助金が出たら教えて', 'GXの補助金が出たら教えて', 'デジタル化の補助金が出たら教えて', '中小企業の補助金が出たら教えて'].find(q => said(q, today) && said(q, old))!;
+    const hit = (day: string) => said(wait, day);
+    expect(hit(week)).toMatch(/^条件に合うものが、いま\d+件あります。$/);
+    expect(hit(old)).toMatch(new RegExp(`^${staleOf(data.updates.generatedAt, old)!.day}までに集めた中では、条件に合うものが、いま\\d+件あります。$`));
   });
 });

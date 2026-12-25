@@ -747,7 +747,8 @@ describe('かんたん応答：公募・意見募集の、きょうの状態と�
   const brief = { date: '2026-11-24', generatedAt: '2026-11-24T09:00:00.000Z', method: 'ai' as const, items: [{ id: 'jgrants:a', text: 'AIが書いた要約。' }, { id: 'pubcomment:b', text: '様式の改正案への意見募集' }] };
   function ask(q: string, today: string) {
     const env: Env = { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date(`${today}T03:00:00Z`) };
-    const model = makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items }, briefing: brief });
+    // 集めた日は、聞く日の少し前（古いと、いつまでのものかを言う文が付く。それは when.test.ts が見る）
+    const model = makeModel({ updates: { generatedAt: '2026-12-11T09:00:00.000Z', items }, briefing: brief });
     const store = new AppStore(model, env);
     return localAnswer(q, { model, state: store.getState(), screen: screenLabel(model, store.getState()), today });
   }

@@ -62,6 +62,7 @@ import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { eventAi, matterAiTitle, matterCall, matterStageWord, matterStop, noStageText, safeLinks, stepLabel, twinOf, type CallState } from '../lib/updates.ts';
 import { argText } from '../state/route.ts';
 import { retryAct } from './actions.ts';
+import { oldLead, oldOf } from './asOf.ts';
 import type { ChatContext, ChatReply } from './types.ts';
 
 const WHEN_NEW = /出たら|でたら|始まったら/;
@@ -1268,8 +1269,9 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
                 : [])
         ]
       : [];
+    const old = oldOf(ctx);
     const now = [
-      ...(hits.length ? [`条件に合うものが、いま${hits.length}件あります。`, ...names, ...(hits.length > names.length ? [`ほか${hits.length - names.length}件`] : [])] : []),
+      ...(hits.length ? [`${old ? `${old.day}までに集めた中では、` : ''}条件に合うものが、いま${hits.length}件あります。`, ...names, ...(hits.length > names.length ? [`ほか${hits.length - names.length}件`] : [])] : []),
       ...missLines,
       ...(noAud ? [noAud] : []),
       ...(topic ? ['締切は、「制度をさがす」で、それぞれの補助金や制度の「ウォッチする」を押すと、ウォッチに並びます。'] : []),
@@ -1362,7 +1364,7 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
         ]
       : [];
     return {
-      text: [
+      text: oldLead(ctx) + [
         'いま、締切をウォッチしているものはありません。「制度をさがす」で「ウォッチする」を押すと、ウォッチに並びます。',
         ...(soon.length ? ['受付中の補助金（Jグランツ）で、締切の近いものは次のとおりです。', ...soon.map(d => deadlineLine(d, today))] : []),
         ...late
