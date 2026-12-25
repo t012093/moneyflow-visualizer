@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import type { UpdateItem } from '../../shared/types.ts';
 import { classify } from '../src/classify.ts';
 import { parseFeed } from '../src/feeds.ts';
 import { decodeBody } from '../src/http.ts';
-import { areaLabel, EARLIER_ENDS, formatYen, grantFromApi, grantToItem, markGrant, rederiveGrantItem } from '../src/sources/jgrants.ts';
+import { areaLabel, EARLIER_ENDS, grantFromApi, grantToItem, markGrant, rederiveGrantItem, shutGrantItem } from '../src/sources/jgrants.ts';
 import { cabinetItem, itemUrl, kakugiToItems, parseKakugiIndex, parseKakugiMeeting } from '../src/sources/kakugi.ts';
 import { pubcommentItems } from '../src/sources/pubcomment.ts';
 import { entriesToItems } from '../src/sources/rss.ts';
@@ -394,6 +395,24 @@ test('Jグランツ：公式の説明のほうが早く締め切る補助金は�
   assert.deepEqual(rederiveGrantItem(written), { ...written, deadline: early.end });
 });
 
+test('Jグランツ：新しい申請を受け付けていないと分かった窓口の「動き」の項目は、保管用には、公募中とも締切とも言わない姿で残す', () => {
+  const id = 'a0WJ200000CDL8JMAX';
+  const g = grantFromApi({ id, title: '令和6年度補正予算 商用車等の電動化促進事業', target_area_search: '北海道 / 青森県', subsidy_max_limit: 29_500_000_000, acceptance_end_datetime: '2027-02-28T08:00:00.000Z' })!;
+  // 受付中だったころの項目（題に「、受付中」を付けていた前の書き方も）
+  const item = grantToItem(g, NOW);
+  const old: UpdateItem = { ...item, title: `${g.title}、受付中`, originalTitle: g.title, summary: 'Jグランツで申請を受け付けています。締切は2月28日。対象地域：北海道・青森県。' };
+  assert.equal(rederiveGrantItem(item), null, '一覧からは外す');
+  for (const was of [item, old, { ...item, enriched: 'ai' as const, summary: 'いま申し込めます。対象地域は北海道・青森県です。' }]) {
+    const shut = shutGrantItem(was);
+    assert.equal(shut.title, g.title);
+    assert.equal(shut.summary, 'Jグランツに掲載された、新しい申請を受け付けていない窓口です。対象地域は北海道・青森県です。');
+    assert.ok(!('stage' in shut) && !('deadline' in shut) && !('originalTitle' in shut));
+    assert.deepEqual([shut.id, shut.type, shut.amount, shut.enriched, shut.links], [item.id, 'grant', '上限 295億円', 'rules', item.links]);
+    assert.equal(JSON.stringify(shutGrantItem(shut)), JSON.stringify(shut), '何度当てても同じ');
+    assert.equal(rederiveGrantItem(shut), null, '一覧を作り直しても、戻さない');
+  }
+});
+
 test('Jグランツ：対象地域は、全国ならひとことに、多いときは数にまとめる', () => {
   assert.equal(areaLabel('全国'), '全国');
   assert.equal(areaLabel('全国 / 北海道 / 青森県 / 岩手県 / 沖縄県'), '全国');
@@ -404,10 +423,16 @@ test('Jグランツ：対象地域は、全国ならひとことに、多いと�
   assert.equal(grantFromApi({ id: 'a0W1', title: '電波遮へい対策事業', target_area_search: '全国 / 北海道 / 青森県' })?.area, '全国');
 });
 
-test('金額の表示', () => {
-  assert.equal(formatYen(2_700_000_000), '27億円');
-  assert.equal(formatYen(250_000_000), '2億5,000万円');
-  assert.equal(formatYen(2_000_000), '200万円');
+test('動きに書く上限額は、画面と同じく丸めない（shared/yen.ts の capText）', () => {
+  const amountOf = (max: unknown) => grantToItem(grantFromApi({ id: 'a0W1', title: '設備の補助金', target_area_search: '全国', subsidy_max_limit: max })!, new Date('2026-12-25T00:00:00Z')).amount;
+  assert.equal(amountOf(2_700_000_000), '上限 27億円');
+  assert.equal(amountOf(250_000_000), '上限 2億5,000万円');
+  assert.equal(amountOf(2_000_000), '上限 200万円');
+  assert.equal(amountOf(2_212_849_000), '上限 22億1,284.9万円');
+  assert.equal(amountOf(2_725_000), '上限 272.5万円');
+  // 0 と、書いていないものは、載せない
+  assert.equal(amountOf(0), undefined);
+  assert.equal(amountOf(undefined), undefined);
 });
 
 test('説明の文：規則で作る説明（閣議案件・意見募集・補助金・国会の議案）は、どの文も、です・ますで終える（画面のほかの文と同じ形）', () => {

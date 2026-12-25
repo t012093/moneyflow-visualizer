@@ -444,15 +444,20 @@ test('reclassify：月ごとの保管用ファイルの、一覧から外れた�
   const run = (...args: string[]) => spawnSync(process.execPath, [CLI, 'reclassify', ...args], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: setup.dir } });
   const check = run('--check');
   assert.equal(check.status, 1, check.stdout + check.stderr);
-  assert.match(check.stdout, /保管用ファイル（updates\/archive）で、2件の分類が変わります（一覧にない項目は2件）/);
+  assert.match(check.stdout, /保管用ファイル（updates\/archive）で、3件の分類が変わります（一覧にない項目は3件）/);
   // 項目ごとに、変わった欄の名前を言う（案件の行と同じ形）
   assert.match(check.stdout, /保管用ファイルの項目の段階を、いまの決まりに   関税・外国為替等審議会/);
   assert.match(check.stdout, /保管用ファイルの項目の段階の並び・題を、いまの決まりに   〇〇法の一部を改正する法律\n/);
+  assert.match(check.stdout, /保管用ファイルの項目の.*段階・題・説明を、いまの決まりに   ［第十回］事業再構築補助金（交付申請等）\n/);
   assert.deepEqual(JSON.parse(readFileSync(join(setup.dir, 'updates/archive/2026-10.json'), 'utf8')), archive, '--check では書き出さない');
   assert.equal(run().status, 0);
   const written = JSON.parse(readFileSync(join(setup.dir, 'updates/archive/2026-10.json'), 'utf8')) as UpdatesFile;
   assert.equal(written.generatedAt, archive.generatedAt, '当て直しは集め直したのではないので、作成日時を進めない');
-  assert.deepEqual(written.items.map(i => [i.id, i.stage?.label ?? null]), [[stale.id, null], [procedure.id, '公募中'], [bill.id, '公布']], '審議会の「審議」は国会の審議ではない。一覧に載せない項目も、保管用からは外さず、そのまま残す');
+  assert.deepEqual(written.items.map(i => [i.id, i.stage?.label ?? null]), [[stale.id, null], [procedure.id, null], [bill.id, '公布']], '審議会の「審議」は国会の審議ではない。一覧に載せない項目も、保管用からは外さない');
+  // 新しい申請を受け付けていない窓口は、「公募中」と締切を外し、そう書いて残す
+  const shut = written.items[1]!;
+  assert.deepEqual([shut.title, shut.summary, 'deadline' in shut, 'originalTitle' in shut], ['［第十回］事業再構築補助金（交付申請等）', 'Jグランツに掲載された、新しい申請を受け付けていない窓口です。対象地域は全国です。', false, false]);
+  assert.deepEqual([shut.links, shut.date, shut.firstSeen], [procedure.links, procedure.date, procedure.firstSeen]);
   assert.deepEqual(JSON.parse(readFileSync(join(setup.dir, 'updates/latest.json'), 'utf8')), latest, '一覧は変わらない');
   const after = run('--check');
   assert.equal(after.status, 0, after.stdout + after.stderr);

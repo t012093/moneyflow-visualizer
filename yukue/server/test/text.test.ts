@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, amountText, calendarWhenText, capLimit, choOf, dayText, dedupeSources, field, fmtCho, fmtOku, fmtYen, looserTerms, norm, perPerson, saidWays, score, terms, todayJst, waysIn, type Term } from '../src/text.ts';
+import { addDays, amountText, calendarWhenText, capLimit, choOf, dayText, dedupeSources, field, fmtCho, fmtOku, fmtYen, looserTerms, norm, paidText, perPerson, saidWays, score, terms, todayJst, waysIn, type Term } from '../src/text.ts';
 
 const texts = (ts: readonly Term[] | null): string[] | null => ts && ts.map(t => t.text);
 
@@ -85,7 +85,14 @@ test('金額の書き方', () => {
   assert.equal(fmtYen(153463000000), '1,535億円');
   assert.equal(fmtYen(14713709478000), '14.7兆円');
   assert.equal(fmtYen(9800), '9,800円');
+  // 1兆円から10兆円は小数2桁、1億円から100億円は小数1桁（事業と支出先の画面と同じ shared/yen.ts）
+  assert.equal(fmtYen(2540000000000), '2.54兆円');
+  assert.equal(fmtYen(500000000), '5.0億円');
+  assert.equal(fmtYen(0), '0円');
   assert.equal(fmtYen(null), null);
+  // 支出先の金額の0は、書かれていないもの
+  assert.equal(paidText(0), '金額の記載なし');
+  assert.equal(paidText(34928000), '3,493万円');
   assert.equal(perPerson(39.06, 122430000), '約31.9万円');
 });
 

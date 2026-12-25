@@ -1,4 +1,5 @@
 import type { GrantTold, JGrant, UpdateItem } from '../../../shared/types.ts';
+import { capText } from '../../../shared/yen.ts';
 import { importanceOf, stageOf, themeOf } from '../classify.ts';
 import { cleanTitle, jstDate, parseDate } from '../text.ts';
 import type { Source } from './types.ts';
@@ -137,16 +138,6 @@ export function grantFromApi(row: ApiRow): JGrant | null {
   });
 }
 
-/** 円の金額を「2億5,000万円」「200万円」の形にする。 */
-export function formatYen(yen: number): string {
-  const oku = Math.floor(yen / 1e8);
-  const man = Math.round((yen % 1e8) / 1e4);
-  if (oku && man) return `${oku.toLocaleString('ja-JP')}億${man.toLocaleString('ja-JP')}万円`;
-  if (oku) return `${oku.toLocaleString('ja-JP')}億円`;
-  if (man) return `${man.toLocaleString('ja-JP')}万円`;
-  return `${yen.toLocaleString('ja-JP')}円`;
-}
-
 /**
  * 題・締切・対象地域・金額から、規則で決まる欄（種類・分野・段階・重要度・題・説明）を作る。
  * 題は Jグランツに載っている名前のまま。受け付けているかどうかは日がたつと変わるので、題にも説明にも書かず、
@@ -167,7 +158,9 @@ function grantFields(title: string, end: string | null, area: string, amount: st
 }
 
 export function grantToItem(g: JGrant, now: Date): UpdateItem {
-  const amount = g.maxAmount ? `上限 ${formatYen(g.maxAmount)}` : undefined;
+  // 上限額は、画面と同じく、丸めずに書く（shared/yen.ts）
+  const cap = capText(g.maxAmount);
+  const amount = cap ? `上限 ${cap}` : undefined;
   const f = grantFields(g.title, g.end, g.area, amount);
   return {
     id: `jgrants:${g.id}`,
@@ -188,22 +181,45 @@ export function grantToItem(g: JGrant, now: Date): UpdateItem {
   };
 }
 
+/** 前に作った項目の正式な題。以前の題には「、受付中」を付けていて、そのころの正式な題は originalTitle に残してある */
+const titleOf = (item: UpdateItem): string => item.originalTitle ?? item.title.replace(/、受付中$/, '');
+/** 前に作った項目の対象地域。です・ますにそろえる前の書き方（「対象地域：全国。」）からも読む */
+const areaOf = (item: UpdateItem): string => /対象地域(?:：|は)(.+?)(?:です)?。/.exec(item.summary)?.[1] ?? '指定なし';
+
 /**
  * 前に作った「動き」の項目を、いまの決まりで作り直す。通信はせず、項目に残っている値
- * （正式な題・締切・説明の中の対象地域・金額）だけを使う。対象地域は、です・ますにそろえる前の書き方（「対象地域：全国。」）からも読む。
+ * （正式な題・締切・説明の中の対象地域・金額）だけを使う。
  * 新しい申請を受け付けていない窓口なら null（一覧から外す）。公式の説明のほうが早く締め切ると、あとから分かったものは、締切をその日に直す。
  * 人やAIが整えた項目は、外すかどうかと締切だけを直し、文は変えない。
  */
 export function rederiveGrantItem(item: UpdateItem): UpdateItem | null {
-  // 以前の題には「、受付中」を付けていた。正式な題は originalTitle に残してある
-  const title = item.originalTitle ?? item.title.replace(/、受付中$/, '');
+  const title = titleOf(item);
   const id = item.id.replace(/^jgrants:/, '');
   if (isProcedure(title, id)) return null;
   const deadline = earlierEnd(id, item.deadline)?.end ?? item.deadline;
   if (item.enriched !== 'rules') return deadline === item.deadline ? item : { ...item, deadline };
-  const area = /対象地域(?:：|は)(.+?)(?:です)?。/.exec(item.summary)?.[1] ?? '指定なし';
-  const next: UpdateItem = { ...item, ...grantFields(title, deadline ?? null, area, item.amount), ...(deadline ? { deadline } : {}) };
+  const next: UpdateItem = { ...item, ...grantFields(title, deadline ?? null, areaOf(item), item.amount), ...(deadline ? { deadline } : {}) };
   delete next.originalTitle;
+  return next;
+}
+
+/**
+ * 新しい申請を受け付けていないと分かった窓口の項目を、月ごとの保管用ファイルに残す姿（store.ts の reclassifyArchive）。
+ * 一覧からは外すが（rederiveGrantItem が null）、前に知らせた項目の番地は開けるように残す。申し込めるように読める「公募中」の段階と
+ * 締切を外し、受け付けていないことを説明で言う。集めたときの文は受付中のころのものなので、人やAIが整えた文も、この文にかえる。何度当てても同じ
+ */
+export function shutGrantItem(item: UpdateItem): UpdateItem {
+  const title = titleOf(item);
+  const area = areaOf(item);
+  const next: UpdateItem = {
+    ...item,
+    ...grantFields(title, null, area, item.amount),
+    summary: `Jグランツに掲載された、新しい申請を受け付けていない窓口です。対象地域は${area}です。`,
+    enriched: 'rules'
+  };
+  delete next.originalTitle;
+  delete next.stage;
+  delete next.deadline;
   return next;
 }
 

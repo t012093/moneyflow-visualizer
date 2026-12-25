@@ -411,6 +411,72 @@ describe('find_programs', () => {
     }
   });
 
+  test('Jグランツ：上限額は記録の額のまま（丸めない）。遠い仮の締切は「定めなし」、書かれていないものは「記載なし」', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'programs/jgrants.json');
+      const f = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      const change: Record<string, object> = {
+        a0WJ200000CDbyjMAD: { maxAmount: 2212849000, end: '2124-03-31' },
+        a0W5h00000ZuemGEAR: { maxAmount: 2798000 },
+        a0WJ200000CDMSsMAP: { maxAmount: null, end: null }
+      };
+      writeFileSync(file, JSON.stringify({ ...f, items: f.items.map(g => ({ ...g, ...change[String(g.id)] })) }));
+      const d = store(dir);
+      const items = call('find_programs', { source: 'jgrants' }, d).jgrants.items as { id: string; maxAmount: string; end: string | null; endNote?: string; openNow: boolean }[];
+      const one = (id: string) => items.find(g => g.id === id)!;
+      assert.equal(one('a0WJ200000CDbyjMAD').maxAmount, '22億1,284.9万円');
+      assert.equal(one('a0W5h00000ZuemGEAR').maxAmount, '279.8万円');
+      assert.equal(one('a0WJ200000CDMSsMAP').maxAmount, '上限額の記載なし');
+      // 遠い仮の日付は、締切として渡さない。いま受け付けていることは変わらない
+      assert.equal(one('a0WJ200000CDbyjMAD').end, null);
+      assert.equal(one('a0WJ200000CDbyjMAD').openNow, true);
+      assert.equal(one('a0WJ200000CDbyjMAD').endNote, '締切の定めなし（Jグランツの記載は2124年3月31日（金））');
+      assert.equal(one('a0WJ200000CDMSsMAP').endNote, '締切の記載なし');
+      assert.equal(one('a0W5h00000ZuemGEAR').end, '2027-01-29');
+      assert.equal(one('a0W5h00000ZuemGEAR').endNote, undefined);
+      // 締切の近い順。定めのないものは終わりのほう
+      assert.deepEqual(items.map(g => g.id), ['a0W5h00000ZuemGEAR', 'a0WJ200000CDbyjMAD', 'a0WJ200000CDMSsMAP']);
+      assert.deepEqual(call('find_programs', { source: 'jgrants', deadlineWithinDays: 3660 }, d).jgrants.items.map((g: { id: string }) => g.id), ['a0W5h00000ZuemGEAR'], '「何日以内」には入れない');
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('いくつかの条件を重ねて0件なら、どれを外せば何件あるかを言う。条件が1つだけなら言わない', () => {
+    const notes = (input: object): string[] => call('find_programs', input).notes ?? [];
+    const said = (input: object): string[] => notes(input).filter(n => n.includes('0件です'));
+    assert.deepEqual(said({ source: 'jgrants', area: '大阪府', query: 'セキュリティトークン' }), ['この条件に合うJグランツの補助金は、0件です。地域（大阪府）を外すと1件、ことば（セキュリティトークン）を外すと1件あります。']);
+    assert.deepEqual(said({ source: 'jgrants', area: '大阪府', query: '存在しないことば' }), ['この条件に合うJグランツの補助金は、0件です。ことば（存在しないことば）を外すと1件あります。']);
+    assert.deepEqual(said({ source: 'jgrants', query: 'セキュリティトークン', deadlineWithinDays: 3, area: '大阪府' }), ['この条件に合うJグランツの補助金は、0件です。ことば（セキュリティトークン）を外すと1件あります。']);
+    assert.deepEqual(said({ source: 'jgrants', query: '存在しないことば', deadlineWithinDays: 0, area: '大阪府' }), ['この条件に合うJグランツの補助金は、0件です。条件を1つ外しても、見つかりません。']);
+    assert.match(said({ source: 'curated', audience: 'family', query: '小規模事業者' })[0] ?? '', /^この条件に合う主な制度は、0件です。立場（子育て世帯）を外すと\d+件、ことば（小規模事業者）を外すと1件あります。$/);
+    for (const input of [{ query: '存在しないことば' }, { source: 'jgrants', area: '大阪府' }, { audience: 'family' }]) assert.deepEqual(said(input), [], JSON.stringify(input));
+    // 道具がはじめから除いているもの（締切を過ぎた補助金）だけに合うときは、条件が1つでも、それを言う
+    assert.deepEqual(said({ source: 'jgrants', query: 'ポスト5G' }), ['この条件に合うJグランツの補助金は、0件です。締切を過ぎたものも含めると1件あります。']);
+    assert.equal(call('find_programs', { source: 'jgrants', query: 'ポスト5G', includeClosed: true }).jgrants.total, 1);
+  });
+
+  test('0件のわけは、ほかの一覧の道具でも同じ形で言う。外した件数は、その条件を外して呼んだときの件数', () => {
+    const without = (name: string, input: Record<string, unknown>, off: Record<string, string>) => {
+      const r = call(name, input);
+      assert.equal(r.total, 0, `${name} ${JSON.stringify(input)}`);
+      const want = Object.entries(off).flatMap(([key, words]) => {
+        const rest = { ...input };
+        if (key === 'includeNoise') rest.includeNoise = true; else delete rest[key];
+        const n = call(name, rest).total as number;
+        return n ? [`${words}${n}件`] : [];
+      });
+      assert.ok(want.length > 0, `${name} ${JSON.stringify(input)}`);
+      assert.equal(String(r.note).replace(/^.*?は、0件です。/, ''), `${want.join('、')}あります。`);
+    };
+    without('list_updates', { type: 'tax', query: '法律案' }, { type: '種類（税）を外すと', query: 'ことば（法律案）を外すと' });
+    without('list_updates', { ministry: '財務省', theme: 'defense', to: '2026-12-02' }, { theme: '分野（防衛）を外すと', to: '期間（12月2日（水）まで）を外すと', ministry: '発表元（財務省）を外すと' });
+    without('list_matters', { type: 'grant', theme: 'whole' }, { type: '種類（補助金）を外すと', theme: '分野（予算全体・税）を外すと' });
+    without('search_projects', { query: '研修', ministry: '防衛省' }, { ministry: '府省庁（防衛省）を外すと', query: 'ことば（研修）を外すと' });
+    without('search_datasets', { query: '個人情報', format: 'ない形式' }, { format: '形式（ない形式）を外すと' });
+  });
+
   test('Jグランツ：締切を過ぎたものは既定で外し、項目ごとに受付の状態を付ける', () => {
     const r = call('find_programs', { source: 'jgrants' });
     assert.equal(r.jgrants.total, 3);
@@ -504,6 +570,29 @@ describe('search', () => {
       assert.match(r.groups[g].note, new RegExp(NOT_LOADED));
     }
     assert.ok(r.groups.updates.total > 0);
+  });
+
+  test('制度：主な制度とJグランツの件数を分けて言い、件数の中に両方の項目を入れる。片方が読めていなければ、0件とは言わない', () => {
+    type Programs = { total: number; curatedTotal: number | null; jgrantsTotal: number | null; note?: string; items: { from: string; id: string }[] };
+    const all = (d?: ReturnType<typeof store>, limit = 2) => call('search', { query: 'の', limit }, d).groups.programs as Programs;
+    const r = all();
+    assert.ok(r.curatedTotal! > 2 && r.jgrantsTotal! > 0, `${r.curatedTotal}・${r.jgrantsTotal}`);
+    assert.equal(r.total, r.curatedTotal! + r.jgrantsTotal!);
+    assert.deepEqual(r.items.map(p => p.from), ['主な制度', 'Jグランツ']);
+    assert.equal(r.note, undefined);
+    // 合うものが片方だけなら、その分は残りに回す
+    const one = call('search', { query: '小規模', limit: 2 }).groups.programs as Programs;
+    assert.equal(one.jgrantsTotal, 0);
+    assert.ok(one.items.every(p => p.from === '主な制度'));
+    const { dir, cleanup } = tempData(['programs/jgrants.json']);
+    try {
+      const half = all(store(dir));
+      assert.equal(half.jgrantsTotal, null);
+      assert.equal(half.total, r.curatedTotal);
+      assert.equal(half.note, `${NOT_LOADED}（Jグランツ）`);
+    } finally {
+      cleanup();
+    }
   });
 
   test('件数は種類ごとに既定5・最大10', () => {
@@ -1080,6 +1169,18 @@ describe('search_projects・get_project・search_payees', () => {
     assert.equal(kk.items[0].name, '株式会社トーガシ');
     assert.equal(kk.note, '「（株）」は「株式会社」でもさがしました。');
     assert.equal(withoutOptional(d => call('search_payees', { query: 'トーガシ' }, d)).available, false);
+  });
+
+  test('金額の書かれていない支出先は、「0円」ではなく「金額の記載なし」', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const list = join(dir, 'rs/payees.json');
+      const j = JSON.parse(readFileSync(list, 'utf8')) as { items: { n: string; a: number }[] };
+      writeFileSync(list, JSON.stringify({ ...j, items: j.items.map(c => (c.n === '株式会社トーガシ' ? { ...c, a: 0 } : c)) }));
+      assert.equal(call('search_payees', { query: 'トーガシ' }, store(dir)).items[0].total, '金額の記載なし');
+    } finally {
+      cleanup();
+    }
   });
 });
 

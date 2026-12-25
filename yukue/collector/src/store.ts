@@ -5,7 +5,7 @@ import { jsonTrouble } from '../../shared/jsonTrouble.ts';
 import type { Briefing, RunReport, SourceStatus, Stage, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { KEEP_DAYS, KEEP_DAYS_LOW, KEEP_DAYS_MID, KEEP_DAYS_NOISE, LATEST_LIMIT } from './config.ts';
 import { STOPPED } from './derive/matters.ts';
-import { rederiveGrantItem } from './sources/jgrants.ts';
+import { rederiveGrantItem, shutGrantItem } from './sources/jgrants.ts';
 import { rederiveKakugiItem } from './sources/kakugi.ts';
 import { rederiveCaseItem } from './sources/pubcomment.ts';
 import { billEventsAgain, billStageAgain, billStepsOf, billSummaryAgain } from './sources/shugiin.ts';
@@ -1055,10 +1055,13 @@ export function itemChanges(before: UpdateItem, after: UpdateItem): string[] {
   return out.length || same(before, after) ? out : ['そのほかの欄'];
 }
 
+/** いまの規則では一覧に載せない項目（REDERIVE が null を返したもの）を、保管用に残す姿。情報源ごと。ここに無い情報源の項目は、そのまま残す */
+const KEPT: Record<string, (item: UpdateItem) => UpdateItem> = { jgrants: shutGrantItem };
+
 /**
  * 月ごとの保管用ファイルの項目にも、いまの規則を当て直す（reclassify コマンド。通信はしない）。
  * 一覧から外れた項目も、規則を直したあとの分類にそろえる（前の規則の誤った段階を、保管用に残さない）。
- * いまの規則では一覧に載せない項目（reclassify の removed）も、保管用からは外さず、そのまま残す。
+ * いまの規則では一覧に載せない項目（reclassify の removed）も、保管用からは外さず、KEPT の姿にして残す（前の決まりの「公募中」を残さない）。
  * write が false のときは書き出さず、変わる項目を、前と後の姿で返すだけ（コマンドは、変わった欄の名前を言う：itemChanges）。
  * ファイルの作成日時（generatedAt）は進めない。
  */
@@ -1068,11 +1071,14 @@ export function reclassifyArchive(dataDir: string, defs: Map<string, ClassifyDef
     const data = readJson<UpdatesFile>(file, { generatedAt: '', items: [] });
     // 同じ件の知らせのリンクは、一覧（latest.json）の全体で決めたものを、書き出した姿のまま残す（月の中だけでは、相手が別の月にいることがある）
     const r = reclassify(data.items, defs, { twins: false });
-    if (!r.changed.length) continue;
-    const was = new Map(data.items.map(i => [i.id, i] as const));
-    changed.push(...r.changed.map(after => ({ before: was.get(after.id)!, after })));
+    const kept = r.removed.flatMap(i => {
+      const k = KEPT[i.sourceId]?.(i) ?? i;
+      return JSON.stringify(k) === JSON.stringify(i) ? [] : [k];
+    });
+    const next = new Map([...r.changed, ...kept].map(i => [i.id, i] as const));
+    if (!next.size) continue;
+    changed.push(...data.items.flatMap(before => (next.has(before.id) ? [{ before, after: next.get(before.id)! }] : [])));
     if (!write) continue;
-    const next = new Map(r.changed.map(i => [i.id, i] as const));
     writeJson(file, { generatedAt: data.generatedAt, items: data.items.map(i => next.get(i.id) ?? i) } satisfies UpdatesFile);
   }
   return changed;

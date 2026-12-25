@@ -109,8 +109,9 @@ src/
                            図を描く trunk.ts が描いた数から）。公表の金額（exact）が無い項目は、図・見出し・表のどれも、丸めた兆円のまま（「0.30兆円」）
     home.ts, home*.ts      ホームに出すもののえらび方と並べ方：締切と予定（home.ts。すぐ上の補助金の帯に入っているものは出さない）、予算（homeMoney.ts）、
                            補助金の帯（homeGrants.ts）、ウォッチの池（homeWatch.ts）、使える制度（homePrograms.ts）、新しい動き（homeNews.ts）
-    format.ts, yen.ts      金額の書き方。format.ts は兆円・億円の予算、yen.ts は円で1件ごとに出る金額（事業・支出先）。
-                           補助金の上限額（fmtYen。切り上げない）と、ものの数え方（「7つ」「10個」：pieces）も format.ts
+    format.ts, yen.ts      金額の書き方。format.ts は兆円・億円の予算、yen.ts は円で1件ごとに出る金額（事業・支出先）と割合。
+                           補助金の上限額（fmtYen。切り上げない）と、ものの数え方（「7つ」「10個」：pieces）も format.ts。
+                           円の金額は、AIの道具・収集システムと同じ yukue/shared/yen.ts のもの
     dates.ts               日付の書き方（日本時間。決まりは yukue/docs/dates.md）
     updates.ts, jgrants.ts 動きと補助金の並べ方・絞り込みと、種類ごとの数（typeCounts）。公募・意見募集が、きょう受付中か終わったか（updates.ts の callState）と、
                            補助金が、きょう受付中か（jgrants.ts の jgrantPhase。新しい申請を受け付けていない窓口は数えない）と、「受付中の補助金」として

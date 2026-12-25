@@ -2,6 +2,7 @@
  * 日本語の文字合わせと、金額・日付の書き方。どれも純粋な関数。
  */
 import { foldText, hasWay, hasWord, searchText, waysOf, waysSaid, type Way } from '../../shared/words.ts';
+import { fmtYen as yenText } from '../../shared/yen.ts';
 
 /**
  * 比べるための形にそろえる：全角・半角（NFKC）、大文字・小文字、カタカナ・ひらがな、前の字体といまの字体（画面の「さがす」と同じ shared/words.ts）。
@@ -132,19 +133,11 @@ export const choOf = (x: Amountish): number => (exactFits(x) ? x.exact.oku / 1e4
  */
 export const amountText = (x: Amountish): string => (exactFits(x) ? fmtOku(x.exact.oku) : (x.v >= 1 ? n1(x.v) : x.v.toFixed(2)) + '兆円');
 
-/** 円の値を書く（表示用に丸める。例：3,493万円、5.9億円、1,535億円、14.7兆円） */
-export function fmtYen(yen: number | null | undefined): string | null {
-  if (yen == null || !Number.isFinite(yen)) return null;
-  const sign = yen < 0 ? '−' : '';
-  const a = Math.abs(yen);
-  if (a < 1e4) return sign + group(Math.round(a)) + '円';
-  if (a < 1e8) return sign + group(Math.round(a / 1e4)) + '万円';
-  if (a < 1e12) {
-    const oku = a / 1e8;
-    return sign + (oku >= 100 ? group(Math.round(oku)) : n1(oku).replace(/\.0$/, '')) + '億円';
-  }
-  return sign + n1(a / 1e12) + '兆円';
-}
+/** 円の値を書く（読みやすい桁に丸める。例：3,493万円、5.9億円、1,535億円、2.54兆円。画面と同じ shared/yen.ts）。数でなければ null */
+export const fmtYen = (yen: number | null | undefined): string | null => (yen == null || !Number.isFinite(yen) ? null : yenText(yen));
+
+/** 支出先の金額。0 は、金額が書かれていないもの（画面と同じく「0円」とは書かない） */
+export const paidText = (yen: number): string | null => (yen === 0 ? '金額の記載なし' : fmtYen(yen));
 
 /** 兆円の値を、人口1人あたりの円にして書く（例：約31.9万円） */
 export function perPerson(v: number, pop: number): string | null {

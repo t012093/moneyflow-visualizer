@@ -99,21 +99,5 @@ export function makeFormatters(total: number, pop: number): Formatters {
 /** 割合（0〜1）を「35.6%」の形に */
 export const sharePct = (share: number): string => (Number.isFinite(share) ? (share * 100).toFixed(1) : '0.0') + '%';
 
-/**
- * 円の金額を「万円」「億円」で書く（Jグランツの補助上限額など）。分からないときは null。
- * 上限の額なので丸めない（切り上げると、上限が記録より大きく見える）。万円より下は、千円の位までなら万円の小数1桁
- * （2,725,000円 → 272.5万円、2,212,849,000円 → 22億1,284.9万円）、それより細かければ円まで（443,200円 → 44万3,200円）
- */
-export function fmtYen(yen: number | null | undefined): string | null {
-  if (yen == null || !Number.isFinite(yen) || yen <= 0) return null;
-  // 1円より細かい額は、記録にない（小数は切り捨てる。切り上げない）
-  const whole = Math.floor(yen);
-  if (whole < 1e4) return group(whole) + '円';
-  const oku = Math.floor(whole / 1e8);
-  const man = Math.floor((whole % 1e8) / 1e4);
-  const yenPart = whole % 1e4;
-  const head = oku > 0 ? group(oku) + '億' : '';
-  if (yenPart === 0) return head + (man > 0 ? group(man) + '万' : '') + '円';
-  if (yenPart % 1000 === 0 && man > 0) return `${head}${group(man)}.${yenPart / 1000}万円`;
-  return head + (man > 0 ? group(man) + '万' : '') + group(yenPart) + '円';
-}
+/** 円の金額を、丸めずに「万円」「億円」で書く（Jグランツの補助上限額）。AIの道具・収集システムと同じ shared/yen.ts の capText */
+export { capText as fmtYen } from '../../../shared/yen.ts';
