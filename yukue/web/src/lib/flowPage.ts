@@ -5,8 +5,9 @@
  *   ・#flow/使いみち・#flow/内訳・#flow/財源 は、その項目だけのページ（内訳のページは、親の使いみちも言う）
  *   ・どのページかはアドレスだけで決まる。ほかの所には覚えない（開き直しても、戻っても、同じページになる）
  */
+import { vatDescOn } from '../../../shared/vatRate.ts';
 import type { BudgetFile, DrillItem, FlowSource, FlowUse } from '../types.ts';
-import { amountAndChangeSources, officialTerm, popSource, type SourceRef } from './flowDetail.ts';
+import { amountAndChangeSources, officialTerm, popSource, splitLead, type SourceRef } from './flowDetail.ts';
 import { parentUseOf, POOL_ID, type NodeKind } from './flowModel.ts';
 import { amountParts, choOf, totalOf, type AmountParts } from './format.ts';
 
@@ -62,6 +63,15 @@ export function pageTerm(budget: BudgetFile, page: FlowPage): string | null {
     if (long.startsWith(`${name}（`) && long.endsWith('）')) return long.slice(name.length + 1, -1);
   }
   return officialTerm(budget, pageItem(budget, page));
+}
+
+/**
+ * 項目のページの、金額の下の説明：使いみちは、はじめに見せる所だけ（のこりは、10年の推移のまとまりに）。財源は、使いみちが法律で決まっていれば、その決まりも。
+ * 消費税の税率は、画面の日の率で言う（yukue/shared/vatRate.ts）
+ */
+export function pageLead(page: Exclude<FlowPage, { kind: 'whole' }>, today: string): string {
+  if (page.kind === 'use') return splitLead(page.use.desc).lead;
+  return page.kind === 'item' ? page.item.desc : vatDescOn(page.source.desc, today) + (page.source.rule?.text ?? '');
 }
 
 /** ページの出典：金額と増減と、1人あたりの金額に使った人口を、どの資料のどこからとったか */

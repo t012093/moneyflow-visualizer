@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CalendarEntry, CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
+import { vatDescOn } from '../../shared/vatRate.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
 import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, namesLaterDay, norm, pct, perPerson, score, staleNote, terms, YMD_RE, type Amountish } from './text.ts';
 
@@ -306,7 +307,7 @@ function relatedProjects(data: DataStore, cats: string[] | undefined) {
   };
 }
 
-function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry): ToolResult {
+function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry, today: string): ToolResult {
   const base = budgetBase(b);
   if (e.kind === 'src') {
     const s = e.src;
@@ -318,7 +319,8 @@ function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry): ToolResu
       name: s.name,
       amount: { v: s.v, text: amountText(s), shareOfRevenue: pct(choOf(s), totalOf(b)) },
       tax: !!s.tax,
-      desc: s.desc + (s.rule?.text ?? ''),
+      // 消費税の説明の税率は、きょうの率で（画面と同じ決まり）
+      desc: vatDescOn(s.desc, today) + (s.rule?.text ?? ''),
       ...(s.exact ? { changeFromPreviousYear: changeOf(b, s.exact) } : {}),
       ...(trendOf(b, s.trend) ? { trend: trendOf(b, s.trend) } : {}),
       sources: budgetSources(b, [s.exact?.src, s.rule?.src])
@@ -896,7 +898,7 @@ const showFlow = tool({
   input: z.object({
     id: idArg().optional().describe('使いみち・内訳・財源の id。省くと全体')
   }),
-  handler: ({ id }, { data }) => {
+  handler: ({ id }, { data, today }) => {
     const b = data.budget();
     if (!b) return { ...unavailable('予算'), sources: [] };
     const base = budgetBase(b);
@@ -922,7 +924,7 @@ const showFlow = tool({
     }
     const e = b.entries.find(x => x.item.id === id)?.item;
     if (!e) return { found: false, note: `「${id}」という項目は予算のデータにありません。id を省いて全体を見てください。`, sources: [] };
-    const result = budgetEntryResult(data, b, e);
+    const result = budgetEntryResult(data, b, e, today);
     const groupId = e.kind === 'use' ? e.id : e.kind === 'drill' ? e.parent.id : null;
     return {
       ...result,
@@ -948,7 +950,7 @@ const getBudgetItem = tool({
     id: idArg().optional().describe('項目の id（例：defense、s-pension）か、予算事業ID（6桁）'),
     name: z.string().max(MAX.name).optional().describe('id が分からないときの名前（例：年金、消費税）')
   }),
-  handler: ({ id, name }, { data }) => {
+  handler: ({ id, name }, { data, today }) => {
     if (id && /^\d{6}$/.test(id)) {
       const idx = data.rsIndex();
       if (!idx) return { ...unavailable('行政事業レビュー'), found: false };
@@ -965,7 +967,7 @@ const getBudgetItem = tool({
       if (ts.length) e = rank(b.entries, ts, (x, y) => y.v - x.v)[0];
     }
     if (!e) return { found: false, note: '予算のデータに、その項目は見つかりません。show_flow で全体の一覧を見てください。', sources: [] };
-    return budgetEntryResult(data, b, e);
+    return budgetEntryResult(data, b, e, today);
   }
 });
 

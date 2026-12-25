@@ -191,6 +191,10 @@ describe('前年度の当初予算からの増減（実際の予算のファイ�
       const vat = call('get_budget_item', { id: 'consumption' }, d);
       assert.match(vat.desc, /国の分は、地方交付税にまわすお金のほかは、年金・医療・介護と、子ども・子育て（少子化対策）に使うと、法律で決まっています。$/);
       assert.ok(vat.sources.some((x: { name: string; url: string }) => x.name.startsWith('「消費税法」') && x.url === 'https://laws.e-gov.go.jp/law/363AC0000000108'));
+      // 税率は、きょうの率で（画面と同じ決まり：yukue/shared/vatRate.ts）
+      const vatOn = (today: string): string[] => ['get_budget_item', 'show_flow'].map(name => call(name, { id: 'consumption' }, d, today).desc);
+      for (const text of vatOn('2027-03-31')) assert.match(text, /飲食料品などは8%で、2027年4月1日から2029年3月31日までの2年間は、飲食料品が1%に下がります。/);
+      for (const text of vatOn('2027-04-01')) assert.match(text, /飲食料品は、2027年4月1日から2029年3月31日までの2年間、1%です。/);
       // 全体と一覧の行
       const whole = call('show_flow', {}, d);
       assert.equal(whole.total.changeFromPreviousYear.change, '+7兆1,114億円');

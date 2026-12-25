@@ -7,6 +7,7 @@ import { typeInfo } from '../../content.ts';
 import { aiMarked } from '../../lib/aiMark.ts';
 import { dayText, eventDateLabel } from '../../lib/dates.ts';
 import { hasStages, matterQa, nextWord } from '../../lib/matters.ts';
+import { asRecorded } from '../../lib/stale.ts';
 import { eventAi, matterAi, matterAiTitle, safeLinks } from '../../lib/updates.ts';
 import { stoppedState } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -153,7 +154,7 @@ export function MatterMore({ m, fresh }: { m: Matter; fresh: ReadonlySet<number>
       {hasStages(m) && <StaleRecord className="life-asof" />}
       <Ways m={m} ai={ai} />
       <dl className="k-dl">
-        {(m.summary || !qa.length) && <Item title={<>内容{ai && <AiTag link />}</>}><KeepDates text={m.summary || 'この案件の要約は、まだありません。'} /></Item>}
+        {(m.summary || !qa.length) && <Item title={<>内容{ai && <AiTag link />}</>}><KeepDates text={m.summary ? asRecorded(m.summary, model.data.updates.generatedAt, today) : 'この案件の要約は、まだありません。'} /></Item>}
         {qa.map(([k, v], i) => (
           <Item key={k} title={k}>
             <KeepDates text={v} />

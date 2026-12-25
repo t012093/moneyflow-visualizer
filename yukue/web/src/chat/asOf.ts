@@ -5,7 +5,7 @@
  */
 import { COLLECT_RULE } from '../lib/about.ts';
 import { collectedText, dayText, fyLabel, fyOf } from '../lib/dates.ts';
-import { staleOf, staleText, type Stale } from '../lib/stale.ts';
+import { asRecorded, staleOf, staleText, type Stale } from '../lib/stale.ts';
 import { argText } from '../state/route.ts';
 import type { DataAsk } from './asks.ts';
 import type { ChatContext, ChatReply } from './types.ts';
@@ -74,11 +74,8 @@ export function statusNow(label: string, ctx: Ctx): string {
   return old ? `${old.day}までの記録では、状況は「${label}」です。${REST}` : `いまの状況は「${label}」です。`;
 }
 
-/** 集める仕組みが議案の説明に書く文の「いま」（「いまは参議院で審議中です。」「いまの状況は「参議院議了」です。」：collector/src/sources/shugiin.ts）を、古ければ、その日の時点のことに */
-export function pastNow(text: string, ctx: Ctx): string {
-  const old = oldOf(ctx);
-  return old ? text.replace(/いまは(?=[^。「」]*審議中)/g, `${old.day}の時点では、`).replace(/いまの状況は/g, `${old.day}の時点の状況は`) : text;
-}
+/** 議案の説明の「いまは参議院で審議中です。」を、古ければ、集めた日のことに（画面の行と同じ決まり：lib/stale.ts の asRecorded） */
+export const pastNow = (text: string, { model, today }: Ctx): string => asRecorded(text, model.data.updates.generatedAt, today);
 
 /**
  * 載せている情報が、いつのものか（「最終更新はいつ？」「データは古くない？」「何年度の予算？」：asks.ts の dataAsk）。

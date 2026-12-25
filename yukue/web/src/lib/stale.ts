@@ -35,6 +35,15 @@ export function staleGrantsText(iso: string | null | undefined, today: string): 
   return s && `${s.day}までに集めた分です。そのあとに始まった補助金は、入っていません。`;
 }
 
+/**
+ * 集める仕組みが議案の説明に書く文の「いま」（「いまは参議院で審議中です。」「いまの状況は「参議院議了」です。」：collector/src/sources/shugiin.ts）を、
+ * 古ければ、集めた日のことに（「12月17日（木）の時点では、参議院で審議中です。」）。新しければ、そのまま
+ */
+export function asRecorded(text: string, iso: string | null | undefined, today: string): string {
+  const s = staleOf(iso, today);
+  return s ? text.replace(/いまは(?=[^。「」]*審議中(?:です)?。)/g, `${s.day}の時点では、`).replace(/いまの状況は/g, `${s.day}の時点の状況は`) : text;
+}
+
 /** 案件の段階に添える：「12月17日（木）までの記録です。」 */
 export function staleRecordText(iso: string | null | undefined, today: string): string | null {
   const s = staleOf(iso, today);

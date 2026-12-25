@@ -58,6 +58,12 @@ const catalog = cleanCatalog(read(lazyPath('catalog/datasets.json')))!;
 
 const corpora: Corpora = { ...modelCorpora(model, TODAY), projects: projectsCorpus(index), payees: payeesCorpus(payees), datasets: datasetsCorpus(catalog) };
 
+/** ある日の、ある種類の項目の、さがすもとの字（項目のIDごと） */
+const rawOn = (day: string, kind: 'updates' | 'matters' | 'budget'): Map<string, string> => {
+  const c = modelCorpora(model, day)[kind]!;
+  return new Map(c.docs.map((_, i) => [c.hit(i).id, c.raw(i).join('\n')]));
+};
+
 const kindsOf = (q: string): SearchKind[] => orderKinds(Object.values(searchAll(corpora, q).kinds));
 
 /** 1つの種類で数えた仕事：項目を見た回数、結果の行を作った回数、抜き出しのもとの欄を読んだ回数 */
@@ -526,6 +532,26 @@ describe('実際のデータ：法案と予算の案件の行き先', () => {
       expect(h.external, m.id).toBe(false);
     }
     expect(r.total).toBeGreaterThan(0);
+  });
+});
+
+describe('実際のデータ：日によって変わる文', () => {
+  it('消費税の税率は、その日の率で', () => {
+    const vat = (day: string): string => rawOn(day, 'budget').get('consumption')!;
+    expect(vat(TODAY)).toContain('飲食料品などは8%で、2027年4月1日から2029年3月31日までの2年間は、飲食料品が1%に下がります。');
+    expect(vat('2027-04-01')).toContain('飲食料品は、2027年4月1日から2029年3月31日までの2年間、1%です。');
+    expect(vat('2027-04-01')).not.toContain('下がります');
+  });
+
+  it('議案の「いまは…審議中です」は、集めてから7日を過ぎたら、集めた日のこととして', () => {
+    const day = (iso: string, n: number): string => new Date(Date.parse(iso) + 9 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
+    for (const kind of ['updates', 'matters'] as const) {
+      const at = (n: number): string[] => [...rawOn(day(data.updates.generatedAt, n), kind).values()];
+      const now = (texts: string[]): number => texts.filter(t => /いまは[^。「」]*審議中|いまの状況は/.test(t)).length;
+      expect(now(at(7)), kind).toBeGreaterThan(0);
+      expect(now(at(8)), kind).toBe(0);
+      expect(at(8).filter(t => /の時点では、.議院で審議中です。/.test(t)).length, kind).toBeGreaterThan(0);
+    }
   });
 });
 

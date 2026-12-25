@@ -1,8 +1,8 @@
 /**
- * かんたん応答の、消費税の率の文。率と日付は、予算データの説明から読んだもの（lib/vatRate.ts）だけ。
+ * かんたん応答の、消費税の率の文。率と日付は、予算データの説明から読んだもの（yukue/shared/vatRate.ts）だけ。
  * 画面の日の率を先に言い、前の率・あとの率は、いつのことかが分かる言い方にする（「1%だったのは、…」）
  */
-import { vatPhase, type VatRates } from '../lib/vatRate.ts';
+import { vatPhase, type VatRates } from '../../../shared/vatRate.ts';
 import type { SpanSaid, VatAsk } from './asks.ts';
 
 /** となりの日（n が負なら前） */

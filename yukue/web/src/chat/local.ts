@@ -29,7 +29,7 @@ import { anyMatch, hasQuery, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
 import { tidyText } from '../lib/text.ts';
 import { aiTitle, aiWritten, callKind, callState, isHttps, isPassedLaw, normalizeText, safeLinks, pickByTheme, resolveBriefing, twinSeen, updateStage, type CallState } from '../lib/updates.ts';
-import { vatDescOn, vatRates, type VatRates } from '../lib/vatRate.ts';
+import { vatDescOn, vatRates, type VatRates } from '../../../shared/vatRate.ts';
 import { deadlinePhrase, deadlineTile, programKey } from '../lib/watch.ts';
 import { fmtYen } from '../lib/yen.ts';
 import { argText, textArg } from '../state/route.ts';
@@ -1538,7 +1538,7 @@ interface VatHit {
 }
 
 /**
- * 消費税の率を聞いているか（asks.ts の vatAsk）。率は、予算データの消費税の説明から（lib/vatRate.ts。読めなければ null）。
+ * 消費税の率を聞いているか（asks.ts の vatAsk）。率は、予算データの消費税の説明から（yukue/shared/vatRate.ts。読めなければ null）。
  * 税の名前を言わない「税率が変わるのはいつ？」「食料品の減税は？」と、消費税のページの「いつ下がるの？」も、消費税のこと。
  * ほかの税や使いみちの名前もあれば（「消費税と所得税は…」）、率の話としては読まない。
  * 時期だけを言った「2027年の消費税は？」は、税収のことかもしれないので、税収の額がデータにある年度（予算データの年度）なら、これまでどおり税収

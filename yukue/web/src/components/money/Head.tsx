@@ -1,7 +1,7 @@
 /** お金の流れの、ページの頭：いまいる場所、項目の名前、大きな金額、説明、金額の見かたの切りかえ、図の線の数え方と出典 */
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
-import { changeOf, laterOnItem, splitLead } from '../../lib/flowDetail.ts';
-import { pageItem, pageTerm, type FlowPage } from '../../lib/flowPage.ts';
+import { changeOf, laterOnItem } from '../../lib/flowDetail.ts';
+import { pageItem, pageLead, pageTerm, type FlowPage } from '../../lib/flowPage.ts';
 import { amountText, choOf, fmtCho, sharePct, totalOf } from '../../lib/format.ts';
 import { amountBy, amountWords, figureWidth, UNITS } from '../../lib/money/amounts.ts';
 import { folds, phrases } from '../../lib/phrase.ts';
@@ -91,14 +91,14 @@ export function Caption({ lines, whole = false, children }: { lines: LineCount; 
 /** 項目のページの頭 */
 export function ItemHead({ page, lines }: { page: Exclude<FlowPage, { kind: 'whole' }>; lines: LineCount }) {
   const { model } = useApp();
-  const { unit } = useUi();
+  const { unit, today } = useUi();
   const { budget, fmt, fy } = model;
   const item = pageItem(budget, page), term = pageTerm(budget, page), change = changeOf(budget, item), total = totalOf(fy);
   const big = amountBy(fmt, unit, item);
   // 使いみちが法律で決まっている財源（消費税）は、その決まりも言い、法律へのリンクを出典の行に付ける
   const rule = page.kind === 'src' ? page.source.rule : undefined;
   const law = budget.sources?.filter(s => s.id === rule?.src) ?? [];
-  const desc = page.kind === 'use' ? splitLead(page.use.desc).lead : page.kind === 'item' ? page.item.desc : page.source.desc + (rule?.text ?? '');
+  const desc = pageLead(page, today);
   const words = shareWords({
     ...(unit === 'cho' ? {} : { amount: `金額は${amountWords(item.words)}` }),
     ...(page.kind === 'item' && choOf(page.use) > 0 ? { inUse: `${page.use.name}の中の${sharePct(item.cho / choOf(page.use))}` } : {}),

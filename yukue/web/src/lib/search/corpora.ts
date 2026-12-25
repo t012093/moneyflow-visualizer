@@ -3,6 +3,7 @@
  * どの欄をどの重みでさがすか、同じ点数のときに何を先にするか、結果に何を出すか、をここに書く。
  * 大きなデータ（事業・支出先・国のデータ）は、同じファイルなら1回だけ作る（WeakMap で覚えておく）。
  */
+import { vatDescOn } from '../../../../shared/vatRate.ts';
 import { typeInfo } from '../../content.ts';
 import { fileUnsure } from '../../data/fileState.ts';
 import type { Lazy } from '../../data/lazy.ts';
@@ -15,6 +16,7 @@ import { grantDue, programDue, rowAmt } from '../due.ts';
 import { cutNextText, cutoffOf, statusWord, withDeadline } from '../find.ts';
 import { amountParts, choOf } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
+import { asRecorded } from '../stale.ts';
 import { aiTitle, aiWritten, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterAiTitle, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
 import { fmtYen } from '../yen.ts';
@@ -93,6 +95,9 @@ function withDate(out: HitBase, date: string | null | undefined, role: NonNullab
   return out;
 }
 
+/** 文を、そのまま使う */
+const same = (text: string): string => text;
+
 /* ---------- 政策の動き ---------- */
 
 const UPDATE_FIELDS: readonly FieldSpec[] = [
@@ -113,20 +118,22 @@ const UPDATE_FIELDS: readonly FieldSpec[] = [
  * いまの段階の日付が記録に無い動き（stage の undated。一覧では「成立」なのに、成立させた議決の日が記録に無い法案）の日付は、その段階の日ではないので、
  * 記録のいちばん新しい出来事の日を「最後の記録」（dateRole の last）として出す。
  * 段階と締切は、同じ件の知らせと読み合わせたもの（lib/updates.ts の twinSeen。upById は動きの一覧：政策の動きの行と同じ状態・締切・ことば）。
- * unsure は、案件のファイルがまだ届いていないか、読めなかったこと（そのあいだは、前の段階を「記録なし」と言わない：updateStage）
+ * unsure は、案件のファイルがまだ届いていないか、読めなかったこと（そのあいだは、前の段階を「記録なし」と言わない：updateStage）。
+ * say は、要約の言い方（載せている情報が古いとき、「いまは…審議中です」を、集めた日のことに：lib/stale.ts の asRecorded）
  */
 export function updatesCorpus(
   items: readonly UpdateItem[],
   progOf: (u: UpdateItem) => Program | null = () => null,
   ownerOf: (u: UpdateItem) => Matter | null = () => null,
   upById: ReadonlyMap<string, UpdateItem> = new Map(),
-  unsure = false
+  unsure = false,
+  say: (text: string) => string = same
 ): Corpus {
   return corpus(
     'updates',
     UPDATE_FIELDS,
     items,
-    u => [u.title, u.originalTitle, u.ministry, typeInfo(u.type).n, u.summary, u.amount],
+    u => [u.title, u.originalTitle, u.ministry, typeInfo(u.type).n, say(u.summary), u.amount],
     (u, v) => makeDoc(v, ymdNumber(u.date) * 1000 + Math.max(0, Math.min(999, Math.round(u.importance))), { noise: u.noise }),
     u => {
       const t = typeInfo(u.type);
@@ -211,13 +218,14 @@ export function matterHref(m: Matter): { href: string; external: boolean } {
 export function mattersCorpus(
   items: readonly Matter[],
   upById: ReadonlyMap<string, UpdateItem> = new Map(),
-  progOf: (u: UpdateItem) => Program | null = () => null
+  progOf: (u: UpdateItem) => Program | null = () => null,
+  say: (text: string) => string = same
 ): Corpus {
   return corpus(
     'matters',
     MATTER_FIELDS,
     items,
-    m => [m.title, typeInfo(m.type).n, matterRowStage(m, upById)?.word, m.summary, m.qa ? [m.qa.what, m.qa.who, m.qa.when] : null, m.amount],
+    m => [m.title, typeInfo(m.type).n, matterRowStage(m, upById)?.word, m.summary && say(m.summary), m.qa ? [m.qa.what, m.qa.who, m.qa.when] : null, m.amount],
     (m, v) => makeDoc(v, ymdNumber(matterDate(m, matterRowStage(m, upById)).date)),
     m => {
       const t = typeInfo(m.type);
@@ -386,12 +394,12 @@ interface BudgetRow {
   src?: string;
 }
 
-/** 予算の項目の行（財源、使いみち、使いみちの内訳の順） */
-function budgetRows(budget: BudgetFile): BudgetRow[] {
+/** 予算の項目の行（財源、使いみち、使いみちの内訳の順）。消費税の説明の税率は、画面の日の率で */
+function budgetRows(budget: BudgetFile, today: string): BudgetRow[] {
   const rows: BudgetRow[] = [];
   for (const s of budget.src) {
     const names = [s.short ?? '', ...(s.alias ?? [])].filter(n => n && n !== s.name);
-    rows.push({ id: s.id, name: s.name, names, group: s.tax ? '財源 税' : '財源', context: s.tax ? '財源（税）' : '財源', desc: s.desc + (s.rule?.text ?? ''), v: s.v, exact: s.exact });
+    rows.push({ id: s.id, name: s.name, names, group: s.tax ? '財源 税' : '財源', context: s.tax ? '財源（税）' : '財源', desc: vatDescOn(s.desc, today) + (s.rule?.text ?? ''), v: s.v, exact: s.exact });
   }
   for (const u of budget.use) {
     const names = [u.short ?? '', u.long].filter(n => n && n !== u.name);
@@ -410,13 +418,13 @@ function budgetRows(budget: BudgetFile): BudgetRow[] {
  * 予算の項目（財源、使いみち、使いみちの内訳）。同じ点数なら金額の大きい順。行き先は、お金の流れのその項目（#flow/<ID>）。
  * 金額は公表の正確な金額から：並べ方と棒は choOf、画面の文字は amountParts（お金の流れと同じ決まり。0.01兆円に丸めた v から億円を出すと、公表とずれる）
  */
-export function budgetCorpus(budget: BudgetFile): Corpus {
+export function budgetCorpus(budget: BudgetFile, today = ''): Corpus {
   // 出典は https のものだけ。財源（src）には出典の印がないので付けない。名前の終わりの「（閣議決定の日など）」は、出典の行では外す
   const sources = new Map((budget.sources ?? []).filter(s => isHttps(s.url)).map(s => [s.id, { name: s.name.replace(/\s*（[^（）]*）$/, '') || s.name, url: s.url }]));
   return corpus(
     'budget',
     BUDGET_FIELDS,
-    budgetRows(budget),
+    budgetRows(budget, today),
     r => [r.name, r.names, r.group, r.desc],
     (r, v) => makeDoc(v, choOf(r) * 1e12),
     r => {
@@ -553,11 +561,12 @@ export function modelCorpora(
     const key = canonicalKey(model.watchIndex, programKey(p.id));
     return key.startsWith('jg:') ? key.slice(3) : null;
   };
+  const say = (text: string): string => asRecorded(text, model.data.updates.generatedAt, today);
   return {
-    updates: updatesCorpus(model.updates, u => callProgram(u, model), u => model.matterOf?.(u.id) ?? null, model.upById, fileUnsure(model.data, 'matters') !== null),
-    matters: mattersCorpus(model.matters, model.upById, u => callProgram(u, model)),
+    updates: updatesCorpus(model.updates, u => callProgram(u, model), u => model.matterOf?.(u.id) ?? null, model.upById, fileUnsure(model.data, 'matters') !== null, say),
+    matters: mattersCorpus(model.matters, model.upById, u => callProgram(u, model), say),
     programs: programsCorpus(model.programs, grants, { today, grantOf }),
-    budget: budgetCorpus(model.budget)
+    budget: budgetCorpus(model.budget, today)
   };
 }
 

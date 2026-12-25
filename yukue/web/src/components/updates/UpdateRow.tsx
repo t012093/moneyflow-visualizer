@@ -8,6 +8,7 @@ import { typeInfo } from '../../content.ts';
 import { fileUnsure } from '../../data/fileState.ts';
 import { callProgram } from '../../lib/callProgram.ts';
 import { dayText } from '../../lib/dates.ts';
+import { asRecorded } from '../../lib/stale.ts';
 import { aiTitle, aiWritten, callState, twinSeen, updateStage } from '../../lib/updates.ts';
 import { rowDue } from '../../lib/updateRow.ts';
 import { useApp } from '../../state/context.ts';
@@ -88,7 +89,7 @@ export function UpdateRow({ u, open, today, watched, anchor = true, same = false
           )}
           {u.summary && (
             <P className="up-sum">
-              {u.summary}
+              {asRecorded(u.summary, model.data.updates.generatedAt, today)}
               {/* 題が発表元のもので、要約だけをAIが書いた動き：札は、AIが書いた文のあとに */}
               {aiWritten(u) && !aiTitle(u) && (
                 <>

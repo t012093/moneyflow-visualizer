@@ -3,7 +3,7 @@ import { ABOUT_SECTIONS, COLLECT_RULE } from '../lib/about.ts';
 import { collectedText, dayText, fyFull, fyLabel } from '../lib/dates.ts';
 import { staleOf, staleText } from '../lib/stale.ts';
 import { matterStageWord } from '../lib/updates.ts';
-import { vatRates } from '../lib/vatRate.ts';
+import { vatRates } from '../../../shared/vatRate.ts';
 import { DATA_FILES, LOAD_TEXT } from '../data/load.ts';
 import { AppStore } from '../state/store.ts';
 import { addDays } from '../test/days.ts';

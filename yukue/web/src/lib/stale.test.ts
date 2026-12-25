@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { staleNote } from '../../../server/src/text.ts';
-import { staleGrantsText, staleRecordText, staleText } from './stale.ts';
+import { data } from '../test/realData.ts';
+import { asRecorded, staleGrantsText, staleRecordText, staleText } from './stale.ts';
 
 /** 日本時間の 12月17日（木）4:30 */
 const AT = '2026-12-16T19:30:00Z';
@@ -35,5 +36,21 @@ describe('載せている情報が古いこと（集めてから7日を過ぎた
     expect(staleGrantsText(AT, '2026-12-25')).toBe('12月17日（木）までに集めた分です。そのあとに始まった補助金は、入っていません。');
     expect(staleRecordText(AT, '2026-12-24')).toBeNull();
     expect(staleRecordText(AT, '2027-04-01')).toBe('2026年12月17日（木）までの記録です。');
+  });
+
+  it('議案の説明の「いま」は、集めた日のことに。ほかの文は、そのまま', () => {
+    const now = '参議院議員提出の法案です。12月9日に提出されました。いまは参議院で審議中です。';
+    const over = '参議院議員提出の法案です。11月11日に提出、12月14日に参議院で否決されました。いまの状況は「参議院議了」です。';
+    for (const t of [now, over]) expect(asRecorded(t, AT, '2026-12-24')).toBe(t);
+    expect(asRecorded(now, AT, '2026-12-25')).toBe('参議院議員提出の法案です。12月9日に提出されました。12月17日（木）の時点では、参議院で審議中です。');
+    expect(asRecorded(over, AT, '2027-01-05')).toBe('参議院議員提出の法案です。11月11日に提出、12月14日に参議院で否決されました。2026年12月17日（木）の時点の状況は「参議院議了」です。');
+    for (const t of ['いまは、4つに1つの学校で使っています。', '「いまは審議中」という見出し', '']) expect(asRecorded(t, AT, '2027-01-05')).toBe(t);
+  });
+
+  it('いまのデータの動きと案件の要約には、古くなってから「いま」と言う文が残らない', () => {
+    const later = '2027-01-05';
+    const says = [...data.updates.items.map(u => u.summary), ...data.matters.items.map(m => m.summary ?? '')].filter(t => /いま(?:は|の)/.test(t));
+    expect(says.length).toBeGreaterThan(0);
+    expect(says.map(t => asRecorded(t, data.updates.generatedAt, later)).filter(t => /いま(?:は|の)/.test(t))).toEqual([]);
   });
 });
