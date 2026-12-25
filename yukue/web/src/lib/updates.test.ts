@@ -168,6 +168,10 @@ describe('政策の動き：並べ方と絞り込み', () => {
     expect(isPassedLaw(update({ id: 'x', type: 'law', stage: { steps: ['提出', '審議', '成立'], index: 2, label: '成立' } }))).toBe(true);
     expect(isPassedLaw(update({ id: 'x', type: 'law' }))).toBe(false);
     expect(isPassedLaw(update({ id: 'x', type: 'budget', stage: { steps, index: 5, label: '' } }))).toBe(false);
+    // 税の率などを変える法律（種類は「税」）も
+    const tax = ['要望', '与党大綱', '閣議決定', '国会審議', '成立', '施行'];
+    expect(isPassedLaw(update({ id: 'x', type: 'tax', stage: { steps: tax, index: 4, label: '成立' } }))).toBe(true);
+    expect(isPassedLaw(update({ id: 'x', type: 'tax', stage: { steps: tax, index: 3, label: '国会審議' } }))).toBe(false);
   });
 
   it('リンクは https:// で始まるものだけ。#:~:text= の付いたURLは、そのまま通す', () => {

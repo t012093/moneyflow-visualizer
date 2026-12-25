@@ -898,7 +898,7 @@ async function examples(R) {
       check(where, `${at}：その名前と、データどおりの数で答える。「見つからない」と言わない`, got.asked === q && !missing.length && !more && !NOTHING.test(got.text) && !got.note, { missing, more, note: got.note, text: got.text.slice(0, 300) });
       if (want.fig) check(where, `${at}：図の行も、データの名前と金額（大きい順）`, JSON.stringify(got.fig.map(flat)) === JSON.stringify(want.fig.map(flat)), { got: got.fig, want: want.fig });
       // 開いた画面：言ったとおりのもの
-      const to = want.to;
+      const to = typeof want.to === 'function' ? want.to(got.text) : want.to;
       const right = to === null ? /^#(?:watch|updates)\//.test(now.hash) : now.hash === to || (to === '#find' && now.hash === '#find');
       check(where, `${at}：答えたものの画面を開く`, right && now.views === 1 && !!now.h1 && !now.lost, { ...now, want: to });
       if (want.fit) {

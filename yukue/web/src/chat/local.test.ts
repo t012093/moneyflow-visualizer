@@ -11,7 +11,8 @@ import { applyPreset, PF0, profileSummary } from '../lib/profile.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { resolveBriefing } from '../lib/updates.ts';
-import { DATA_FILES, LOAD_TEXT } from '../data/load.ts';
+import files from '../data/files.json';
+import { cleanPrograms, DATA_FILES, LOAD_TEXT } from '../data/load.ts';
 import { AppStore, findModeOf, type Env } from '../state/store.ts';
 import { jgrant, makeModel, program, update } from '../test/fixtures.ts';
 import type { BudgetFile } from '../types.ts';
@@ -817,6 +818,8 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     expect(searchWords('NTTデータへの支払いは？')).toBe('NTTデータ');
     // 外すと2字に満たないときは外さない（「国の支出は？」は「国 支出」でさがす）
     expect(searchWords('国の支出は？')).toBe('国 支出');
+    // 締切の近さは、さがすことばではない
+    for (const q of ['締切が近い意見募集は？', '意見募集の締切が近いのは？', '締切間近の意見募集は？', 'もうすぐ締め切られる意見募集は？']) expect(searchWords(q), q).toBe('意見募集');
   });
 
   it('さがすことばが2字に満たなければ（「の」「は？」）、さがすボタンは出さない', () => {
@@ -1024,6 +1027,64 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
       // 「の」が2字以上の助詞（「への」「での」）なら、決まった言い回しではない
       expect(topicWords('海への半導体の補助金は？', [])).toBe('半導体');
     });
+  });
+
+  it('絞っていない一覧の断り：聞かれた話題や条件では絞っていないことを、一覧の前に言う。立場・一覧のこと・このサイトのことだけなら、言わない', () => {
+    const { ctx } = setup();
+    const first = (q: string): string => localAnswer(q, ctx(), () => false).text.split('\n')[0]!;
+    // さがしても当たらない話題のことば
+    for (const [q, words] of [
+      ['半導体の支援は？', '「半導体」'],
+      ['介護の人手不足への支援は？', '「介護」「人手不足」'],
+      ['半導体に関する最近の動きは？', '「半導体」'],
+      ['物流の法律は？', '「物流」'],
+      ['従業員5人の会社が使える補助金は？', '「従業員5人」']
+    ] as const)
+      expect(first(q), q).toBe(`${words}では、絞っていない一覧です。`);
+    // 読めない条件（金額・人数・先着など）
+    for (const q of '100万円以上の補助金は？ 一番大きい補助金は？ 65歳以上が使える制度は？ 買い物弱者の支援は？'.split(' ')) expect(first(q), q).toBe('聞かれた話題や条件では、絞っていない一覧です。');
+    for (const q of [
+      '補助金は？ いま受付中の補助金は？ 中小企業が使える補助金は？ 中小企業向けの補助金 小さな会社の補助金は？ 個人事業主が申請できる補助金は？ 会社員が使える制度は？ 子育て世帯が使える制度は？ 自治体向けの補助金は？',
+      'このサイトの補助金は？ このサイトにある制度は？ 具体的な補助金は？ 申請可能な補助金は？ もうすぐ締め切られる制度は？ 補助金の一覧は？ 最近の動きは？ 成立した法律は？'
+    ]
+      .join(' ')
+      .split(' '))
+      expect(localAnswer(q, ctx(), () => false).text, q).not.toContain('絞っていない一覧');
+    // さがして当たるときは、さがすボタンを先に（一覧は出さない）
+    expect(localAnswer('半導体の支援は？', ctx(), w => w === '半導体').text).not.toContain('絞っていない一覧');
+  });
+
+  it('だれが・何をのことば（経営・仕事・従業員）だけでは、さがさない。ほかの話題といっしょで、そのまま当たるときだけ入れる', () => {
+    const { ctx } = setup();
+    const words = (q: string, ...found: string[]): unknown => localAnswer(q, ctx(), w => found.includes(w)).actions?.[0]?.run;
+    expect(words('経営の相談に使える制度は？', '経営 相談', '相談')).toEqual({ kind: 'search', query: '経営 相談' });
+    expect(words('経営の相談に使える制度は？', '相談')).toEqual({ kind: 'search', query: '相談' });
+    expect(localAnswer('仕事の制度は？', ctx(), () => true).text.split('\n')[0]).toBe('聞かれた話題や条件では、絞っていない一覧です。');
+  });
+
+  it('動きの題を、そのまま打って（貼って）聞かれたら、その動き（題の中の「防衛」「協定」で、予算や制度を答えない）。題の一部だけなら、読まない', () => {
+    const title = '防衛大臣と厚生労働大臣の協議について';
+    const model = makeModel({ updates: { generatedAt: '', items: [update({ id: 'mod:1', title, summary: '衛生のことを話し合いました。' })] } });
+    const env: Env = { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date('2026-12-05T03:00:00Z') };
+    const store = new AppStore(model, env);
+    const ctx = (): ChatContext => ({ model, state: store.getState(), screen: 'ホーム', today: '2026-12-05' });
+    for (const q of [title, `「${title}」`, `${title}教えて`, `${title}について教えてください`, `${title.slice(0, -4)}について教えて`]) {
+      const a = localAnswer(q, ctx());
+      expect(a.text, q).toContain('衛生のことを話し合いました。');
+      expect(a.action?.run, q).toEqual({ kind: 'update', id: 'mod:1' });
+    }
+    expect(localAnswer('厚生労働大臣の協議は？', ctx()).action?.run).not.toEqual({ kind: 'update', id: 'mod:1' });
+  });
+
+  it('人のこと（「防衛大臣は誰？」）と、まだ予算の分野に無い役所（防災庁）の質問に、分野の予算の額で答えない。額を聞かれたら答える', () => {
+    const { ctx } = setup();
+    for (const [q, words] of [
+      ['防衛大臣は誰？', '防衛大臣'],
+      ['防衛費は誰が決める？', '防衛費'],
+      ['防災庁はいつできる？', '防災庁']
+    ] as const)
+      expect(localAnswer(q, ctx()).actions?.[0]?.run, q).toEqual({ kind: 'search', query: words });
+    for (const q of ['防衛費は？', '防衛大臣の予算はいくら？', '防衛省の予算は？']) expect(localAnswer(q, ctx()).action?.run, q).toMatchObject({ kind: 'flow', id: 'defense' });
   });
 
   it('規則の知らない話題と、制度・動きを聞くことば（「半導体の支援は？」）：そのことばでサイトの中をさがして当たるときだけ、さがすボタンを先に、一覧を開くボタンを2つめに。画面は動かさない', () => {
@@ -1288,6 +1349,97 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     chat.runAction(m.actions![0]!.run);
     expect(store.getState().view).toBe('search');
     expect(hash()).toBe(`search/${plainSearchArg('三菱重工業')}`);
+  });
+});
+
+describe('かんたん応答：制度の名前と、法律の名前（人が確かめた制度の、実際の一覧）', () => {
+  /** 人が直すファイルだけで変わる一覧（制度の id と名前） */
+  const programs = cleanPrograms(JSON.parse(readFileSync(fileURLToPath(new URL(`../../../data/${files.programs}`, import.meta.url)), 'utf8')) as unknown) ?? [];
+  const passed = [
+    update({ id: 'l:social', date: '2026-11-20', type: 'law', theme: 'social', title: '給付金の期限を延ばす改正法が公布', stage: { steps: LAW, index: 4, label: '公布' } }),
+    update({ id: 'l:edu', date: '2026-12-11', type: 'law', theme: 'edu', title: '研究開発の推進に関する法律が成立', stage: { steps: LAW, index: 3, label: '成立' } }),
+    update({ id: 'n:social', date: '2026-12-16', type: 'news', theme: 'social', title: '年金の統計を公表' })
+  ];
+  const model = makeModel({ programs, updates: { generatedAt: '2026-12-16T21:00:00.000Z', items: passed } });
+  const env: Env = { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date('2026-12-17T03:00:00Z') };
+  const state = new AppStore(model, env).getState();
+  const ask = (q: string): ChatReply => localAnswer(q, { model, state, screen: 'ホーム', today: '2026-12-17' }, () => false);
+  const p = (id: string) => programs.find(x => x.id === id)!;
+  const rows = (a: ChatReply): string[] => a.text.split('\n').filter(l => l.startsWith('・'));
+
+  it('名前がそのまま入っていれば、前後に何があっても、その制度の説明', () => {
+    for (const [q, id] of [
+      ['3人目の児童手当はいくら？', 'jidou'],
+      ['うちの子の児童手当はいくらですか', 'jidou'],
+      ['出産したら児童手当はいつから', 'jidou'],
+      ['育児休業給付金はいくら？', 'ikukyu'],
+      ['給付型奨学金は？', 'koutou-shugaku'],
+      ['健康保険の傷病手当金は？', 'shoubyou']
+    ] as const)
+      expect(ask(q).text.startsWith(`${p(id).name}は、`), q).toBe(true);
+  });
+
+  it('名前のちがう制度をいくつか言われたら、言われた順に、だれが・いくらを1行ずつ。受付を聞かれたら、受付の状態', () => {
+    for (const [q, ids] of [
+      ['児童手当と児童扶養手当の違いは？', ['jidou', 'jifu']],
+      ['児童扶養手当と児童手当の違いは？', ['jifu', 'jidou']],
+      ['児童手当と育児休業給付金は両方もらえる？', ['jidou', 'ikukyu']],
+      ['デジタル化・AI導入補助金2026と人材開発支援助成金のちがいは？', ['it-dx', 'jinzai']]
+    ] as const) {
+      const a = ask(q);
+      expect(a.text.split('\n')[0], q).toBe(`聞かれた${ids.length}件の、対象と金額です。`);
+      expect(rows(a).map(l => l.slice(1, l.indexOf('：'))), q).toEqual(ids.map(id => p(id).name));
+      for (const [i, id] of ids.entries()) expect(rows(a)[i], q).toContain(p(id).who);
+    }
+    const open = ask('児童手当と生活保護はまだ申し込める？');
+    expect(open.text).not.toContain('対象と金額');
+    expect(rows(open)).toEqual([expect.stringMatching(/^・児童手当：通年/), expect.stringMatching(/^・生活保護：通年/)]);
+  });
+
+  it('同じ名前の型がいくつかあれば（持続化補助金の一般型と創業型）、かっこの中まで言われたほう。言われなければ、どちらも', () => {
+    for (const q of ['持続化補助金の創業型は？', '創業型の持続化補助金は？', '小規模事業者持続化補助金（創業型）は？']) expect(ask(q).text.startsWith(`${p('jizoku-p').name}は、`), q).toBe(true);
+    for (const q of ['一般型の持続化補助金は？', '持続化補助金の一般型は？']) expect(ask(q).text.startsWith(`${p('jizoku-tsujo').name}は、`), q).toBe(true);
+    expect(rows(ask('持続化補助金は？'))).toHaveLength(2);
+  });
+
+  it('種類のことばや、もとになる保険の名前が重なるだけの制度では答えない', () => {
+    for (const q of ['給付金4万円はいつ振り込まれますか', '補助犬の補助金は？', '健康保険料は？', '雇用保険料はいくら？', '奨学金の返還支援の制度は？', '地域のお祭りの補助金は？'])
+      for (const x of programs) expect(ask(q).text.startsWith(`${x.name}は、`), `${q}：${x.name}`).toBe(false);
+  });
+
+  it('法律の名前は、名前の中の「手当」「支援」で、制度のことと読まない。その名前では絞っていないと言って、その分野の成立した法律', () => {
+    for (const [q, law] of [
+      ['児童手当法は成立した？', '児童手当法'],
+      ['児童扶養手当法の改正は？', '児童扶養手当法'],
+      // 「子ども・子育て」は、予算の内訳の名前でもある
+      ['子ども・子育て支援法の改正は？', '子ども・子育て支援法']
+    ] as const) {
+      const a = ask(q);
+      expect(a.text.split('\n').slice(0, 2), q).toEqual([`「${law}」では、絞っていない一覧です。`, '社会保障に関係する法律で、最近、成立・公布されたものです。']);
+      expect(rows(a), q).toEqual([expect.stringContaining('給付金の期限を延ばす改正法が公布')]);
+      expect(a.action?.run, q).toEqual({ kind: 'updates', type: 'law', theme: 'social' });
+      // サイトの中に当たれば、その名前でさがすボタンを先に
+      expect(localAnswer(q, { model, state, screen: 'ホーム', today: '2026-12-17' }, w => w === law).actions?.[0]?.run, q).toEqual({ kind: 'search', query: law });
+    }
+    // 「方法」は、法律ではない
+    expect(ask('申請方法は？').action?.run.kind).toBe('programs');
+    // 分野の改正は、その分野の成立した法律。何の改正か分からなければ、さがすボタンだけ
+    expect(rows(ask('医療の改正は？'))).toEqual([expect.stringContaining('給付金の期限を延ばす改正法が公布')]);
+    expect(ask('大幅な改正は？').actions?.map(x => x.run)).toEqual([{ kind: 'search', query: '大幅な改正' }]);
+  });
+
+  it('並べ方・いちばんのもの・読めない日・まだ成立していない法案を聞かれたら、一覧はそれでは絞っていないと言う', () => {
+    for (const q of [
+      '補助金のうち一番上限が高いのは？',
+      '上限が高い順に補助金を教えて',
+      '12月20日ごろ締切の補助金は？',
+      '昨日締切だった補助金は？',
+      '12月25日までに申し込める補助金は？',
+      '審議中の法案は？',
+      '否決された法案はありますか'
+    ])
+      expect(ask(q).text.split('\n')[0], q).toBe('聞かれた話題や条件では、絞っていない一覧です。');
+    for (const q of ['補助金は？', '年内に申請できる補助金は？', '成立した法律は？']) expect(ask(q).text, q).not.toContain('絞っていない一覧');
   });
 });
 

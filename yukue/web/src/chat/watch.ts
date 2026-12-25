@@ -82,9 +82,11 @@ export function mentionsPoint(question: string, o: Pick<OpenPoint, 'q' | 's'>): 
  * a の from から to までと t とで、続けて同じ文字の並びの長さ。並びは、名前の言い方の語のはじめの字（heads が true の字）から始まるものだけ数える
  * （語の途中から始まる並び：「少子化対策」と「温暖化対策」の「化対策」、「民法改正案」と「外為法改正」の「法改正」、
  * 「高齢者給付金」と「感染者給付金」の「者給付金」は数えない）。all は、いちばん長いもの。
- * named は、そのうち、名前の字（mask が true の字）を2字以上ふくむものの、いちばん長いもの（無ければ0）
+ * named は、そのうち、名前の字（mask が true の字）を2字以上ふくむものの、いちばん長いもの（無ければ0）。
+ * strict なら、終わりの助詞を長さに入れない（「教育の動き」の「教育の」は2字。「高等教育の修学支援新制度」と3字重なったことにしない）。
+ * 種類のことばや数字だけの重なり（WEAK）も、named に数えない
  */
-function runs(a: string, from: number, to: number, t: string, mask: readonly boolean[], heads: readonly boolean[]): { all: number; named: number } {
+function runs(a: string, from: number, to: number, t: string, mask: readonly boolean[], heads: readonly boolean[], strict = false): { all: number; named: number } {
   let all = 0;
   let named = 0;
   for (let i = from; i < to; i++) {
@@ -96,17 +98,26 @@ function runs(a: string, from: number, to: number, t: string, mask: readonly boo
         if (mask[i + k]) m++;
         k++;
       }
+      while (strict && k > 0 && PARTICLE.test(a[i + k - 1] ?? '')) k--;
       if (k > all) all = k;
-      if (m >= 2 && k > named) named = k;
+      if (m >= 2 && k > named && !(strict && WEAK.test(a.slice(i, i + k)))) named = k;
     }
   }
   return { all, named };
 }
 
+/** 語のあとに付く助詞の1字 */
+const PARTICLE = /[のはがをにとやへで]/;
 /** 名前の言い方を区切る助詞など（「商法の改正案」→「商法」「改正案」） */
 const NAME_SEP = /及び|並びに|について|に関する|[のはがをにとやへで、・]/g;
 /** それだけでは、どの案件か決められないことば */
 const GENERIC = /^(法律|法案|法律案|改正|改正案|改正法|一部|予算|予算案|補助金|助成金|制度|措置|案件|案|件|政府|国会)$/;
+/**
+ * strict のとき（制度の名前をさがすとき）、これだけの重なりでは、どの制度とも決めないことば：種類のことば（「給付金4万円」と「教育訓練給付金」、
+ * 「補助犬」と「…補助金」）、どの制度にも言えること（「地域のお祭り」と「GX地域共創補助金」）、もとになる保険の名前（「健康保険の改正」と
+ * 「傷病手当金（健康保険）」）、数字（「2027年1月」と「…2026」の「202」）
+ */
+const WEAK = /^(?:健康保険|雇用保険|補助金?|助成金?|給付金?|交付金?|支援金?|奨励金|手当金?|制度|地域|事業者?|企業|経営|活用|対象|全国|新制度|[0-9年月日度]+)$/;
 /**
  * 語の終わりの、種類のことば。待ち受けの読み方（readCond）は「補助金」「助成金」を種類として語から外すが、
  * 「給付金」「手当」は語の中に残す（「高齢者給付金」「児童扶養手当」）。名前の字からは外す
@@ -147,9 +158,10 @@ function nameMask(b: string): { mask: boolean[]; heads: boolean[] } {
  * 語ごとの合計には、名前の字が重なる語があれば、ありふれたことばの重なりも足す
  * （「商法の改正案」は「商法及び国際海上物品運送法の一部を改正する法律案」に、「商法」2文字＋「改正」2文字で似ている）。
  * 名前の言い方が「の」などで区切れていれば（「子育ての支援」「中小企業の支援」「AIの見直し」）、はじめの語（話題。対象として読んだ
- * 「中小企業」も）の、はじめから半分より多い字が題に無い案件とは、似ていないとする（後ろの語「支援」「見直し」だけでは決めない）
+ * 「中小企業」も）の、はじめから半分より多い字が題に無い案件とは、似ていないとする（後ろの語「支援」「見直し」だけでは決めない）。
+ * strict なら、重なりの終わりの助詞は数えない（制度の名前をさがすとき：local.ts の namedPrograms）
  */
-export function nameScorer(body: string): (title: string) => number {
+export function nameScorer(body: string, strict = false): (title: string) => number {
   const b = body.normalize('NFKC').replace(/\s/g, '');
   const { mask, heads } = nameMask(b);
   // 名前を区切った語の、はじめと終わり。区切りのすぐあとも、語のはじめ（readCond が読まなかった語の重なりも、語のはじめから数える）
@@ -174,12 +186,12 @@ export function nameScorer(body: string): (title: string) => number {
     let distinct = false;
     for (const [s, e] of segs) {
       if (e - s < 2) continue;
-      const n = runs(b, s, e, t, mask, heads);
+      const n = runs(b, s, e, t, mask, heads, strict);
       if (n.all < 2) continue;
       parts += n.all;
       if (n.named) distinct = true;
     }
-    return Math.max(runs(b, 0, b.length, t, mask, heads).named, distinct ? parts : 0);
+    return Math.max(runs(b, 0, b.length, t, mask, heads, strict).named, distinct ? parts : 0);
   };
 }
 
@@ -705,7 +717,15 @@ function namedMatter(q: string, ctx: ChatContext, sum: WatchSummary): Matter | M
   return (watched.find(v => freshEvents(v, ctx.model.watchIndex, ctx.state.watch.seen).size) ?? watched[0])?.m ?? null;
 }
 
-export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
+/** 締切の近いものを聞いているか（「締切が近いのは？」「次に締め切るのは？」「申請期限が迫っている」「もうすぐ終わる補助金」）。意見募集の締切は、ここで答える締切（制度・補助金）ではない */
+export const asksSoonest = (q: string): boolean =>
+  !/意見(?:の?募集|公募)|パブリック・?コメント|パブコメ/.test(q) &&
+  (/(?:次に|(?:いちばん|一番|最も|もっとも)(?:早く|先に|早い))(?:締め?切|しめきり|〆切|終わ)/.test(q) ||
+    (/締め?切|しめきり|〆切|期限/.test(q) && /近|迫|せま/.test(q)) ||
+    /(?:もうすぐ|まもなく|そろそろ|近く)(?:(?:受付|募集|公募)が?)?(?:締め?切|しめきり|終わ|終了)/.test(q));
+
+/** loose：締切の近いものの一覧が答えていない話題や条件も、聞かれているか（そう言い足す） */
+export function watchAnswer(q: string, ctx: ChatContext, loose = false): ChatReply | null {
   const { model, state, today } = ctx;
   const tell = /教えて|知らせて|しらせて|通知/.test(q);
   const add = /(足し|追加し|入れ)(て|たい)/.test(q);
@@ -832,9 +852,10 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
       actions: unsure.failed.length ? unsure.failed.map(retryAct) : undefined
     };
   }
-  if (/締切|しめきり/.test(q) && /近|迫|せま/.test(q)) {
+  if (asksSoonest(q)) {
     // 並びは締切の札と同じ（締切より前に済ませる手順の期限がまだなら、その期限の近い順。期限を過ぎたものは、受付中のもののあと）
     const list = sum.deadlines;
+    const unsaid = loose ? '（聞かれた話題や条件では、絞っていません）' : '';
     // 受付中の補助金がまだ届いていない・読めなかったら、補助金の締切は、ウォッチに置いたときの日付（いまの一覧で確かめていない）
     const grants = grantsLate(ctx);
     const stale =
@@ -844,7 +865,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     const retry = grants === 'failed' ? [retryAct('jgrants')] : undefined;
     if (list.length) {
       return {
-        text: [`ウォッチしている締切は${list.length}件です。近い順に並べます。`, ...list.map(d => deadlineLine(d, today)), ...stale].join('\n'),
+        text: [`ウォッチしている締切は${list.length}件です。近い順に並べます${unsaid}。`, ...list.map(d => deadlineLine(d, today)), ...stale].join('\n'),
         action: { label: 'ウォッチで締切を見る', run: { kind: 'watch', target: 'w-dl' } },
         actions: stale.length ? retry : undefined
       };
@@ -867,7 +888,7 @@ export function watchAnswer(q: string, ctx: ChatContext): ChatReply | null {
     return {
       text: [
         'いま、締切をウォッチしているものはありません。「制度をさがす」で「ウォッチする」を押すと、ウォッチに並びます。',
-        ...(soon.length ? ['受付中の補助金（Jグランツ）で、締切の近いものは次のとおりです。', ...soon.map(d => deadlineLine(d, today))] : []),
+        ...(soon.length ? [`受付中の補助金（Jグランツ）で、締切の近いものは次のとおりです${unsaid}。`, ...soon.map(d => deadlineLine(d, today))] : []),
         ...late
       ].join('\n'),
       action:

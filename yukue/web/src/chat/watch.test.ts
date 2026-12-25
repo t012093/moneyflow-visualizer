@@ -12,7 +12,7 @@ import { ChatController } from './controller.ts';
 import { createLocalProvider, localAnswer } from './local.ts';
 import { screenAi, screenLabel, suggestions } from './screen.ts';
 import type { ChatContext } from './types.ts';
-import { NOT_STORED, PROCESS_ONLY_LINE, watchAnswer } from './watch.ts';
+import { asksSoonest, NOT_STORED, PROCESS_ONLY_LINE, watchAnswer } from './watch.ts';
 
 const TODAY = '2026-12-02';
 const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
@@ -1187,6 +1187,24 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(a.text).toContain('ウォッチしている締切は2件です。');
     expect(a.text.indexOf('受付が近く終わる補助金：12月5日（土）まで（あと3日）')).toBeLessThan(a.text.indexOf('（あと8日）'));
     expect(a.action?.run).toEqual({ kind: 'watch', target: 'w-dl' });
+  });
+
+  it('締切の近いものを聞くことばを読む（asksSoonest）。意見募集の締切は、制度・補助金の締切ではない', () => {
+    for (const q of '締切が近いものは？ しめきりが近い順に教えて 申請期限が迫っている補助金は？ 締切間近の補助金は？ もうすぐ終わる補助金は？ まもなく締め切られる制度は？ そろそろ締切の補助金は？ 受付がもうすぐ終了する補助金は？'.split(' '))
+      expect(asksSoonest(q), q).toBe(true);
+    for (const q of '締切はいつ？ 今月締切の補助金は？ 近くの補助金は？ もうすぐ始まる補助金は？ 最近の動きは？ 締切が近い意見募集は？ パブリックコメントの締切が近いのは？'.split(' ')) expect(asksSoonest(q), q).toBe(false);
+  });
+
+  it('「締切が近いのは？」に、答えの一覧が答えていない話題や条件が付いていれば、絞っていないと言い足す（ウォッチの締切でも、受付中の補助金でも）', () => {
+    const { ask, store } = setup();
+    const NOTE = '（聞かれた話題や条件では、絞っていません）。';
+    const loose = '100万円以上の補助金で締切が近いのは？ 若い人向けの補助金で締切が近いのは？ 個人向けの補助金で締切が近いのは？ 子育て世帯が使える締切の近い制度は？'.split(' ');
+    const plain = 'いちばん早く締め切る補助金は？ 一番早い締切の補助金は？ 次に締め切る補助金は？ 締切が近いものは？ 補助金で締切が近いのは？ 中小企業向けの補助金で締切が近いのは？ 個人事業主が使える補助金で締切が近いのは？ 申請期限が迫っている補助金は？'.split(' ');
+    for (const q of loose) expect(ask(q).text, q).toContain(`締切の近いものは次のとおりです${NOTE}`);
+    for (const q of plain) expect(ask(q).text, q).toContain('締切の近いものは次のとおりです。');
+    store.toggleDeadline('jg:j1');
+    for (const q of loose) expect(ask(q).text.split('\n')[0], q).toBe(`ウォッチしている締切は1件です。近い順に並べます${NOTE}`);
+    for (const q of plain) expect(ask(q).text.split('\n')[0], q).toBe('ウォッチしている締切は1件です。近い順に並べます。');
   });
 
   it('Jグランツの遠い仮の締切（10年より先）：ウォッチにあれば「締切の定めなし」と言い、あと何日かを数えない。ウォッチに無ければ「締切の近いもの」に挙げない', () => {

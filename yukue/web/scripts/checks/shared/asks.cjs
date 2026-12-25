@@ -21,7 +21,8 @@ const AUD_ASK = [
 const rows = t => t.split('\n').filter(l => l.startsWith('・')).map(l => l.slice(1));
 
 /**
- * 例ごとの答えの決まり。返すのは { has：文に入るはずのことば, to：開くはずの画面（アドレス）, more：残りの確かめ（だめなら、わけの文。よければ ''） }。
+ * 例ごとの答えの決まり。返すのは { has：文に入るはずのことば, to：開くはずの画面（アドレス。答えの行で決まるときは、答えの文から返す関数）,
+ * more：残りの確かめ（だめなら、わけの文。よければ ''） }。
  * place は { kind：設定の立場（無ければ空）, matter：いま見ている案件, program：いま見ている制度 }。知らない例なら null（例が増えたら、ここに足す）
  */
 function answersOf({ data, today, visible }) {
@@ -73,7 +74,11 @@ function answersOf({ data, today, visible }) {
       const u = useNamed(m[1]);
       return { has: [`${m[1]}に関係する動きです`], more: t => newsRows(t, visible.filter(x => x.theme === u.theme)), to: `#updates/theme=${u.theme}` };
     }
-    if (/成立した法律は？$/.test(q)) return { has: ['成立・公布された法律'], more: t => newsRows(t, visible.filter(x => x.type === 'law' && /成立|公布|施行/.test(`${x.stage ? x.stage.label + x.stage.steps[x.stage.index] : ''}`))), to: '#updates/type=law' };
+    if (/成立した法律は？$/.test(q)) {
+      // 税の率などを変える法律（種類が「税」のもの）も、法律。その行があれば、「法律」で絞らない一覧を開く（絞ると、その行が並ばない）
+      const laws = visible.filter(x => (x.type === 'law' || x.type === 'tax') && /成立|公布|施行/.test(`${x.stage ? x.stage.label + x.stage.steps[x.stage.index] : ''}`));
+      return { has: ['成立・公布された法律'], more: t => newsRows(t, laws), to: t => (rows(t).some(r => laws.some(u => u.type === 'tax' && r.includes(u.title))) ? '#updates' : '#updates/type=law') };
+    }
     if (/大きな動きをまとめて教えて$/.test(q)) {
       const items = data.briefing ? data.briefing.items.filter(i => visible.some(u => u.id === i.id)) : [];
       return { has: items.slice(0, 3).map(i => i.text), more: t => (rows(t).length >= 1 && rows(t).length <= 3 && (!items.length || rows(t).length === Math.min(3, items.length)) ? '' : `行は ${rows(t).length}`), to: '#updates' };
