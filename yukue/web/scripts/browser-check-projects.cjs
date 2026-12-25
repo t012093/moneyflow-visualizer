@@ -585,6 +585,7 @@ async function typing(v) {
   await page.keyboard.press('End');
   for (let i = 0; i < 2; i++) await page.keyboard.press('Backspace');
   await page.waitForFunction(() => location.hash === '#projects');
+  await page.waitForFunction(() => (document.querySelector('#v-projects .k-ans')?.textContent ?? '').startsWith('載せている'), null, { timeout: 10000 }).catch(() => undefined);
   check(where, 'ことばを消すと、帯の1文は、載せている数にもどる', (await answer()) === `載せている国の事業は、${num(index.totals.projects)}件。`, await answer());
   check(where, 'ことばを消すと、全体の姿にもどる', (await page.locator('.pj-over').count()) === 1);
   check(where, '消しても入力欄のフォーカスはそのまま', (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'pjQ');

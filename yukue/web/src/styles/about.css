@@ -13,7 +13,9 @@
 /* 出典：住所は、途中で折らない */
 .ab-url{display:inline-block;max-width:100%;overflow-wrap:anywhere}
 .ab-url .srcl{padding:0}
-@media (max-width:1023.98px),(pointer:coarse){.ab-go .srcl,.ab-url .srcl{padding:10px 0}.ab-url .srcl{margin-block:-10px}}
+@media (max-width:1023.98px),(pointer:coarse){.ab-go .srcl,.ab-url .srcl{padding:10px 0}.ab-url .srcl{margin-block:-10px}
+  /* 住所の押せる所（文の行の下へ10px）に、すぐ下のたたみの見出しをかぶせない */
+  .ab-credits .ab-more{margin-top:8px}}
 .ab-credits dt{word-break:keep-all;overflow-wrap:anywhere}
 .ab-more>*+*{margin-top:6px}
 .ab-more>summary{font-size:16px}
