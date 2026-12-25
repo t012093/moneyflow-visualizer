@@ -226,6 +226,17 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
    本文（.main）とページの終わり（.foot）は、どちらも main という名前の「幅を測る入れ物」。中の形は、窓の幅ではなく、この幅で決める
    （右に「AIに聞く」を開くと、本文の幅だけがせまくなるため）。左右のあき --m も、この幅から */
 .shell{display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
+/* 低い窓（400% に大きくした表示、横にした電話）：上も下も、本文といっしょに流す（残すと、窓の3〜5割がメニューになる）。
+   --header-h と --tab-h は「窓に残るメニューの高さ」なので、0に（これを使う余白・止まる所が、みな付いてくる） */
+@media screen and (max-height:480px){
+  :root{--header-h:0px;--tab-h:0px}
+  .hdr{position:relative;top:auto}
+  .hdr-in{height:72px}
+  .tabbar{position:static}
+  .tabbar a,.tabbar button{height:62px}
+}
+@media screen and (max-height:480px) and (max-width:1023.98px){.hdr-in{height:52px}}
+
 .col{display:flex;flex-direction:column;min-width:0;min-height:calc(100vh - var(--header-h));min-height:calc(100dvh - var(--header-h) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}
 .main{flex:1 0 auto;min-width:0;padding-bottom:14px;container:main / inline-size}
 .foot{flex:none;container:main / inline-size}

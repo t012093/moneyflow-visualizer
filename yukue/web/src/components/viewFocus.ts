@@ -25,10 +25,16 @@ export function say(text: string): void {
   el.textContent = flip ? text : `${text} `;
 }
 
+/** 窓に残っているメニューの場所。低い窓では、本文といっしょに流れる（styles.css の max-height:480px）ので、数えない */
+function barBox(sel: string): DOMRect | undefined {
+  const el = document.querySelector(sel);
+  return el && /^(?:sticky|fixed)$/.test(getComputedStyle(el).position) ? el.getBoundingClientRect() : undefined;
+}
+
 /** 本文のうち、いま見えている高さの範囲（上のメニューの下から、下のメニューの上まで） */
 export function readingBand(): { top: number; bottom: number } {
-  const hdr = document.querySelector('.hdr')?.getBoundingClientRect();
-  const tab = document.querySelector('.tabbar')?.getBoundingClientRect();
+  const hdr = barBox('.hdr');
+  const tab = barBox('.tabbar');
   const top = hdr && hdr.height ? Math.max(0, hdr.bottom) : 0;
   const bottom = tab && tab.height ? Math.min(window.innerHeight, tab.top) : window.innerHeight;
   return { top, bottom: Math.max(top + 1, bottom) };

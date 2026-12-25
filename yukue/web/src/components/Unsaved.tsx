@@ -18,6 +18,7 @@ import '../styles/keep.css';
 import { Ic } from './Icons.tsx';
 import { saveBackupFile } from './saveFile.ts';
 
+import { readingBand } from './viewFocus.ts';
 /** ほかのタブで中身が変わっていたので、押した操作をしなかったときの1行（操作したところに出す） */
 export const STALE_LINE = 'ほかのタブで内容が変わったので、いまの内容を表示しました。もう一度操作してください。';
 
@@ -95,11 +96,7 @@ export function StaleText({ n }: { n: number }) {
     const el = ref.current?.parentElement;
     if (!el || el.closest('.keep-float, .dock')) return;
     const r = el.getBoundingClientRect();
-    const bar = document.querySelector('.tabbar');
-    const bottom = window.innerHeight - (bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().height : 0);
-    // 上のヘッダーは貼りついているので、その下に入った1行は、見えていない
-    const hdr = document.querySelector('.hdr');
-    const top = hdr ? Math.max(0, hdr.getBoundingClientRect().bottom) : 0;
+    const { top, bottom } = readingBand();
     if (r.height === 0 || (r.top >= top && r.bottom <= bottom)) return;
     el.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   }, []);
