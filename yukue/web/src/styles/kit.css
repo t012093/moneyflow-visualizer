@@ -216,8 +216,10 @@
 /* 進めている段階（まだ着いていない）：そこまでの線は点線、丸は半分の塗り */
 .life li:has(+ .go)::before{top:5px;height:4px;background:repeating-linear-gradient(90deg,var(--bar) 0 6px,transparent 6px 11px)}
 .life li.now.go::after{background:linear-gradient(90deg,var(--ink) 50%,var(--ground) 50%)}
-/* 審議が止まった案件の、止まった段階より先：線を引かない（これから進む道としては描かない） */
+/* 審議が止まった案件の、止まった段階より先：線を引かず、輪もうすく（これから進む道としては描かない）。線の下に、そのことを1文で（StoppedLine） */
 .life li:has(+ .stp)::before,.life li.stp::before,.sg-d i.stp::before{display:none}
+.life li.stp::after,.sg-d i.stp{border-color:var(--rule-2)}
+.life-stop{margin-top:12px;color:var(--quiet);font-size:16px;line-height:1.7}
 .tk-l{display:block}
 .tk-nb{white-space:nowrap}
 .tk-d{display:block}
@@ -427,7 +429,7 @@
   .k-row .k-prog,.k-row .k-state{order:3;font-size:16px}
   .k-row :is(.fd-cut,.fd-cutpast){grid-column:1/-1;font-size:16px}
   .k-seg i{width:26px}
-  .k-row .life{order:3;grid-column:1/-1;margin:14px 0 6px}
+  .k-row .life{margin:14px 0 6px}
   .k-row .k-amt{order:4;grid-column:1;margin-top:6px;font-size:19px}
   .k-row .k-amt.is-none{font-size:16px}
   .k-row .k-amt:empty{display:none}
@@ -487,6 +489,8 @@
   .k-line,.k-seg i,.life li::before,.sg-d i{forced-color-adjust:none;outline:1px solid CanvasText}
   .life li::after,.k-o{forced-color-adjust:none}
   .sg-d i.unrec,.life li.unrec::after{border-color:CanvasText}
+  /* 止まった段階より先：うすい輪は、地の色によっては見えないので、ふつうの輪の色で（進んでいないことは、線の下の1文が言う） */
+  .life li.stp::after,.sg-d i.stp{border-color:var(--dot-line)}
   .k-band{border-bottom:1px solid CanvasText}
   .k-rim{display:none}
   .k-local [aria-pressed="true"],.k-local [aria-current]{text-decoration:underline;text-decoration-thickness:3px}

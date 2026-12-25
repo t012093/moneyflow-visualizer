@@ -1879,7 +1879,7 @@ async function run() {
    * （lib/updates.ts の updateStage・matterStage。lib/search/corpora.ts）。320px・1440px、ライト・ダーク。法案は、その日の実データから選ぶ
    * （どれも、同じ id の動きが一覧にある国会の議案）：
    *   ・審議が止まった法案（止まったことを記録した出来事のある法案。撤回・廃案を除き、止まった印 stop のあるものを先に。
-   *     scripts/checks/shared/stages.cjs の recordedStops と同じ決まり）：2つの行の点が同じ並びで、止まった段階より先の点は .stp（前の点とつなぐ線が無く、輪は着いていない点と同じ、ふつうの輪）
+   *     scripts/checks/shared/stages.cjs の recordedStops と同じ決まり）：2つの行の点が同じ並びで、止まった段階より先の点は .stp（前の点とつなぐ線が無く、輪は着いていない点よりうすい）
    *   ・いまの段階の日付が記録に無い法案（記録に出来事があるのに、いまの段階に進んだことの記録が無い。閣議で公布を決めたことだけでは、成立した日ではない。
    *     進めている段階も無い）：2つの行の日付は
    *     「最後の記録」といちばん新しい出来事の日で、段階の印に「日付は未記録」（行の日付を、その段階の日と読ませない）
@@ -1966,8 +1966,8 @@ async function run() {
         const later = row ? row.dots.slice(at + 1) : [];
         check(
           where,
-          `止まった法案の法案と予算の案件の行（#watch/${stopped.id}）：止まった段階（${stopped.steps[at]}）の点がいまの点で、その先の点（${stopped.steps.slice(at + 1).join('・') || 'なし'}）は止まった形（.stp：前の点とつなぐ線が無く、輪は着いていない点と同じ）`,
-          !!row && row.dots.length === stopped.steps.length && row.dots[at].cls === 'cur' && later.every(d => d.cls === 'stp' && d.line === 'none' && d.ring === d.plain),
+          `止まった法案の法案と予算の案件の行（#watch/${stopped.id}）：止まった段階（${stopped.steps[at]}）の点がいまの点で、その先の点（${stopped.steps.slice(at + 1).join('・') || 'なし'}）は止まった形（.stp：前の点とつなぐ線が無く、輪は着いていない点よりうすい）`,
+          !!row && row.dots.length === stopped.steps.length && row.dots[at].cls === 'cur' && later.every(d => d.cls === 'stp' && d.line === 'none' && d.ring !== d.plain),
           row && row.dots
         );
         check(

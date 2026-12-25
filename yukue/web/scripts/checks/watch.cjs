@@ -2648,7 +2648,7 @@ async function stages(R) {
  * 止まった法案は、どの案件も動いている扱いにしない（次の節目の欄の代わりに「審議の状況」の欄で記録だけを形で出し、要約の文はくり返さない・
  * 次の段階の名前も次の節目の印も出さない・未定の点が無ければ「まだ決まっていないこと」の欄も出さない・段階のことばは止まったことを
  * 記録した出来事で、その先を進めているところとしても、これから進む道としても描かない（止まった段階より先の段階は .stp：前の段階とつなぐ線が無く、
- * 点は着いていない段階と同じ、ふつうの輪（点線にしない）、読み上げは「この段階には進んでいません」）・ウォッチに足す候補にも、ホームの「次は…」にも出さない）。
+ * 点は着いていない段階よりうすい輪（点線にしない）、線の下に「審議が止まり、この先の段階には進んでいません。」を1回だけ）・ウォッチに足す候補にも、ホームの「次は…」にも出さない）。
  * 候補に出さないことを確かめるため、この確かめの中だけ、止まった法案にだけ top を付けた案件のファイルを渡す（前の決まりでは、それが候補の1件めになる）。
  * 見る案件は、決まった番号ではなく、そのときのデータから決まりで選ぶ（止まった法案は止まった印 stop のあるものを先に。議員の法案は動いているものを先に。
  * 進んだ日の読み上げは、進んだ日のいちばん多い案件）。320px・ライトでは、止まったことを記録したどの法案も「審議の状況」の欄を見て、
@@ -2759,7 +2759,7 @@ async function stopped(R) {
             ring: getComputedStyle(x, '::after').borderTopStyle,
             sr: [...x.querySelectorAll('.sr')].map(y => y.textContent).join('')
           })),
-          // 着いていない段階の、ふつうの輪の形（同じ行の、止まった形でない段階の輪を、class を外して測る。止まった段階より先の段階の輪は、これと同じ）
+          // 着いていない段階の、ふつうの輪の形（同じ行の段階の輪を、class を外して測る。止まった段階より先の段階の輪は、形と太さがこれと同じで、色がうすい）
           plain: (() => {
             const li = lis[at + 1];
             if (!li) return null;
@@ -2774,6 +2774,8 @@ async function stopped(R) {
             const cs = getComputedStyle(x, '::after');
             return [cs.borderTopStyle, cs.borderTopWidth, cs.borderTopColor, cs.backgroundColor].join(' ');
           }),
+          said: [...a.querySelectorAll('.life-stop')].map(x => (x.previousElementSibling === a.querySelector('ol.life') ? x.innerText.replace(/\s+/g, '') : '線の下ではない')),
+          told: a.textContent.split('審議が止まり').length - 1,
           all: a.innerText
         };
       }, sw.at);
@@ -2793,13 +2795,15 @@ async function stopped(R) {
       );
       check(
         where,
-        `止まった法案：止まった段階より先の段階（${later.join('・') || 'なし'}）は、これから進む道としては描かない（.stp：前の段階とつなぐ線が無く、点は着いていない段階と同じ、ふつうの輪で点線にしない。読み上げは「（審議が止まり、この段階には進んでいません）」）`,
+        `止まった法案：止まった段階より先の段階（${later.join('・') || 'なし'}）は、これから進む道としては描かない（.stp：前の段階とつなぐ線が無く、点は着いていない段階よりうすい輪で点線にしない）。線の下の1文「審議が止まり、この先の段階には進んでいません。」は、見える所に1回だけ`,
         later.length === 0 ||
           (g.after.length === later.length &&
             g.cls.slice(sw.at + 1).every(c => /\bstp\b/.test(c)) &&
-            g.after.every(x => x.line === 'none' && x.on === 'none' && x.ring === 'solid' && x.sr.includes('（審議が止まり、この段階には進んでいません）')) &&
-            g.rings.every(r => r === g.plain)),
-        { cls: g.cls, after: g.after, rings: g.rings, plain: g.plain }
+            g.after.every(x => x.line === 'none' && x.on === 'none' && x.ring === 'solid' && !x.sr) &&
+            g.rings.every(r => r !== g.plain && r.split(' ').slice(0, 2).join() === g.plain.split(' ').slice(0, 2).join()) &&
+            g.said.join() === '審議が止まり、この先の段階には進んでいません。' &&
+            g.told === 1),
+        { cls: g.cls, after: g.after, rings: g.rings, plain: g.plain, said: g.said, told: g.told }
       );
       check(
         where,

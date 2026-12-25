@@ -8,7 +8,7 @@ import { AI_MADE } from '../lib/aiMark.ts';
 import { AI_MARK, updateStage, type RowStage, type Twin } from '../lib/updates.ts';
 import { CutPast } from './CutLine.tsx';
 import { update } from '../test/fixtures.ts';
-import { AiAfter, AiHelp, AiTag, KeepDates, StageDots, StageLine, StageMark, stepForm, stoppedStep, TwinLine, UNDATED_MARK, UNRECORDED_MARK, unrecordedNote } from './UpdateBits.tsx';
+import { AiAfter, AiHelp, AiTag, KeepDates, StageDots, StageLine, StageMark, stepForm, STOPPED_TEXT, StoppedLine, stoppedStep, TwinLine, UNDATED_MARK, UNRECORDED_MARK, unrecordedNote } from './UpdateBits.tsx';
 
 /** 札を［札］に置きかえた、行の文（札がどの文字のあとに来るか） */
 const lineOf = (text: string, ai?: string | null): string =>
@@ -123,7 +123,6 @@ describe('手順の期限を過ぎたことの1文（CutLine.tsx の CutPast。�
 });
 
 describe('審議が止まった案件の、止まった段階より先の段階（stoppedStep）：ウォッチの案件の段階の線・政策の動きの段階の線・行の段階の点で同じ形', () => {
-  const SR = '（審議が止まり、この段階には進んでいません）';
   const MEMBER_LAW = ['国会審議', '成立', '公布', '施行'];
   const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
   // 参議院で否決されて止まった議員の法案（案件は議員の並び、動きは前の並びのまま。lib/updates.ts の updateStage）
@@ -153,24 +152,35 @@ describe('審議が止まった案件の、止まった段階より先の段階�
     return { cls: [...html.matchAll(/<i aria-hidden="true"( class="([^"]*)")?><\/i>/g)].map(m => m[2] ?? ''), sr: /<span class="sr">([^<]*)<\/span>/.exec(html)?.[1] };
   };
 
-  it('止まった段階より先の段階だけが、stp の class と読み上げの一言。止まった段階まで・止まっていない案件・stopped の無い段階は null', () => {
-    expect(stoppedStep({ at: 1, stopped: true }, 2)).toEqual({ cls: 'stp', sr: SR });
-    expect(stoppedStep({ at: 1, stopped: true }, 3)).toEqual({ cls: 'stp', sr: SR });
+  it('止まった段階より先の段階だけが、stp の class。止まった段階まで・止まっていない案件・stopped の無い段階は null', () => {
+    expect(stoppedStep({ at: 1, stopped: true }, 2)).toBe('stp');
+    expect(stoppedStep({ at: 1, stopped: true }, 3)).toBe('stp');
     for (const i of [0, 1]) expect(stoppedStep({ at: 1, stopped: true }, i), String(i)).toBeNull();
     expect(stoppedStep({ at: 1, stopped: false }, 2)).toBeNull();
     expect(stoppedStep({ at: 1 }, 2)).toBeNull();
   });
 
-  it('政策の動きの段階の線（StageLine）：止まった動きは、止まった段階より先の段階が stp で、ウォッチの案件の段階の線と同じ読み上げの一言', () => {
+  it('政策の動きの段階の線（StageLine）：止まった動きは、止まった段階より先の段階が stp。進んでいないことは、線の下の1文で1回だけ言う（見えていて、読み上げも同じ字）', () => {
     expect(stopped).toEqual({ n: 6, reached: 2, at: 2, word: '参議院で否決', stopped: true, recorded: ONLY_DIET });
     expect(trackOf(LAW, stopped!)).toEqual([
       NR,
       NR,
       { cls: 'now', sr: '' },
-      { cls: 'stp', sr: SR },
-      { cls: 'stp', sr: SR },
-      { cls: 'stp', sr: SR }
+      { cls: 'stp', sr: '' },
+      { cls: 'stp', sr: '' },
+      { cls: 'stp', sr: '' }
     ]);
+    const html = renderToStaticMarkup(createElement(StageLine, { steps: LAW, st: stopped! }));
+    expect(html.replace(/<(?:wbr\/|\/?ja-t)>/g, '')).toMatch(new RegExp(`</ol><p class="[^"]*life-stop[^"]*">${STOPPED_TEXT}</p>$`));
+    expect(renderToStaticMarkup(createElement(StageLine, { steps: LAW, st: moving! }))).not.toContain('life-stop');
+  });
+
+  it('線の下の1文（StoppedLine）は、止まった段階より先の段階があるときだけ', () => {
+    const said = (st: { n: number; at: number; stopped?: boolean }) => renderToStaticMarkup(createElement(StoppedLine, { st })) !== '';
+    expect(STOPPED_TEXT).toBe('審議が止まり、この先の段階には進んでいません。');
+    expect(said({ n: 4, at: 0, stopped: true })).toBe(true);
+    expect(said({ n: 4, at: 3, stopped: true })).toBe(false);
+    expect(said({ n: 4, at: 0 })).toBe(false);
   });
 
   it('行の段階の点（StageDots）：止まった動きは、止まった段階より先の点が stp（前の点とつなぐ線が無い）。点の並びの読み上げは段階の位置のまま', () => {
@@ -197,13 +207,14 @@ describe('審議が止まった案件の、止まった段階より先の段階�
     expect(dotsOf(goingRecorded)).toEqual({ cls: ['on', 'go', '', ''], sr: '（4段階のうち2段階めへ進めているところ）' });
   });
 
-  it('止まった形の決まりは、styles/kit.css の .life の決まりに1つ（段階の線と行の点で同じ。前の線を引かない）。点を点線の輪にする決まりは、どこにも無い', () => {
+  it('止まった形の決まりは、styles/kit.css の .life の決まりに1つ（段階の線と行の点で同じ。前の線を引かず、輪はうすい線の色。色を強制する表示では、ふつうの輪の色）。点を点線の輪にする決まりは、どこにも無い', () => {
     const src = (rel: string): string => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-    expect(src('../styles/kit.css')).toContain('.life li.stp::before,.sg-d i.stp::before{display:none}');
+    const KNOWN = ['.life li.stp::before,.sg-d i.stp::before{display:none', '.life li.stp::after,.sg-d i.stp{border-color:var(--rule-2)', '.life li.stp::after,.sg-d i.stp{border-color:var(--dot-line)'];
+    for (const k of KNOWN) expect(src('../styles/kit.css')).toContain(`${k}}`);
     const sheets = ['../styles.css', ...readdirSync(fileURLToPath(new URL('../styles/', import.meta.url))).filter(f => f.endsWith('.css')).map(f => `../styles/${f}`)];
     for (const f of sheets) {
       const rules = src(f).split('}').filter(r => /\.stp\b/.test(r));
-      expect(rules.filter(r => !r.includes('.life li.stp::before,.sg-d i.stp::before{display:none')), f).toEqual([]);
+      expect(rules.filter(r => !KNOWN.some(k => r.includes(k))), f).toEqual([]);
       expect(rules.some(r => /dashed|dotted/.test(r)), f).toBe(false);
     }
   });

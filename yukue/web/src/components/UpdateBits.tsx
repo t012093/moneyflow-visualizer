@@ -10,7 +10,7 @@ import { routeHref, textArg } from '../state/route.ts';
 import type { Program } from '../types.ts';
 import { CutChip, CutPast } from './CutLine.tsx';
 import { KeepDates } from './KeepDates.tsx';
-import { Ja } from './Kit.tsx';
+import { Ja, P } from './Kit.tsx';
 
 // 途中で折らないことば（日付・短いかっこ書き・年度・残りの日数）は、制度の手順の期限の1文（CutLine.tsx）でも使うので、
 // 別の小さなファイル（KeepDates.tsx）に置き、ここからも、これまでどおり読み込めるようにする
@@ -32,20 +32,29 @@ export function CallChip({ s }: { s: CallState }) {
   );
 }
 
-/** 止まった段階より先の段階の形（stoppedStep）：class と、段階の線で読み上げに添える一言 */
-export interface StoppedStep {
-  cls: 'stp';
-  sr: string;
-}
-
 /**
  * 審議が止まった案件（lib/updates.ts の matterStage・updateStage の stopped）の、止まった段階より先の段階の形。止まっていない案件と、止まった段階までは null。
  * ウォッチの案件の段階の線（components/watch/StageTrack.tsx）、政策の動きの段階の線（StageLine）、行の段階の点（StageDots）で、同じ形にする：
- * class は stp（これから進む道としては描かない。前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。styles/kit.css の .life の決まり）、
- * 段階の線では、その段階の読み上げに sr の一言を添える（行の点は読み上げない）
+ * class は stp（これから進む道としては描かない。前の段階とつなぐ線を引かず、点は、着いていない段階よりうすい輪。styles/kit.css の .life の決まり）。
+ * 段階の線では、そのすぐ下に、進んでいないことを1文で言う（StoppedLine）
  */
-export function stoppedStep(st: Pick<RowStage, 'at' | 'stopped'>, i: number): StoppedStep | null {
-  return st.stopped && i > st.at ? { cls: 'stp', sr: '（審議が止まり、この段階には進んでいません）' } : null;
+export function stoppedStep(st: Pick<RowStage, 'at' | 'stopped'>, i: number): 'stp' | null {
+  return st.stopped && i > st.at ? 'stp' : null;
+}
+
+/** 審議が止まった案件の、段階の線の下の1文（StoppedLine） */
+export const STOPPED_TEXT = '審議が止まり、この先の段階には進んでいません。';
+
+/** 止まった段階より先の段階があるか（段階の線の下に、StoppedLine の1文が出るか） */
+export const stoppedAhead = (st: Pick<RowStage, 'n' | 'at' | 'stopped'>): boolean => !!st.stopped && st.at < st.n - 1;
+
+/**
+ * 審議が止まった案件の、段階の線のすぐ下の1文。ウォッチの案件の段階の線と、政策の動きの段階の線で同じ。
+ * うすい輪だけでは、これから進む段階に見える。読み上げでも、段階の並びのあとに、この1文を1回だけ読む。
+ * 終わりの段階で止まった案件（先の段階が無い）と、動いている案件には出さない
+ */
+export function StoppedLine({ st }: { st: Pick<RowStage, 'n' | 'at' | 'stopped'> }) {
+  return stoppedAhead(st) ? <P className="life-stop">{STOPPED_TEXT}</P> : null;
 }
 
 /**
@@ -64,7 +73,7 @@ export function stepForm(st: Pick<RowStage, 'reached' | 'at' | 'stopped' | 'reco
   const go = st.at > st.reached;
   if (i === st.at) return go ? 'go' : 'now';
   if (i < st.reached || (go && i === st.reached)) return st.recorded?.[i] ? 'done' : 'nr';
-  return stoppedStep(st, i)?.cls ?? '';
+  return stoppedStep(st, i) ?? '';
 }
 
 /** 記録なしの段階の下に出すことば（段階の線。段階に進んだ日の代わりの所） */
@@ -93,7 +102,7 @@ const DOT_CLASS: Record<StepForm, string | undefined> = { done: 'on', nr: 'unrec
  * 段階の位置を、段階の線と同じ形で小さく並べたもの（読み上げでは「6段階のうち2段階め」）。記録のある前の段階は塗りの点、記録の無い前の段階は
  * 点線の輪（記録なし。読み上げでは、前の段階の記録が無いことを添える：unrecordedNote）、いまの段階は輪の点、
  * 進めている段階（着いた段階より先で、動きのあるところ。lib/updates.ts の matterStage）は半分の塗りの点と点線でつなぐ。
- * 審議が止まった案件の、止まった段階より先の点は、段階の線と同じ止まった形（stoppedStep：前の点とつなぐ線が無い、ふつうの輪）。
+ * 審議が止まった案件の、止まった段階より先の点は、段階の線と同じ止まった形（stoppedStep：前の点とつなぐ線が無い、うすい輪）。
  * 形は stepForm で決め、見た目は styles/kit.css の .sg-d（ウォッチの案件の段階の線 .life と同じ色と形）
  */
 export function StageDots({ st }: { st: RowStage }) {
@@ -144,27 +153,29 @@ export const LINE_CLASS: Record<StepForm, string | undefined> = { done: 'done', 
  * いまの段階には、行の印と同じことば（「閣議決定」「政府案を編成中」。段階の名前の「決定」「政府案」の代わりに）。
  * 段階の名前は、状態を言わない呼び名（「公募中」→「公募」）。折れるのは句の切れ目だけ（Phrases）。
  * いまの段階より前で、日付のある記録の無い段階は、済みの形にせず、記録なしの形と「記録なし」のことば（stepForm。発表1件の動きは、前の段階がどれも記録なし）。
- * 審議が止まった案件の動きは、止まった段階より先の段階を、ウォッチの案件の段階の線と同じ止まった形で描く（stoppedStep）
+ * 審議が止まった案件の動きは、止まった段階より先の段階を、ウォッチの案件の段階の線と同じ止まった形で描き（stoppedStep）、
+ * 線の下に、この先へ進んでいないことを言う（StoppedLine）
  */
 export function StageLine({ steps, st }: { steps: readonly string[]; st: RowStage }) {
   return (
-    <ol className={lineClass(st.n, 'wn up-life')} style={lineVars(st.n)} aria-label="この動きの段階">
-      {steps.map((x, i) => {
-        const form = stepForm(st, i);
-        const past = stoppedStep(st, i);
-        return (
-          <li key={i} className={LINE_CLASS[form]} aria-current={i === st.at ? 'step' : undefined}>
-            <span className="tk-l">
-              <Phrases text={i === st.at ? st.word : stepLabel(x)} />
-            </span>
-            {/* 進めている段階（属する案件が、まだ着いていない段階）は、ウォッチの段階の線と同じく、半分の塗りの点と点線（.go） */}
-            {form === 'go' && <span className="sr">（まだ着いていません。進めているところです）</span>}
-            {form === 'nr' && !st.unsure && <span className="tk-d tk-unrec">{UNRECORDED_MARK}</span>}
-            {past && <span className="sr">{past.sr}</span>}
-          </li>
-        );
-      })}
-    </ol>
+    <>
+      <ol className={lineClass(st.n, 'wn up-life')} style={lineVars(st.n)} aria-label="この動きの段階">
+        {steps.map((x, i) => {
+          const form = stepForm(st, i);
+          return (
+            <li key={i} className={LINE_CLASS[form]} aria-current={i === st.at ? 'step' : undefined}>
+              <span className="tk-l">
+                <Phrases text={i === st.at ? st.word : stepLabel(x)} />
+              </span>
+              {/* 進めている段階（属する案件が、まだ着いていない段階）は、ウォッチの段階の線と同じく、半分の塗りの点と点線（.go） */}
+              {form === 'go' && <span className="sr">（まだ着いていません。進めているところです）</span>}
+              {form === 'nr' && !st.unsure && <span className="tk-d tk-unrec">{UNRECORDED_MARK}</span>}
+            </li>
+          );
+        })}
+      </ol>
+      <StoppedLine st={st} />
+    </>
   );
 }
 

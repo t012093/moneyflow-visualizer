@@ -7,7 +7,7 @@ import { AI_MARK_TEXT } from '../../lib/aiMark.ts';
 import { callProgram } from '../../lib/callProgram.ts';
 import { dayText, eventDateLabel, leftText } from '../../lib/dates.ts';
 import { hasStages, nextSentence, plainTitle } from '../../lib/matters.ts';
-import { lastRecorded, matterAiTitle, matterCall, matterStageWord, type CallState } from '../../lib/updates.ts';
+import { lastRecorded, matterAiTitle, matterCall, matterStage, matterStageWord, type CallState } from '../../lib/updates.ts';
 import { freshEvents, matterMoved, NEAR_DAYS, type MatterView } from '../../lib/watch.ts';
 import { typeInfo } from '../../content.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -15,7 +15,7 @@ import type { Matter } from '../../types.ts';
 import { LoadFailed } from '../FileNote.tsx';
 import { KeepDates } from '../KeepDates.tsx';
 import { DayInColumn, Ja, MoreArea, Row, When } from '../Kit.tsx';
-import { AiTag, CallCut, Phrases } from '../UpdateBits.tsx';
+import { AiTag, CallCut, Phrases, stoppedAhead } from '../UpdateBits.tsx';
 import { DropButton } from './bits.tsx';
 import { MatterMore } from './MatterMore.tsx';
 import { StageTrack } from './StageTrack.tsx';
@@ -70,6 +70,9 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
   const cutProg = call?.cut ? model.programs.find(p => p.id === call.cut?.prog) : undefined;
   const ai = matterAiTitle(m, model.upById);
   const plain = plainTitle(m, model.upById);
+  // 審議が止まった案件の、この先のことは、段階の線の下の1文が言う（StoppedLine）。題の下では、くり返さない
+  const st = matterStage(m, model.upById);
+  const next = st && stoppedAhead(st) ? null : nextSentence(m, today, model.upById);
   const moved = !preview && matterMoved(v, model.watchIndex, seen);
   const fresh = freshEvents(v, model.watchIndex, seen);
   const logId = `wlog-${m.id}`;
@@ -105,15 +108,17 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
         </>
       }
       sub={
-        <>
-          {plain && (
-            <span className="w-plain">
-              <Ja text={plain} title />
-            </span>
-          )}
-          {m.amount && <b className="w-amt">{m.amount}</b>}
-          <KeepDates text={nextSentence(m, today, model.upById)} />
-        </>
+        (plain || m.amount || next) && (
+          <>
+            {plain && (
+              <span className="w-plain">
+                <Ja text={plain} title />
+              </span>
+            )}
+            {m.amount && <b className="w-amt">{m.amount}</b>}
+            {next && <KeepDates text={next} />}
+          </>
+        )
       }
       mid={cutProg && <CallCut p={cutProg} today={today} />}
       act={
