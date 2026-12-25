@@ -129,6 +129,8 @@ export interface UiState {
   dock: boolean;
   /** ふえたら、質問の入力欄にフォーカスを移す */
   focusAsk: number;
+  /** 本文にかぶさっていた「AIに聞く」を、その中のボタンやリンクで画面を開いて閉じた回数。ふえたら、フォーカスを開いた所へ移す（App.tsx の useViewArrival） */
+  dockLeft: number;
   /* この端末に保存するもの */
   pf: Profile;
   apps: AppRecords;
@@ -330,6 +332,7 @@ export class AppStore {
       // 「AIに聞く」は、はじめは閉じておく（本文を広く使う）。前に開いたままにした人には、広い画面なら開いて出す
       dock: !env.isOverlay() && storage.getRaw('dock') === '1',
       focusAsk: 0,
+      dockLeft: 0,
       pf: cleanProfile(null),
       apps: {},
       watch: emptyWatch(env.now()),
@@ -1286,6 +1289,13 @@ export class AppStore {
   setDock = (open: boolean, focus = false): void => {
     storage.setRaw('dock', open ? '1' : '0');
     this.set({ dock: open, focusAsk: open && focus ? this.state.focusAsk + 1 : this.state.focusAsk });
+  };
+
+  /** 「AIに聞く」の中のボタンやリンクで、画面を開いた：本文にかぶさっていれば、閉じて見せる（となりに並んでいれば、開いたまま） */
+  leaveDock = (): void => {
+    if (!this.env.isOverlay()) return;
+    storage.setRaw('dock', '0');
+    this.set({ dock: false, dockLeft: this.state.dockLeft + 1 });
   };
 
   isOverlay = (): boolean => this.env.isOverlay();

@@ -514,17 +514,18 @@ let activated: { el: Element; inDock: boolean } | null = null;
  *     　「戻る」「進む」で来た画面：前にその画面で開いた・フォーカスしていた要素（見えている所にあれば）、
  *     　　なければ、戻した位置で見えている最初の要素。位置がいちばん上なら見出し
  *   画面が自分でフォーカスを置いたとき（入力欄・節・ウォッチの1件など）や、「AIに聞く」の欄で押したとき・打っているときは、動かさない。
+ *   本文にかぶさっていた「AIに聞く」を、中のボタンやリンクで画面を開いて閉じたとき（left がふえたとき）は、画面が前から同じでも、開いた所へ移す。
  *   動かすのは、フォーカスが行き場を失った（消えた要素にあった）とき、上のメニュー・下のメニューのリンクで来たとき、押したリンクが新しい画面にも残ったとき。
  *   位置を戻しているあいだは待ち、戻し終えて、ページが止まってから置く（見出しや「1件を見せる」の動きのあと：この effect は、それらのあとに置く）。
  *   見出しや開いた行がまだ描かれていない（データを読んでいる）ときは、いったん本文の入れ物などに置き、データが届いて落ち着いたら、
  *   フォーカスがそのままならそこへ移す
  */
-function useViewArrival(page: string, name: string, reveal: Reveal | null): void {
+function useViewArrival(page: string, name: string, reveal: Reveal | null, left: number): void {
   /**
    * 前に扱った画面（最初の画面から始める：最初の画面では、フォーカスも読み上げも動かさない）。開発用の StrictMode（src/main.tsx）は
    * 最初の画面で effect を2回動かすので、回数ではなく、画面がちがうかでくらべる
    */
-  const handled = useRef(page);
+  const handled = useRef({ page, left });
 
   useEffect(() => {
     // 押した要素と、本文の中でフォーカスした要素を覚える（「戻る」で来たとき、そこへ戻す：scrollMemory.focusOf）
@@ -555,12 +556,16 @@ function useViewArrival(page: string, name: string, reveal: Reveal | null): void
   }, []);
 
   useEffect(() => {
-    if (handled.current === page) return;
-    handled.current = page;
+    const moved = handled.current.page !== page;
+    const opened = handled.current.left !== left;
+    if (!moved && !opened) return;
+    handled.current = { page, left };
     const act = activated;
     activated = null;
-    say(name);
-    const traversed = scrollMemory.traversed;
+    if (moved) say(name);
+    // 「AIに聞く」の中から開いたときは、前にこの画面へ「戻る」で来ていても、いま開いたもの
+    const traversed = !opened && scrollMemory.traversed;
+    const restored = (): boolean => !opened && scrollMemory.restored;
     /**
      * 置く先。best は、ねらった所が見つかったか（見つからなければ、データが届いて描き終えたあとで、もう一度さがす）。
      * byReader は、来てから読む人がページを動かしたか（そのときは、見出しが見えないのは読む人が動かしたからなので、見せている所ではなく見出しへ）
@@ -571,17 +576,17 @@ function useViewArrival(page: string, name: string, reveal: Reveal | null): void
         const band = readingBand();
         const marked = mark ? [...(document.getElementById('main')?.querySelectorAll<HTMLElement>(mark) ?? [])].find(el => inBand(el, band)) : undefined;
         if (marked) return { to: marked, best: true };
-        if (scrollMemory.restored) {
+        if (restored()) {
           const first = firstInBand();
           if (first) return { to: first, best: !mark };
         }
-      } else if (reveal && !scrollMemory.restored) {
+      } else if (reveal && !restored()) {
         const el = document.getElementById(revealTarget(reveal));
         if (el) return { to: firstFocusable(el) ?? el, best: true };
       }
       const to = mainTarget();
       // 画面が自分で動かして、見出しが見えている所の外に出た：見出しに置くと、次の Tab でページがいちばん上へ戻ってしまう
-      if (!byReader && to && to.id !== 'main' && !scrollMemory.restored && !inBand(to)) {
+      if (!byReader && to && to.id !== 'main' && !restored() && !inBand(to)) {
         const shown = shownTarget();
         if (shown) return { to: shown, best: true };
       }
@@ -594,7 +599,7 @@ function useViewArrival(page: string, name: string, reveal: Reveal | null): void
       still = whenStill(byReader => {
         const at = document.activeElement;
         // 「AIに聞く」の欄で押した・打っている：欄が自分でフォーカスを置く（閉じたら、開いた所へ戻す）
-        if (act?.inDock || at?.closest('.dock')) return;
+        if ((act?.inDock && !opened) || at?.closest('.dock')) return;
         // 本文の入れ物（#main）は、どの画面でも同じ要素なので、前の画面で置いたままなら、行き場を失ったのと同じ
         const lost = !at || at === document.body || at.id === 'main' || !at.isConnected || !!at.closest('.hdr, .tabbar') || at === act?.el;
         if (!lost) return;
@@ -619,8 +624,8 @@ function useViewArrival(page: string, name: string, reveal: Reveal | null): void
       cancelAnimationFrame(frame);
       afterRestore = null;
     };
-    // 画面が切り替わったときだけ（name と reveal は、そのときの値を使う）
-  }, [page]);
+    // 画面が切り替わったとき・「AIに聞く」の中から開いたときだけ（name と reveal は、そのときの値を使う）
+  }, [page, left]);
 }
 
 /**
@@ -712,7 +717,7 @@ function Shell() {
   }, [section]);
 
   // 画面が切り替わったら、画面の名前を読み上げ、フォーカスを本文へ（上の「見せる」の動きのあとに置く）
-  useViewArrival(page, item ?? VIEW_NAMES[st.view], reveal);
+  useViewArrival(page, item ?? VIEW_NAMES[st.view], reveal, st.dockLeft);
 
   // 知らない画面の名前のアドレス（#なにか）では、ホームを出し、その上に「その画面は、このサイトにありません」と1行（アドレスは書きかえない）
   const unknown = useSyncExternalStore(subscribeHash, () => unknownView(window.location.hash));

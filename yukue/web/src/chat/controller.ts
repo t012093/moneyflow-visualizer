@@ -254,12 +254,12 @@ export class ChatController {
   };
 
   /**
-   * 答えに付いたボタンを押したとき。画面を動かすボタンなら、狭い画面では「AIに聞く」を閉じて、動いた画面を見せる。
+   * 答えに付いたボタンを押したとき。画面を動かすボタンなら、狭い画面では「AIに聞く」を閉じて、動いた画面を見せる（フォーカスも、開いた所へ）。
    * 読み直し（retry）は、その場で結果を答えの下に出すので（syncFiles）、閉じない
    */
   runAction = (action: ViewAction): void => {
     runViewAction(this.store, action);
-    if (action.kind !== 'retry' && this.store.isOverlay()) this.store.setDock(false);
+    if (action.kind !== 'retry') this.store.leaveDock();
   };
 
   /** 1回に送れる質問の長さを超えているとき、その字数（超えていなければ null） */

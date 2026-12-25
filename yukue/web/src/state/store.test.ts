@@ -412,6 +412,21 @@ describe('AIに聞く の開閉', () => {
     store.setDock(true, true);
     expect(store.getState()).toMatchObject({ dock: true, focusAsk: 1 });
   });
+
+  it('中のボタンやリンクで画面を開いたとき：本文にかぶさっていれば、閉じて、開いた所へフォーカスを移すよう知らせる（ほかの閉じ方では、知らせない）。となりに並んでいれば、開いたまま', () => {
+    const { store } = setup({ overlay: true });
+    store.setDock(true, true);
+    store.setDock(false);
+    expect(store.getState().dockLeft).toBe(0);
+    store.setDock(true, true);
+    store.leaveDock();
+    expect(store.getState()).toMatchObject({ dock: false, dockLeft: 1 });
+    vi.stubGlobal('localStorage', fakeStorage());
+    const wide = setup({ overlay: false }).store;
+    wide.setDock(true);
+    wide.leaveDock();
+    expect(wide.getState()).toMatchObject({ dock: true, dockLeft: 0 });
+  });
 });
 
 describe('ウォッチ', () => {

@@ -1,6 +1,6 @@
 /**
  * 「AIに聞く」。はじめは閉じていて、上のメニューか下のメニューの「AIに聞く」で開く。広い画面では右はしの列（本文の幅がその分せまくなる）、
- * 狭い画面では上にかぶせて開く。閉じたら、どちらでも、開いた所へフォーカスがもどる。
+ * 狭い画面では上にかぶせて開く。閉じたら、どちらでも、開いた所へフォーカスがもどる（中のボタンやリンクで画面を開いて閉じたときは、開いた画面へ）。
  * かぶせて開いているあいだは、対話の窓（dialog）としてふるまう：うしろの画面（メニュー・本文・ページの終わり・左下の印）には、
  * キーボードでも読み上げでも触れない。フォーカスは中にとどまる。
  * Esc で閉じる。本文のとなりに開いているときは、フォーカスが中にあるときだけ（本文を読んでいる人の Esc では閉じない）。
@@ -278,7 +278,9 @@ export function Dock() {
 
   // かぶせて開いたのに、フォーカスが外にあれば（本文のボタンから質問したときなど）、窓へ移す。
   // 閉じたら、開いた所へもどす（フォーカスが窓の中か、どこにもないときだけ。閉じた窓の中にフォーカスを残さない）。
-  // 開いた所がもう無い・見えないときは、開くボタン（上のメニューか、下のメニュー）へ
+  // 開いた所がもう無い・見えないときは、開くボタン（上のメニューか、下のメニュー）へ。
+  // 中のボタンやリンクで画面を開いて閉じたとき（dockLeft）は、もどさない：App.tsx の useViewArrival が、開いた所へ移す
+  const left = useRef(st.dockLeft);
   useEffect(() => {
     if (st.dock) {
       wasOpen.current = true;
@@ -291,11 +293,17 @@ export function Dock() {
     const at = document.activeElement;
     const from = opener.current;
     opener.current = null;
+    const opened = left.current !== st.dockLeft;
+    left.current = st.dockLeft;
     if (at && at !== document.body && !dockRef.current?.contains(at)) return;
+    if (opened) {
+      if (at instanceof HTMLElement) at.blur();
+      return;
+    }
     const shown = (el: HTMLElement | null): el is HTMLElement => !!el && el.isConnected && el.getClientRects().length > 0;
     const to = shown(from) ? from : [...document.querySelectorAll<HTMLElement>('.btn-ai, .tabbar button')].find(shown);
     to?.focus({ preventScroll: true });
-  }, [modal, st.dock]);
+  }, [modal, st.dock, st.dockLeft]);
 
   /** かぶせて開いているあいだ、Tab は窓の中をめぐる（最後の次は最初、最初の前は最後） */
   const onKeyDown = (e: KeyEvent<HTMLElement>): void => {
@@ -380,11 +388,8 @@ export function Dock() {
   const offerProfile = up && aiProfileSummary(st.pf) !== '';
   // 入力欄の上の質問の例（答えているあいだは出さない）
   const sugg = cs.busy ? [] : suggestions(model, st, st.today);
-  const toMe = (): void => {
-    if (store.isOverlay()) store.setDock(false);
-  };
   const meLink = (
-    <a className="ch-hit" href="#me" onClick={toMe} aria-label="設定（マイページで、送るかどうかを決められます）">
+    <a className="ch-hit" href="#me" onClick={store.leaveDock} aria-label="設定（マイページで、送るかどうかを決められます）">
       設定
     </a>
   );
@@ -422,13 +427,13 @@ export function Dock() {
       </header>
       {/*
        * 画面の名前の終わりが、AIが書いた動きの題なら、そのすぐあとに札（題と同じ行に続ける）。リンクやボタンの外なので、札そのものが
-       * 札の説明（「このサイトについて」）へのリンク。押したら、設定へのリンクと同じく、本文にかぶせて開いていれば閉じる（toMe）
+       * 札の説明（「このサイトについて」）へのリンク。押したら、設定へのリンクと同じく、本文にかぶせて開いていれば閉じる（store の leaveDock）
        */}
       <p className="ctx">
         いま見ている画面：
         <b>
           {screenLabel(model, st)}
-          {screenAi(model, st) && <AiTag link onClick={toMe} />}
+          {screenAi(model, st) && <AiTag link onClick={store.leaveDock} />}
         </b>
       </p>
       <div
@@ -556,7 +561,7 @@ export function Dock() {
               ) : (
                 <>
                   {'マイページの設定は送りません。送る・送らないは、'}
-                  <a href="#me" onClick={toMe}>
+                  <a href="#me" onClick={store.leaveDock}>
                     マイページ
                   </a>
                   {'で決められます（はじめはオフです）。'}
