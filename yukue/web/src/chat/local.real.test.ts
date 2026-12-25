@@ -79,15 +79,15 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
     const same: Match = { lv: 'maybe', why: [], ask: [], confirm: [], checks: [] };
     const openIn = (ps: readonly Program[]) => orderMatches(ps.filter(p => p.status !== 'always').map(p => ({ p, m: same })), today).map(x => x.p).filter(p => statusWord(p, today) === '受付中');
     // データの日に、受付中の制度か受付中の補助金（Jグランツ）が無ければ、実際のものを写して受付中にしたものを足したデータで確かめる
-    // （search/real.test.ts と同じやり方。id は「syn:」「syn」で、名前は「確かめ用：」で始める）。締切は、データの日の30日あと
+    // （search/real.test.ts と同じやり方。id は「syn:」「syn」で、名前は「確かめ用の」で始める。答えの行は「・名前：…」なので、名前に「：」は入れない）。締切は、データの日の30日あと
     let m = model;
     if (!openIn(model.programs).length || !jgN) {
       const src = model.programs.find(p => p.status !== 'always');
       if (!src) throw new Error('期間を決めて受け付ける制度が、データに1つもありません');
-      const prog: Program = { ...src, id: `syn:${src.id}`, name: `確かめ用：${src.name}`, status: 'open', deadline: addDays(today, 30) };
+      const prog: Program = { ...src, id: `syn:${src.id}`, name: `確かめ用の${src.name}`, status: 'open', deadline: addDays(today, 30) };
       delete prog.cutoffs;
       const g0 = data.jgrants.items.find(g => !g.procedure);
-      const grant: JGrant | null = g0 ? { ...g0, id: `syn${g0.id}`, title: `確かめ用：${g0.title}`, start: addDays(today, -20), end: addDays(today, 30) } : null;
+      const grant: JGrant | null = g0 ? { ...g0, id: `syn${g0.id}`, title: `確かめ用の${g0.title}`, start: addDays(today, -20), end: addDays(today, 30) } : null;
       m = buildModel({
         ...data,
         programs: openIn(model.programs).length ? data.programs : [...data.programs, prog],
@@ -389,7 +389,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     ['買い物弱者の補助金は？', '買い物弱者'],
     ['中小企業の半導体の補助金は？', '半導体'],
     ['半導体向けの補助金は？', '半導体'],
-    ['半導体関連の補助金は？', '半導体関連'],
+    ['半導体関連の補助金は？', '半導体'],
     ['賃上げの補助金は？', '賃上げ'],
     ['値上げ対策の補助金は？', '値上げ対策'],
     ['北海道の補助金は？', '北海道'],
@@ -424,6 +424,16 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     'IT導入補助金2025の締切は？'
   ];
   /**
+   * 年か年度だけを付けて聞いた質問と、それを外した質問。前の回は、名前に同じ年が入っているだけの制度（「…補助金2026」）で答えていた。
+   * あとの回から、年のない質問と同じ答え
+   */
+  const YEARS = new Map<string, string>([
+    ['2026年の補助金は？', '補助金は？'],
+    ['2026年度の補助金は？', '補助金は？'],
+    ['2026年の動きは？', '動きは？'],
+    ['2025年の法律は？', '法律は？']
+  ]);
+  /**
    * 制度・動きを聞くことばのない、答えられない質問（前の回のあと、あとの回とこの回で、さがすことばを直したもの）：
    * 支出先の名前のあとの「への支出」「への支払いは」を外す。1字しか残らなければ外さない。1字ではさがさない
    */
@@ -441,7 +451,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   const SPEND_FORMS: readonly string[] = ['{N}の予算は？', '{N}にいくら使っている？', '{N}への支出は？', '{N}の予算はいくら？', '{N}に使われているお金は？', '{N}にいくらかけている？', '{N}の支出は？', '{N}にどれくらいのお金を使っている？'];
   const named = (form: string): string[] => model.programs.map(p => form.replace('{N}', p.name));
   const spendQs = new Set(SPEND_FORMS.flatMap(named));
-  const all = [...new Set([...QUESTIONS.questions, ...NEVER, ...topicQs.keys(), ...FALLBACK.keys(), ...QUESTIONS.forms.flatMap(named), ...SPEND_FORMS.flatMap(named)])].filter(q => !BY_TOPIC.has(q) && !RENAMED.includes(q));
+  const all = [...new Set([...QUESTIONS.questions, ...NEVER, ...topicQs.keys(), ...FALLBACK.keys(), ...QUESTIONS.forms.flatMap(named), ...SPEND_FORMS.flatMap(named)])].filter(q => !BY_TOPIC.has(q) && !RENAMED.includes(q) && !YEARS.has(q));
   /** 2つの答えが同じか（文・ボタン・図・出典のすべて） */
   const same = (a: ChatReply, b: ChatReply): boolean => {
     try {
@@ -511,10 +521,15 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       const t = readGrantTopic(q, { isTopic: topicRun, today });
       return t ? [t.pref, t.topics.map(ws => ws.join(' ')).join('｜')].filter(Boolean).join('＋') : '';
     };
+    // 当たる補助金が無い日に、名前や対象にそのことばのある制度（「IT」のデジタル化・AI導入補助金）があれば、その制度の答えになる
+    const byName = (t: string): boolean => model.programs.some(p => t.startsWith(`${p.name}は、`) || t.startsWith(`・${p.name}：`) || p.aka?.some(a => t.startsWith(`「${a.name}」は、いまは`)));
     for (const [q, topic] of BY_TOPIC) {
       expect(read(q), q).toBe(topic);
-      expect(now(q).text, q).toMatch(/^(?:題や対象に「|受付中の補助金（Jグランツ）(?:のうち、|\d+件の中に、))/);
+      const { text } = now(q);
+      if (!byName(text)) expect(text, q).toMatch(/^(?:題や対象に「|受付中の補助金（Jグランツ）(?:のうち、|に、対象の地域の記録が|\d+件の中に、))/);
     }
+    // どれも制度の答えになっていたら、数える答えを確かめたことにならない
+    expect([...BY_TOPIC.keys()].filter(q => !byName(now(q).text)).length).toBeGreaterThan(BY_TOPIC.size / 2);
     // ほかの質問で読めるのは、制度の名前を打ったものだけ（その制度の答え。前の回と同じ：上のテスト）
     for (const q of all) if (read(q)) expect(now(q).text, q).not.toMatch(/^題や対象に「/);
   });
@@ -530,6 +545,10 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       expect(a.text.startsWith(`「IT導入補助金」は、いまは「${p!.aka![0]!.now}」という名前です。\n`), q).toBe(whole);
       if (whole) expect(a.sources?.map(x => x.url), q).toContain(p!.aka![0]!.src.url);
     }
+  });
+
+  it('年か年度だけを付けて聞いた質問は、年のない質問と同じ答え（名前に同じ年が入っているだけの制度で答えない）', () => {
+    for (const [q, bare] of YEARS) expect(now(q), q).toEqual(now(bare));
   });
 
   it('制度・動きを聞くことばのない、答えられない質問：さがすことばは、支出先の名前（「への支出」「への支払いは」を外す）。外すと1字になるなら外さず、1字ではさがさない', () => {

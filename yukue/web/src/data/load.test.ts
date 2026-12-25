@@ -93,7 +93,7 @@ describe('読み込んだデータの形を確かめる', () => {
     // 前の名前：名前・いまの名前・https の公式のページがそろったものだけ。無ければ欄ごと無し
     const src = { name: '事務局', url: 'https://example.go.jp/' };
     const aka = cleanPrograms([
-      { id: 'a', name: '新しい名前2026', aka: [{ name: ' 前の名前 ', now: '新しい名前', src }, { name: '出典なし', now: '新しい名前' }, { name: 'http', now: '新しい名前', src: { ...src, url: 'http://example.go.jp/' } }, { name: '', now: '新しい名前', src }, '名前だけ'] },
+      { id: 'a', name: '新しい名前2026', aka: [{ name: ' 前の名前 ', now: '新しい名前', src }, { name: '出典なし', now: '新しい名前' }, { name: 'http', now: '新しい名前', src: { ...src, url: 'http://example.go.jp/' } }, { name: '', now: '新しい名前', src }, { name: 'いまの名前なし', now: ' ', src }, '名前だけ'] },
       { id: 'b', name: '読めない', aka: 'IT' }
     ]);
     expect(aka?.map(p => p.aka)).toEqual([[{ name: '前の名前', now: '新しい名前', src }], undefined]);

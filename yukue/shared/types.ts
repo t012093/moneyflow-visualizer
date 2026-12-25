@@ -264,7 +264,6 @@ export interface ProgramCutoff {
   what: string;
 }
 
-/** 人が整えた制度。設定に合うかどうかは、rules を web 側（src/lib/match.ts）が読んで決める。出典は yukue/docs/programs-sources.md */
 /** 制度の前の名前（名前が変わったあとも、前の名前で聞かれ、さがされる） */
 export interface ProgramAka {
   name: string;
@@ -274,6 +273,7 @@ export interface ProgramAka {
   src: SourceLink;
 }
 
+/** 人が整えた制度。設定に合うかどうかは、rules を web 側（src/lib/match.ts）が読んで決める。出典は yukue/docs/programs-sources.md */
 export interface Program {
   id: string;
   name: string;

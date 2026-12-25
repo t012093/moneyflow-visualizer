@@ -324,7 +324,8 @@ describe('find_programs', () => {
       const file = join(dir, 'programs/curated.json');
       const progs = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>[];
       const src = { name: '事務局', url: 'https://example.go.jp/' };
-      const aka = [{ name: 'むかしの補助金', now: 'いまの補助金', src }];
+      // 読めないものがまじっていても、読めるものは残る（画面の load.ts と同じ）
+      const aka = [{ name: '出典なし', now: 'いまの補助金' }, { name: 'むかしの補助金', now: 'いまの補助金', src }, null];
       writeFileSync(file, JSON.stringify(progs.map((p, i) => (i === 0 ? { ...p, aka } : i === 1 ? { ...p, aka: [{ name: '出典なし' }] } : p))));
       const items = call('find_programs', { source: 'curated', query: 'むかしの補助金' }, store(dir)).curated.items as Record<string, unknown>[];
       assert.deepEqual(items.map(x => x.id), [progs[0]!.id]);

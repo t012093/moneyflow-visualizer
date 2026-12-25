@@ -85,9 +85,6 @@ export function budgetNamesIn(q: string, budget: BudgetFile): BudgetName[] {
 /** 「いちばん大きい」「多い順」などのことば */
 const BIGGEST_RE = /一番|いちばん|最大|大きい|多い|順/;
 
-/** 業種や店の種類を言って補助金を聞いているか（「農家が使える補助金は？」「美容室の補助金は？」）。立場は、事業者・中小企業 */
-const matchTrade = (q: string): boolean => /(?:農家|漁師|業|業者|屋|店|工場|旅館|ホテル|民宿|病院|医院|クリニック|薬局|サロン|美容室|カフェ|レストラン|工務店|生産者|組合|商店街)(?:の|が|で|に|向け)/.test(q);
-
 const matchAud = (q: string): AudId =>
   /子育て|こども|子ども|家庭|出産/.test(q)
     ? 'family'
@@ -202,22 +199,20 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
   // 制度の名前（「持続化補助金はまだ申し込める？」の「持続化補助金」）。予算の名前が出てくる質問は、予算として答える
   const named = names.length ? [] : namedPrograms(q, ctx);
   const callQ = OPEN_RE.test(rest);
-  const ofNamed = (): ChatReply => withAka(callQ || named.length > 1 ? ansProgramStates(named, ctx) : ansProgram(named[0]!, ctx.today), q, named);
+  const ofNamed = (ps: readonly Program[] = named): ChatReply => withAka(callQ || ps.length > 1 ? ansProgramStates(ps, ctx) : ansProgram(ps[0]!, ctx.today), q, ps);
   // 話題か地域を言って補助金を聞かれたとき（「省エネの補助金は？」「空き家の補助金はある？」「大阪府の補助金は？」）：
   // 題や対象にそのことばが入っている補助金・助成金を、件数と名前で答える（grantTopic.ts。読めない質問は null で、下の決まりへ）
   const about = grantTopicAnswer(q, ctx, {
     isTopic: topicRun,
     named,
+    byName: name => namedPrograms(name, ctx),
     hits,
     one: ofNamed,
     amtState: p => amtState(p, ctx),
-    list: () => {
-      const aud = matchTrade(q) ? 'biz' : matchAud(q);
-      return { reply: ansPrograms(aud, ctx), stance: aud !== 'all' };
-    }
+    list: aud => ansPrograms(aud, ctx)
   });
   if (about) return about;
-  // 制度・動きを聞くことばのほかに、規則の知らない話題のことば（「半導体の補助金は？」の「半導体」）があり、
+  // 制度・動きを聞くことばのほかに、規則の知らない話題のことば（「半導体に関する最近の動きは？」の「半導体」）があり、
   // そのことばでサイトの中をさがして当たるものがあれば、話題を外した一覧を答えにせず、さがすボタンを先に、一覧を開くボタンを2つめに出す
   // （画面は動かさない）。そうでなければ、いつもの答え（handOff）
   if (named.length) {
@@ -490,7 +485,7 @@ export const topicRun = (r: string): boolean => [...r].length >= 2 && !/^[0-9０
 const ASK_NOUN_RE = /補助金|助成金|助成|給付金|給付|交付金|支援金|支援|手当|制度|申請|公募|動き|ニュース|法律|法案/g;
 
 /**
- * 制度・動きを聞く質問の、話題のことば（「半導体の補助金は？」→「半導体」、「高校の授業料の支援は？」→「高校 授業料」）。
+ * 制度・動きを聞く質問の、話題のことば（「半導体に関する最近の動きは？」→「半導体」、「高校の授業料の支援は？」→「高校 授業料」）。
  * 打ったままのまとまり（wholeRuns）を丸ごと使い、語の一部や、語の中から何かを外した残りは使わない。
  * 制度・動きを聞く名詞があれば、その最後のものより前に始まるまとまりだけ（L）。
  * 一覧にある制度の名前のまとまり（「年金生活者支援給付金」「老齢」）は、制度を言っているので話題にしない。なければ ''
@@ -1001,9 +996,12 @@ function namedPrograms(q: string, ctx: ChatContext): Program[] {
   const body = q
     .replace(/[?？!！。\s]+$/, '')
     .replace(NAME_TAIL, '')
+    // 「2026年度のIT導入補助金」の年度は、名前ではない（「…2026」という名前の、ほかの制度に当たる）
+    .replace(/^(?:(?:今|本|昨|来)年度?|(?:令和|20|２０)[0-9０-９]+年度?)の/, '')
     // 「旧IT導入補助金」も「IT導入補助金」（前の名前：Program.aka）
     .replace(/^旧(?=.+(?:補助金|助成金))/, '');
-  if (body.length < 2) return [];
+  // 「地域別の補助金」は、名前ではない（「GX地域共創補助金」に当たる）
+  if (body.length < 2 || /^[^の]+別の/.test(body)) return [];
   const scoreOf = nameScorer(body);
   let best = 2;
   let out: Program[] = [];

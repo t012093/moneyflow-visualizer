@@ -49,7 +49,12 @@ const ask = (q: string, store = newStore()): ChatReply => {
 const open = filterJGrants(data.jgrants.items, { query: '', area: '' }, today);
 const kept = data.programs.filter(p => ['補助金', '助成金', '助成', '交付金'].includes(p.kind));
 const fold = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
-const has = (text: string, words: readonly string[]): boolean => words.some(w => fold(text).includes(fold(w)));
+/** 文に、ことばのどれかが入っているか。英字の続きの途中（「INPIT」の「IT」）は、ちがう語なので数えない */
+const has = (text: string, words: readonly string[]): boolean =>
+  words.some(w => {
+    const [t, x] = [fold(text), fold(w)];
+    return /^[a-z]+$/.test(x) ? t.split(/[^a-z]+/).includes(x) : t.includes(x);
+  });
 const programText = (p: Program): string => `${p.name}\n${p.who}`;
 /** 同じ公募の、確かめた制度も並んでいるJグランツの補助金（答えでは1件に数える） */
 const doubled = (gs: readonly JGrant[], ps: readonly Program[]): number => gs.filter(g => ps.some(p => p === grantProgram(g, model))).length;
@@ -65,6 +70,9 @@ const rowNames = (text: string): string[] =>
     .split('\n')
     .filter(l => l.startsWith('・'))
     .map(l => l.slice(1));
+/** 並べた行の、データの補助金か制度。片方の題がもう片方で始まることもあるので（「…補助金」と「…補助金（解体）」）、いちばん長く合うもの */
+const rowOf = <T>(row: string, from: readonly T[], name: (x: T) => string): T | undefined =>
+  from.filter(x => row.startsWith(name(x))).sort((a, b) => name(b).length - name(a).length)[0];
 
 /** 話題（1つの語）。暮らし・仕事・業種・技術・場所の形をまぜて */
 const WORDS =
@@ -95,8 +103,8 @@ describe('話題で補助金を聞かれたときの答え（実際のデータ�
     for (const [w, a] of topical) {
       const words = [...lookedFor(a.text.split('\n')[0] ?? ''), ...[...a.text.matchAll(/^((?:「[^」]+」か?)+)なら、/gm)].flatMap(m => [...m[1]!.matchAll(/「([^」]+)」/g)].map(x => x[1]!))];
       for (const r of rowNames(a.text)) {
-        const g = open.find(x => r.startsWith(x.title));
-        const p = kept.find(x => r.startsWith(x.name));
+        const g = rowOf(r, open, x => x.title);
+        const p = rowOf(r, kept, x => x.name);
         expect(g ?? p, `${w}：${r}`).toBeDefined();
         expect(has(g ? g.title : programText(p!), words), `${w}：${r}（${words.join('・')}）`).toBe(true);
       }
@@ -129,25 +137,50 @@ describe('話題で補助金を聞かれたときの答え（実際のデータ�
     expect(opened).toBeGreaterThan(5);
   });
 
-  it('地域を言って聞かれたとき：その地域の数は、対象地域の記録に名前があるもの（開く一覧と同じ）。題に名前があるだけのものと、全国が対象のものの数は、別に言う', () => {
+  it('地域を言って聞かれたとき：その地域の数は、対象地域の記録に名前があるもの（開く一覧と同じ）。全国が対象のものの数と、そのうち題に名前があるものの数は、別に言う', () => {
+    const wide = open.filter(g => areaParts(g.area).includes('全国'));
     for (const place of PLACES) {
       const a = ask(`${place}の補助金は？`);
       const [head = ''] = a.text.split('\n');
-      const pref = /(?:のうち、|件の中に、|記録が)(.+?)(?:が対象の|の)もの/.exec(head)?.[1] ?? '';
-      expect(pref, head).toMatch(/[都道府県]$/);
+      const pref = /(?:のうち、|対象の地域の記録が|対象の地域が)(.+?[都道府県])(?:が対象のもの|のものは|と記録された)/.exec(head)?.[1] ?? '';
+      expect(pref, `${place}：${head}`).not.toBe('');
       const core = pref === '北海道' ? pref : pref.slice(0, -1);
       const recorded = open.filter(g => g.area.split(/[/／、,，・]/).some(x => x.trim() === pref || x.trim().startsWith(`${pref}など`)));
-      const titled = open.filter(g => !recorded.includes(g) && fold(g.title).replaceAll(core === '京都' ? '東京都' : '\0', '').includes(core));
-      const local = [...recorded, ...titled];
+      const titled = wide.filter(g => !recorded.includes(g) && fold(g.title).replaceAll(core === '京都' ? '東京都' : '\0', '').includes(core));
       expect(num(head, /は(\d+)件です/), `${place}：${head}`).toBe(recorded.length || titled.length);
       if (recorded.length) {
         expect(a.action?.run, place).toEqual({ kind: 'programs', aud: 'jgrants', area: pref });
         expect(filterJGrants(model.data.jgrants.items, { query: '', area: pref }, today).length, place).toBe(recorded.length);
-        expect(num(a.text, /のものも、(\d+)件あります/), place).toBe(titled.length);
-      } else expect(a.action, place).toBeUndefined();
-      const wide = open.filter(g => !local.includes(g) && areaParts(g.area).includes('全国'));
-      expect(num(a.text, /このほか、全国が対象のものが(\d+)件あります/), place).toBe(wide.length);
+        expect(num(a.text, /そのうち(\d+)件は題に「/), place).toBe(titled.length);
+      } else expect(a.action?.run, place).not.toMatchObject({ area: pref });
+      // 全国が対象のものの数は、その一覧のボタンで開く数と同じ
+      expect(num(a.text, /全国が対象のものが(\d+)件あ/), place).toBe(wide.length);
+      if (wide.length) expect(a.actions?.map(x => x.run), place).toContainEqual({ kind: 'programs', aud: 'jgrants', area: '全国' });
+      expect(filterJGrants(model.data.jgrants.items, { query: '', area: '全国' }, today).length, place).toBe(wide.length);
     }
+  });
+
+  it('「全国の補助金は？」：全国が対象のものの数と、その一覧', () => {
+    const a = ask('全国の補助金は？');
+    const wide = filterJGrants(data.jgrants.items, { query: '', area: '全国' }, today);
+    expect(num(a.text, /全国が対象のものは(\d+)件です/)).toBe(wide.length);
+    if (wide.length) expect(a.action?.run).toEqual({ kind: 'programs', aud: 'jgrants', area: '全国' });
+  });
+
+  it('受付中の補助金の題を、年度や【】ごとそのまま打って聞かれたら、どの題でも、その補助金を答える', () => {
+    // 確かめた制度と同じ公募は、制度のほうで答える。長い題と、「の公募」「（第N回）」などで終わる題は、たずね方と見分けられないことがあるので見ない
+    const named = open.filter(g => !grantProgram(g, model) && /(?:補助金|助成金|奨励金|支援金)$/.test(fold(g.title)) && [...g.title].length <= 60);
+    expect(named.length).toBeGreaterThanOrEqual(Math.floor(open.length / 10));
+    const missed = named.filter(g => {
+      const a = ask(`${g.title}の締切は？`);
+      if (a.text.includes(g.title)) return false;
+      // 並べる行に入りきらないとき（題のはじめが同じ補助金が多いとき）は、開く一覧にある
+      const store = newStore();
+      if (a.action) runViewAction(store, a.action.run);
+      const st = store.getState();
+      return !a.action || !filterJGrants(data.jgrants.items, { query: st.jgQuery, area: st.jgArea }, today).includes(g);
+    });
+    expect(missed.map(g => g.title)).toEqual([]);
   });
 
   it('大きなファイルを待つのは、見つからなかったときだけ', () => {
