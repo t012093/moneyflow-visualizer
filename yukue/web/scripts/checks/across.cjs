@@ -506,15 +506,15 @@ async function rows(R) {
     }
     check(where, '1行の名前の高さが、どの一覧でも同じ', new Set(Object.values(high)).size === 1, high);
     // 保存できていないとき：「ウォッチ中（このタブだけ）」と、その下の知らせ
+    await page.locator('#v-find .fd-modes button', { hasText: '合う制度' }).click();
+    const add = page.locator('#v-find .fd-row .tog[aria-pressed="false"]').first();
+    // 締切のある受付中の制度が1つだけの日は、もうウォッチ中（上の kept）なので、保存できるうちに外しておく
+    if (!(await add.count())) await page.locator('#v-find .fd-row .tog[aria-pressed="true"]').first().click();
     await page.evaluate(() => {
       Storage.prototype.setItem = () => {
         throw new DOMException('いっぱい', 'QuotaExceededError');
       };
     });
-    await page.locator('#v-find .fd-modes button', { hasText: '合う制度' }).click();
-    const add = page.locator('#v-find .fd-row .tog[aria-pressed="false"]').first();
-    // 締切のある受付中の制度が1つだけの日は、もうウォッチ中（上の kept）なので、一度外してから押す
-    if (!(await add.count())) await page.locator('#v-find .fd-row .tog[aria-pressed="true"]').first().click();
     await add.click();
     await page.waitForSelector('#v-find .fd-row .keep-note');
     judge(await shapeOf(page, '#v-find .fd-row', width >= COL.rows), '制度をさがす（保存できていないとき）');
