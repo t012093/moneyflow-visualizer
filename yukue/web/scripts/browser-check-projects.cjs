@@ -341,20 +341,16 @@ const lowTargets = page =>
     return low;
   });
 
-/**
- * 題の行の数と、「名前をすべて見る」のボタン。cut は、3行でたたんで、見えない字があるか。
- * 列より長いことばは、箱（<ja-b>）の中で2行になり、たたむときは1行と数える（boxed。4行になっても、切れずに全部が見えている）
- */
+/** 題の行の数（shown は、たたんだまま見えている行）と、「名前をすべて見る」のボタン。cut は、3行でたたんで、見えない字があるか */
 const titleState = (page, sel) =>
   page.evaluate(sel => {
     const h = document.querySelector(`${sel} .pj-title`);
     const lh = parseFloat(getComputedStyle(h).lineHeight);
     const b = document.querySelector(`${sel} .pj-title-more`);
-    const boxed = [...h.querySelectorAll('ja-b')].some(e => e.offsetHeight > lh * 1.5);
-    return { lines: Math.round(h.scrollHeight / lh), cut: h.scrollHeight - h.clientHeight > lh / 2, boxed, btn: !!b, label: b ? b.textContent : null, text: h.textContent };
+    return { lines: Math.round(h.scrollHeight / lh), shown: Math.round(h.clientHeight / lh), cut: h.scrollHeight - h.clientHeight > lh / 2, btn: !!b, label: b ? b.textContent : null, text: h.textContent };
   }, sel);
-/** ボタンは、名前が切れているときだけ。箱の中で2行になったことばが無ければ、4行以上のときと同じ */
-const moreOnlyWhenCut = t => t.btn === t.cut && (t.boxed || t.cut === t.lines > 3) && (!t.btn || t.label === '名前をすべて見る');
+/** たたんだ名前は3行まで。ボタンは、名前が切れているとき（4行以上のとき）だけ */
+const moreOnlyWhenCut = t => t.shown <= 3 && t.btn === t.cut && t.cut === t.lines > 3 && (!t.btn || t.label === '名前をすべて見る');
 
 /** ページが止まるまで待つ（続けて8コマ、位置も長さも変わらない）。決まった時間は待たない */
 const still = page =>
@@ -2179,12 +2175,13 @@ async function otherWidths() {
 
 async function longNames() {
   /* ---------- 名前の「名前をすべて見る」：3行に入りきらず、本当に切れている名前にだけ出す（サイトの書体で、1行・2行・4行以上の名前） ---------- */
-  // 書体によっては、字の形が行の箱から少しはみ出す（1行の名前でも、描いた高さが見えている高さより大きい）。それで出さない
+  // 書体によっては、字の形が行の箱から少しはみ出す（1行の名前でも、描いた高さが見えている高さより大きい）。それで出さない。
+  // 電話の1行に入らない長いかっこ書き（1つのまとまり）のある名前でも、3行でたたむ
   {
     // 名前の長さで候補をえらぶ（幅によって1〜3行になる長さ）。とても長い名前（picks.longName）は4行以上。指摘のあった 019935（8字）と 001732 も
     const nameOf = p => tidy(p.n);
     const byLen = L => lite.reduce((best, p) => (Math.abs(nameOf(p).length - L) < Math.abs(nameOf(best).length - L) ? p : best), lite[0]);
-    const ids = [...new Set([...['019935', '001732'].filter(id => lite.some(p => p.id === id)), ...[8, 16, 22, 30, 45, 60, 90].map(L => byLen(L).id), ...(picks.longName ? [picks.longName.id] : [])])];
+    const ids = [...new Set([...['019935', '001732'].filter(id => lite.some(p => p.id === id)), ...[8, 16, 22, 30, 45, 60, 90].map(L => byLen(L).id), ...lite.filter(p => nameOf(p).length > 34 && /（[^（）]{12}）/.test(nameOf(p))).slice(0, 3).map(p => p.id), ...(picks.longName ? [picks.longName.id] : [])])];
     const payeeIds = [...new Set([corps[0].id, ...(payees.items.some(c => c.id === '9012405001241') ? ['9012405001241'] : [])])];
     for (const w of [320, 390, 1440]) {
       const where = `名前のたたみ ${w}`;
@@ -2198,8 +2195,8 @@ async function longNames() {
         // 前の事業の名前ではなく、この事業の名前が出るまで待つ
         await page.waitForFunction(n => { const h = document.querySelector('#v-project .pj-title'); return !!h && h.textContent === n; }, name);
         const t = await titleState(page, '#v-project');
-        seen.add(t.btn ? 4 : Math.min(t.lines, 3));
-        check(where, `事業 ${id}（${name.length}字・${t.lines}行）：「名前をすべて見る」は、3行でたたんで切れているときだけ`, moreOnlyWhenCut(t), t);
+        seen.add(Math.min(t.lines, 4));
+        check(where, `事業 ${id}（${name.length}字・${t.lines}行）：たたんだ名前は3行まで。「名前をすべて見る」は、3行でたたんで切れているときだけ`, moreOnlyWhenCut(t), t);
       }
       check(where, '1行・2行・4行以上の名前を見た', seen.has(1) && seen.has(2) && seen.has(4), [...seen]);
       for (const id of payeeIds) {
@@ -2280,7 +2277,7 @@ async function lateFaces() {
           if (site != null && fb != null && site !== fb) {
             // 2つの書体で4行目が出る幅のあいだ（片方は3行、片方は4行）
             const w = Math.min(site, fb);
-            // 箱の中で2行になることば（titleState の boxed）のある名前は、行の数とたたみ方が合わないので、えらばない
+            // 箱（<ja-b>）の中で2行になることばのある名前は、行の数とたたみ方が合わないので、えらばない
             const boxed = family => lines(w, family) > 0 && [...c.querySelectorAll('ja-b')].some(e => e.offsetHeight > lh * 1.5);
             if (!boxed('') && !boxed(fallback)) out = { id, face: first.replace(/"/g, ''), w, viewport: Math.round(w + gutter), siteLines: lines(w, ''), fbLines: lines(w, fallback), fallback };
           }

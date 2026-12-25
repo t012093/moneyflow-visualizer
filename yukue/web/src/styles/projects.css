@@ -95,6 +95,8 @@ div.k-sup>.srcl{margin-left:12px}
 .pj-title{max-width:26em;word-break:keep-all;overflow-wrap:anywhere}
 .k-band .pj-title{font-size:36px;line-height:1.45}
 .pj-title.is-fold,.pj-text.is-fold{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+/* 374px までの電話では、題の1行に入らない長いまとまり（<ja-b>）がある。箱のままでは、中が2行でも1行に数えられ、4行や5行でたたまれて「…」も出ないので、行の中に流す */
+@container main (max-width:374.98px){.pj-title.is-fold ja-b{display:inline}}
 .pj-title-more{margin-top:4px}
 .pj-clamp-w>.lnk{margin-top:4px}
 .pj-head .k-top{margin:22px 0 0}
