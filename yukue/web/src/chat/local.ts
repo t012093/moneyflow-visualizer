@@ -34,11 +34,11 @@ import { argText, textArg } from '../state/route.ts';
 import { applyProgramOf, currentFlow } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
-import { aboutMe, briefAsk, CHANNEL_RE, DAY_WORD, dayAsk, doItForMeAsk, isNounLike, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, plainNews, saysThing, sentAsk, thingToBuy, toolLike, townIn, USE_RE, watchHelpAsk, vatAsk, whoAsk, yearName, yearsSaid, type VatAsk } from './asks.ts';
+import { aboutMe, briefAsk, CHANNEL_RE, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, isNounLike, latestAsk, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, plainNews, saysThing, sentAsk, thingToBuy, toolLike, townIn, USE_RE, watchHelpAsk, vatAsk, whoAsk, yearName, yearsSaid, type VatAsk } from './asks.ts';
 import { absentIn, needsIn, whichAsk, withoutNeeds, type Absent } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
-import { byAge, cutOld, grantsNow, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
+import { ansDataAge, byAge, cutOld, grantsNow, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
 import { vatNow, vatSays } from './vat.ts';
 import { nameSaid, nameScorer, watchAnswer } from './watch.ts';
 
@@ -403,8 +403,8 @@ function ansNoSend(p?: Program): ChatReply {
   };
 }
 
-/** このサイトの使い方・データの出どころ・保存したものの消し方を聞かれたとき（政策や予算のことではない質問）。そうでなければ null */
-function ansSite(q: string): ChatReply | null {
+/** このサイトの使い方・データの出どころ・保存したものの消し方を聞かれたとき（政策や予算のことではない質問）。そうでなければ null。age は、いつのデータかを聞かれて、集めた日時が読めないとき */
+function ansSite(q: string, age: boolean): ChatReply | null {
   const page = NAMED_VIEWS.find(v => q.startsWith(VIEW_NAMES[v]) && VIEW_TAIL.test(q.slice(VIEW_NAMES[v].length)));
   if (page) {
     // 名前の中に「と」「について」のある画面は、かぎかっこで（「マイページを開く」「「事業と支出先」を開く」）
@@ -418,7 +418,7 @@ function ansSite(q: string): ChatReply | null {
   if (/(?:ここ|このサイト)(?:から|で|に)?(?:は|も)?(?:そのまま)?申請|申請(?:は|って|も)?(?:ここ|このサイト)|申請の準備(?:って|とは|は何|の使い方)/.test(q)) {
     return ansNoSend();
   }
-  if (/^(?:この)?(?:サイト|データ|情報|数字)(?:は|の|って|が|で)*(?:誰|だれ|何|なに|いつ|どこ|正し|本当|信用|出典|更新)|^出典|^(?:このサイトの)?使い方|^(?:何|なに)ができ|^どうやって使/.test(q)) {
+  if (age || /^(?:この)?(?:サイト|データ|情報|数字)(?:は|の|って|が|で)*(?:誰|だれ|何|なに|いつ|どこ|正し|本当|信用|出典|更新)|^出典|^(?:このサイトの)?使い方|^(?:何|なに)ができ|^どうやって使/.test(q)) {
     return { text: '集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。', actions: [{ label: '「このサイトについて」を開く', run: { kind: 'view', view: 'about' } }] };
   }
   return null;
@@ -442,7 +442,9 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
     const p = model.programs.find(x => x.name === quoted);
     if (p) return p.apply && /申請|書類|提出/.test(q) && !condOnly(q) ? ansApply(p, ctx) : ansProgram(p, ctx, q);
   }
-  const page = ansHere(q, ctx, hits, rs) ?? ansSite(q);
+  // 載せている情報が、いつのものか（「最終更新はいつ？」「データは古くない？」）。「最新の情報は？」は、動きの一覧
+  const age = dataAsk(q);
+  const page = ansHere(q, ctx, hits, rs) ?? (age && ansDataAge(age, ctx)) ?? ansSite(q, !!age) ?? (latestAsk(q) ? ansUpdates(undefined, false, ctx) : null);
   if (page) return page;
   // 「この件を説明して」は、政策の動きで開いている項目（開いた動きの「AIに聞く」は、AIが書いた題を聞いた文に引かず、「この件」で聞く）
   const here = !quoted && /^(この件|この動き)/.test(q) && state.view === 'updates' && state.openUp ? model.upById.get(state.openUp) : undefined;

@@ -3,8 +3,12 @@
  * 動き・法律・公募・補助金の一覧は、そのあとのものが入っていないので、「最近」「いま」とだけ言うと、読む人は、きょうのことと受け取る。
  * 予算の額（年度で言う）と、制度の説明（公式ページで確かめた日を自分で持つ）には付けない
  */
+import { COLLECT_RULE } from '../lib/about.ts';
+import { collectedText, dayText, fyLabel, fyOf } from '../lib/dates.ts';
 import { staleOf, staleText, type Stale } from '../lib/stale.ts';
-import type { ChatContext } from './types.ts';
+import { argText } from '../state/route.ts';
+import type { DataAsk } from './asks.ts';
+import type { ChatContext, ChatReply } from './types.ts';
 
 type Ctx = Pick<ChatContext, 'model' | 'today'>;
 
@@ -58,4 +62,31 @@ export function statusNow(label: string, ctx: Ctx): string {
 export function pastNow(text: string, ctx: Ctx): string {
   const old = oldOf(ctx);
   return old ? text.replace(/いまは(?=[^。「」]*審議中)/g, `${old.day}の時点では、`).replace(/いまの状況は/g, `${old.day}の時点の状況は`) : text;
+}
+
+/**
+ * 載せている情報が、いつのものか（「最終更新はいつ？」「データは古くない？」「何年度の予算？」：asks.ts の dataAsk）。
+ * 集めた日時とその古さ・そのあとは入っていないこと。予算の額は年度、制度は公式ページで確かめた日で言う。画面は動かさず、ボタンだけ。
+ * 集めた日時が読めなければ null（どこに書いてあるかだけの答え：local.ts の ansSite）
+ */
+export function ansDataAge({ of, often }: DataAsk, { model, state, today }: ChatContext): ChatReply | null {
+  const { fy, data } = model;
+  const at = collectedText(data.updates.generatedAt, today);
+  const calls = collectedText(data.jgrants.generatedAt, today);
+  if (!at) return null;
+  const gathered = `${calls && calls !== at ? `動きは、${at}に集めたものです。受付中の補助金は、${calls}に集めたものです。` : `動きと補助金は、${at}に集めたものです。`}そのあとのことは、入っていません。`;
+  const now = fyOf(today) ?? 0;
+  const money = `国の予算の額は、${fy.label}の当初予算です。${now > fy.years.at(-1)! ? `今年度（${fyLabel(now)}）の予算は、まだこのサイトに入っていません。` : ''}`;
+  // 開いている制度（「この情報はいつのもの？」）
+  const p = state.view === 'find' && state.arg ? model.programs.find(x => x.id === argText(state.arg)) : undefined;
+  const checked = p?.checkedAt ? `${p.name}の説明は、${dayText(p.checkedAt, today)}に公式ページで確かめた内容です。` : '制度の説明には、公式ページで確かめた日を、制度ごとに書いています。';
+  const lines =
+    of === 'project'
+      ? ['事業と支出先は、年に数回、手で取り込みます。最後に取り込んだ日は、「このサイトについて」に書いています。']
+      : of === 'budget'
+        ? [money]
+        : of === 'program' || (of === 'all' && p && !often)
+          ? [checked, gathered]
+          : [gathered, ...(often ? [COLLECT_RULE] : of === 'grant' ? [checked] : of === 'all' ? [money] : [])];
+  return { text: lines.join('\n'), actions: [{ label: '「このサイトについて」を開く', run: { kind: 'view', view: 'about', arg: 'about-sources' } }] };
 }

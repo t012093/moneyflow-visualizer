@@ -18,7 +18,7 @@ import { AiTag } from '../components/UpdateBits.tsx';
 import { focusQuietly } from '../components/viewFocus.ts';
 import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_RULE, LAW_LINKS, LAW_NOTE, PRIVACY_LINKS } from '../content.ts';
 import { useRunRecords } from '../data/runs.ts';
-import { ABOUT_SECTIONS, ASK_CITY, collectionStatus, type AboutSectionId } from '../lib/about.ts';
+import { ABOUT_SECTIONS, ASK_CITY, COLLECT_RULE, collectionStatus, type AboutSectionId } from '../lib/about.ts';
 import { AI_MARK, AI_MARKS_HEAD } from '../lib/aiMark.ts';
 import { APPLY_HELPS } from '../lib/apply.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
@@ -198,7 +198,7 @@ export function AboutView() {
         <FoldList
           items={[
             { head: '集めていない府省があります', body: '経済産業省・外務省・公正取引委員会のサイトは、自動での取得を断っているため、集めていません。閣議の案件や意見募集、補助金など、ほかの公式サイトに出たものは、一部が入ります。' },
-            { head: '動きが載るまで、半日ほどかかることがあります', body: '動きは毎日2回（6:17と18:17）集める決まりですが、止まることがあります。発表から載るまで、半日ほどかかることもあります。' },
+            { head: '動きが載るまで、半日ほどかかることがあります', body: `${COLLECT_RULE}発表から載るまで、半日ほどかかることもあります。` },
             { head: '事業と支出先は、国の予算の一部です', body: '事業と支出先は、行政事業レビューの対象の事業だけで、国の予算全体ではありません。使ったお金（執行額）は、前の年度の分です。年に数回、手で取り込みます。' },
             { head: '予算の資料と事業のシートは、足しても合いません', body: '予算の資料（財務省）と事業のシート（行政事業レビュー）は、数え方がちがうため、足しても合いません。支出先の金額は、段階が重なると二重に数えることがあります。' },
             { head: '市区町村の制度は、ほとんど載せていません', body: `入っているのは、市区町村が補助金の電子申請のサイト（Jグランツ）に出している補助金だけです。子どもの医療費の助成や独自の手当などは、入っていません。${ASK_CITY}` },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fyFull, fyLabel } from '../lib/dates.ts';
+import { ABOUT_SECTIONS, COLLECT_RULE } from '../lib/about.ts';
+import { collectedText, dayText, fyFull, fyLabel } from '../lib/dates.ts';
 import { staleOf, staleText } from '../lib/stale.ts';
 import { matterStageWord } from '../lib/updates.ts';
 import { vatRates } from '../lib/vatRate.ts';
@@ -9,7 +10,7 @@ import { addDays } from '../test/days.ts';
 import { appData, budget, makeModel, matter, update } from '../test/fixtures.ts';
 import { acts, ask, data, model, open, today } from '../test/realData.ts';
 import { grantsNow } from './asOf.ts';
-import { budgetAsk, spanSaid, vatAsk, yearsSaid } from './asks.ts';
+import { budgetAsk, dataAsk, latestAsk, spanSaid, vatAsk, yearsSaid } from './asks.ts';
 import { localAnswer } from './local.ts';
 import type { ChatReply } from './types.ts';
 
@@ -445,5 +446,71 @@ describe('国の予算が、どうなったか：言われた年度の案件で�
         }
       }
     }
+  });
+});
+
+describe('載せている情報が、いつのものか（「最終更新はいつ？」「データは古くない？」）：集めた日時と、その古さ', () => {
+  const gathered = (day: string) => `動きと補助金は、${collectedText(data.updates.generatedAt, day)}に集めたものです。そのあとのことは、入っていません。`;
+  const money = `国の予算の額は、${model.fy.label}の当初予算です。`;
+  const PROGRAMS = '制度の説明には、公式ページで確かめた日を、制度ごとに書いています。';
+  const days = [today, addDays(today, 1), addDays(today, 8), addDays(today, 60)];
+
+  it('集めた日時・何日前か・そのあとは入っていないこと。新しくても古くても同じ形で、「このサイトについて」のボタンだけ（画面は動かさない）', () => {
+    const run = { kind: 'view', view: 'about', arg: 'about-sources' };
+    expect(ABOUT_SECTIONS.map(s => s.id)).toContain(run.arg);
+    for (const day of days) {
+      for (const q of [
+        ...['最終更新はいつ？', 'データは古くない？', 'データはいつのもの？', '情報はいつ更新された？', '更新日は？', 'いつの情報？', 'いつ時点のデータですか？', 'この情報は最新？', '最新の情報ですか？'],
+        ...['情報が古いんだけど', 'データはいつ集めた？', '最後に更新したのはいつ？', 'このサイトは更新されていますか？', '何日前の情報？', '載せている情報はいつのもの？', 'この数字はいつの？', 'これは今日の情報？']
+      ]) {
+        const a = ask(q, open(), day);
+        expect(a.text, `${q} ${day}`).toBe([gathered(day), money].join('\n'));
+        expect([a.action, a.actions], q).toEqual([undefined, [{ label: '「このサイトについて」を開く', run }]]);
+      }
+    }
+    expect([gathered(today), gathered(days[3]!)].map(s => /（(?:きょう|60日前)）/.exec(s)?.[0])).toEqual(['（きょう）', '（60日前）']);
+  });
+
+  it('何の情報かを言っていれば、それの日付。予算は年度、制度は確かめた日', () => {
+    const day = days[3]!;
+    for (const q of ['政策の動きはいつ更新された？', 'ニュースはいつのもの？', '法案の情報は最新？', 'いつの動き？']) expect(at(q, day), q).toBe(gathered(day));
+    for (const q of ['補助金の情報はいつのもの？', '補助金のデータは古くない？', '補助金の更新日は？']) expect(at(q, day), q).toBe([gathered(day), PROGRAMS].join('\n'));
+    for (const q of ['制度の情報は最新？', '制度はいつ確かめた？', '給付金の情報はいつのもの？']) expect(at(q, day), q).toBe([PROGRAMS, gathered(day)].join('\n'));
+    for (const q of ['予算のデータはいつのもの？', 'いつの予算？', 'これは何年度の予算？', 'お金の流れは何年度？', 'この数字は去年のもの？']) {
+      expect(at(q, today), q).toBe(money);
+      expect(at(q, APRIL), q).toBe(`${money}今年度（${fyLabel(FY + 1)}）の予算は、まだこのサイトに入っていません。`);
+    }
+    for (const q of ['事業のデータはいつのもの？', '支出先の情報は最新？']) expect(at(q, day), q).toMatch(/^事業と支出先は、.*「このサイトについて」に書いています。$/);
+    // どのくらいの間をあけて集めるか・止まっていないか
+    for (const q of ['毎日更新される？', '更新頻度は？', '次の更新はいつ？', '更新が止まってる？', 'なぜ更新されない？', 'ニュースはいつ更新される？']) expect(at(q, day), q).toBe([gathered(day), COLLECT_RULE].join('\n'));
+  });
+
+  it('制度を開いていれば、その制度を公式ページで確かめた日', () => {
+    const p = model.programs.find(x => x.checkedAt)!;
+    for (const q of ['この情報はいつのもの？', 'この制度の情報はいつ確認した？', '最終更新はいつ？']) {
+      expect(ask(q, open(`find/${p.id}`)).text, q).toBe([`${p.name}の説明は、${dayText(p.checkedAt!, today)}に公式ページで確かめた内容です。`, gathered(today)].join('\n'));
+    }
+  });
+
+  it('動きと補助金を集めた日時がちがえば、分けて言う。日時が読めなければ、どこに書いてあるかだけ', () => {
+    const say = (updates: string, jgrants: string) => {
+      const m = makeModel({ updates: { generatedAt: updates, items: [] }, jgrants: { generatedAt: jgrants, items: [] } });
+      return localAnswer('最終更新はいつ？', { model: m, state: new AppStore(m, { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date('2026-12-20T03:00:00Z') }).getState(), screen: '', today: '2026-12-20' }).text.split('\n')[0];
+    };
+    const [a, b] = ['2026-12-16T19:30:13.035Z', '2026-12-10T19:30:00.000Z'];
+    expect(say(a, a)).toBe('動きと補助金は、12月17日（木）4:30（3日前）に集めたものです。そのあとのことは、入っていません。');
+    expect(say(a, b)).toBe('動きは、12月17日（木）4:30（3日前）に集めたものです。受付中の補助金は、12月11日（金）4:30（9日前）に集めたものです。そのあとのことは、入っていません。');
+    expect(say(a, '')).toBe(say(a, a));
+    expect(say('', '')).toBe('集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。');
+  });
+
+  it('「最新の情報は？」は、動きの一覧。ほかの更新・最新・古いは、このサイトの情報のことではない', () => {
+    for (const day of [today, days[2]!]) for (const q of ['最新の情報は？', '新着情報を教えて', '何か更新された？']) expect(ask(q, open(), day), q).toEqual(ask('最新の動きは？', open(), day));
+    for (const q of [
+      ...['最新の動きは？', '最新のニュースは？', '最新の補助金情報は？', '最新のまとめは？', 'きょうの動き', '動きの日付は？', '更新された制度は？', '補助金の更新は？', '補助金はいつまで？', '予算 令和8年度'],
+      ...['運転免許の更新は？', '在留資格の更新はいつ？', '設備の更新の補助金は？', '古い家の補助金は？', '最新の設備の補助金は？', '古いエアコンを買い替えたい', 'データセンターの補助金は？', 'データはどこから？', 'この情報は正しい？', '更新されたら教えて']
+    ]) expect(dataAsk(q), q).toBeNull();
+    for (const q of ['最新の動きは？', '最新の補助金情報は？', '最新の情報ですか？', '更新された制度は？']) expect(latestAsk(q), q).toBe(false);
+    for (const name of [...model.updates.map(u => u.title), ...model.matters.map(m => m.title), ...model.programs.map(p => p.name)]) expect([dataAsk(name), latestAsk(name)], name).toEqual([null, false]);
   });
 });
