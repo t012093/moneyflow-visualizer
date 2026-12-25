@@ -5,6 +5,7 @@
  * デザインのファイル（design/yukue-sample/index.html）の同じ名前の関数を、実際のデータ（Jグランツ、人が整えた制度、政策の動き）に合わせて移したもの。
  */
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
+import { foldText, hasWord, searchText } from '../../../shared/words.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
 import { dayText, daysBetween, eventDateLabel, farDeadline, isUsableIso, jstDayOf, leftText, parseYmd } from './dates.ts';
 import { cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, withDeadline } from './find.ts';
@@ -1313,14 +1314,14 @@ const isOpenNow = (c: Pick<Candidate, 'src' | 'end' | 'prog' | 'round'>, today: 
 
 /**
  * 条件に合うもの。種類を言っていなければ、補助金・制度・Jグランツ・人が整えた制度から（法律と税は、種類を言ったときだけ）。
- * ことばは題で（ことばの組のどれも。組の中はどれか1つ）、地域はJグランツの対象地域で（「全国」か、名前を出した都道府県）、
+ * ことばは題で（ことばの組のどれも。組の中はどれか1つ。文字のそろえ方と、関係のない語の途中を数えないことは「さがす」と同じ。ほかの書き方は足さない）、地域はJグランツの対象地域で（「全国」か、名前を出した都道府県）、
  * 対象は制度の対象で見る（対象を書いていないもの、たとえばJグランツや動きは、対象では外さず、noAud にする）。
  * 並びは、対象が合うもの（対象を条件にしていなければ、すべて）が先、だれ向けかが書かれていないものが後。それぞれ新しい順（制度は最後）。
  * 締切を過ぎたもの・受付が終わった制度は除く（isOpenNow）。
  */
 export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeName: (t: ThemeId) => string): Hit[] {
   const kinds = new Set(cond.kind);
-  const sets = wordSets(cond).map(g => g.map(w => [w, fold(w)] as const));
+  const sets = wordSets(cond).map(g => g.map(w => [w, foldText(w)] as const));
   const words = sets.flat();
   const auds = [...new Set(cond.aud.flatMap(audOf))];
   const prefs = cond.area.map(baseLabel).filter(Boolean);
@@ -1329,14 +1330,14 @@ export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeN
   for (const c of index.candidates) {
     if (!isOpenNow(c, today)) continue;
     if (kinds.size ? !kinds.has(c.kind) : c.src === 'update' && c.kind !== '補助金・助成金' && c.kind !== '制度') continue;
-    const title = fold(c.title);
-    const hitWords = words.filter(([, w]) => title.includes(w)).map(([w]) => w);
+    const title = searchText(c.title);
+    const hitWords = words.filter(([, w]) => hasWord(title, w)).map(([w]) => w);
     const audOk = !!c.aud && c.aud.some(a => auds.includes(a));
     if (auds.length && c.aud && !audOk) continue;
     // 「子育て」のように対象としても読んだことばは、制度の対象がその人たちだけなら、題に無くてもよい（児童手当など）。
     // だれでも使える制度（高額療養費など）は、題にことばが無ければ合わせない
     const onlyAud = !!c.aud?.length && c.aud.every(a => auds.includes(a));
-    const setOk = (g: readonly (readonly [string, string])[]): boolean => g.some(([w, f]) => title.includes(f) || (onlyAud && cond.aud.some(a => a.includes(w))));
+    const setOk = (g: readonly (readonly [string, string])[]): boolean => g.some(([w, f]) => hasWord(title, f) || (onlyAud && cond.aud.some(a => a.includes(w))));
     if (!sets.every(setOk)) continue;
     if (cond.theme.length && (!c.theme || !cond.theme.includes(c.theme))) continue;
     let areaWhy = '';
@@ -1404,9 +1405,9 @@ export interface WordGroupFact {
  * seen の題は、待ち受けが照合するものすべて（締切を過ぎたもの・受付が終わった制度は除く）で見る。種類・対象・地域では外さない（「いまは、どの題にも無い」と言えるように）
  */
 export function wordGroupFacts(c: Condition, index: WatchIndex, today: string, themeName: (t: ThemeId) => string): WordGroupFact[] {
-  const titles = index.candidates.filter(x => isOpenNow(x, today)).map(x => fold(x.title));
+  const titles = index.candidates.filter(x => isOpenNow(x, today)).map(x => searchText(x.title));
   return wordSets(c).map(words => {
-    const seen = words.some(w => titles.some(t => t.includes(fold(w))));
+    const seen = words.some(w => titles.some(t => hasWord(t, foldText(w))));
     const rest = dropWords(c, words);
     return { words, seen, rest: isSavable(rest) ? hitsOf(rest, index, today, themeName).length : null };
   });

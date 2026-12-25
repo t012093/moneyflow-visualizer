@@ -8,7 +8,7 @@
 const fs = require('fs');
 /** 日付の書き方の決まり（docs/dates.md）を、このスクリプトの側で別に書いたもの */
 const forms = require('../date-forms.cjs');
-const { foldText, holdsTerm } = require('../../../shared/words.ts');
+const { foldText, holdsTerm, searchText } = require('../../../shared/words.ts');
 const { SITE_NAME, SITE_TAG, SITE_TITLE: SITE } = require('./site.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
@@ -225,7 +225,7 @@ async function getJson(file) {
 }
 
 /** 画面のことばの欄と同じ当て方（shared/words.ts：全角と半角・カタカナとひらがななどをそろえ、ほかの書き方も見る）で、文 text に、ことば word があるか */
-const holds = (text, word) => holdsTerm(foldText(text), foldText(word));
+const holds = (text, word) => holdsTerm(searchText(text), foldText(word));
 
 /** 制度の受付と、先に済ませる手順の期限（cutoffs）の決まり。today は確かめの「きょう」 */
 const progRules = today => {

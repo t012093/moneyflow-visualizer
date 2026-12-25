@@ -5,6 +5,7 @@
  *   ・全角と半角、大文字と小文字、カタカナとひらがなのちがいは気にしない（shared/words.ts の foldText）
  *   ・ほかの書き方（「障がい」と「障害」、「厚労省」と「厚生労働省」。shared/words.ts の表）でも当てる。点数は、打ったことばに当たったときと同じ。
  *     打ったままでは当たらず、ほかの書き方で当たったものがあれば、その書き方を返す（KindResult.via）。画面はそれを言う（view.ts の waysNote）
+ *   ・関係のない語の途中に、たまたま同じ字が入っているだけの所（「京都」の「東京都」、「EV」の「event」）には当てない（shared/words.ts の strayAt）
  *   ・空白で区切ったことばは、すべてを含むものだけが当たる（どの欄に含まれていてもよい）
  *   ・点数は、ことばごとに「いちばん重い欄」の重みを足したもの。題に当たれば、説明に当たるより高い
  *   ・名前がことば全体とぴったり同じなら大きく加点し、ことばで始まるなら少し加点する
@@ -18,8 +19,8 @@
  *   ・ことばは QUERY_MAX 文字まで。それより長いことばは、はじめの QUERY_MAX 文字でさがし、切ったことを Query.clipped で伝える
  * 種類ごとの並べ方とは別に、種類（まとまり）の並べ方は orderKinds に書く。
  */
-import { hasWay, wayEnd, waysOf, type Way } from '../../../../shared/words.ts';
-import { foldText, markTerms, typedWords, type TextPart } from '../text.ts';
+import { hasWay, strayAt, wayEnd, waysOf, type Way } from '../../../../shared/words.ts';
+import { foldText, markTerms, searchText, typedWords, wordEnd, type TextPart } from '../text.ts';
 import { BONUS, SEARCH_KINDS, type Corpus, type Doc, type FieldSpec, type KindResult, type SearchHit, type SearchKind, type SearchOptions, type Strength } from './types.ts';
 
 /** 1つの種類について、はじめに出す件数 */
@@ -27,12 +28,12 @@ export const FIRST_LIMIT = 5;
 
 type FieldValue = string | readonly string[] | null | undefined;
 
-/** 欄の値を、そろえた1つの文字列にする。並び（別名など）は改行でつなぐ（ことばは改行をまたがない） */
+/** 欄の値を、そろえた1つの文字列にする（searchText）。並び（別名など）は改行でつなぐ（ことばは改行をまたがない） */
 export function foldField(v: FieldValue): string {
   if (v == null) return '';
-  if (typeof v === 'string') return foldText(v);
+  if (typeof v === 'string') return searchText(v);
   return v
-    .map(foldText)
+    .map(searchText)
     .filter(Boolean)
     .join('\n');
 }
@@ -137,16 +138,12 @@ export function trimLongVowel(term: string): string {
 const MID_WORD = /[ぁぃぅぇぉっゃゅょゎん]/;
 
 /**
- * text が term を含むか。cut（長音を外したことば）のときは、別のことばの途中で切れている所は数えない。
+ * text が term を含むか。関係のない語の途中（strayAt）は数えない。cut（長音を外したことば）のときは、別のことばの途中で切れている所も数えない。
  * 長音が続く所（「えこかー」）、ことばの終わり、漢字や記号が続く所、ほかのかなが続く所（「こんぴゅーたしすてむ」）は数える
  */
 export function hasTerm(text: string, term: string, cut: boolean): boolean {
-  let at = text.indexOf(term);
-  if (!cut) return at >= 0;
-  while (at >= 0) {
-    const next = text[at + term.length];
-    if (next === undefined || !MID_WORD.test(next)) return true;
-    at = text.indexOf(term, at + 1);
+  for (let at = text.indexOf(term); at >= 0; at = text.indexOf(term, at + 1)) {
+    if (!(cut && MID_WORD.test(text[at + term.length] ?? '')) && !strayAt(text, at, term)) return true;
   }
   return false;
 }
@@ -216,7 +213,7 @@ function nameMatch(value: string, wholes: Query['wholes'], cutEnd: boolean): 0 |
   let best: 0 | 1 | 2 = 0;
   for (const name of value.includes('\n') ? value.split('\n') : [value]) {
     if (wholes.includes(name) || wholes.includes(trimNameLong(name))) return 2;
-    if (wholes.some((w, i) => name.startsWith(w) && (i ? wayEnd(name, 0, { fold: w }) > 0 : !(cutEnd && MID_WORD.test(name[w.length] ?? ''))))) best = 1;
+    if (wholes.some((w, i) => name.startsWith(w) && (i ? wayEnd(name, 0, { fold: w }) : wordEnd(name, 0, w)) > 0 && !(!i && cutEnd && MID_WORD.test(name[w.length] ?? '')))) best = 1;
   }
   return best;
 }
@@ -255,7 +252,8 @@ export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scor
   for (let k = 0; k < fields.length; k++) {
     const spec = fields[k];
     const v = doc.f[k] ?? '';
-    if (spec?.org && !org && v && q.wholes.includes(v)) org = true;
+    // 改行のあとは、大文字の切れ目を空けた形（foldField）
+    if (spec?.org && !org && v && q.wholes.some(w => v === w || v.startsWith(`${w}\n`))) org = true;
     if (!spec?.name || named === 2) continue;
     const m = nameMatch(v, q.wholes, cutEnd);
     if (m > named) named = m;
@@ -288,10 +286,10 @@ export interface MarkQuery {
  */
 export function markQuery(text: string, q: MarkQuery): TextPart[] {
   const ways = q.ways?.size ? q.terms.flatMap(t => q.ways?.get(t)?.map(w => w.fold) ?? []).filter(f => !q.terms.includes(f)) : [];
-  return markTerms(text, ways.length ? [...q.terms, ...ways] : q.terms, (folded, at, term) => {
-    if (ways.includes(term)) return wayEnd(folded, at, { fold: term });
-    let end = at + term.length;
-    if (!q.cut.has(term)) return end;
+  return markTerms(text, ways.length ? [...q.terms, ...ways] : q.terms, (folded, at, term, edge) => {
+    if (ways.includes(term)) return wayEnd(folded, at, { fold: term }, edge);
+    let end = wordEnd(folded, at, term, edge);
+    if (end < 0 || !q.cut.has(term)) return end;
     if (MID_WORD.test(folded[end] ?? '')) return -1;
     while (folded[end] === 'ー') end++;
     return end;
@@ -313,7 +311,7 @@ function aroundTerms(text: string, q: MarkQuery): string {
     // はじめに当たったことばは、必ず入っている（入っていなくても、くり返さない）
     const hit = foldText(parts[at]?.text ?? '');
     const first = left.find(t => holds(hit, t, { ...q, cut: NO_CUT }));
-    const seen = foldText(piece);
+    const seen = searchText(piece);
     left = left.filter(t => t !== first && !holds(seen, t, q));
   }
   return out;

@@ -305,6 +305,26 @@ describe('list_updates', () => {
     }
   });
 
+  test('関係のない語の途中に同じ字が入っているだけのものには合わない（「京都」の「東京都」、「EV」の「EVENT」）', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'updates/latest.json');
+      const j = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      const add = (id: string, title: string) => j.items.push({ ...j.items[0], id, title, originalTitle: title, summary: '', ministry: '環境省', noise: false });
+      add('env:1', '東京都での EVENT 2026');
+      add('env:2', '京都府での EV の充電');
+      writeFileSync(file, JSON.stringify(j));
+      const d = store(dir);
+      for (const query of ['京都', 'EV', '京都 EV']) {
+        assert.deepEqual(call('list_updates', { query }, d).items.map((u: { id: string }) => u.id), ['env:2'], query);
+        assert.equal(call('search', { query }, d).groups.updates.total, 1, query);
+      }
+      assert.deepEqual(call('list_updates', { query: '東京都 event' }, d).items.map((u: { id: string }) => u.id), ['env:1']);
+    } finally {
+      cleanup();
+    }
+  });
+
   test('件数の上限と、ないとき', () => {
     const r = call('list_updates', { limit: 1 });
     assert.equal(r.items.length, 1);
@@ -435,6 +455,8 @@ describe('find_programs', () => {
     assert.equal(call('find_programs', { source: 'jgrants', area: '大阪府', includeClosed: true }).jgrants.total, 2, '全国のものだけ');
     assert.equal(call('find_programs', { source: 'jgrants', area: '東京都', includeClosed: true }).jgrants.total, 4);
     assert.equal(call('find_programs', { source: 'jgrants', area: '東京都' }).jgrants.total, 3);
+    assert.equal(call('find_programs', { source: 'jgrants', area: '東京', includeClosed: true }).jgrants.total, 4, '「都」が無くても');
+    assert.equal(call('find_programs', { source: 'jgrants', area: '京都', includeClosed: true }).jgrants.total, 2, '「東京都」の「京都」は数えない');
   });
 
   test('ことば（かなのちがいを吸収）', () => {

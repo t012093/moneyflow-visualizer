@@ -13,7 +13,7 @@ import { entryValueOf, withEntryValue } from './entryState.ts';
 import { fmtCho } from './format.ts';
 import { rateOver } from './project.ts';
 import { placeOf } from './scrollMemory.ts';
-import { foldText, hasAllTerms, tidyText } from './text.ts';
+import { hasAllTerms, searchText, tidyText } from './text.ts';
 import { fmtRate, fmtYen } from './yen.ts';
 
 /* ---------- さがす条件 ⇔ URL ---------- */
@@ -80,7 +80,7 @@ export function projectRows(projects: readonly RsProjectLite[]): ProjectRow[] {
   for (const p of projects) {
     if (!p.id) continue;
     const name = tidyText(p.n);
-    out.push({ p, name, folded: `${p.id} ${foldText(name)}` });
+    out.push({ p, name, folded: `${p.id} ${searchText(name)}` });
   }
   return out;
 }
@@ -392,7 +392,7 @@ export function corpRows(items: readonly RsCorp[]): CorpRow[] {
   return items
     .map(c => {
       const name = tidyText(c.n);
-      return { c, name, folded: `${c.id} ${foldText(name)}` };
+      return { c, name, folded: `${c.id} ${searchText(name)}` };
     })
     .sort((a, b) => b.c.a - a.c.a || (a.c.id < b.c.id ? -1 : 1));
 }

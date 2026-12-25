@@ -2,7 +2,7 @@
 import type { Briefing, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
 import { dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
 import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, statusWord, type Dated } from './find.ts';
-import { foldText, hasAllTerms, queryTerms } from './text.ts';
+import { hasAllTerms, queryTerms, searchText } from './text.ts';
 
 /** 新しい日付が先。同じ日のなかでは、重要度の高い順（同じなら元の順） */
 export function sortUpdates(items: readonly UpdateItem[]): UpdateItem[] {
@@ -18,7 +18,7 @@ export const withoutNoise = (items: readonly UpdateItem[]): UpdateItem[] => item
 /** キーワード（空白で区切ると、すべてを含むもの）。題・要約・発表元を見る。文字のそろえ方と、ほかの書き方は「さがす」と同じ（lib/text.ts） */
 export function matchesQuery(u: UpdateItem, query: string): boolean {
   const terms = queryTerms(query);
-  return !terms.length || hasAllTerms(foldText(`${u.title}\n${u.summary}\n${u.ministry}`), terms);
+  return !terms.length || hasAllTerms(searchText(`${u.title}\n${u.summary}\n${u.ministry}`), terms);
 }
 
 export interface UpdateFilter {

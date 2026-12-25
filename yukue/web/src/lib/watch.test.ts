@@ -534,6 +534,29 @@ describe('条件に合うものをさがす', () => {
     expect(keys(readCond('栃木県のDXの補助金'))).toEqual(['jg:multi']);
   });
 
+  it('ことばは「さがす」と同じ字のそろえ方で見て、関係のない語の途中は数えない。ほかの書き方（shared/words.ts の SAME）は足さない', () => {
+    const list = [
+      jgrant({ id: 'kurume', title: '久留米市の小規模事業者の補助金', end: '2026-12-20' }),
+      jgrant({ id: 'rice', title: '米の生産を広げる補助金', end: '2026-12-21' }),
+      jgrant({ id: 'waste', title: 'ごみの減量の補助金', end: '2026-12-22' }),
+      jgrant({ id: 'event', title: 'EVENT 開催の補助金', end: '2026-12-23' }),
+      jgrant({ id: 'ev', title: 'ＥＶ導入の補助金', end: '2026-12-24' }),
+      jgrant({ id: 'car', title: '電気自動車の補助金', end: '2026-12-25' })
+    ];
+    const ix = buildWatchIndex({ updates: [], updatesAt: '', jgrants: list, jgrantsAt: '', programs: [] });
+    const of = (...words: string[]): Condition => ({ id: 'c', q: words.join(' '), kind: [], words, aud: [], theme: [], area: [] });
+    const ids = (c: Condition): string[] => hitsOf(c, ix, TODAY, themeName).map(h => h.c.id);
+    expect(ids(of('米'))).toEqual(['rice']);
+    expect(ids(of('ゴミ'))).toEqual(['waste']);
+    expect(ids(of('EV'))).toEqual(['ev']);
+    expect(ids(of('電気自動車'))).toEqual(['car']);
+    // 見張り（どのことばが題に無いか）も、同じ見方
+    const seen = (w: string): boolean | undefined => wordGroupFacts(of(w), ix, TODAY, themeName)[0]?.seen;
+    expect(['米', 'ゴミ', 'EV', 'VEN', '電気'].map(seen)).toEqual([true, true, true, false, true]);
+    const kurume = buildWatchIndex({ updates: [], updatesAt: '', jgrants: list.slice(0, 1), jgrantsAt: '', programs: [] });
+    expect(['米', '久留米'].map(w => wordGroupFacts(of(w), kurume, TODAY, themeName)[0]?.seen)).toEqual([false, true]);
+  });
+
   it('新しい申請を受け付けていない窓口（procedure）は、索引に入れず、待ち受けに合わせず、新しい補助金として知らせない', () => {
     const proc = [
       jgrant({ id: 'koufu', title: '［第十回］省エネ補助金（交付申請等）', start: '2026-11-28', end: '2026-12-20', procedure: true }),

@@ -85,6 +85,10 @@ describe('当たった部分に印を付ける', () => {
     expect(words('ＥＶの充電とEVENT', '電気自動車')).toBe('[ＥＶ]の充電とEVENT');
     expect(words('省エネルギー設備', '省エネ')).toBe('[省エネ]ルギー設備');
     expect(words('医療', '')).toBe('医療');
+    // 関係のない語の途中（「東京都」の「京都」、「EVENT」の「EV」）にも付けない。大文字ではじまる所は、語の切れ目
+    expect(words('東京都と京都府', '京都')).toBe('東京都と[京都]府');
+    expect(words('EVENT と EV、ＷｅｂＡＩ', 'EV')).toBe('EVENT と [EV]、ＷｅｂＡＩ');
+    expect(words('FAIR と ＷｅｂＡＩ と OpenAI', 'ai')).toBe('FAIR と Ｗｅｂ[ＡＩ] と Open[AI]');
   });
 
   it('ことばがなければ、印は付かない', () => {

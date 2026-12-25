@@ -137,6 +137,10 @@ describe('政策の動き：並べ方と絞り込み', () => {
     const u = update({ id: 'x', title: '障害者の雇用と、ものづくりの支援', ministry: '厚生労働省' });
     for (const q of ['モノヅクリ', '厚労省', '障がい者', '障がい者 厚労省']) expect(matchesQuery(u, q), q).toBe(true);
     for (const q of ['国交省', '障がい者 国交省']) expect(matchesQuery(u, q), q).toBe(false);
+    // 関係のない語の途中は数えない
+    const tokyo = update({ id: 'y', title: '東京都で地下水の調査を始めます', ministry: '環境省' });
+    for (const q of ['京都', '下水']) expect(matchesQuery(tokyo, q), q).toBe(false);
+    for (const q of ['東京都', '地下水', '東京']) expect(matchesQuery(tokyo, q), q).toBe(true);
   });
 
   it('日付ごとにまとめる', () => {
@@ -316,6 +320,9 @@ describe('Jグランツの受付中の補助金', () => {
     const more = [g({ id: 'hire', title: '障害者の雇用促進補助金', end: '2027-01-29' }), g({ id: 'mono', title: 'ものづくり補助金', end: '2027-01-30' })];
     expect(ids(filterJGrants(more, { query: '障がい者', area: '' }, '2026-11-24'))).toEqual(['hire']);
     expect(ids(filterJGrants(more, { query: 'モノヅクリ', area: '' }, '2026-11-24'))).toEqual(['mono']);
+    // 関係のない語の途中は数えない（「久留米市」の「米」）
+    const rice = [g({ id: 'kurume', title: '久留米市小規模事業者の補助金', end: '2027-01-29' }), g({ id: 'rice', title: '米の生産の補助金', end: '2027-01-30' })];
+    expect(ids(filterJGrants(rice, { query: '米', area: '' }, '2026-11-24'))).toEqual(['rice']);
   });
 
   it('公式の説明の日を締切にした補助金（told）：もとの文・読んだ日・Jグランツに載っている日を言う。ほかの補助金は null', () => {

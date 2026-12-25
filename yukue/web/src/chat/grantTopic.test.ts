@@ -244,8 +244,11 @@ describe('話題で補助金を聞かれたときの答え', () => {
     const en = setup({ programs: [], jgrants: { generatedAt: '', items: [jgrant({ id: 'e1', title: 'NEW SITE 整備補助金' }), jgrant({ id: 'e2', title: '中小企業 IT 化補助金' })] } });
     expect(rows(en.ask('ITの補助金は？'))).toEqual([expect.stringContaining('中小企業 IT 化補助金')]);
     expect(en.ask('ITの補助金は？').text).not.toContain('語の途中に');
-    // 「IT」で絞った一覧には「SITE」も並ぶので、届いたときには開かない（押したときだけ）
-    expect(en.ask('ITの補助金は？').action).toBeUndefined();
+    // 「IT」で絞った一覧にも「SITE」は並ばない（shared/words.ts の strayAt）ので、届いたときに開く
+    runViewAction(en.store, en.ask('ITの補助金は？').action!.run);
+    const st = en.store.getState();
+    expect(st.jgQuery).toBe('IT');
+    expect(filterJGrants(en.model.data.jgrants.items, { query: st.jgQuery, area: st.jgArea }, TODAY).map(g => g.id)).toEqual(['e2']);
     // 右のことばから左へは広げない（「太陽光」のことを聞かれて「家」のものは出さない、「住宅」で「家」も同じ）
     expect(rows(ask('住宅の補助金は？'))).toHaveLength(1);
   });
@@ -267,15 +270,17 @@ describe('話題で補助金を聞かれたときの答え', () => {
   });
 
   it('語の途中に同じ字が入っているだけのものは、数えず、その数と例を言う（「久留米」の「米」、「駐車場」の「車」）', () => {
-    const { ask } = setup();
+    const { ask, model } = setup();
     const rice = ask('お米の補助金は？');
     expect(rice.text).toContain('題や対象に「お米」に近い「米」か「コメ」か「水田」が入っている補助金・助成金は、このサイトのデータにありません');
     expect(rice.text).toContain('「久留米」のように、語の途中に同じ字が入っているだけのもの1件は、数えていません。');
     const car = ask('車の補助金は？');
     expect(rows(car).map(r => r.slice(1, r.indexOf('（')))).toEqual(['商用車の電動化促進事業', '電気自動車等普及促進対策補助金']);
     expect(car.text).toContain('「駐車場」のように、語の途中に同じ字が入っているだけのもの1件は、数えていません。');
-    // 並ばない理由を答えで言っているので、「車」の一覧（駐車場も並ぶ）を開く
+    // 並ばない理由を答えで言っているので、「車」の一覧（駐車場も並ぶ。だれが見ても関係のない語ではないので）を開く
     expect(car.action?.run).toEqual(list('車'));
+    // 「米」の一覧には、久留米市のものは並ばない
+    expect(filterJGrants(model.data.jgrants.items, { query: '米', area: '' }, TODAY)).toEqual([]);
   });
 
   it('「職場環境」の「環境」、「農林水産」の「水産」、「セキュリティトークン」の「セキュリティ」も、途中に入っているだけ', () => {
@@ -533,13 +538,14 @@ describe('話題で補助金を聞かれたときの答え', () => {
     });
 
     it('題にその名前があるだけのもの（対象の地域の記録は「全国」）は、数に入れずに分けて言う。「東京都」の「京都」は数えない', () => {
-      const { ask } = setup();
+      const { ask, model } = setup();
       const kyoto = ask('京都の補助金は？');
       // 記録が京都府のものは無い：そう言ってから、題にあるものを並べる
       expect(kyoto.text.split('\n')[0]).toBe('受付中の補助金（Jグランツ）に、対象の地域の記録が京都府のものはありませんが、題に「京都」が入っているものは1件です（受付中）。');
       expect(rows(kyoto).map(r => r.slice(1, r.indexOf('（')))).toEqual(['京都市企業立地促進制度補助金']);
-      // 「京都府」で絞った一覧には並ばない：開かない
-      expect(kyoto.action).toBeUndefined();
+      // 「京都府」で絞った一覧には並ばないので、題の「京都」で絞った一覧を開く（東京都のものは並ばない）
+      expect(kyoto.action?.run).toEqual(list('京都'));
+      expect(filterJGrants(model.data.jgrants.items, { query: '京都', area: '' }, TODAY).map(g => g.title)).toEqual(['京都市企業立地促進制度補助金']);
       expect(kyoto.text).toContain('\nこれも入れて、全国が対象のものが2件あります。\n');
       // 記録が東京都のものがある：数えるのはそれだけ。題に「東京」があるものは、別の行で
       const tokyo = setup({ jgrants: { generatedAt: '', items: [...GRANTS, jgrant({ id: 'g-port', title: '東京港物流効率化事業', area: '全国', end: '2027-03-30' })] } }).ask('東京の補助金は？');

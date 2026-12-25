@@ -118,8 +118,11 @@ const OTHER_FORMS = {
   dx: ['デジタルトランスフォーメーション', 'デジタル・トランスフォーメーション'],
   '(国研)': ['国立研究開発法人'],
   公取委: ['公正取引委員会'],
-  障がい者: ['障害者', '障碍者']
+  障がい者: ['障害者', '障碍者'],
+  ev: ['電気自動車']
 };
+/** 関係のない語の途中に、たまたま同じ字が入っている所（数えない）。これも、確かめに使うことばのぶんを、ここに手で書く */
+const UNRELATED = { 京都: ['東京都'] };
 /** 府省の短い言い方（打ったままではほとんど当たらず、正式な名前で当たる）。行を全部広げないところで使う（当たる行が数千ある） */
 const SHORT = '厚労省';
 
@@ -1085,20 +1088,45 @@ async function run() {
     const ministries = new Map(index.ministries.map(m => [m.id, m.name]));
     /** そろえたことばの、見る書き方の全部（そろえた形） */
     const formsOf = t => [t, ...(OTHER_FORMS[t] || []).map(fold)];
-    /** そろえたことばの、もとの文の中の場所（[始まり, 終わり) の並び。となり合うもの・重なるものはつなぐ） */
-    const expectedMarks = (text, terms) => {
+    /**
+     * もとの文 text の中の、そろえたことば t に当たる所（もとの文の [始まり, 終わり) の並び）。
+     * 関係のない語の途中（UNRELATED）と、2字までの英字が英語のつづりの途中にある所（「DX」の「…dxy…」）は数えない。
+     * 大文字ではじまる所（「DXSaaS」の「S」）は語の切れ目で、複数の「s」（「EVs」）は続きに数えない
+     */
+    const placesOf = (text, t) => {
       const units = text.match(/[\s\S][\u3099\u309a\uff9e\uff9f]?/gu) || [];
+      const half = units.map(u => u.normalize('NFKC'));
       let folded = '';
       const from = [];
+      const starts = new Set();
       let at = 0;
-      for (const u of units) {
+      units.forEach((u, i) => {
+        if (/^[A-Z]/.test(half[i]) && i && (/^[a-z]/.test(half[i - 1]) || (/^[A-Z]/.test(half[i - 1]) && /^[a-z]/.test(half[i + 1] || '')))) starts.add(folded.length);
         const f = fold(u);
-        for (let i = 0; i < f.length; i++) from.push([at, at + u.length]);
+        for (let k = 0; k < f.length; k++) from.push([at, at + u.length]);
         folded += f;
         at += u.length;
+      });
+      const other = (UNRELATED[t] || []).flatMap(w => {
+        const out = [];
+        for (let i = folded.indexOf(w); i >= 0; i = folded.indexOf(w, i + 1)) out.push([i, i + w.length]);
+        return out;
+      });
+      const letter = i => /[a-z]/.test(folded[i] || '');
+      const out = [];
+      for (let i = folded.indexOf(t); i >= 0; i = folded.indexOf(t, i + 1)) {
+        const end = i + t.length;
+        if (other.some(([a, b]) => a <= i && end <= b)) continue;
+        if (/^[a-z]{1,2}$/.test(t) && ((letter(i - 1) && !starts.has(i)) || (letter(end) && !starts.has(end) && !(folded[end] === 's' && !letter(end + 1))))) continue;
+        out.push([from[i][0], from[end - 1][1]]);
       }
-      const spans = [];
-      for (const t of terms) for (let i = folded.indexOf(t); i >= 0; i = folded.indexOf(t, i + 1)) spans.push([from[i][0], from[i + t.length - 1][1]]);
+      return out;
+    };
+    /** 文 text に、そろえたことば t があるか（ほとんどの文には無いので、先にざっと見る） */
+    const within = (text, t) => fold(text).includes(t) && placesOf(text, t).length > 0;
+    /** そろえたことばの、もとの文の中の場所の字（となり合うもの・重なるものはつなぐ） */
+    const expectedMarks = (text, terms) => {
+      const spans = terms.flatMap(t => placesOf(text, t));
       spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
       const out = [];
       for (const [a, b] of spans) {
@@ -1147,7 +1175,7 @@ async function run() {
     };
     /** データのほうで、題にことばの全部がある1件の行き先（種類ごと。受付の終わる補助金のある「制度・補助金」は、まとめた行があるので見ない） */
     const inData = terms => {
-      const has = t => terms.every(x => formsOf(x).some(f => fold(t).includes(f)));
+      const has = t => terms.every(x => formsOf(x).some(f => within(t, f)));
       return {
         updates: updates.items.filter(u => !u.noise && has(u.title)).map(u => `#updates/${encodeURIComponent(u.id)}`),
         matters: matters.items.filter(m => has(m.title)).map(m => `#watch/${encodeURIComponent(m.id)}`),
@@ -1173,6 +1201,8 @@ async function run() {
       { q: '（国研）', note: 'かっこ', said: '「（国研）」は「国立研究開発法人」でもさがしました。' },
       { q: '公取委', note: '役所の短い言い方', said: '「公取委」は「公正取引委員会」でもさがしました。' },
       { q: '障がい者', note: 'かなと漢字', said: '「障がい」は「障害」でもさがしました。' },
+      { q: '京都', note: '「東京都」の「京都」は数えない' },
+      { q: 'EV', note: '英語のつづりの途中（「event」）は数えない' },
       { q: '2026', note: '数字' },
       { q: someProject.id, note: '事業ID', code: `#project/${someProject.id}` },
       ...(corp ? [{ q: CORP_TYPED, note: '法人番号', code: `#payee/${CORP}` }] : []),
@@ -1278,7 +1308,7 @@ async function run() {
             const wantM = expectedMarks(r.title.t, [...typed, ...terms.flatMap(formsOf)]);
             if (JSON.stringify(wantM) !== JSON.stringify(r.title.m)) bad.mark.push({ k: k.id, t: r.title.t.slice(0, 60), got: r.title.m, want: wantM });
             if (r.ex && !r.ex.m.length) bad.ex.push({ k: k.id, ex: r.ex.t });
-            const missing = terms.filter(t => !formsOf(t).some(f => fold(r.all).includes(f)));
+            const missing = terms.filter(t => !formsOf(t).some(f => within(r.all, f)));
             if (missing.length) bad.why.push({ k: k.id, t: r.title.t.slice(0, 40), missing });
           }
           if (w.code) {

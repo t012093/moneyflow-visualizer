@@ -43,6 +43,17 @@ test('ほかの書き方（画面の「さがす」と同じ表）でも合い�
   assert.ok(score([field('EV の充電', 3)], terms('電気自動車')) > 0);
 });
 
+test('関係のない語の途中に、たまたま同じ字が入っているだけのものには合わない（「京都」の「東京都」、「EV」の「EVENT」）', () => {
+  assert.equal(score([field('東京都の施設', 3)], terms('京都')), 0);
+  assert.equal(score([field('EVENT 2026', 3)], terms('EV')), 0);
+  assert.equal(score([field('東京都と京都府', 3)], terms('京都')), score([field('大阪府と京都府', 3)], terms('京都')));
+  // 大文字ではじまる所は、語の切れ目
+  assert.ok(score([field('株式会社OpenAI', 3)], terms('ai')) > 0);
+  // 打ったままのことばが、関係のない語の途中にしか無いときは、ほかの書き方で合ったものとして言う
+  const ts = terms('国保');
+  assert.deepEqual(waysIn([field('全国保険医団体と国民健康保険', 3)], ts).map(w => w.text), ['国民健康保険']);
+});
+
 test('件数の上限：既定10、最大30、1より小さくしない', () => {
   assert.equal(capLimit(undefined), 10);
   assert.equal(capLimit(100), 30);

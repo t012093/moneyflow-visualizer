@@ -115,6 +115,9 @@ describe('事業の絞り込み', () => {
     const ids = (q: string): string[] => filterProjects(more, { terms: queryTerms(q), m: '', c: '' }).map(r => r.p.id);
     expect(ids('障がい者')).toEqual(['000011']);
     expect(ids('dx')).toEqual(['000012', '000013']);
+    // 関係のない語の途中は数えない（「締約国会議」の「国会」）
+    const talks = projectRows([lite('000021', { n: '条約締約国会議の分担金' }), lite('000022', { n: '国会図書館の運営' })]);
+    expect(filterProjects(talks, { terms: queryTerms('国会'), m: '', c: '' }).map(r => r.p.id)).toEqual(['000022']);
   });
 
   it('予算事業ID でもさがせる', () => {

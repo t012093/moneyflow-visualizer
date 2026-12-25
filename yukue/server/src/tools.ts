@@ -3,7 +3,7 @@ import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '..
 import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import type { Way } from '../../shared/words.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
-import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, saidWays, score, terms, waysIn, YMD_RE, type Amountish, type Term } from './text.ts';
+import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, pct, perPerson, saidWays, score, terms, waysIn, YMD_RE, type Amountish, type Term } from './text.ts';
 
 /**
  * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
@@ -1008,10 +1008,9 @@ const findPrograms = tool({
       const jg = data.jgrants();
       if (!jg) out.jgrants = unavailable('Jグランツ');
       else {
-        const area = q.area ? norm(q.area) : null;
         const keep = (g: JGrant) =>
           jgrantIsCall(g) &&
-          (!area || norm(g.area).includes(area) || g.area.includes('全国')) &&
+          (!q.area || looselyIncludes(g.area, q.area) || g.area.includes('全国')) &&
           (q.includeClosed || jgrantNotClosed(g, today)) &&
           (!q.openNow || jgrantOpen(g, today)) &&
           (!until || (!!g.end && g.end >= today && g.end <= until));

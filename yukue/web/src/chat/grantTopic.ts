@@ -9,7 +9,7 @@
  * 「今月締切の」「100万円以上の」「新しい家の」などを外して答えると、聞かれたこととちがう答えになる。
  * 人の立場や暮らしのこと（子育て・高齢者・病気・家賃など）も読まない：Jグランツの補助金は、事業者や団体が申し込むもので、その人がもらうお金ではない。
  */
-import { foldText, waysOf } from '../../../shared/words.ts';
+import { foldChars, foldText, strayAt, waysOf } from '../../../shared/words.ts';
 import { PREFS } from '../content.ts';
 import { fileUnsure } from '../data/fileState.ts';
 import { grantProgram } from '../lib/callProgram.ts';
@@ -479,15 +479,13 @@ function formsOf(word: string): readonly string[] {
 /** 語 word そのものに、決まったほかの書き方や言い方があるか（「空き家」と「空家」。語の中を書きかえて作った「空き家対策」は、ちがう） */
 const hasForms = (word: string): boolean => SAME.has(fold(word)) || waysOf(word).some(w => w.swaps.some(s => foldText(s.said) === foldText(word)));
 
-/** 語の途中に同じ字が入っているだけの語（「がんばる」の「がん」、「久留米」の「米」、「職場環境」の「環境」）。当たったと数えない */
+/**
+ * 補助金の話題で聞かれたときだけ、語の途中に同じ字が入っているだけのものと見る語（「職場環境」の「環境」、「駐車場」の「車」）。当たったと数えない。
+ * だれが見ても関係のない語（「がんばる」の「がん」、「久留米」の「米」）は、「さがす」や一覧と同じ表（shared/words.ts の STRAY）で見る
+ */
 const INSIDE: Readonly<Record<string, RegExp>> = {
-  がん: /がんば[るろれ]?/g,
-  車: /駐車場?|電車|列車|歯車|風車|水車|車いす|車椅子/g,
-  米: /久留米|米国|日米|欧米|南米|北米|米沢|米子|米原/g,
-  熊: /熊本|熊谷|熊野|熊取/g,
-  保育: /確保育成?/g,
-  京都: /東京都/g,
-  都市: /京都市|都市町村/g,
+  車: /駐車場?/g,
+  米: /米国|日米|欧米|南米|北米/g,
   環境: /(?:職場|勤務|労務|労働|就業|就労|受入れ?|受け入れ)環境/g,
   セキュリティ: /セキュリティトークン/g,
   水産: /農林水産/g,
@@ -496,17 +494,34 @@ const INSIDE: Readonly<Record<string, RegExp>> = {
   ガス: /温室効果ガス/g
 };
 
-/** 文 text（fold したもの）に、ことば w が入っているか。'inside'：語の途中に同じ字が入っているだけ */
-function holds(text: string, w: string): 'yes' | 'inside' | 'no' {
-  const t = fold(w);
-  if (!text.includes(t)) return 'no';
-  // 英字だけの語は、英字の続きの途中では当てない（「IT」が「SITE」に当たらないように。ちがう語なので、途中に入っているものとしても言わない）
-  if (/^[a-z]+$/.test(t)) return new RegExp(`(?<![a-z])${t}(?![a-z])`).test(text) ? 'yes' : 'no';
-  // 市区町村の名前は、ほかの名前の終わりには当てない（「東広島市」の「広島市」）。都道府県の名前・「令和8年度」「第2回」のすぐあとは、名前のはじめ
-  if (isTown(t)) return new RegExp(`(?<![\\p{Script=Han}])${t}|(?<=[都道府県郡市]|年度|\\d[回次期])${t}`, 'u').test(text) ? 'yes' : 'inside';
-  const inside = INSIDE[t];
-  return !inside || text.replace(inside, '｜').includes(t) ? 'yes' : 'inside';
+/** 文に、ことばが入っているか。inside：語の途中に同じ字が入っているだけ（like は、その語） */
+interface Held {
+  is: 'yes' | 'inside' | 'no';
+  like?: readonly string[];
 }
+const YES: Held = { is: 'yes' };
+const NO: Held = { is: 'no' };
+
+/** 文 text（fold したもの）に、ことば w が入っているか */
+function holds(text: string, w: string): Held {
+  const t = fold(w);
+  if (!text.includes(t)) return NO;
+  // 英字だけの語は、英字の続きの途中では当てない（「IT」が「SITE」に当たらないように。ちがう語なので、途中に入っているものとしても言わない）
+  if (/^[a-z]+$/.test(t)) return new RegExp(`(?<![a-z])${t}(?![a-z])`).test(text) ? YES : NO;
+  // 市区町村の名前は、ほかの名前の終わりには当てない（「東広島市」の「広島市」）。都道府県の名前・「令和8年度」「第2回」のすぐあとは、名前のはじめ
+  if (isTown(t)) return new RegExp(`(?<![\\p{Script=Han}])${t}|(?<=[都道府県郡市]|年度|\\d[回次期])${t}`, 'u').test(text) ? YES : { is: 'inside' };
+  const own = INSIDE[t] ? [...text.matchAll(INSIDE[t])].map(m => ({ from: m.index, to: m.index + m[0].length })) : [];
+  // 表とくらべる形（ひらがなにそろえる）でも、字の場所は変わらない
+  const seen = foldChars(text);
+  const like: string[] = [];
+  for (let at = text.indexOf(t); at >= 0; at = text.indexOf(t, at + 1)) {
+    const part = own.find(s => s.from <= at && at < s.to) ?? strayAt(seen, at, foldChars(t));
+    if (!part) return YES;
+    like.push(text.slice(part.from, part.to));
+  }
+  return { is: 'inside', like };
+}
+const has = (text: string, w: string): boolean => holds(text, w).is === 'yes';
 
 /** 題（fold したもの）が、「市」を外した市区町村の名前 core ではじまるか（「岡崎ものづくり支援補助金」） */
 const headedBy = (text: string, core: string): boolean => new RegExp(`^(?:【[^】]*】|令和\\d+年度|第\\d+回)*${fold(core)}(?![市区町村])`).test(text);
@@ -543,13 +558,13 @@ function find(words: readonly string[], grants: readonly JGrant[], programs: rea
   // 市区町村を聞かれたとき：「市」を外した名前と、その市区町村の名前のある題の、対象の地域（「岡崎市」→「愛知県」）
   const towns = words.map(w => {
     const core = townCore(w);
-    const at = core ? ctx.model.data.jgrants.items.filter(g => !isWide(g) && holds(fold(g.title), w) === 'yes').map(g => g.area) : [];
+    const at = core ? ctx.model.data.jgrants.items.filter(g => !isWide(g) && has(fold(g.title), w)).map(g => g.area) : [];
     return { core, at: new Set(at) };
   });
   const all = (raw: string, g?: JGrant): boolean => {
     const text = fold(raw);
     const got = looks.map((ws, i) => {
-      const yes = ws.filter(w => holds(text, w) === 'yes');
+      const yes = ws.filter(w => has(text, w));
       const { core, at } = towns[i]!;
       // 「岡崎ものづくり支援補助金」も岡崎市のもの：題が「岡崎」ではじまり、「岡崎市…」という題のものと、対象の地域が同じ
       return yes.length || !g || !core || !at.has(g.area) || !headedBy(text, core) ? yes : [core];
@@ -562,10 +577,10 @@ function find(words: readonly string[], grants: readonly JGrant[], programs: rea
       maybe.push(g);
       return false;
     }
-    const near = looks.map(ws => ws.filter(w => holds(text, w) !== 'no'));
-    if (near.every(ws => ws.length)) {
+    const near = looks.map(ws => ws.map(w => holds(text, w)).filter(h => h.is !== 'no'));
+    if (near.every(hs => hs.length)) {
       inside++;
-      for (const w of near.flat()) for (const m of text.match(INSIDE[fold(w)] ?? /$^/g) ?? []) insideWords.add(m);
+      for (const h of near.flat()) for (const w of h.like ?? []) insideWords.add(w);
     }
     return false;
   };
@@ -598,14 +613,14 @@ const prefCore = (pref: string): string => pref.replace(PREF_CORE, '');
  * 都道府県 pref の補助金か：対象地域の記録に入っているか、記録が「全国」でも題にその名前があるもの（「京都市…」は京都府）。
  * ほかの都道府県と記録されていれば、題は見ない（「大阪府河内長野市」は、長野県ではない）
  */
-const inPref = (g: JGrant, pref: string): boolean => recordedIn(g, pref) || (isWide(g) && holds(fold(g.title), prefCore(pref)) === 'yes');
+const inPref = (g: JGrant, pref: string): boolean => recordedIn(g, pref) || (isWide(g) && has(fold(g.title), prefCore(pref)));
 /** 題が、市区町村の名前ではじまるか（「【倉敷市】…」「いわき市診療所…」「京都市企業立地…」） */
 const headTown = (g: JGrant): boolean => {
   const m = /^(?:【[^】]*度】|令和\d+年度|[\s_])*【?([\p{Script=Han}\p{Script=Hiragana}ヶケ]{1,6}?[市区町村])(?!場|民|長|営|立|内|街)/u.exec(g.title.normalize('NFKC'));
   return !!m && isTown(m[1]!);
 };
 /** 題に、pref ではない地域の名前があるか（「京都市企業立地…」「…【北海道監督部】」） */
-const elsewhere = (g: JGrant, pref: string): boolean => headTown(g) || PREFS.some(p => p !== pref && holds(fold(g.title), prefCore(p)) === 'yes');
+const elsewhere = (g: JGrant, pref: string): boolean => headTown(g) || PREFS.some(p => p !== pref && has(fold(g.title), prefCore(p)));
 /** 対象地域の名前が、一部しか記録に無いもの（「北海道・宮城県・茨城県など15地域」） */
 const isPartial = (g: JGrant): boolean => /など\d+地域/.test(g.area);
 
@@ -831,7 +846,7 @@ function isNamed(topic: GrantTopic, named: readonly Program[], found: readonly F
   if (topic.pref) return false;
   if (one && !found.some(f => f.grants.length || f.programs.length) && names.some(n => skips(n, asked))) return true;
   if (topic.name && topic.topics.length > 1 && names.some(n => n.includes(unmarked(topic.topics.slice(0, 2).flat().join(''))))) return true;
-  const inNames = (ns: readonly string[]): boolean => topic.topics.flat().every(w => ns.some(n => formsOf(w).some(x => holds(n, x) === 'yes')));
+  const inNames = (ns: readonly string[]): boolean => topic.topics.flat().every(w => ns.some(n => formsOf(w).some(x => has(n, x))));
   if (!inNames(names)) return false;
   if (topic.name && (inNames(names.map(n => n.replace(/\(.*?\)/g, ''))) || named.some(p => !isOver(p, today)))) return true;
   return found.every(f => !f.grants.length && f.programs.every(p => named.includes(p)));
@@ -1046,7 +1061,7 @@ export function grantTopicAnswer(question: string, ctx: ChatContext, tools: Topi
 
   // 補助金・助成金ではない制度（給付・手当・減免・融資）に当たるものがあれば、名前だけ
   const notes: string[] = [];
-  const others = model.programs.filter(p => !isSubsidy(p) && topics.some(ws => ws.every(w => formsOf(w).some(x => holds(fold(`${p.name}\n${p.who}`), x) === 'yes'))));
+  const others = model.programs.filter(p => !isSubsidy(p) && topics.some(ws => ws.every(w => formsOf(w).some(x => has(fold(`${p.name}\n${p.who}`), x)))));
   const noKind = (topic.kinds ?? []).filter(k => !others.some(p => kindOf(k)?.test(p.kind)));
   if (others.length) {
     const names = others.slice(0, 3).map(p => `「${p.name}」（${p.kind}・${statusWord(p, today)}）`);

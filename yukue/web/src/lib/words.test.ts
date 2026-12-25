@@ -1,10 +1,10 @@
 /** ことばでさがすときの決まり（yukue/shared/words.ts）。画面とAIの道具（server）が、同じものを使う */
 import { describe, expect, it } from 'vitest';
-import { foldText, hasWay, holdsTerm, SAME, wayEnd, waysOf, waysSaid } from '../../../shared/words.ts';
+import { foldText, hasWay, holdsTerm, SAME, searchText, STRAY, strayAt, wayEnd, waysOf, waysSaid } from '../../../shared/words.ts';
 
 const ways = (word: string): string[] => waysOf(word).map(w => w.text);
 /** 文 text に、ことば word があるか（打ったままか、ほかの書き方で） */
-const found = (text: string, word: string): boolean => holdsTerm(foldText(text), foldText(word));
+const found = (text: string, word: string): boolean => holdsTerm(searchText(text), foldText(word));
 
 describe('文字のそろえ方', () => {
   it('前の字体・別の字体と、いまの字体（どちらで打っても、どちらにも当たる）', () => {
@@ -71,8 +71,6 @@ describe('ほかの書き方', () => {
     expect(found('EVENT 2026', '電気自動車')).toBe(false);
     expect(found('EV・PHEV の充電', '電気自動車')).toBe(true);
     expect(found('UNITED', '製品評価技術基盤機構')).toBe(false);
-    // 打ったままのことばは、これまでどおり、どこに入っていても当たる
-    expect(found('EVENT 2026', 'EV')).toBe(true);
   });
 
   it('正式な名前の中の字は、ほかのことばの略とは読まない（「東京大学」の「京大」、「航空自衛隊」の「空自」）', () => {
@@ -107,6 +105,133 @@ describe('ほかの書き方', () => {
       const [from = '', to] = line.split(' > ');
       const said = from.split(' ');
       for (const a of said) for (const b of to?.split(' ') ?? said) expect(found(b, a), `${line}：${a} → ${b}`).toBe(true);
+    }
+  });
+});
+
+describe('関係のない語の途中', () => {
+  it('たまたま同じ字が入っているだけの所は、当たりに数えない', () => {
+    for (const [text, word] of [
+      ['東京都の施設', '京都'],
+      ['条約締約国会議の分担金', '国会'],
+      ['協議会の設置', '議会'],
+      ['人材確保育成事業', '保育'],
+      ['地下水の調査', '下水'],
+      ['更生保護施設', '生保'],
+      ['東京大学', '京大'],
+      ['大津市', '津市'],
+      ['久留米市', '米'],
+      ['熊本県', '熊'],
+      ['がんばる企業の応援', 'がん'],
+      ['テクノロジー', 'ノロ'],
+      ['ジャパン', 'パン'],
+      ['コンサルタント', 'サル'],
+      ['インドネシア', 'インド'],
+      ['リアルタイムの配信', 'タイ'],
+      ['向けたインフラの整備', 'タイ']
+    ] as const)
+      expect(found(text, word), `「${text}」の「${word}」`).toBe(false);
+  });
+
+  it('同じ文のほかの所に、ほんとうに入っていれば当たる。長いほうの語で決める（「東京都市計画」の「都市」、「国会議員」の「国会」）', () => {
+    for (const [text, word] of [
+      ['東京都と京都府', '京都'],
+      ['東京都市計画', '都市'],
+      ['国会議員の歳費', '国会'],
+      ['国会議事堂', '国会'],
+      ['国会議決', '国会'],
+      ['航空機関連産業', '航空機'],
+      ['バスターミナルの整備', 'バス'],
+      ['全国家庭動向調査', '家'],
+      ['日本海水温の観測', '日本海']
+    ] as const)
+      expect(found(text, word), `「${text}」の「${word}」`).toBe(true);
+    // 「都市」は「京都市」の途中でも、「都市計画」と打てば「東京都市計画」に当たる。「京都市」は当たらない
+    expect(found('東京都市計画', '都市計画')).toBe(true);
+    expect(found('東京都市計画', '京都市')).toBe(false);
+    expect(found('京都市整備基金', '都市整備')).toBe(false);
+  });
+
+  it('カタカナとひらがなは同じ字としてくらべるので、助詞の続いた形まで外さない', () => {
+    for (const [text, word] of [
+      ['シカなどの野生鳥獣', 'シカ'],
+      ['被害はシカが最多', 'シカ'],
+      ['バスと電車', 'バス'],
+      ['ヘリからの映像', 'ヘリ'],
+      ['パートなどの人', 'パート'],
+      ['タイやラオス', 'タイ'],
+      ['外国人向けタイ語の案内', 'タイ'],
+      ['ベトナムをはじめタイ、マレーシア', 'タイ'],
+      ['タイプロモーション事業', 'タイ'],
+      ['ローンだけ', 'ローン'],
+      ['がんコホート研究', 'がん'],
+      ['がんバイオバンク', 'がん'],
+      ['がんマーカー', 'がん'],
+      ['パンフェア', 'パン'],
+      ['テロは許さない', 'テロ']
+    ] as const)
+      expect(found(text, word), `「${text}」の「${word}」`).toBe(true);
+  });
+
+  it('意味のつながる語の一部は、当たりのまま（「電池」の「蓄電池」、「税」の「国税」）', () => {
+    for (const [text, word] of [['蓄電池', '電池'], ['国税', '税'], ['大学校', '大学'], ['介護保険', '保険'], ['ネットワーク', 'ネット'], ['農家', '家'], ['米国の関税', '米']] as const) expect(found(text, word), word).toBe(true);
+  });
+
+  it('打ったことばの中に、その語がそのまま入っていれば、確かめない', () => {
+    for (const w of ['東京都', '東京都庁', '国会議', '協議会', '久留米', 'がんばる', '熊本']) expect(found(`${w}の資料`, w), w).toBe(true);
+  });
+
+  it('短い英字は、英語のつづりの途中では当てない（1字から3字は語のはじめで、終わりが2字までなら語の終わりで。4字からは、どこでも）', () => {
+    for (const [text, word] of [['EVENT 2026', 'EV'], ['FAIR', 'AI'], ['Kanagawa', 'ANA'], ['SITE', 'IT'], ['event', 'ev充電']] as const) expect(found(text, word), `「${text}」の「${word}」`).toBe(false);
+    for (const [text, word] of [
+      ['EVs の普及', 'EV'],
+      ['ＥＶバス', 'EV'],
+      ['SDGs の推進', 'SDG'],
+      ['Microsoft', 'soft'],
+      ['5G基地局', '5G'],
+      ['GX2040', 'GX'],
+      ['100tCO2 の削減', 'CO2'],
+      // つづりの途中でも、意味のつながる語（表の「|」のあと）
+      ['PHEV の補助', 'EV'],
+      ['NICU の整備', 'ICU']
+    ] as const)
+      expect(found(text, word), `「${text}」の「${word}」`).toBe(true);
+  });
+
+  it('大文字ではじまる所は、英字の続きの中でも語の切れ目（「OpenAI」の「AI」、「DXSaaS」の「DX」）', () => {
+    expect(searchText('株式会社OpenAI')).toBe('株式会社openai\n株式会社open ai');
+    expect(searchText('窓口DXSaaS')).toBe('窓口dxsaas\n窓口dx saa s');
+    // 切れ目が無ければ、foldText と同じ
+    for (const w of ['EVENT', 'event', 'Event', '東京都', 'ＤＸ']) expect(searchText(w), w).toBe(foldText(w));
+    for (const [text, word] of [['OpenAI', 'AI'], ['WebGIS', 'GIS'], ['窓口ＤＸＳａａＳ', 'DX'], ['OpenAI', 'openai']] as const) expect(found(text, word), `「${text}」の「${word}」`).toBe(true);
+  });
+
+  it('strayAt：関係のない語のある所を返す。もとの字で大文字が始まる所は、語の切れ目として渡せる', () => {
+    expect(strayAt('東京都庁', 1, '京都')).toEqual({ from: 0, to: 3 });
+    expect(strayAt('京都府', 0, '京都')).toBe(null);
+    expect(strayAt('theevent', 3, 'ev')).toEqual({ from: 0, to: 8 });
+    expect(strayAt('openai', 4, 'ai')).toEqual({ from: 0, to: 6 });
+    expect(strayAt('openai', 4, 'ai', i => i === 4)).toBe(null);
+  });
+
+  it('表：1つのことばは1行。右の語は、どれも左のことばを途中に含み、同じ語を2度書いていない', () => {
+    const words = STRAY.map(line => foldText(line.split(' > ')[0] ?? ''));
+    expect(words.filter((w, i) => words.indexOf(w) !== i)).toEqual([]);
+    for (const line of STRAY) {
+      const [word = '', rest = ''] = line.split(' > ');
+      const long = rest.replace(' | ', ' ').split(' ');
+      expect(long.length, line).toBeGreaterThan(0);
+      for (const w of long) expect(foldText(w).includes(foldText(word)) && foldText(w) !== foldText(word), `${word}：${w}`).toBe(true);
+      expect(new Set(long.map(foldText)).size, line).toBe(long.length);
+    }
+  });
+
+  it('表：左のことばは、「|」の前の語には当たらず、あとの語には当たる', () => {
+    for (const line of STRAY) {
+      const [word = '', rest = ''] = line.split(' > ');
+      const [bad = '', good = ''] = rest.split(' | ');
+      for (const w of bad.split(' ')) expect(found(w, word), `${word}：${w}`).toBe(false);
+      for (const w of good.split(' ').filter(Boolean)) expect(found(w, word), `${word}：${w}`).toBe(true);
     }
   });
 });

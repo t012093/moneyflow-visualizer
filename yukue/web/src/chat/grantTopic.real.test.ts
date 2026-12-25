@@ -116,7 +116,7 @@ describe('話題で補助金を聞かれたときの答え（実際のデータ�
     }
   });
 
-  it('届いたときに開く一覧は、答えの数えたJグランツの補助金がすべて並び、ほかに並ぶのは、答えが「数えていない」と言ったものと、確かめた制度と同じ公募だけ', () => {
+  it('届いたときに開く一覧は、答えの数えたJグランツの補助金がすべて並び、ほかに並ぶのは、答えが「数えていない」と言ったもの（一覧にも並ばないものもある）と、確かめた制度と同じ公募だけ', () => {
     let opened = 0;
     for (const [q, a] of [...topical.map(([w, x]) => [`${w}の補助金は？`, x] as const), ...PLACES.map(p => [`${p}の補助金は？`, ask(`${p}の補助金は？`)] as const)]) {
       const act: ReplyAction | undefined = a.action;
@@ -132,7 +132,10 @@ describe('話題で補助金を聞かれたときの答え（実際のデータ�
       const ps = words.length ? kept.filter(p => has(programText(p), words)) : [];
       const inWords = words.length ? list.filter(g => has(g.title, words)) : list;
       expect(inWords.length, q).toBe(list.length);
-      expect(num(head, /は(\d+)件です/) + insideOf(a.text), q).toBe(list.length + ps.length - doubled(list, ps));
+      const counted = num(head, /は(\d+)件です/);
+      const shown = list.length + ps.length - doubled(list, ps);
+      expect(shown, q).toBeGreaterThanOrEqual(counted);
+      expect(shown, q).toBeLessThanOrEqual(counted + insideOf(a.text));
     }
     expect(opened).toBeGreaterThan(5);
   });

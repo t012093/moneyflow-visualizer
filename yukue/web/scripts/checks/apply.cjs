@@ -257,9 +257,18 @@ async function order(R) {
     const { page, go, apps, focusOn, done } = await openSaved(R, where, { width: w, saved: { 'yukue.profile': SAVED[kind] } });
     const mine = data.programs.filter(p => p.apply && (kind === 'biz' ? p.aud.includes('biz') : !p.aud.includes('biz')));
     const next = page.locator('#v-apply .k-band .k-band-b .btn');
-    for (const p of mine) {
+    /**
+     * 制度 p の申請の準備を開く。画面は、来た次のコマで、フォーカスを制度の名前へ移す（src/components/apply/place.ts）。それを待ってから使う：
+     * その前に項目へフォーカスを置いて打ったキーは、名前の見出しで打ったことになって、印が付かない。前の制度の名前（同じ要素）に
+     * 残ったフォーカスと見分けるため、先に外しておく
+     */
+    const open = async p => {
+      await page.evaluate(() => document.activeElement.blur());
       await go(`apply/${encodeURIComponent(p.id)}`);
-      await page.waitForFunction(n => document.getElementById('ap-name').textContent === n, p.name);
+      await page.waitForFunction(n => document.getElementById('ap-name').textContent === n && document.activeElement && document.activeElement.id === 'ap-name', p.name);
+    };
+    for (const p of mine) {
+      await open(p);
       check(where, `${p.id}：アドレスで開いただけでは、記録を作らない`, !(await apps())[p.id], undefined);
       const steps = await page.locator('#v-apply .k-steps > section h2').evaluateAll(hs => hs.map(h => h.textContent));
       const want = ['対象を確かめる', p.apply.needs.length && '書類をそろえる', p.apply.draft && !isOverP(p) && '下書きをつくる', '提出する'].filter(Boolean).map((s, i) => `${i + 1}${s}`);
@@ -308,26 +317,27 @@ async function order(R) {
         check(where, `${p.id}：印を外すと、数と「つぎの項目へ」ももどる`, (await page.locator('#ap-needs .k-cn').innerText()) === headCount(n - 1, n) && (await next.innerText()) === 'つぎの項目へ', await page.locator('#ap-needs .k-cn').innerText());
       }
     }
-    await agree(R, { page, go, apps, kind, where: `${where}・数が合う/${kind}`, mine: mine.filter(p => !isOverP(p)) });
+    await agree(R, { page, go, open, apps, kind, where: `${where}・数が合う/${kind}`, mine: mine.filter(p => !isOverP(p)) });
     await done();
   }
 }
 
 /** 進みぐあいが、どの画面でも同じ：申請の準備の見出しの下の数・マイページの行・準備する制度をえらぶ画面の行・制度をさがすのボタン */
-async function agree(R, { page, go, apps, kind, where, mine }) {
+async function agree(R, { page, go, open, apps, kind, where, mine }) {
   // 申請の準備で1つずつ印を付けて（いろいろな数になるように、制度ごとに外す数を変える）、その場の数を読む
   const want = {};
   for (const [k, p] of mine.entries()) {
-    await go(`apply/${encodeURIComponent(p.id)}`);
-    await page.waitForFunction(n => document.getElementById('ap-name').textContent === n, p.name);
+    await open(p);
     const boxes = page.locator('#ap-needs .k-ck:not(.ap-some) input');
     const at = (await boxes.count()) ? '#ap-needs' : '#ap-check';
     const all = page.locator(`${at} .k-ck:not(.ap-some) input`);
     const n = await all.count();
     for (let i = 0; i < n; i++) {
-      if ((await all.nth(i).isChecked()) === i < k % (n + 1)) continue;
+      const on = i < k % (n + 1);
+      if ((await all.nth(i).isChecked()) === on) continue;
       await all.nth(i).focus();
       await page.keyboard.press('Space');
+      await page.waitForFunction(([id, v]) => document.getElementById(id).checked === v, [await all.nth(i).getAttribute('id'), on]);
     }
     if (n) want[p.id] = { what: at === '#ap-needs' ? '書類' : '対象の確認', done: k % (n + 1), all: n, said: await page.locator(`${at} .k-cn`).innerText() };
   }

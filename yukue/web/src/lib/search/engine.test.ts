@@ -242,6 +242,33 @@ describe('ほかの書き方（shared/words.ts）', () => {
   });
 });
 
+describe('関係のない語の途中（shared/words.ts）', () => {
+  it('当てない。印・抜き出し・始まりの加点・ぴったり同じの判定も、同じ決まり', () => {
+    const c = plain([{ t: '東京都の計画' }, { t: '京都の計画' }, { t: '東京都と京都の協定' }, { t: '会議', desc: '東京都の会議のあと、京都でも開きます。' }]);
+    const r = searchCorpus(c, parseQuery('京都'), 10);
+    expect(r.hits.map(h => h.title)).toEqual(['京都の計画', '東京都と京都の協定', '会議']);
+    expect(r.hits.map(h => h.score)).toEqual([W.title + BONUS.prefix, W.title, W.text]);
+    expect(markQuery(r.hits[2]?.excerpt ?? '', parseQuery('京都')).filter(p => p.hit)).toEqual([{ text: '京都', hit: true }]);
+    expect(markQuery('東京都と京都の協定', parseQuery('京都')).map(p => p.text)).toEqual(['東京都と', '京都', 'の協定']);
+    // 「京都市」で始まるだけのものに、「都市」の始まりの加点は付かない。「|」のあとの語は数える
+    expect(titles(plain([{ t: '京都市の条例' }, { t: '都市の条例' }, { t: '東京都市計画' }]), '都市')).toEqual(['都市の条例', '東京都市計画']);
+  });
+
+  it('短い英字は、つづりの途中では当てない。大文字ではじまる所は、語の切れ目', () => {
+    const c = plain([{ t: 'EVENT の記録' }, { t: 'EV の充電' }, { t: '株式会社OpenEV' }, { t: 'EVs' }]);
+    expect(titles(c, 'ev').sort()).toEqual(['EV の充電', 'EVs', '株式会社OpenEV'].sort());
+    expect(markQuery('株式会社OpenEV の EVENT', parseQuery('ev')).filter(p => p.hit)).toEqual([{ text: 'EV', hit: true }]);
+    // 切れ目を空けた形を足しても、名前がぴったり同じなら、ぴったり同じ
+    expect(searchCorpus(c, parseQuery('株式会社openev'), 10)).toMatchObject({ total: 1, exact: true });
+  });
+
+  it('府省・機関の名前に、大文字の切れ目があっても、その機関のもの', () => {
+    const fields: readonly FieldSpec[] = [{ key: 'title', w: W.title, name: true }, { key: 'org', w: W.meta, org: true }];
+    const c: Corpus = { kind: 'datasets', fields, docs: [makeDoc(['統計', 'DigitalAgency'], 1)], raw: () => ['統計', 'DigitalAgency'], hit: i => ({ kind: 'datasets', id: String(i), title: '統計', context: '', href: '#x', external: false }) };
+    expect(searchCorpus(c, parseQuery('digitalagency'), 5).hits[0]?.score).toBe(BONUS.org);
+  });
+});
+
 describe('すべてのことばを含むものだけ（AND）', () => {
   const c = plain([
     { t: '医療保険の給付', meta: '厚生労働省' },

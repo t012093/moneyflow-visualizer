@@ -10,7 +10,7 @@ import { PREFS } from '../content.ts';
 import type { JGrant, Program } from '../types.ts';
 import { dayText, farDeadline, untilLabel } from './dates.ts';
 import { isCutPast, isOver, type Dated } from './find.ts';
-import { foldText, hasAllTerms, queryTerms } from './text.ts';
+import { hasAllTerms, queryTerms, searchText } from './text.ts';
 
 /** 補助金と同じ公募の、人が確かめた制度のうち、きょうの状態と、締切の時刻を読むところ（無ければ null） */
 export type GrantProgram = Dated & Partial<Pick<Program, 'statusText'>>;
@@ -149,7 +149,7 @@ export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: 
     .filter(g => {
       if (!isListedGrant(g, today)) return false;
       if (f.area && !inArea(g, f.area)) return false;
-      return !terms.length || hasAllTerms(foldText(`${g.title}\n${g.area}`), terms);
+      return !terms.length || hasAllTerms(searchText(`${g.title}\n${g.area}`), terms);
     })
     .map((g, i) => ({ g, i }))
     .sort((a, b) => {

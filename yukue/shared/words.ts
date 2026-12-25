@@ -4,6 +4,7 @@
  *
  *   ・打ったことばは、いつもそのままでさがす。SAME にあるほかの書き方は、それに足して見る（打ったことばで見つかるものは、減らない）
  *   ・ほかの書き方で当たったものがあれば、画面も道具も、その書き方を言う（「「厚労省」は「厚生労働省」でもさがしました。」：waysSaid）
+ *   ・関係のない語の途中に、たまたま同じ字が入っているだけの所は、当たりに数えない（「京都」の「東京都」、「EV」の「event」：strayAt）
  */
 
 /** 名前に残る前の字体・別の字体と、いまの字体（1組が2字）。会社・学校・人の名前は、どちらの字で打っても見つかるように */
@@ -22,6 +23,28 @@ export const foldChars = (s: string): string => toHiragana(s.normalize('NFKC').t
 
 /** くらべる形にそろえる（foldChars）。空白の並びは1つの空白にし、前後の空白は取る */
 export const foldText = (s: string): string => foldChars(s).replace(/\s+/g, ' ').trim();
+
+const isLower = (ch: string | undefined): boolean => ch !== undefined && /^[a-zａ-ｚ]/.test(ch);
+const isUpper = (ch: string | undefined): boolean => ch !== undefined && /^[A-ZＡ-Ｚ]/.test(ch);
+/**
+ * もとの字（そろえる前）の before と after のあいだが、英字の続きの中の、語の切れ目か：小文字のあとの大文字（「OpenAI」の「n|A」）と、
+ * 略語のあとの、大文字ではじまる語（「DXSaaS」の「X|Sa」。next は after のつぎの字）
+ */
+export const isCaseEdge = (before: string | undefined, after: string | undefined, next: string | undefined): boolean =>
+  isUpper(after) && (isLower(before) || (isUpper(before) && isLower(next)));
+const CASED = /[a-zａ-ｚ][A-ZＡ-Ｚ]|[A-ZＡ-Ｚ]{2}[a-zａ-ｚ]/;
+
+/**
+ * さがされる側の文を、くらべる形にそろえる（foldText）。大文字で語の切れ目を示した英語の名前（「OpenAI」）があれば、
+ * 切れ目を空けた形（「open ai」）を、改行のあとに足す（そろえると大文字と小文字のちがいが消え、切れ目が分からなくなるので）
+ */
+export function searchText(s: string): string {
+  const plain = foldText(s);
+  if (!CASED.test(s)) return plain;
+  let split = '';
+  for (let i = 0; i < s.length; i++) split += (isCaseEdge(s[i - 1], s[i], s[i + 1]) ? ' ' : '') + s.charAt(i);
+  return `${plain}\n${foldText(split)}`;
+}
 
 /* ---------- ほかの書き方 ---------- */
 
@@ -257,6 +280,269 @@ export const SAME: readonly string[] = [
   '慶大 > 慶応義塾'
 ];
 
+/* ---------- 関係のない語の途中 ---------- */
+
+/**
+ * 短いことばが、たまたま途中に入っている、関係のない語。1行が「さがすことば > それを含む、関係のない語」。
+ * その語の中に当たっただけの所は、当たりに数えない（「京都」とさがして、「東京都」のものを出さない）。
+ *   「|」のあとは、上の語を含むけれど、当たりに数える語（「都市」は「京都市」では数えず、「東京都市計画」では数える）。長いほうの語で決める
+ * 入れるのは、だれが見ても関係のない語だけ。意味のつながる語（「電池」の「蓄電池」、「税」の「国税」、「学校」の「大学校」）は、当たりのまま。
+ * 右の語は、関係のない語だと分かる所まで書けばよい（「理事」の「理事業」は、管理事業・処理事業・整理事業など）。
+ * 数えたい所まで外さないように書く：カタカナとひらがなは同じ字としてくらべるので、助詞の続いた形も当たる（「シカナ」と書くと、「シカなど」も外れる）
+ */
+export const STRAY: readonly string[] = [
+  // 都道府県
+  '京都 > 東京都',
+  '広島 > 北広島市',
+  '長野 > 河内長野 長野原',
+  '大分 > 大分類 増大分 拡大分',
+  '三重 > 三重水素',
+  // 市と区（ほかの市の名前の、終わりのほう）
+  '津市 > 大津市 唐津市 焼津市 宮津市 海津市 沼津市 木更津市 君津市 富津市 魚津市 摂津市 中津市 草津市 江津市',
+  '大津市 > 泉大津市',
+  '広島市 > 東広島市 北広島市',
+  '大阪市 > 東大阪市',
+  '松山市 > 東松山市',
+  '村山市 > 東村山市 武蔵村山市',
+  '久留米市 > 東久留米市',
+  '大和市 > 東大和市',
+  '長野市 > 河内長野市',
+  '狭山市 > 大阪狭山市',
+  '関市 > 下関市 一関市',
+  '光市 > 日光市 和光市',
+  '八幡市 > 近江八幡市',
+  '加茂市 > 美濃加茂市',
+  '郡山市 > 大和郡山市',
+  '太田市 > 常陸太田市',
+  '大野市 > 豊後大野市',
+  '佐野市 > 泉佐野市',
+  '旭市 > 尾張旭市',
+  '田原市 > 小田原市 大田原市',
+  '田辺市 > 京田辺市',
+  '港区 > 空港区 漁港区',
+  // 国
+  // 「タイン」などは、「向けたインフラ」「合わせたイベント」のように、「た」のあとに「イ」ではじまる語が続く形
+  'タイ > スタイル タイム タイプ タイル タイトル タイミング タイアップ ネクタイ イタイイタイ タイピング データイ タイン タイノベーシ タイノベータ タイベント タイメージ タイラスト タイノシシ タイチゴ したい 知りたい | タイプロ',
+  'インド > インドネシア インドア マインド ウインド ブラインド カインド ファインド',
+  'イラン > サーベイランス アイランド ハイランド',
+  // 大学・機関・団体の、短い呼び名
+  '京大 > 東京大 中京大 帝京大 北京大',
+  '東大 > 東大阪 東大和 東大寺 関東大 広東大',
+  '北大 > 東北大 北大西洋 北大東',
+  '理研 > 理研究 理研修',
+  '学振 > 学振興',
+  '土研 > 風土研',
+  '東電 > 関東電 日東電 大東電',
+  '関電 > 北関電 大関電',
+  '職安 > 就職安定',
+  '国保 > 全国保',
+  '国連 > 全国連',
+  '生保 > 生保全 生保護 生保険 生保健',
+  '生協 > 生協会 生協議 生協力 生協定',
+  '社協 > 会社協 公社協 神社協',
+  // 漢字2字と3字
+  '議会 > 協議会 審議会 評議会 会議会',
+  '議員 > 協議員 審議員 評議員',
+  '議事 > 会議事務',
+  '国会 > 全国会 国会議 国会議事務 国会議決定 国会合 国会談 国会計 | 国会議員 国会議事 国会議案 国会議席 国会議論 国会議決',
+  '国政 > 全国政 国政府 国政策',
+  '国家 > 全国家庭 全国家計 全国家畜',
+  '国土 > 全国土地 全国土木 全国土壌 全国土砂',
+  '国道 > 全国道',
+  '国税 > 全国税',
+  '国産 > 全国産 中国産 韓国産 米国産 民国産 共和国産 外国産 各国産',
+  '国体 > 全国体',
+  '本社 > 日本社会',
+  '本人 > 日本人',
+  '日本人 > 日本人材 日本人事 日本人類 日本人間',
+  '日本海 > 日本海洋 日本海事 日本海水 日本海難 日本海運 日本海員 日本海溝 日本海軍 日本海外 | 日本海水温',
+  '社会 > 会社会',
+  '人工 > 法人工',
+  '人事 > 法人事 個人事 日本人事',
+  '人流 > 法人流',
+  '民生 > 民生活 | 民生活用',
+  '学生 > 学生物',
+  '化学 > 文化学 強化学',
+  '大地 > 大地震',
+  '文化財 > 文化財団',
+  '理事 > 理事業 理事務 理事項',
+  '行政 > 銀行政',
+  '保育 > 確保育成',
+  '防衛 > 予防衛生',
+  '都市 > 京都市 都市町村 | 東京都市',
+  '市政 > 都市政策',
+  '土地 > 国土地理 国土地図 凍土地帯',
+  '地区 > 地区画',
+  '地形 > 産地形 街地形 団地形 宅地形',
+  '用地 > 応用地質 用地域 用地上局',
+  '立地 > 埋立地',
+  '産地 > 産地域',
+  '基地 > 基地局',
+  '援助 > 支援助 支援助成',
+  '通信 > 交通信',
+  '物資 > 物資源 物資産',
+  '物流 > 物流通',
+  '出力 > 輸出力',
+  '信用 > 通信用 送信用 受信用 配信用',
+  '活用 > 生活用',
+  '長寿 > 長寿命',
+  '再開 > 再開発',
+  '空気 > 航空気',
+  '原発 > 原発性',
+  '水銀 > 水銀行',
+  '下水 > 地下水',
+  '航空機 > 航空機関 | 航空機関連 航空機関係',
+  // 漢字1字
+  '米 > 久留米 久米 登米 米田 米沢 米子 米原 米代川',
+  '家 > 国家 専門家 家畜 実業家 起業家 企業家 作家 画家 資産家 | 全国家庭 全国家計 全国家族',
+  '車 > 電車 列車 歯車 風車 水車 車いす 車椅子',
+  '酒 > 酒田 酒井 酒寄',
+  '茶 > お茶の水 御茶ノ水 標茶 茶臼',
+  '光 > 観光 日光 栄光',
+  '核 > 結核 中核',
+  '塩 > 塩原 塩竈 塩釜 塩竃 塩尻 塩谷 塩野 天塩 塩沢 塩見',
+  '熊 > 熊本 熊谷 熊野 熊取 熊田 大熊 赤熊 熊沢 熊倉 熊建',
+  '鹿 > 鹿児島 鹿島 鹿沼 鹿屋 鹿角 鹿部 鹿追 鹿足 鹿内 鹿本 鈴鹿 男鹿 牡鹿 山鹿 大鹿 鳴鹿',
+  '馬 > 群馬 対馬 相馬 練馬 但馬 有馬 白馬 馬淵川 馬祖 馬込',
+  '犬 > 犬山 犬飼',
+  '猪 > 猪名川 猪苗代 猪原 猪俣 猪谷 猪口',
+  // 英字（つづりの途中は、表に書かなくても数えない：strayAt。ここには、途中でも意味のつながる語があるものだけ）
+  'EV > eVTOL | PHEV HEV BEV FCEV',
+  'ICU > Agriculture | NICU PICU',
+  // かな
+  'がん > がんばる がんばろ がんばろう がんばり がんばれ がんばっ スローガン ガンマ線 レールガン モルガン ミシガン ガンカモ ホクガン ウガンダ アフガン オルガン ガンダム',
+  'うつ > うつくし うつわ うつのみや うつる うつす うつり ウツエ',
+  'まち > リウマチ こまち',
+  'みち > みちのく',
+  'コメ > コメント コメディ',
+  'パン > ジャパン パンフレ パンデミ スパン',
+  'ガス > ガストロノ ラスベガス',
+  'バス > ロバスト バスター バスケット キャンバス バスキュ エアバス | バスターミナル',
+  'ダム > ノートルダム ロッテルダム アムステルダム アダムス ランダム マダム',
+  'テロ > ステロイド ステロール プテロ ヘテロ アテローム テロワール',
+  'ノロ > テクノロ のロー のロボ のロケ のロシ のログ のロジ のロス のロゴ のロビ のロン のロッ',
+  'ヘリ > ヘリウム ヘリテ ヘリカル',
+  'ネット > プラネット マグネット キャビネット ガーネット',
+  'ペット > トヨペット カーペット ペットボトル トランペット',
+  'パート > パートナー エキスパート アパート デパート',
+  'ローン > ドローン クローン ローンダリング',
+  'リース > リリース フリース',
+  'スキー > ウイスキー ウィスキー リスキー スキーム アスキー',
+  'インフル > インフルエンサー',
+  'ネコ > エネコ セネコ ゼネコ キネコ かねこ',
+  'イヌ > アイヌ コイヌマ',
+  'クマ > くまもと あぶくま タクマ クマヒラ テクマ スクマ ークマ ックマ ンクマ',
+  'シカ > しかし しかない しかなく しかけ イシカワ エシカル シカゴ バシカメ',
+  'サル > コンサル バーサル サルモネラ',
+  'アジ > アジア アジェンダ アジャ',
+  'エビ > エビデン エビス',
+  'カニ > メカニ アフリカに スリランカに らかに やかに ずかに ほかに なかに いかに'
+];
+
+const isLatin = (ch: string | undefined): boolean => ch !== undefined && ch >= 'a' && ch <= 'z';
+const isDigit = (ch: string | undefined): boolean => ch !== undefined && ch >= '0' && ch <= '9';
+
+/** 表の1行を、そろえた形で。long は、長い順 */
+interface Row {
+  word: string;
+  long: readonly { fold: string; stray: boolean }[];
+}
+const ROWS: readonly Row[] = STRAY.map(line => {
+  const [word = '', rest = ''] = line.split(' > ');
+  const [bad = '', good = ''] = rest.split(' | ');
+  const of = (list: string, stray: boolean): Row['long'][number][] => list.split(' ').filter(Boolean).map(w => ({ fold: foldChars(w), stray }));
+  return { word: foldChars(word), long: [...of(bad, true), ...of(good, false)].sort((a, b) => b.fold.length - a.fold.length) };
+});
+
+/** 見る語：当たった場所から shift 字ずれた所に fold があれば、関係のない語の途中（stray）か、それでも数える語 */
+interface Guard {
+  fold: string;
+  shift: number;
+  stray: boolean;
+}
+
+/** ことばごとの、当たりを確かめる決まり */
+interface Checks {
+  /** 表の語が入っている所ごとに、見る語（長い順） */
+  guards: readonly (readonly Guard[])[];
+  /** はじめの英字が3字まで：語のはじめでだけ当てる（「ANA」は「kanagawa」に当てない）。4字からは、どこでも（「soft」は「Microsoft」に当てる） */
+  head: boolean;
+  /** 終わりの英字が2字まで：語の終わりでだけ当てる（「EV」は「event」に当てない。「SDG」は「SDGs」に当てる） */
+  tail: boolean;
+}
+
+/** 一度調べたことばを覚えておく数の上限（ここの2つの表で） */
+const MEMO_MAX = 2000;
+const checksMemo = new Map<string, Checks>();
+
+function checksOf(term: string): Checks {
+  const known = checksMemo.get(term);
+  if (known) return known;
+  const guards: Guard[][] = [];
+  for (const { word, long } of ROWS) {
+    for (let at = term.indexOf(word); at >= 0; at = term.indexOf(word, at + 1)) {
+      const near: Guard[] = [];
+      let own = false;
+      for (const { fold, stray } of long) {
+        for (let o = fold.indexOf(word); o >= 0; o = fold.indexOf(word, o + 1)) {
+          const shift = at - o;
+          // ことばの字と食いちがう語は、当たった所にあるはずがない
+          if ([...fold].some((ch, i) => (term[shift + i] ?? ch) !== ch)) continue;
+          if (shift >= 0 && shift + fold.length <= term.length) own = true;
+          else near.push({ fold, shift, stray });
+        }
+      }
+      // ことばそのものが、その語を含む（「東京都庁」の「東京都」）：打った人が書いたとおりの語なので、確かめない
+      if (!own && near.length) guards.push(near);
+    }
+  }
+  const first = /^[a-z]*/.exec(term)?.[0].length ?? 0;
+  const last = /[a-z]*$/.exec(term)?.[0].length ?? 0;
+  const checks: Checks = { guards, head: first >= 1 && first <= 3, tail: last >= 1 && last <= 2 };
+  if (checksMemo.size >= MEMO_MAX) checksMemo.clear();
+  checksMemo.set(term, checks);
+  return checks;
+}
+
+/** 文の中の、はじめと終わりの場所 */
+export interface Span {
+  from: number;
+  to: number;
+}
+
+/**
+ * そろえた文 text の at にあることば term（そろえた形）が、関係のない語の途中に、たまたま入っているだけなら、その語のある所。当たりなら null。
+ * 英字は、短いことばだけ、つづりの途中を見る（Checks）。edge は、英字の続きの中でも語の切れ目になる所（もとの字で大文字が始まる所。isCaseEdge）
+ */
+export function strayAt(text: string, at: number, term: string, edge?: (i: number) => boolean): Span | null {
+  const { guards, head, tail } = checksOf(term);
+  let kin = false;
+  for (const near of guards) {
+    const hit = near.find(g => at + g.shift >= 0 && text.startsWith(g.fold, at + g.shift));
+    if (hit?.stray) return { from: at + hit.shift, to: at + hit.shift + hit.fold.length };
+    if (hit) kin = true;
+  }
+  if (kin || (!head && !tail)) return null;
+  let from = at;
+  let to = at + term.length;
+  if (head) while (isLatin(text[from - 1]) && !edge?.(from)) from--;
+  // 複数の「s」は、つづりの続きに数えない（「EVs」）
+  if (tail && !(text[to] === 's' && !isLatin(text[to + 1]))) while (isLatin(text[to]) && !edge?.(to)) to++;
+  return from < at || to > at + term.length ? { from, to } : null;
+}
+
+/** そろえた文 text の中で、ことば term に当たる所のはじめ（from から先。関係のない語の途中は数えない）。無ければ -1 */
+export function placeOfTerm(text: string, term: string, from = 0): number {
+  let at = text.indexOf(term, from);
+  while (at >= 0 && strayAt(text, at, term)) at = text.indexOf(term, at + 1);
+  return at;
+}
+
+/** そろえた文 text に、ことば term が、打ったままの形で入っているか（関係のない語の途中は数えない） */
+export const hasWord = (text: string, term: string): boolean => placeOfTerm(text, term) >= 0;
+
+/* ---------- ほかの書き方をさがす ---------- */
+
 interface Same {
   /** 打ったことばの中にさがす書き方（そろえた形。長い順：「手続きの」を「手続」＋「きの」と読まない） */
   from: readonly string[];
@@ -275,18 +561,17 @@ const GROUPS: readonly Same[] = SAME.map(line => {
 /** 右に書いた、正式な名前。その中の一部の字は、ほかのことばの略とは読まない（「東京大学」の「京大」） */
 const FULL: readonly string[] = GROUPS.flatMap((g, i) => (SAME[i]?.includes(' > ') ? g.to.map(t => t.fold) : []));
 
-const isLatin = (ch: string | undefined): boolean => ch !== undefined && ch >= 'a' && ch <= 'z';
-const isDigit = (ch: string | undefined): boolean => ch !== undefined && ch >= '0' && ch <= '9';
 /** となりあう2字が、どちらも英字か、どちらも数字か（そこは、語の切れ目ではない） */
 const runsOn = (a: string | undefined, b: string | undefined): boolean => (isLatin(a) && isLatin(b)) || (isDigit(a) && isDigit(b));
 
 /** そろえた文 text の at にある書き方 form が、英字か数字の続きの途中か（「EVENT」の「EV」、「FAIR」の「AI」） */
-const midWord = (text: string, at: number, form: string): boolean => runsOn(text[at - 1], form[0]) || runsOn(form[form.length - 1], text[at + form.length]);
+const midWord = (text: string, at: number, form: string, edge?: (i: number) => boolean): boolean =>
+  (runsOn(text[at - 1], form[0]) && !edge?.(at)) || (runsOn(form[form.length - 1], text[at + form.length]) && !edge?.(at + form.length));
 
-/** そろえた文 text の中の、書き方 form のはじめの場所（英字・数字の続きの途中は数えない）。無ければ -1 */
+/** そろえた文 text の中の、書き方 form のはじめの場所（英字・数字の続きの途中と、関係のない語の途中は数えない）。無ければ -1 */
 function placeOf(text: string, form: string): number {
   let at = text.indexOf(form);
-  while (at >= 0 && midWord(text, at, form)) at = text.indexOf(form, at + 1);
+  while (at >= 0 && (midWord(text, at, form) || strayAt(text, at, form))) at = text.indexOf(form, at + 1);
   return at;
 }
 
@@ -338,7 +623,6 @@ export interface Way {
 const MAX_WAYS = 12;
 
 const memo = new Map<string, readonly Way[]>();
-const MEMO_MAX = 2000;
 
 /**
  * ことば1つ（空白で区切った1語。打ったままでも、そろえた形でもよい）の、ほかの書き方。無ければ空。
@@ -372,11 +656,12 @@ export function waysOf(word: string): readonly Way[] {
 /** そろえた文 text に、ほかの書き方 way が入っているか */
 export const hasWay = (text: string, way: Pick<Way, 'fold'>): boolean => placeOf(text, way.fold) >= 0;
 
-/** そろえた文 text の at にある、ほかの書き方の終わり。英字・数字の続きの途中なら -1（当たりとしない） */
-export const wayEnd = (text: string, at: number, way: Pick<Way, 'fold'>): number => (midWord(text, at, way.fold) ? -1 : at + way.fold.length);
+/** そろえた文 text の at にある、ほかの書き方の終わり。英字・数字の続きの途中か、関係のない語の途中なら -1（当たりとしない） */
+export const wayEnd = (text: string, at: number, way: Pick<Way, 'fold'>, edge?: (i: number) => boolean): number =>
+  midWord(text, at, way.fold, edge) || strayAt(text, at, way.fold, edge) ? -1 : at + way.fold.length;
 
 /** そろえた文 text に、そろえたことば term が、打ったままか、ほかの書き方で入っているか */
-export const holdsTerm = (text: string, term: string): boolean => text.includes(term) || waysOf(term).some(w => hasWay(text, w));
+export const holdsTerm = (text: string, term: string): boolean => hasWord(text, term) || waysOf(term).some(w => hasWay(text, w));
 
 /**
  * 足して見た書き方 ways を、人に言う文（「「厚労省」は「厚生労働省」、「障がい」は「障害」でもさがしました。」）。無ければ ''。

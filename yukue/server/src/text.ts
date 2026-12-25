@@ -1,7 +1,7 @@
 /**
  * 日本語の文字合わせと、金額・日付の書き方。どれも純粋な関数。
  */
-import { foldText, hasWay, waysOf, waysSaid, type Way } from '../../shared/words.ts';
+import { foldText, hasWay, hasWord, searchText, waysOf, waysSaid, type Way } from '../../shared/words.ts';
 
 /**
  * 比べるための形にそろえる：全角・半角（NFKC）、大文字・小文字、カタカナ・ひらがな、前の字体といまの字体（画面の「さがす」と同じ shared/words.ts）。
@@ -34,13 +34,13 @@ export function looserTerms(ts: readonly Term[]): Term[] | null {
   return out.some((t, i) => t !== ts[i]) ? out.filter((t, i) => out.findIndex(x => x.text === t.text) === i) : null;
 }
 
-/** 探す対象の欄。text は norm() したもの、w はその欄の重み */
+/** 探す対象の欄。text はそろえたもの（searchText）、w はその欄の重み */
 export interface Field {
   text: string;
   w: number;
 }
 
-export const field = (text: string | null | undefined, w: number): Field => ({ text: norm(text ?? ''), w });
+export const field = (text: string | null | undefined, w: number): Field => ({ text: searchText(text ?? ''), w });
 
 /**
  * どれだけ合っているか。どれかのことばがどの欄にもなければ 0。
@@ -52,7 +52,7 @@ export function score(fields: readonly Field[], ts: readonly Term[]): number {
   for (const t of ts) {
     let best = 0;
     for (const f of fields) {
-      const way = f.text.includes(t.text) ? t.text : t.ways.find(w => hasWay(f.text, w))?.fold;
+      const way = hasWord(f.text, t.text) ? t.text : t.ways.find(w => hasWay(f.text, w))?.fold;
       if (way === undefined) continue;
       const w = f.text.startsWith(way) ? f.w * 1.2 : f.w;
       if (w > best) best = w;
@@ -65,7 +65,7 @@ export function score(fields: readonly Field[], ts: readonly Term[]): number {
 
 /** 欄に、ことばがそのままでは無く、ほかの書き方で合っているときの、その書き方 */
 export const waysIn = (fields: readonly Field[], ts: readonly Term[]): Way[] =>
-  ts.flatMap(t => (t.ways.length && !fields.some(f => f.text.includes(t.text)) ? t.ways.filter(w => fields.some(f => hasWay(f.text, w))) : []));
+  ts.flatMap(t => (t.ways.length && !fields.some(f => hasWord(f.text, t.text)) ? t.ways.filter(w => fields.some(f => hasWay(f.text, w))) : []));
 
 /** ほかの書き方で合ったものがあるときの1文（「「厚労省」は「厚生労働省」でもさがしました。」）。無ければ ''。言う順は、ことばの順 */
 export const saidWays = (query: string | undefined, ts: readonly Term[], used: ReadonlySet<Way>): string =>
