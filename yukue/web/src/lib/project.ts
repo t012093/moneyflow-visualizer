@@ -190,8 +190,10 @@ export function payeeScale(amounts: readonly number[], listed: number, spent: nu
 export const directTotal = (groups: readonly Pick<PayeeGroup, 'amount' | 'direct'>[]): number => groups.reduce((s, g) => s + (g.direct ? g.amount : 0), 0);
 
 /**
- * シートの支出先が、府省から直接の相手だけで終わっているか（その先の再委託などは、シートに無い）。
- * データに全部の記載がある事業だけ（大きい順の10件までしか無い事業は、のこりの中に、その先の相手がいるかもしれない）
+ * シートの支出先が、府省から直接の相手だけで終わっているか（その先の再委託などで、だれにいくら支払われたかは、シートに無い）。
+ * データに全部の記載がある事業だけ（大きい順の10件までしか無い事業は、のこりの中に、その先の相手がいるかもしれない）。
+ * この先の支払いそのものがシートに無い、という意味ではない：シートの図には、「医療機関」のように、支出先の名前も金額も無い先が
+ * 書かれていることがある（2026年度のシートで36事業）。このデータは名前のある支出先だけなので、その事業を見分けられない
  */
 export const endsAtDirect = (p: Pick<RsProject, 'payees' | 'payeeCount'>): boolean => p.payees.length > 0 && p.payeeCount <= p.payees.length && p.payees.every(x => x.direct);
 

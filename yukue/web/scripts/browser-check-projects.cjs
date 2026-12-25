@@ -989,7 +989,8 @@ async function project(v) {
     const rowSum = (await page.locator('.pj-pl').first().locator('.pj-pg .pj-share').allInnerTexts()).reduce((a, s) => a + pct(s), 0);
     check(where, '支出先が少し（1%以内）超える事業：割合を足しても100%を超えない', keySum <= 100.3 && rowSum <= 100.3, { id: picks.band.id, keySum, rowSum });
   }
-  // 支出先が直接の相手だけで終わるシート：この先の支払いはシートに書かれていないと言い、公式のシートへ。ほかの事業では言わない
+  // 支出先が直接の相手だけで終わるシート：この先に、だれにいくら支払われたかはシートに書かれていないと言い、公式のシートへ。ほかの事業では言わない。
+  // 「この先の支払いは、シートに書かれていない」とは言わない（シートの図に、名前も金額も無い「医療機関」のような先があることがある）
   for (const [kind, says] of [['ends', true], ['goesOn', false], ['cutOff', false]]) {
     const p = picks[kind];
     if (!p) {
@@ -999,9 +1000,9 @@ async function project(v) {
     await go('project/' + p.id);
     await page.waitForSelector('#v-project #pjPay .pj-pl');
     const pay = (await page.locator('#pjPay').innerText()).replace(/\s+/g, '');
-    const said = pay.includes('このシートに載っている支出先は、ここまでです。この先に支払い（再委託など）があっても、このシートには書かれていません。');
+    const said = pay.includes('この先に支払い（再委託など）があっても、だれにいくら支払われたかは、シートに書かれていません。');
     const link = await page.locator('#pjPay .pj-more-note a').evaluateAll(as => as.map(a => a.getAttribute('href')));
-    check(where, says ? '支出先が直接の相手だけのシート：この先の支払いは、このシートに書かれていないと言い、公式のシートへのリンク' : `支出先の一覧がここで終わりとは言えない事業（${kind}）では、「ここまで」と言わない`, said === says && (!says || !p.sheet || link.includes(p.sheet)), { id: p.id, said, link });
+    check(where, says ? '支出先が直接の相手だけのシート：この先に、だれにいくら支払われたかは書かれていないと言い、公式のシートへのリンク' : `この先の支出先がシートにある（あるかもしれない）事業（${kind}）では、そう言わない`, said === says && (!says || !p.sheet || link.includes(p.sheet)), { id: p.id, said, link });
   }
   if (picks.namesOnly) {
     await go('project/' + picks.namesOnly.id);
