@@ -2343,6 +2343,8 @@ async function component() {
       await page.goto(DEV + '#projects/sort=rate');
       await page.waitForSelector('#v-projects .pj-list > li', { timeout: 60000 });
       await devStill();
+      // 件数の読み上げは、一覧が落ち着いて0.9秒あと（src/components/listWords.ts）。それより長く待って見る（すぐに見ると、読み上げても見つからない）
+      await page.waitForTimeout(1500);
       const first = await page.evaluate(() => ({ active: document.activeElement ? document.activeElement.tagName : null, said: (window.__said || []).filter(Boolean) }));
       check(where, '最初の画面：フォーカスは動かさず（body のまま）、何も読み上げない', first.active === 'BODY' && first.said.length === 0, first);
       await page.keyboard.press('Tab');
