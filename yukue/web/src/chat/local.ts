@@ -38,7 +38,7 @@ import { billAnswer } from './bills.ts';
 import { budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
 import { absentIn, needsIn, whichAsk, withoutNeeds, type Absent } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
-import { sidesAsk } from './sides.ts';
+import { kindsAsk, sidesAsk } from './sides.ts';
 import { besideLine, besideTax, taxFirst } from './taxes.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
 import { nameSaid, nameScorer, watchAnswer } from './watch.ts';
@@ -335,13 +335,18 @@ function otherYear(q: string, ctx: ChatContext): string {
 const BARE_PROGRAM_RE = /^(?:じゃあ|では|それで|あと)?、?(?:(?:自分|私|わたし|うち)[はも])?(?:(?:この制度|これ|それ|その)の?)?(?:対象になる|受けられる|申請できる)?(?:条件|要件|対象|締切|締め切り|しめきり|期限|金額|担当|窓口|(?:必要な?|そろえる)書類|必要なもの|いくら(?:もらえる)?|いつまで|どうやって申請する|申請(?:の)?(?:方法|しかた|仕方))(?:の|は|って|を?教えて|を?知りたい|です|か|いつ|何|なに)*[?？。]*$/;
 const BARE_FLOW_RE = /^(?:じゃあ|では|それで|あと)?、?(?:(?:この|これ|それ|その)の?)?(?:税率|内訳|割合|推移|金額|いくら|(?:去年|昨年|前年度?)(?:より|から|と比べて)(?:増え|減っ)た|何に使われている|もっと(?:詳し|くわし)く|くわしく|詳しく)(?:の|は|って|を?教えて|を?見せて|です|か)*[?？。]*$/;
 
+/** 開いている制度（「制度をさがす」で開いた制度・申請の準備の制度） */
+function openProgram({ model, state }: ChatContext): Program | null {
+  return state.view === 'apply' ? applyProgramOf(model, state) : (state.view === 'find' && state.arg && model.programs.find(x => x.id === argText(state.arg))) || null;
+}
+
 /** 開いている画面のことを聞いた質問（上の2つ）の答え。どれでもなければ null */
 function ansHere(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply | null {
   const { model, state } = ctx;
   const who = whoAsk(q);
   const need = needAsk(q);
   if (who || need || BARE_PROGRAM_RE.test(q)) {
-    const p = state.view === 'apply' ? applyProgramOf(model, state) : state.view === 'find' && state.arg ? model.programs.find(x => x.id === argText(state.arg)) : null;
+    const p = openProgram(ctx);
     // 「だれが使える？」「うちは対象になる？」は、その制度の対象と条件。「何を準備すればいい？」は「必要な書類は？」と同じ答え
     if (p) return p.apply && (need || /書類|必要なもの|申請/.test(q)) && !who && !condOnly(q) ? ansApply(p, ctx, q) : ansProgram(p, ctx, q, who);
   }
@@ -1904,10 +1909,14 @@ function ansCalled(p: Program, said: string, q: string, ctx: ChatContext): ChatR
 /**
  * 2つ以上の制度をならべて聞かれたとき（見分けは chat/sides.ts。そうでなければ null）：どの制度も、対象・金額・いまの状態を同じ順に並べ、開くボタンを1つずつ
  * （画面は動かさない）。「どっちがいい？」には、このサイトでは決められないことと、くらべるところを先に。ほかの呼び方・前の名前で言った制度には、その名前のことを添える。
- * 一覧に無い名前は、無いと先に言って、当たるものがあれば、さがすボタン。同じ制度の2つの名前（「子ども手当と児童手当のちがいは？」）なら、その制度の答え
+ * 一覧に無い名前は、無いと先に言って、当たるものがあれば、さがすボタン。同じ制度の2つの名前（「子ども手当と児童手当のちがいは？」）なら、その制度の答え。
+ * 「この制度と児童手当のちがいは？」の「この制度」は、開いている制度。お金の種類のちがい（「補助金と助成金のちがいは？」）は、説明を載せていないと言う
  */
 function ansSides(q: string, ctx: ChatContext, hits: SiteHits): ChatReply | null {
-  const asked = sidesAsk(q, ctx);
+  const kinds = kindsAsk(q);
+  if (kinds) return { text: `「${kinds[0]}」と「${kinds[1]}」のちがいの説明は、このサイトには載せていません。制度ごとの対象と金額は、「制度をさがす」で見られます。`, actions: [FIND_ALL] };
+  const here = openProgram(ctx);
+  const asked = sidesAsk(here ? q.replace(/(?:この制度|これ|それ)(?=[とや、はの])/, here.name) : q, ctx);
   if (!asked) return null;
   const { sides, want, topic } = asked;
   const ps = [...new Set(sides.flatMap(s => s.ps))];
