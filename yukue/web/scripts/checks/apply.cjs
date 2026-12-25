@@ -360,6 +360,12 @@ async function agree(R, { page, go, apps, kind, where, mine }) {
   compare('準備する制度をえらぶ画面', await rowsOf('#ap-mine .k-row'));
   const head = { name: await page.locator('#ap-mine h2').innerText(), n: await page.locator('#ap-mine .k-cnt').innerText(), rows: await page.locator('#ap-mine .k-row').count() };
   check(where, '準備する制度をえらぶ画面：提出したものも入るので「申請の準備の記録」と呼び、数は行の数（「準備している申請」の数はマイページだけ）', head.name.startsWith('申請の準備の記録') && head.n === `${head.rows}件`, head);
+  // 一覧の行から1つの制度の準備へ：別のページなので、いちばん上から始まり、フォーカスは制度の名前へ
+  await page.evaluate(() => window.scrollTo(0, 400));
+  const down = await page.evaluate(() => window.scrollY);
+  await page.locator('#ap-mine .k-row button:has-text("準備を続ける")').first().click();
+  await page.waitForSelector('#ap-name');
+  check(where, '準備する制度をえらぶ画面：「準備を続ける」で、制度の準備のページの、いちばん上から始まる', await page.waitForFunction(() => window.scrollY === 0 && document.activeElement?.id === 'ap-name', null, { timeout: 3000 }).then(() => true).catch(() => false), { down, at: await page.evaluate(() => [window.scrollY, document.activeElement.outerHTML.slice(0, 100)]) });
   await go('find');
   await page.click('#v-find .fd-modes button:has-text("すべての制度")');
   await openAllRows(page);

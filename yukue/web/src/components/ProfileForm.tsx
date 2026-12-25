@@ -229,7 +229,13 @@ export function ProfileForm({ onChange }: { onChange?: () => void }) {
           <div className="k-field" data-stale-at="preset">
             <span className="k-label">ためす</span>
             <div className="k-opts">
-              <PresetButtons onUse={touch} />
+              <PresetButtons
+                onUse={() => {
+                  touch();
+                  // 押したボタンは消えるので、えらばれた立場のボタンへ
+                  requestAnimationFrame(() => document.querySelector<HTMLElement>('#pf-kind [aria-pressed="true"]')?.focus({ preventScroll: true }));
+                }}
+              />
             </div>
           </div>
           {here('preset')}

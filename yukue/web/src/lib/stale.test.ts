@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { staleNote } from '../../../server/src/text.ts';
+import { addDays } from '../test/days.ts';
 import { data } from '../test/realData.ts';
+import { jstDayOf } from './dates.ts';
 import { asRecorded, staleGrantsText, staleRecordText, staleText } from './stale.ts';
 
 /** 日本時間の 12月17日（木）4:30 */
@@ -48,7 +50,7 @@ describe('載せている情報が古いこと（集めてから7日を過ぎた
   });
 
   it('いまのデータの動きと案件の要約には、古くなってから「いま」と言う文が残らない', () => {
-    const later = '2027-01-05';
+    const later = addDays(jstDayOf(data.updates.generatedAt)!, 8);
     const says = [...data.updates.items.map(u => u.summary), ...data.matters.items.map(m => m.summary ?? '')].filter(t => /いま(?:は|の)/.test(t));
     expect(says.length).toBeGreaterThan(0);
     expect(says.map(t => asRecorded(t, data.updates.generatedAt, later)).filter(t => /いま(?:は|の)/.test(t))).toEqual([]);

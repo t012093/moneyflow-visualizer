@@ -99,6 +99,7 @@ async function walk(v) {
   );
   check(where, 'マイページ：立場をえらぶ前は、帯のボタンが「立場をえらぶ」で、立場の項目にフォーカスを移す', (await text('#v-me .k-band .btn')) === '立場をえらぶ' && (await page.click('#v-me .k-band .btn'), await page.waitForFunction(() => document.activeElement && !!document.activeElement.closest('#pf-kind'), null, { timeout: 3000 }).then(() => true).catch(() => false)), await text('#v-me .k-band .btn'));
   await page.click('#me-form button:has-text("創業2年の個人事業主")');
+  check(where, 'マイページ：「例でためす」を押すと、押したボタンは消えるので、えらばれた立場のボタンへフォーカスを移す', await page.waitForFunction(() => document.activeElement?.matches('#pf-kind button[aria-pressed="true"]'), null, { timeout: 3000 }).then(() => true).catch(() => false), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 120)));
   check(where, 'マイページ：保存したことを伝える', (await text('#me-form .k-fields > .k-msg[role="status"]')) === 'このブラウザーに保存しました。', await text('#me-form .k-fields > .k-msg[role="status"]'));
   check(where, 'マイページ：事業者の項目が出る', (await page.locator('#pf-staff').inputValue()) === '3' && (await page.locator('#pf-years').inputValue()) === '2', undefined);
   /*

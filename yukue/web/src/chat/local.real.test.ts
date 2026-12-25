@@ -7,10 +7,10 @@ import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type
 import { buildModel, type Model } from '../data/model.ts';
 import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { dayText, fyLabel, fyOf, jstDayOf } from '../lib/dates.ts';
-import { fitList, groupPrograms, isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
+import { confirmNow, fitList, groupPrograms, isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { matchPrograms, type Match } from '../lib/match.ts';
-import { type Profile } from '../lib/profile.ts';
+import { PF0, type Profile } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
@@ -637,7 +637,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       text:
         `${p.name}は、${p.who.slice(0, tail)}が対象の${p.kind}です${p.who.slice(tail)}。\n・金額：${p.amt}。${p.amtNote.replace(/。$/, '')}。\n・担当：${p.by}\n・いまの状態：${now}` +
         list('公式ページに書かれている条件', p.criteria) +
-        list('自分で確かめること', p.confirm) +
+        list('自分で確かめること', confirmNow(p, PF0, today)) +
         NOTE_NOW,
       ...open(p)
     };

@@ -41,6 +41,13 @@ describe('お金のゆくえ：支出先の番号', () => {
     expect(out).not.toMatch(NO);
   });
 
+  it('支出先の行の横棒は、並べた行のいちばん長いものが右はしまで。同じ支出先への2件は1行に足すので、1件ずつの金額とはくらべない', () => {
+    const p = project([y2025(100_000, 100_000)], [payee('ア', 60_000), payee('ア', 50_000), payee('イ', 70_000)]);
+    const widths = [...list(p).matchAll(/style="width:([\d.]+)%/g)].map(m => Number(m[1]));
+    expect(spoken(list(p))).toContain('線は、いちばん大きい支払いとくらべた長さです。');
+    expect(widths).toEqual([100, expect.closeTo((70 / 110) * 100, 0)]);
+  });
+
   it('線が分かれているとき（支出先が2つ・一覧に載っていない分がある）は、番号と説明を出す', () => {
     for (const p of [project([y2025(100_000, 100_000)], [payee('ア', 60_000), payee('イ', 40_000)]), project([y2025(100_000, 100_000)], [payee('ア', 60_000)])]) {
       expect(lines(p)).toMatch(NO);

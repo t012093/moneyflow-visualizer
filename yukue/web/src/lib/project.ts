@@ -175,7 +175,7 @@ export function shareBase(listed: number, spent: number | null): number | null {
 }
 
 /**
- * 支出先の一覧の、割合の分母（base）と横棒の目盛り（max）。
+ * 支出先の一覧の、割合の分母（base）と横棒の目盛り（max）。amounts は、並べる行の金額（同じ支出先への分は1行にまとめたもの：groupPayees）。
  * 支出先の年度の執行額（spent。その年度の支払いとして出せないときは null）に対する割合を出す。
  * その年度のシートの数字が合わない（unreconciled：執行率100%超）ときは、割合を出さず、目盛りも支出先の金額だけで決める
  * （まちがっているかもしれない執行額にそろえると、支出先の横棒が見えなくなる）

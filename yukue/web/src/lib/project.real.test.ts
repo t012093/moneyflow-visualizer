@@ -59,10 +59,11 @@ describe('シートの数字が合わない年度（実際のデータ）', () =
     for (const p of projects) {
       const row = yearRows(p).find(r => r.year === payeeYear);
       if (!row || row.spent == null || !rateOver(row.rate)) continue;
-      const { direct } = groupPayees(p.payees);
-      const s = payeeScale(p.payees.map(x => x.amount), directTotal(direct), row.spent, true);
+      const { direct, further } = groupPayees(p.payees);
+      const amounts = [...direct, ...further].map(g => g.amount);
+      const s = payeeScale(amounts, directTotal(direct), row.spent, true);
       expect(s.base, p.id).toBeNull();
-      expect(s.max, p.id).toBe(Math.max(0, ...p.payees.map(x => x.amount)));
+      expect(s.max, p.id).toBe(Math.max(0, ...amounts));
     }
   });
 

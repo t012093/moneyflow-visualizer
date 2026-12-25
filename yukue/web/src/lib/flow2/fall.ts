@@ -152,7 +152,7 @@ const dayWidth = (text: string, wide: boolean): number => (wide ? 16 : 15) * (4.
 
 /**
  * 1つの段に出す札（左から）の、日付の書き方。左右の札とも線とも、左右の端とも重ならなければ、長い形。重なるときだけ、短い形。
- * 長い形の年は、上の月の目盛りと同じく、はじめの1つと、年が変わる所にだけ付ける（短い形は、いつも年つき）
+ * 長い形の年は、上の月の目盛りと同じく、はじめの1つと、年が変わる所にだけ付ける（短い形は、きょうと年がちがう日に、いつも付ける）
  */
 function dateForms(row: readonly FallLabel[], today: string, w: number, margin: number, wide: boolean, ok: (l: number, r: number, w: number) => boolean): string[] {
   const half = row.map(l => labelWidth(l.count, dayCompact(l.end, today), wide) / 2);

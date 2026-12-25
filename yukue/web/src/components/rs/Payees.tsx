@@ -27,7 +27,7 @@ export function Payees({ project: p, rows, bars, payeeYear, sheet }: PayeesProps
   const row = kind === 'year' ? rows.find(r => r.year === payeeYear) : undefined;
   const unreconciled = rateOver(row?.rate);
   const spent = row && !unreconciled ? row.spent : null;
-  const { base, max } = payeeScale(p.payees.map(x => x.amount), directTotal(direct), row?.spent ?? null, unreconciled);
+  const { base, max } = payeeScale([...direct, ...further].map(g => g.amount), directTotal(direct), row?.spent ?? null, unreconciled);
   const more = Math.max(0, p.payeeCount - p.payees.length);
   // 数は、下に並ぶ行の数（同じ支出先への分は1行）。シートの記載の数とちがうときは、そう言う
   const entries = p.payees.length;

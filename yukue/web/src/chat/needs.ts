@@ -141,6 +141,9 @@ const ASKING_RE = /何|なに|なん|どこ|だれ|誰|どれ|どの|どんな|�
 const OFF_RE =
   /予算|支出|国の(?!制度|支援|補助|助成|手当|給付|援助)|日本の|世界|動き|ニュース|発表|法律|法案|改正|改革|増税|減税|控除|対策|政策|方針|政府|国会|首相|大臣|何[人社件割%]|人数|件数|割合|推移|統計|平均|[業婚生職産]率|(?:人|者|数|費|率)(?:は|が|も)?(?:増え|減っ|減り)|なぜ|どうして|理由|歴史|反対|賛成|無償化|決ま|きま(?:った|る)|成立|(?:いくら|どれ(?:くらい|だけ)|どのくらい)(?:の?お金)?を?.{0,3}(?:使っ|使わ|つかっ|かけ)|使われ/;
 
+/** ペットのこと。「犬の治療費」「猫が入院した」は、人の病気や出産のときの制度では答えない（ABSENT の「ペット」） */
+const PET_RE = /ペット|(?<![\p{Script=Han}])(?:犬|猫)(?![\p{Script=Han}])/u;
+
 const plain = (q: string): string => q.normalize('NFKC').replace(/\s+/g, '');
 
 /** 質問から、困りごと・したいことのことば（needs）を除いた残り（制度の名前を、ほかに言っているかを見る） */
@@ -149,7 +152,7 @@ export const withoutNeeds = (q: string, needs: readonly Need[]): string => needs
 /** 質問が、どんなときに使える制度を聞いているか。聞いていなければ、空 */
 export function needsIn(q: string): Need[] {
   const s = plain(q);
-  if (OFF_RE.test(s)) return [];
+  if (OFF_RE.test(s) || PET_RE.test(s)) return [];
   const staff = STAFF_RE.test(s);
   const hires = HIRE_RE.test(s);
   const hit = NEEDS.filter(n => n.re.test(s) && (!n.by || (n.by === 'staff') === staff) && (n.biz || !hires));
@@ -321,7 +324,7 @@ export const ABSENT: readonly Absent[] = [
     said: true,
     page: PENSION
   },
-  { re: /ペット|(?<![\p{Script=Han}])(?:犬|猫)(?![\p{Script=Han}])/u, say: '犬や猫などのペットのための制度', pick: /ペット/ },
+  { re: PET_RE, say: '犬や猫などのペットのための制度', pick: /ペット/, said: true },
   { re: /被災|(?:地震|台風|豪雨|大雨|火事|火災|災害)(?:に(?:あ|遭|なっ|見舞|備え)|で|の(?:支援|補助|見舞|お金))/, say: '災害にあったときの制度', pick: /地震|台風|豪雨|大雨|火事|火災|災害|被災者?/, said: true }
 ];
 

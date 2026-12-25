@@ -550,7 +550,7 @@ describe('実際のデータ：日によって変わる文', () => {
       const now = (texts: string[]): number => texts.filter(t => /いまは[^。「」]*審議中|いまの状況は/.test(t)).length;
       expect(now(at(7)), kind).toBeGreaterThan(0);
       expect(now(at(8)), kind).toBe(0);
-      expect(at(8).filter(t => /の時点では、.議院で審議中です。/.test(t)).length, kind).toBeGreaterThan(0);
+      expect(at(8).filter(t => /の時点(?:では、.議院で審議中です。|の状況は「)/.test(t)).length, kind).toBeGreaterThan(0);
     }
   });
 });

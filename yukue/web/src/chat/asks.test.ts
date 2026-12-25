@@ -171,15 +171,16 @@ describe('制度を開いているとき', () => {
     expect(ask('だれが使える？', open('find/it-dx', 'biz')).text).not.toContain('判定は目安です');
   });
   it('何がいるか：そろえるもの。開いていなければ、制度を決めて答えない', () => {
-    for (const q of ['何を準備すればいい？', '何がいる？', '何が必要？', 'どんな書類がいる？', '申請には何が必要ですか']) {
-      expect(ask(q, open('find/it-dx')).action?.run, q).toEqual({ kind: 'apply', id: 'it-dx' });
+    for (const q of ['何を準備すればいい？', '何がいる？', '何が必要？', 'どんな書類がいる？', '書類は？', '申請には何が必要ですか']) {
+      // いつでも申請できる制度で（期間のある制度は、受付が終わると、準備のページへ案内しない）
+      expect(ask(q, open('find/jidou')).action?.run, q).toEqual({ kind: 'apply', id: 'jidou' });
       expect(ask(q).action?.run.kind, q).not.toBe('apply');
     }
   });
   it('申請の準備を開いていても、ほかの制度の名前を言えば、その制度', () => {
     const store = open('apply/jidou');
     expect(ask('申請に必要な書類は？', store).text).toContain(prog('jidou').name);
-    expect(ask(`${prog('it-dx').name}の申請に必要な書類は？`, store).text.startsWith(prog('it-dx').name)).toBe(true);
+    expect(ask(`${prog('kougaku').name}の申請に必要な書類は？`, store).text.startsWith(prog('kougaku').name)).toBe(true);
   });
 });
 
@@ -193,8 +194,12 @@ describe('買いたいもの', () => {
   });
   it('制度の説明にあれば、その文を先に。なければ、無いと言う。どちらも、いま受付中の制度と締切', () => {
     const reg = ask('レジを買いたい。補助金はある？');
-    expect(reg.text).toMatch(/^事業者・中小企業が対象の制度で、説明に「レジ」のことが書かれているのは/);
-    expect(reg.text).toContain('レジやパソコンなどの機器は、この通常枠の対象の費用に入っていません。');
+    // 「レジ」のことが書かれている制度の受付が終わったあとは、終わったと言う
+    if (isOver(prog('it-dx'), today)) expect(reg.text.startsWith(`説明に「レジ」のことが書かれている制度（${prog('it-dx').name}）は、受付が終わっています。`)).toBe(true);
+    else {
+      expect(reg.text).toMatch(/^事業者・中小企業が対象の制度で、説明に「レジ」のことが書かれているのは/);
+      expect(reg.text).toContain('レジやパソコンなどの機器は、この通常枠の対象の費用に入っていません。');
+    }
     const none = ask('看板を作りたい。看板の補助金はありますか');
     expect(none.text).toMatch(/^事業者・中小企業が対象の制度のうち、対象や条件の説明に「看板」と書かれたものはありません。/);
     for (const a of [reg, none]) {
@@ -267,6 +272,11 @@ describe('聞かれたことに答える：近いことばの、ほかのこと�
       ['情報公開の法律は？', '情報公開']
     ] as const) {
       const a = ask(q);
+      // 集めたデータのどこにも無いことばになったら、無いと言う
+      if (!Object.values(modelCorpora(model, today)).some(c => c && anyMatch(c, parseQuery(w)))) {
+        expect(a.text.startsWith(`「${w}」ということばは、このサイトのデータには見つかりませんでした。`), q).toBe(true);
+        continue;
+      }
       expect(a.text.startsWith(UNKNOWN), `${q}：${a.text}`).toBe(true);
       expect(a.actions?.[0], q).toEqual({ label: `「${w}」でさがす`, run: { kind: 'search', query: w } });
       expect(a.action, q).toBeUndefined();
