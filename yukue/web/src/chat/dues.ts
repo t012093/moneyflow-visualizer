@@ -51,7 +51,7 @@ const NUMS: Readonly<Record<string, number>> = { 一: 1, 二: 2, 三: 3, 四: 4,
 
 /** 期間のことば（長いものを先に）。読むのは spanOf。「まで」があれば、きょうからその日まで */
 const SPAN =
-  '(?:きょう|今日|本日|あした|明日|あす|あさって|明後日|(?:今|来|再来)週(?:末|中)?|(?:今|来|再来)月(?:末|中|いっぱい)?|年内|年末|今年(?:中|いっぱい)?|来年(?!度|の?\\d)|(?:今)?年度(?:内|末|中)|' +
+  '(?:きょう|今日|本日|あした|明日|あす|あさって|明後日|(?:今|来|再来)週(?:末|中)?|(?:今|来|再来)月(?:末|中|いっぱい)?|年内|年末|今年(?!度)(?:中|いっぱい)?|来年(?!度|の?\\d)|今年度(?:内|末|中|いっぱい)?|年度(?:内|末|中)|' +
   '(?:あと|この先|これから|この)?(?:\\d{1,3}|[一二三四五六七十])(?:日|週間|(?:か|ヶ|カ|ヵ|ケ|箇)月)(?:以内|で|間)|(?:あと)?半年(?:以内|で)|(?:あと)?(?:1年|一年)(?:以内|で)|' +
   '(?:(?:\\d{4}年|来年の?)?\\d{1,2}月|\\d{1,2}\\/)(?:の?\\d{1,2}日?|の?(?:上旬|中旬|下旬|末|中|いっぱい))?|\\d{1,2}日)';
 const SPAN_RE = new RegExp(SPAN);
@@ -89,7 +89,7 @@ function spanOf(w: string, until: boolean, today: string): Span | null {
     const mo = t.m + (m[1] === '今' ? 0 : m[1] === '来' ? 1 : 2);
     return m[2] ? at(monthEnd(t.y, mo)) : month(t.y, mo);
   }
-  if (/^(?:年内|年末|今年)/.test(w)) return range(today, ymd(t.y, 12, 31));
+  if (/^(?:年内|年末|今年(?!度))/.test(w)) return range(today, ymd(t.y, 12, 31));
   if (w === '来年') return until ? range(today, ymd(t.y + 1, 12, 31)) : { from: ymd(t.y + 1, 1, 1), to: ymd(t.y + 1, 12, 31), head: `来年（${t.y + 1}年）に締切が来る` };
   if (/年度/.test(w)) {
     const end = ymd(t.m >= 4 ? t.y + 1 : t.y, 3, 31);
@@ -134,11 +134,13 @@ function spanOf(w: string, until: boolean, today: string): Span | null {
 
 const COMMENT = '(?:意見(?:の)?(?:募集|公募)|パブリック・?コメント|パブコメ)';
 const COMMENT_RE = new RegExp(COMMENT);
-const DUE = '(?:締め?切り?|〆切り?|しめきり|期限)';
+const DUE = '(?:締め?切[りる]?|〆切り?|しめきり|期限)';
 const DUE_RE = new RegExp(DUE);
 const GRANT = '(?:補助金|助成金|給付金|支援金|公募|募集|制度|受付|受け付け|申請|申し?込み?|応募)';
 const GRANT_RE = new RegExp(GRANT);
-const NEAR = '(?:近い|近く|ちかい|近づいて|もうすぐ|そろそろ|間近|まぢか|直前|迫って|せまって|ぎりぎり)';
+/** 先に締め切られるもの（「一番早い締切は？」「締切の早い順に並べて」「次に締め切られる補助金は？」） */
+const FIRST = '(?:(?:一番|いちばん|最も|もっとも)(?:早[いく]|はや[いく]|近[いく]|ちか[いく]|先に?)|(?:早|はや)い(?=順)|直近|次に)';
+const NEAR = `(?:${FIRST}|近い|近く|ちかい|近づいて|もうすぐ|そろそろ|間近|まぢか|直前|迫って|せまって|ぎりぎり)`;
 /** 近づいたら知らせてほしい頼み（「締切が近づいたら教えて」） */
 const NEARING = '(?:近づいたら|ちかづいたら|近くなったら|間近になったら|(?:迫|せま)ったら)(?:教えて|おしえて|知らせて|しらせて)(?:ほしい|欲しい|くれる|もらえる)?';
 const NEAR_RE = new RegExp(NEAR);
@@ -180,19 +182,22 @@ export const nearAsk = (typed: string): boolean => {
   return DUE_RE.test(q) && new RegExp(`${NEARING}|${NEAR}`).test(q) && only(q, DUE, NEARING, NEAR, GRANT, 'ウォッチ(?:中|している|してる)?', '私|わたし|自分');
 };
 
-/** 「締切は？」「締切はいつ？」だけを聞いていて、開いている制度も動きも無いか（あれば、そのこと：chat/local.ts の ansHere） */
+/** 「締切は？」「締切はいつ？」「次の締切は？」だけを聞いていて、開いている制度も動きも無いか（あれば、そのこと：chat/local.ts の ansHere） */
 const bareAsk = (typed: string, { view, arg, openUp }: ChatContext['state']): boolean => {
   const q = plain(typed);
-  return DUE_RE.test(q) && only(q, DUE, 'いつ') && !(view === 'apply' || ((view === 'find' || view === 'watch') && arg) || (view === 'updates' && openUp));
+  return DUE_RE.test(q) && only(q, DUE, 'いつ', '次') && !(view === 'apply' || ((view === 'find' || view === 'watch') && arg) || (view === 'updates' && openUp));
 };
 
-/** これからの予定を聞いているか（「今後の予定は？」「締切と予定は？」「来月の予定は？」）。「補助金の予定は？」は、受付のこと */
+/** 「締切と予定」（ホームの見出し）。「今月の締切の予定は？」は、締切のこと */
+const BOTH_RE = new RegExp(`${DUE}(?:や|と|・)予定|予定(?:や|と|・)${DUE}`);
+
+/** これからの予定を聞いているか（「今後の予定は？」「締切と予定は？」「来月の日程は？」）。「補助金の予定は？」は、受付のこと。「日程は？」だけでは、何の日程か分からない */
 export function planAsk(typed: string, today: string): { span: Span | null } | null {
   const q = plain(typed);
-  if (!/予定|スケジュール/.test(q)) return null;
   const m = SPAN_RE.exec(q);
+  if (!/予定|スケジュール/.test(q) && !(/日程/.test(q) && (m || /今後|これから|この先/.test(q)))) return null;
   const rest = m ? q.slice(0, m.index) + q.slice(m.index + m[0].length) : q;
-  if (!only(rest, DUE, 'スケジュール', '今後', 'これから', 'この先', '次', '主な', 'おもな', '政策', '近い')) return null;
+  if (!only(rest, DUE, 'スケジュール', '日程', '今後', 'これから', 'この先', '次', '主な', 'おもな', '政策', '近い', 'や|・')) return null;
   return { span: m ? spanOf(m[0], false, today) : null };
 }
 
@@ -450,8 +455,10 @@ export function calendarLine(c: CalendarEntry, today: string): string {
 /** 予定にあることばだけを聞かれたとき（「税制改正大綱はいつ？」「税制改正大綱は？」「政府案は決まった？」）。ほかの話題や、ほかの年度があれば null */
 function ansCalendar(typed: string, ctx: ChatContext): ChatReply | null {
   const { model, today } = ctx;
-  // 「税制改正はいつ決まる？」は、その中身が決まる大綱のこと
-  const q = plain(typed).replace(/税制改正(?!大綱)/, '税制改正大綱');
+  // 「税制改正はいつ決まる？」は、その中身が決まる大綱のこと。「税制改正の大綱」「税制大綱」も、「政府予算案」（政府案）も、同じ予定
+  const q = plain(typed)
+    .replace(/税制(?:改正(?:の?大綱)?|大綱)/, '税制改正大綱')
+    .replace('政府予算案', '政府案');
   const hit = calendarSaid(q, model.data.calendar);
   if (!hit) return null;
   const rest = q.replace(hit.word, '');
@@ -471,10 +478,11 @@ function ansCalendar(typed: string, ctx: ChatContext): ChatReply | null {
 
 /** 締切・予定を聞いた質問の答え。そうでなければ null */
 export function dueAnswer(q: string, ctx: ChatContext): ChatReply | null {
+  const plan = planAsk(q, ctx.today);
+  if (plan && BOTH_RE.test(plain(q))) return ansPlans(plan.span, ctx);
   const due = dueAsk(q, ctx.today);
   if (due) return ansDues(due, ctx);
   if (bareAsk(q, ctx.state)) return nearDues(ctx);
-  const plan = planAsk(q, ctx.today);
   if (plan) return ansPlans(plan.span, ctx);
   return ansCalendar(q, ctx);
 }

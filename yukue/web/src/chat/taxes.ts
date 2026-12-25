@@ -47,7 +47,7 @@ export function besideLine({ said, base }: BesideTax, q: string): string {
 /** 額の答えで分かること（額・割合・増減・残高）を聞くことば。話題のことばに数えない */
 const MONEY_RE = /^(?:税収|税率|割合|比率|構成比?|内訳|合計|総計|累計|平均|増減|増加|減少|増収|減収|推移|変化|比較|順位|全体|残高|累積|新規|発行|新規発行|依存度|借金|赤字)額?$/;
 /** 額の答えでは分からないことを聞くことばのうち、話題のことば（local.ts の topicWords）に入らないもの */
-const DEED_RE = /廃止|改正|延長|見直し|引き?[上下]げ|値上げ/;
+const DEED_RE = /[減増]税|廃止|改正|延長|見直し|引き?[上下]げ|値上げ/;
 /** 税率がこれから変わるかを聞くことば（「上がった」は、額の増減かもしれないので入れない） */
 const CHANGE_RE = /[上下]が[るりっ](?!た)|[上下]げ|変わ[るり]|変え/;
 /** 前とくらべて聞いていることば */
@@ -63,9 +63,10 @@ const PAST_RE = /去年|昨年|前年|年度|より/;
 export function taxFirst(q: string, rest: string, name: string, src: Pick<FlowSource, 'name' | 'desc' | 'tax'>, topic: string, law: boolean): { words: string } | { line: string } | null {
   const other = src.tax ? rest.match(OTHER_TAX_RE)?.find(t => !NOT_A_TAX_RE.test(t)) : undefined;
   if (other) return { line: `${other}だけの額は、載せていません。国の予算に入る${src.name}の額を答えます。` };
-  const deed = DEED_RE.exec(rest)?.[0];
+  const said = [...new Set(topic.split(' '))];
+  const deed = DEED_RE.exec(rest)?.[0] ?? '';
   // 額の答えの説明にあることば（「飲食料品」）は、額の答えで分かる
-  const more = [...new Set([...topic.split(' '), deed ?? ''])].filter(w => w && !MONEY_RE.test(w) && !src.desc.includes(w));
+  const more = [...said, said.some(w => w.includes(deed)) ? '' : deed].filter(w => w && !MONEY_RE.test(w) && !src.desc.includes(w));
   if (more.length) {
     const words = more.map(w => (q.includes(w + name) ? w + name : q.includes(name + w) ? name + w : w));
     return { words: (words.some(w => w.includes(name)) ? words : [name, ...words]).join(' ') };

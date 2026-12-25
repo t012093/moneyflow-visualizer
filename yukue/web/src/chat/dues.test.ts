@@ -60,6 +60,11 @@ describe('いつの締切を聞いているか', () => {
       '半年以内に締切の補助金は？': ['2026-12-24', '2027-06-24'],
       '今日までの補助金はある？': ['2026-12-24', '2026-12-24'],
       '今月で終わる補助金は？': ['2026-12-24', '2026-12-31'],
+      '年内に締め切る補助金は？': ['2026-12-24', '2026-12-31'],
+      '今年の締切は？': ['2026-12-24', '2026-12-31'],
+      // 「今年度」は、3月末まで（「今年」ではない）
+      '今年度の締切は？': ['2026-12-24', '2027-03-31'],
+      '今年度中に締切の補助金は？': ['2026-12-24', '2027-03-31'],
       // 過ぎてから2か月までの月日は、過ぎたほう
       '12月14日締切の補助金は？': ['2026-12-14', '2026-12-14']
     };
@@ -77,23 +82,28 @@ describe('いつの締切を聞いているか', () => {
     expect(dueAsk('パブコメは？', DAY)).toEqual({ what: 'comments', span: null });
     expect(dueAsk('締切が近い補助金は？', DAY)).toEqual({ what: 'grants', span: null });
     expect(dueAsk('もうすぐ終わる補助金は？', DAY)).toEqual({ what: 'grants', span: null });
+    for (const q of ['一番早い締切の補助金は？', '次に締め切られる補助金は？', '直近で締切の助成金は？', '締切が最も近い補助金は？']) expect(dueAsk(q, DAY), q).toEqual({ what: 'grants', span: null });
   });
 
   it('ほかの話題・制度の名前・ウォッチの頼みがあれば、ここでは答えない', () => {
     const OTHER = [
       '持続化補助金の締切は？', '今月締切の省エネの補助金は？', '東京都の今月締切の補助金は？', '今月の締切をウォッチして', '締切が近づいたら教えて', '補助金の締切は？', '締切とは？',
-      '今月の動きは？', '今年の防衛費は？', '来月から始まる補助金は？', '意見募集に参加したい', '意見募集って何？の答えは？', '12月の予算は？'
+      // その日までに申請できるものは、締切がもっと先のものも
+      '年末までに申請できる補助金は？', '今月の動きは？', '今年の防衛費は？', '来月から始まる補助金は？', '意見募集に参加したい', '意見募集って何？の答えは？', '12月の予算は？'
     ];
     for (const q of OTHER) expect(dueAsk(q, DAY), q).toBeNull();
     // 「締切が近いものは？」は、ウォッチしている締切のこと（chat/watch.ts）。名前や話題があれば、その制度のこと
     for (const q of ['締切が近いものは？', '近い締切は？', 'ウォッチしている締切で近いものは？', '締切が近い順に見せて', '締切が近づいたら教えて', '補助金の締切が迫ったら知らせてほしい']) expect(nearAsk(q), q).toBe(true);
-    for (const q of ['持続化補助金の締切は近い？', '省エネの補助金で締切が近いものは？', '持続化補助金の締切が近づいたら教えて']) expect(nearAsk(q), q).toBe(false);
+    for (const q of ['一番早い締切は？', 'いちばん近い締切は？', '締切が最も早いのは？', '直近の締切は？', '次に締切が来るのは？']) expect(nearAsk(q), q).toBe(true);
+    for (const q of ['持続化補助金の締切は近い？', '持続化補助金の次の締切は？', '一番早い新幹線は？', '次の締切は？', '省エネの補助金で締切が近いものは？', '持続化補助金の締切が近づいたら教えて']) expect(nearAsk(q), q).toBe(false);
   });
 
   it('予定のこと・予算がいつ決まるかのこと', () => {
     for (const q of ['今後の予定は？', 'これからの予定を教えて', '予定は？', '締切と予定は？', '近い予定は？']) expect(planAsk(q, DAY), q).toEqual({ span: null });
     expect(planAsk('来月の予定は？', DAY)?.span).toMatchObject({ from: '2027-01-01', to: '2027-01-31' });
-    for (const q of ['補助金の予定は？', '国会の予定は？', '子育ての予定は？', '今後はどうなる？']) expect(planAsk(q, DAY), q).toBeNull();
+    for (const q of ['今後の日程を教えて', 'これからの日程は？', 'この先のスケジュールは？']) expect(planAsk(q, DAY), q).toEqual({ span: null });
+    expect(planAsk('来月の日程は？', DAY)?.span).toMatchObject({ from: '2027-01-01', to: '2027-01-31' });
+    for (const q of ['日程は？', '国会の日程は？', '補助金の予定は？', '国会の予定は？', '子育ての予定は？', '今後はどうなる？']) expect(planAsk(q, DAY), q).toBeNull();
     const ms = [
       matter({ id: 'm:1', type: 'budget', title: '令和8年度 補正予算（第1号）', steps: ['国会に提出', '成立', '執行'], cur: 2, events: [{ date: '2026-06-05', at: 1, text: '成立' }] }),
       matter({ id: 'm:2', type: 'budget', title: '令和8年度 第2次補正予算', steps: ['編成を指示', '成立'], cur: 0, events: [{ date: '2026-11-24', at: 0, text: '指示' }] })
@@ -234,7 +244,7 @@ describe('人が書いた予定（calendar.json）のことば', () => {
     const base = appData({ calendar: [YEAR_END, MEETING, CLOSED], updates: { generatedAt: '2026-12-23T19:30:00.000Z', items: [update({ id: 't', type: 'tax', title: '租税条約に合意', date: '2026-12-11' })] } });
     const ask = asker(base, '2026-12-24T10:00');
     const LINE = '令和9年度予算の政府案と税制改正大綱は、例年12月下旬です。日程は未定です。';
-    for (const q of ['税制改正大綱はいつ？', '税制改正大綱は？', '与党の税制改正大綱はいつ出る？', '税制改正大綱はもう決まった？', '税制改正はいつ決まる？', '来年度の税制改正はいつ決まる？', '令和9年度予算の政府案は？']) expect(ask(q).text, q).toBe(LINE);
+    for (const q of ['税制改正大綱はいつ？', '税制改正大綱は？', '与党の税制改正大綱はいつ出る？', '税制改正大綱はもう決まった？', '税制改正の大綱はいつ出る？', '税制大綱はいつ？', '政府予算案はいつ決まる？', '税制改正はいつ決まる？', '来年度の税制改正はいつ決まる？', '令和9年度予算の政府案は？']) expect(ask(q).text, q).toBe(LINE);
     // ほかの年度のことには、この予定で答えない
     expect(ask('令和8年度予算の政府案は？').text).not.toContain(LINE);
     expect(ask('税制改正大綱の動きは？').text).toBe(`${LINE}税の動きを並べます。\n・12月11日（金） 租税条約に合意（税）`);
@@ -269,6 +279,13 @@ describe('実際のデータで', () => {
     expect(seen).toBeGreaterThan(0);
   });
 
+  it('締切をくらべて聞かれたときに、予算の大きさで答えない', () => {
+    const ask = asker(real, `${realDay}T10:00`);
+    const near = ask('締切が近いものは？');
+    for (const q of ['一番早い締切は？', '締切の早い順に並べて', '締切が早い順に見せて', '締切が近い順に見せて', '締切が一番早いものは？']) expect(ask(q), q).toEqual(near);
+    for (const q of ['一番遅い締切は？', '一番近い窓口は？', '期限がいちばん長いのは？']) expect(ask(q).text, q).toMatch(/^この質問には、決まった規則では答えられません。/);
+  });
+
   it('予定にあることばを、データに無いとは言わない', () => {
     const ask = asker(real, `${realDay}T10:00`);
     for (const c of calendar) {
@@ -283,7 +300,13 @@ describe('実際のデータで', () => {
   });
 
   it('「今後の予定は？」：ホームの「締切と予定」と同じもの。どの行も日付か時期から', () => {
-    const { text, actions } = asker(real, `${realDay}T10:00`)('今後の予定は？');
+    const ask = asker(real, `${realDay}T10:00`);
+    const { text, actions } = ask('今後の予定は？');
+    // 「締切と予定」は、締切だけの答えにしない。「締切の予定」は、締切のこと
+    for (const q of ['締切と予定は？', '次の締切と予定は？', '締切や予定を教えて']) expect(ask(q).text, q).toBe(text);
+    expect(ask('今月の締切と予定は？')).toEqual(ask('今月の予定は？'));
+    expect(ask('今月の予定と締切は？')).toEqual(ask('今月の予定は？'));
+    for (const q of ['締切の予定は？', '今月の締切の予定は？']) expect(ask(q).text, q).toContain('補助金は、');
     const rows = text.split('\n').filter(l => l.startsWith('・'));
     expect(rows.length).toBeGreaterThan(0);
     for (const l of rows) expect(l).toMatch(/^・(?:[^：]*\d+月[^：]*|日程は[^：]*|時期は[^：]*|[^：]*年度[^：]*)：./);

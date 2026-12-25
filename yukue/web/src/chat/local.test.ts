@@ -202,7 +202,8 @@ describe('かんたん応答（手元の規則で答える）', () => {
       expect(a.actions).toEqual([{ label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } }]);
     }
     // 予算のことではない「一番」は、さがすボタン
-    expect(ask('一番多い病気は？').actions?.[0]?.run.kind).toBe('search');
+    expect(ask('一番多い病気は？').actions?.[0]?.run).toEqual({ kind: 'search', query: '病気' });
+    expect(ask('一番近い窓口は？').actions?.[0]?.run).toEqual({ kind: 'search', query: '窓口' });
     expect(ask('出生率が下がったのは？').actions?.[0]?.run.kind).toBe('search');
     expect(ask('一番多い税は？').text).toContain('税でいちばん大きいのは消費税');
   });

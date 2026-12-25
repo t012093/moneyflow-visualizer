@@ -3,6 +3,7 @@
  *   ・「審議中の法案は？」「いま国会で審議中の法案は？」：審議中のものだけを、どちらの院かといっしょに
  *   ・「否決された法案は？」「成立しなかった法案は？」：審議が止まったものだけを、止まったわけと日といっしょに
  *   ・「可決された法案は？」「成立した法案は？」：成立した法律の並び（local.ts の ansUpdates）と、一方の院だけで可決された法案
+ *     （「衆議院で可決された法案は？」のように院を言っていれば、その院だけで可決されたものを先に）
  *   ・「法案は？」「今国会の法案は？」：審議中のものと、ほかの法案の数
  *   ・「国籍法の改正は？」「選挙の法案は？」「公選法の改正は？」：題にそのことば（略した名前も）がある法案と法律。1件なら「その後どうなった？」と
  *     同じ答え（chat/watch.ts）、2件以上なら、どれも段階といっしょに。法律の名前なのに無ければ、記録に無いと言う。ほかの話題なら、ここでは答えない
@@ -201,7 +202,20 @@ export function billAnswer(typed: string, ctx: ChatContext, laws: () => ChatRepl
   const open = all.filter(b => isOpen(b) && of(matterStageWord(b.m, model.upById)));
   const stopped = all.filter(b => b.l.stop);
   const rows = (bs: readonly Bill[], row: (b: Bill, c: ChatContext) => string): string[] => [...bs.slice(0, ROWS).map(b => row(b, ctx)), ...(bs.length > ROWS ? [`ほかに${bs.length - ROWS}件あります。`] : [])];
+  const enacted = all.filter(b => !b.l.stop && b.l.gate >= 2).length;
+  const { old: lines, till } = asOf(ctx);
   if (ask.want === 'passed') {
+    const one = ask.oneHouse && ask.house ? all.filter(b => b.l.gate === 1 && b.l.first === ask.house) : [];
+    if (one.length)
+      return {
+        text: [
+          ...lines,
+          `${till}${ask.house}で可決され、成立していない法案は${one.length}件です。`,
+          ...rows(one, (b, c) => (b.l.stop ? stopRow(b, c) : openRow(b, c))),
+          ...(enacted ? [`このほか、成立した法律が${enacted}件あります。`] : [])
+        ].join('\n'),
+        actions: [list]
+      };
     const a = laws();
     const half = ask.oneHouse ? all.filter(b => isOpen(b) && b.l.gate === 1 && of(null, b.l.first)) : [];
     if (!half.length) return a;
@@ -209,7 +223,6 @@ export function billAnswer(typed: string, ctx: ChatContext, laws: () => ChatRepl
     const where = said.length === 1 ? said[0]! : '一方の院で可決され、もう一方の院で審議中の';
     return { ...a, text: [a.text, `このほか、${where}法案が${half.length}件あります。`, ...rows(half, b => `・${nameOf(b.l)}`)].join('\n') };
   }
-  const { old: lines, till } = asOf(ctx);
   const place = ask.house ? `${ask.house}で` : '';
   if (ask.want === 'stopped') {
     const here = stopped.filter(b => of(matterStageWord(b.m, model.upById)));
@@ -225,8 +238,7 @@ export function billAnswer(typed: string, ctx: ChatContext, laws: () => ChatRepl
   }
   lines.push(`${till}${place}審議中の法案は${open.length ? `${open.length}件です。` : 'ありません。'}`, ...rows(open, openRow));
   if (ask.want === 'all') {
-    const passed = all.filter(b => !b.l.stop && b.l.gate >= 2).length;
-    const more = [...(passed ? [`成立した法律が${passed}件`] : []), ...(stopped.length ? [`否決などで止まった法案が${stopped.length}件`] : [])];
+    const more = [...(enacted ? [`成立した法律が${enacted}件`] : []), ...(stopped.length ? [`否決などで止まった法案が${stopped.length}件`] : [])];
     if (more.length) lines.push(`このほか、${more.join('、')}あります。`);
     return { text: lines.join('\n'), action: list };
   }
