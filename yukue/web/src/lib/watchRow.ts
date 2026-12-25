@@ -6,7 +6,7 @@ import type { Program } from '../types.ts';
 import { dateTimeText, dayText } from './dates.ts';
 import { dueView, programDue, rowAmt, rowWho, shortName, type DueView } from './due.ts';
 import { statusWord, withDeadline } from './find.ts';
-import type { ChangeKind, DeadlineTile, WatchChange, WatchSummary } from './watch.ts';
+import { SHUT_TEXT, type ChangeKind, type DeadlineTile, type WatchChange, type WatchSummary } from './watch.ts';
 
 /* ---------- 帯 ---------- */
 
@@ -79,9 +79,10 @@ export function firstPart(sum: Pick<WatchSummary, 'deadlines' | 'matters' | 'con
 /**
  * 締切の行の、いちばん左：動く日（締切より前に済ませる手順の期限がまだなら、その期限）まで、あと何日か。
  * 手順の期限を過ぎて締切の前は、日数ではなく「依頼済みの人だけ」（ほかの人は、もう申請できない。朱にも線にもしない）。
- * 締切の日より早く受付が終わった制度は「受付終了」
+ * 締切の日より早く受付が終わった制度と、新しく申し込めない窓口（shut）は「受付終了」
  */
 export function tileDue(d: DeadlineTile, today: string): DueView {
+  if (d.shut) return { word: '受付終了', soon: false, over: true };
   const p = d.c?.prog;
   if (p && d.c?.src === 'program' && p.status === 'closed' && d.left >= 0) return programDue(p, today);
   if (p && d.stepPast && d.left >= 0) {
@@ -110,6 +111,7 @@ export interface TileText {
 export function tileText(d: DeadlineTile, ministry = ''): TileText {
   const c = d.c;
   const p: Program | null = c?.prog ?? null;
+  if (d.shut) return { name: d.title, who: `${SHUT_TEXT}。`, amount: '', noAmount: '' };
   if (p) return { name: shortName(p), who: rowWho(p), amount: rowAmt(p), noAmount: '' };
   if (c?.src === 'jgrant') return { name: d.title, who: c.area ? `対象の地域：${c.area}` : 'Jグランツの補助金', amount: c.amount ?? '', noAmount: c.amount ? '' : '上限額の記載なし' };
   if (c) return { name: d.title, who: [c.kind, ministry].filter(Boolean).join('・'), amount: c.amount ?? '', noAmount: '' };

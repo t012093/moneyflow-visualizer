@@ -35,6 +35,7 @@ import {
   readCond,
   readsNothing,
   resolveMatterIds,
+  SHUT_TEXT,
   standPhrase,
   stoppedNote,
   stoppedRecord,
@@ -788,6 +789,31 @@ describe('締切', () => {
     expect(tiles[4]).toMatchObject({ title: 'もう載っていない補助金', c: null });
     // 時計を進めると、日数も変わる
     expect(deadlineTiles(w, index, '2026-12-10')[0]).toMatchObject({ key: 'jg:shoene', left: 0 });
+  });
+  it('新しく申し込めない窓口だと、あとで分かった補助金：日数を数えず、最後に並べ、そう言う。待ち受けにも、これからの締切にも入らない', () => {
+    const jgrants = grants.map(g => (g.id === 'tokyo' ? { ...g, procedure: true as const } : g));
+    const now = buildWatchIndex({ updates, updatesAt: '2026-12-01T21:00:00.000Z', jgrants, jgrantsAt: '2026-12-01T22:00:00.000Z', programs: progs });
+    const w: WatchState = {
+      ...emptyWatch(new Date(SEEN)),
+      deadlines: [
+        { key: 'jg:tokyo', title: '【東京都】省エネ型設備の導入支援', date: '2026-12-08' },
+        { key: 'jg:shoene', title: '', date: '2026-12-10' }
+      ]
+    };
+    const tiles = deadlineTiles(w, now, TODAY);
+    expect(tiles.map(t => [t.key, t.left])).toEqual([
+      ['jg:shoene', 8],
+      ['jg:tokyo', -1]
+    ]);
+    expect(tiles[1]).toMatchObject({ title: '【東京都】省エネ型設備の導入支援', c: null });
+    expect(tiles[1]!.shut!.url).toMatch(/^https:/);
+    expect(deadlinePhrase(tiles[1]!, TODAY)).toBe(SHUT_TEXT);
+    // 締切が近づいたこと・これからの締切・待ち受けには出ない。印の無いもの（shoene）だけ
+    const sum = summarizeWatch(w, now, { matterOf: () => null, themeName }, TODAY);
+    expect(sum.changes.filter(c => c.kind === 'deadline').map(c => c.target)).toEqual(['wd-jg:shoene']);
+    expect(JSON.stringify(sum.upcoming)).not.toContain('jg:tokyo');
+    expect(now.candidates.some(c => c.id === 'tokyo')).toBe(false);
+    expect(watchedDeadline(now, 'jg:tokyo', SEEN)).toBeNull();
   });
 });
 

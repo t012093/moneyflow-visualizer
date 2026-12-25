@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { program } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
-import type { Candidate, ChangeKind, DeadlineTile, WatchSummary } from './watch.ts';
+import { SHUT_TEXT, type Candidate, type ChangeKind, type DeadlineTile, type WatchSummary } from './watch.ts';
 import { BAND_ANSWER, bandState as stateOf, changesByKind, firstPart, orderTiles, tileDue, tileText, unreadText } from './watchRow.ts';
 
 const TODAY = '2026-12-24';
@@ -86,6 +86,11 @@ describe('締切の行', () => {
     const due = tileDue(tile({ c: cand({ src: 'program', prog: prog({ status: 'closed' }) }), left: 14 }), TODAY);
     expect(due.n).toBeUndefined();
     expect(due.soon).toBe(false);
+  });
+  it('新しく申し込めない窓口：日付も日数も言わず「受付終了」と、何の窓口か', () => {
+    const d = tile({ date: '2028-03-31', end: '2028-03-31', left: -1, shut: { url: null } });
+    expect(tileDue(d, TODAY)).toEqual({ word: '受付終了', soon: false, over: true });
+    expect(tileText(d)).toEqual({ name: '補助金A', who: `${SHUT_TEXT}。`, amount: '', noAmount: '' });
   });
   it('並び：終わったもの（受付終了・過ぎた締切）は、まだ動けるもののあと', () => {
     const closed = tile({ key: 'prog:p1', c: cand({ src: 'program', prog: program({ id: 'p1', status: 'closed' }) }), date: '2026-12-30', end: '2026-12-30', left: 6 });

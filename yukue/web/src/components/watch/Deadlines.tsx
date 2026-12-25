@@ -45,7 +45,7 @@ function DeadlineRow({ d, undo }: { d: DeadlineTile; undo: Undo }) {
   // 人が整えた制度があれば、その行（手順の期限の説明がある）を開く。
   // 受付の終わったJグランツの補助金は「制度をさがす」の一覧に出ないので、画面の中へは開かない（公式ページだけ）
   const open = p ? () => store.showProgram(p.id) : c && !(c.src === 'jgrant' && d.left < 0) ? () => openCandidate(store, c) : null;
-  const official = c && isHttps(c.url) ? { url: c.url, name: c.urlName || '公式ページ' } : null;
+  const official = c && isHttps(c.url) ? { url: c.url, name: c.urlName || '公式ページ' } : d.shut?.url ? { url: d.shut.url, name: 'Jグランツ' } : null;
   // 制度のボタンが公式ページでなければ、公式ページへは、名前の下の小さなリンクで
   const small = p && official && progAct(p, st.apps[p.id], today, { chosen: true }).do !== 'site' ? official : null;
   const nameId = `wdt-${d.key}`;

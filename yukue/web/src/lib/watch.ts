@@ -1072,6 +1072,11 @@ export interface WatchIndex {
    * 同じ補助金を指すもの（Jグランツの補助金と、そのページへのリンクを持つ制度や動き）は、どのキーからも同じものを引く
    */
   byKey: ReadonlyMap<string, Candidate>;
+  /**
+   * 新しく申し込めない窓口（JGrant.procedure）のキーと、そのJグランツのページ（無ければ null）。待ち受けでは照合せず、締切としても足さない。
+   * 印の付く前にウォッチした人の行で、「あと何日」と数えずに、そう言うためのもの
+   */
+  shut: ReadonlyMap<string, string | null>;
   /** 動きのIDから、その動きを最初に見つけた日時（ISO）。案件の出来事が新しいかを見るのに使う */
   updateSeen: ReadonlyMap<string, string>;
   /**
@@ -1147,10 +1152,14 @@ export function buildWatchIndex(src: {
 }): WatchIndex {
   const candidates: Candidate[] = [];
   const byKey = new Map<string, Candidate>();
+  const shut = new Map<string, string | null>();
   for (const g of src.jgrants) {
     // 新しく申し込めない窓口（採択のあとの手続き・公募の終わった補助金・練習用）は、索引に入れない
     // （待ち受けの条件が、新しい補助金として知らせない。lib/jgrants.ts の jgrantPhase、AIのサーバーの jgrantIsCall と同じ決まり）
-    if (g.procedure) continue;
+    if (g.procedure) {
+      shut.set(jgrantKey(g.id), isHttps(g.url) ? g.url : null);
+      continue;
+    }
     const amount = fmtYen(g.maxAmount);
     const c: Candidate = {
       key: jgrantKey(g.id),
@@ -1262,7 +1271,7 @@ export function buildWatchIndex(src: {
     if (UPDATE_KIND[u.type]) candidates.push(c);
   }
   const checkedAt = [src.updatesAt, src.jgrantsAt].filter(Boolean).sort().pop() ?? '';
-  return { candidates, byKey, updateSeen, aiTitles, upById, checkedAt };
+  return { candidates, byKey, shut, updateSeen, aiTitles, upById, checkedAt };
 }
 
 /** 条件の「対象」を、制度の対象（Audience）に読みかえる */
@@ -1650,6 +1659,8 @@ export interface DeadlineTile {
    * （その印の無い、前に保存した控えの題は、だれが書いたか分からないので付けない）
    */
   ai: boolean;
+  /** 新しく申し込めない窓口だと、いまは分かっているもの（WatchIndex の shut）。日付は言わず、締切を過ぎたものと同じところに並べる。url はJグランツのページ */
+  shut?: { url: string | null };
 }
 
 /** 締切を引く。データにあればデータの名前と日付を、無ければ控えを使う */
@@ -1684,7 +1695,8 @@ export function deadlineTile(index: WatchIndex, d: { key: string; title: string;
   const cut = p ? cutoffOf(p, today) : null;
   const step = cut?.next ?? null;
   // 締切の時刻を過ぎたら、その日のうちでも、締切を過ぎたもの
-  const endLeft = endTimeUp(c, end, today) ? -1 : (daysBetween(today, end) ?? 0);
+  const shut = index.shut.has(d.key) ? { url: index.shut.get(d.key) ?? null } : null;
+  const endLeft = shut || endTimeUp(c, end, today) ? -1 : (daysBetween(today, end) ?? 0);
   return {
     key: d.key,
     title: live?.title ?? (d.title || d.key),
@@ -1696,7 +1708,8 @@ export function deadlineTile(index: WatchIndex, d: { key: string; title: string;
     stepPast: cut?.passed ?? null,
     c,
     // 題をデータから取ったときは、その題の印。控えの題を使うときは、控えの印
-    ai: live ? !!c?.ai : !!d.title && !!d.ai
+    ai: live ? !!c?.ai : !!d.title && !!d.ai,
+    ...(shut ? { shut } : {})
   };
 }
 
@@ -1723,6 +1736,9 @@ export function deadlineTiles(w: WatchState, index: WatchIndex, today: string): 
     .sort(byDeadline);
 }
 
+/** 新しく申し込めない窓口の行のことば（「制度をさがす」の一覧の下の説明と同じ見方） */
+export const SHUT_TEXT = '新しく申し込めない窓口です（受付の終わった補助金か、採択されたあとの手続き）';
+
 /** 締切の日（「12月15日（火）17時」。日は lib/dates.ts の dayText、時刻は間をあけずに）。時刻が分からなければ日だけ */
 export const endLabel = (d: Pick<DeadlineTile, 'end' | 'time'>, today: string): string => `${dayText(d.end, today)}${d.time ?? ''}`;
 
@@ -1732,6 +1748,7 @@ export const endLabel = (d: Pick<DeadlineTile, 'end' | 'time'>, today: string): 
  * 手順の期限の前は、その期限を先に（「…は12月4日（金）まで（あと1日）」）。ほかは「12月15日（火）まで（あと12日）」
  */
 export function deadlinePhrase(d: DeadlineTile, today: string): string {
+  if (d.shut) return SHUT_TEXT;
   if (d.left >= 0 && d.stepPast)
     return `${cutPastText(d.stepPast, today)}。すでに依頼した人だけが、${endLabel(d, today)}まで申請できます${d.step ? `。${cutNextText(d.step, today)}です` : ''}`;
   if (d.left >= 0 && d.step) return `${cutNextText(d.step, today)}。申請の締切は${endLabel(d, today)}です`;
