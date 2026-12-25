@@ -13,7 +13,7 @@
  *     ただし外すのは、3つ以上の音が残るときだけ（「カー」を「か」にすると、関係のないものに当たる）。
  *     外したことばは、別のことばの途中で切れる所（「エコカ」と「エコカンパニー」）には当てない
  *   ・3文字までのカタカナのことば（「レジ」）は、長いことばの一部（「クレジット」「レジリエンス」）にも当たりやすいので、
- *     そのことばだけで書いてあるもの（前にもうしろにも、カタカナと長音が続かない）を先に出す。当たるもの自体は減らさない（standsAlone）
+ *     カタカナで、そのことばだけで書いてあるもの（前にもうしろにも、カタカナと長音が続かない）を先に出す。当たるもの自体は減らさない（howWritten）
  *   ・3文字までの英字のことば（「IT」「EV」）は、ほかの英字のことばの一部（「digital」「development」）には当てない（yukue/shared/spellings.ts の wordAt）
  *   ・カタカナだけのことばは、物の名前（「レジ」「パソコン」）のことが多いので、制度の「確かめること」（FieldSpec.kana の欄）も見る
  *   ・府省や公的な団体の略した名前（「国交省」「JICA」。yukue/shared/offices.ts）は、データに書いてある正式な名前でもさがす。どちらかがあれば当たり。
@@ -193,18 +193,17 @@ export const hasWord = (text: string, term: string, q: MarkQuery): boolean => ha
 /** 府省や団体の略した名前（「国交省」「JICA」）でさがしたとき、正式な名前でもさがしていること。無ければ '' */
 export const officeSay = (q: Pick<Query, 'offices'>): string => [...q.offices.values()].map(o => `「${o.typed}」は、「${o.name}」でもさがしています。`).join('');
 
-/** これまでの長さのカタカナのことばは、そのことばだけで書いてあるものを先に出す（standsAlone） */
+/** これまでの長さのカタカナのことばは、そのことばだけで書いてあるものを先に出す（howWritten） */
 export const SHORT_KANA = 3;
 
 /** カタカナと長音 */
 const KATAKANA = /[ァ-ヶー]/;
 const KATAKANA_WORD = /^[ァ-ヶ][ァ-ヶー]*$/;
-const HIRAGANA_WORD = /^[ぁ-ゖ][ぁ-ゖー]*$/;
 
 /**
- * text（書いてあるまま）の中で、短いことば term（そろえたもの）が当たっている所を、ひと続きのカタカナの中のどこか、として返す。
- * alone：そのことばだけで書いてある（すぐ前にも、すぐあとにも、カタカナと長音が無い。「ごみ」のように、ひらがなで書いてあるものも）。
- * longer：カタカナで書いてあるときの、それを含む、ひと続きのカタカナ。「よりフォーラム」のように、ひらがなとカタカナにまたがる所は、どちらでもない。
+ * text（書いてあるまま）の中で、短いことば term（そろえたもの）が当たっている所。カタカナで書いてある所だけを読みわける。
+ * alone：そのことばだけで書いてある（すぐ前にも、すぐあとにも、カタカナと長音が無い）。longer：それを含む、ひと続きのカタカナ。
+ * ひらがなの所（まじった所も）は、どちらでもない：「ごみ」は「ゴミ」と同じことば、「ひとり親」「確かめられる」は「トリ」「カメラ」ではないが、字からは分からない。
  * 終わりの長音のちがい（「サーバ」と「サーバー」）は、さがすときと同じく、3つ以上の音があることばなら、ちがうことばとはみなさない
  */
 function kanaSpots(text: string, term: string): { alone: boolean; longer: string | null }[] {
@@ -212,23 +211,31 @@ function kanaSpots(text: string, term: string): { alone: boolean; longer: string
   const folded = toHiragana(written);
   const out: { alone: boolean; longer: string | null }[] = [];
   for (let at = folded.indexOf(term); at >= 0; at = folded.indexOf(term, at + 1)) {
+    if (!KATAKANA_WORD.test(written.slice(at, at + term.length))) {
+      out.push({ alone: false, longer: null });
+      continue;
+    }
     let from = at;
     let to = at + term.length;
     if (moraCount(term) >= MIN_TRIMMED_MORAE) while (written[to] === 'ー') to++;
     const end = to;
     while (from > 0 && KATAKANA.test(written[from - 1] ?? '')) from--;
     while (KATAKANA.test(written[to] ?? '')) to++;
-    const as = written.slice(at, at + term.length);
-    const kata = KATAKANA_WORD.test(as);
-    const alone = from === at && to === end && (kata || HIRAGANA_WORD.test(as));
-    out.push({ alone, longer: kata && !alone ? written.slice(from, to) : null });
+    const alone = from === at && to === end;
+    out.push({ alone, longer: alone ? null : written.slice(from, to) });
   }
   return out;
 }
 
-/** 短いカタカナのことばが、どれも、そのことばだけで書いてある所を持つか（values は、項目のもとの欄） */
-export const standsAlone = (values: readonly string[], q: Pick<Query, 'short'>): boolean =>
-  [...q.short.keys()].every(t => values.some(v => kanaSpots(v, t).some(s => s.alone)));
+/**
+ * 短いカタカナのことばが、1件（values は、項目のもとの欄）に、どう書いてあるか。
+ * alone：どのことばにも、そのことばだけで書いてある所がある。unsure：ひらがなの所があり、そのことばかどうかが分からない。inside：長いことばの一部だけ
+ */
+function howWritten(values: readonly string[], q: Pick<Query, 'short'>): 'alone' | 'unsure' | 'inside' {
+  const words = [...q.short.keys()].map(t => values.flatMap(v => kanaSpots(v, t)));
+  if (words.every(spots => spots.some(s => s.alone))) return 'alone';
+  return words.some(spots => spots.some(s => !s.alone && !s.longer)) ? 'unsure' : 'inside';
+}
 
 /** 例に引く、長いことばの数と、その長さ（これより長いひと続きは、帯の1文に引かない） */
 const SHORT_EXAMPLES = 3;
@@ -454,7 +461,7 @@ function longerWords(rows: readonly (readonly string[])[], q: Query): string[] {
 
 interface Cand {
   i: number;
-  /** 短いカタカナのことばが、そのことばだけで書いてある（ほかのことばでさがしたときは、どれも false） */
+  /** 短いカタカナのことばが、カタカナで、そのことばだけで書いてある（ほかのことばでさがしたときは、どれも false） */
   alone: boolean;
   score: number;
   rank: number;
@@ -477,20 +484,21 @@ export function searchCorpus(corpus: Corpus, q: Query, limit: number = FIRST_LIM
   let strength: Strength = 0;
   const { docs, fields } = corpus;
   const cap = Math.max(0, Math.floor(limit));
-  const short: ShortFound | null = q.short.size ? { alone: 0, hidden: 0, longer: [] } : null;
+  const short: ShortFound | null = q.short.size ? { alone: 0, unsure: 0, inside: 0, hidden: 0, longer: [] } : null;
   for (let i = 0; i < docs.length; i++) {
     const doc = docs[i];
     if (!doc) continue;
     const s = scoreDoc(doc, fields, q);
     if (!s) continue;
-    const alone = !!short && standsAlone(corpus.raw(i), q);
+    const as = short ? howWritten(corpus.raw(i), q) : null;
+    const alone = as === 'alone';
     if (doc.noise && !opts.noise) {
       hidden++;
-      if (short && alone) short.hidden++;
+      if (short && as !== 'inside') short.hidden++;
       continue;
     }
     total++;
-    if (short && alone) short.alone++;
+    if (short && as) short[as]++;
     if (s.exact) exact = true;
     if (s.exact || s.org) strength = 2;
     else if (s.titled && strength < 1) strength = 1;
@@ -543,7 +551,8 @@ export function searchAll(corpora: Corpora, text: string, opts: SearchOptions = 
 
 /**
  * 種類（まとまり）を出す順。
- * 決まり：短いカタカナのことばだけで書いてあるもの（ShortFound.alone）がある種類が、いちばん先。そのあとは、当たり方の強い種類を先に出す。強さは3段階（types.ts の Strength）。
+ * 決まり：短いカタカナのことばだけで書いてあるもの（ShortFound.alone）がある種類が、いちばん先（ひらがなで書いてあるもののほうが多い
+ * 「ゴミ」のようなことばでは、カタカナのものがある種類を特別にしない）。そのあとは、当たり方の強い種類を先に出す。強さは3段階（types.ts の Strength）。
  *   ① 名前、または府省・機関の名前が、ことばとぴったり同じものがある種類（法人番号・事業IDが当たった種類も）
  *   ② 題にすべてのことばを含むものがある種類
  *   ③ 説明や府省の名前の一部などにだけ当たった種類（「防衛」とさがして、防衛省の事業に当たった、など）
@@ -556,7 +565,9 @@ export function searchAll(corpora: Corpora, text: string, opts: SearchOptions = 
  */
 export function orderKinds(results: readonly Pick<KindResult, 'kind' | 'strength' | 'short'>[]): SearchKind[] {
   const pos = (k: SearchKind): number => SEARCH_KINDS.indexOf(k);
-  const alone = (r: Pick<KindResult, 'short'>): number => (r.short?.alone ? 1 : 0);
+  const sum = (key: 'inside' | 'unsure'): number => results.reduce((n, r) => n + (r.short?.[key] ?? 0), 0);
+  const lift = sum('inside') > sum('unsure');
+  const alone = (r: Pick<KindResult, 'short'>): number => (lift && r.short?.alone ? 1 : 0);
   return [...results].sort((a, b) => alone(b) - alone(a) || b.strength - a.strength || pos(a.kind) - pos(b.kind)).map(r => r.kind);
 }
 

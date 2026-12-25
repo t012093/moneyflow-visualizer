@@ -14,7 +14,7 @@ import { SHORT_NAMES } from '../../../../shared/offices.ts';
 import type { JGrant } from '../../types.ts';
 import { canonicalKey, jgrantIdOfUrl, programKey } from '../watch.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from './corpora.ts';
-import { clipQuery, FIRST_LIMIT, orderKinds, parseQuery, QUERY_MAX, QUOTE_MAX, quoteText, searchAll, searchCorpus, type Corpora } from './engine.ts';
+import { clipQuery, FIRST_LIMIT, orderKinds, parseQuery, QUERY_MAX, QUOTE_MAX, quoteText, scoreDoc, searchAll, searchCorpus, type Corpora } from './engine.ts';
 import { candidateWords, exampleWords } from './examples.ts';
 import { SEARCH_KINDS, type Corpus, type Doc, type SearchKind } from './types.ts';
 import { fewerWords } from './fewer.ts';
@@ -560,6 +560,30 @@ describe('実際のデータ：短いことば・何も見つからないとき'
     expect(first.id).toBe('it-dx');
     expect(first.excerpt).toContain('レジやパソコンなどの機器は、この通常枠の対象の費用に入っていません');
     expect(shortSay(r, tallies(r, ALL_READY))).toMatch(/^「レジ」だけのことばがあるのは\d+件で、先に並べています。ほかは、「/);
+  });
+  it('短いことばのことを言う文は、実際に見つかったもののとおり。「先に並べています」と言うときの先頭は、そのことばだけで書いてあるもの', () => {
+    let said = 0;
+    for (const w of ['レジ', 'トリ', 'カメラ', 'カニ', 'サル', 'クニ', 'フロ', 'ムシ', 'コメ', 'イヌ', 'ネジ', 'ドア', 'バス', 'ゴミ']) {
+      const r = searchAll(corpora, w);
+      const own = new RegExp(`(?<![ァ-ヶー])${w}(?![ァ-ヶー])`);
+      const rows = Object.values(corpora).flatMap(c => c.docs.flatMap((d, i) => (!d.noise && scoreDoc(d, c.fields, r.query) ? [c.raw(i).join('\n').normalize('NFKC')] : [])));
+      const alone = rows.filter(t => own.test(t)).length;
+      expect(Object.values(r.kinds).reduce((sum, k) => sum + (k.short?.alone ?? 0), 0), w).toBe(alone);
+      const say = shortSay(r, tallies(r, ALL_READY));
+      if (!say) continue;
+      said++;
+      // 「先に並べています」：いちばん先の種類の、いちばん先の行
+      const top = r.kinds[orderKinds(Object.values(r.kinds))[0]!]!;
+      if (alone) expect(`${top.hits[0]!.title} ${top.hits[0]!.excerpt ?? ''}`.normalize('NFKC'), w).toMatch(own);
+      // ひらがなで書いてあるもの：同じ字の並びが、カタカナで書いてある所より多い
+      const times = (text: string, part: string): number => text.split(part).length - 1;
+      const unsure = rows.filter(t => !own.test(t) && times(foldText(t), foldText(w)) > times(t, w)).length;
+      expect(say, w).toContain(`${unsure ? 'カタカナの' : ''}「${w}」だけのことば${alone ? `があるのは${alone}件で` : 'は、見つかりませんでした。'}`);
+      expect(say.includes('カタカナの'), w).toBe(unsure > 0);
+      expect(say.includes('ほとんどは'), w).toBe(unsure > 0);
+      expect(unsure * 10, w).toBeLessThan(rows.length);
+    }
+    expect(said).toBeGreaterThan(2);
   });
   it('「横浜市 子ども 手当」：1つ減らすと見つかるものだけ。件数は、押した先と同じ', () => {
     const got = fewerWords('横浜市 子ども 手当', corpora)!;

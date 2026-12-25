@@ -240,12 +240,14 @@ export function bandSay(text: string, list: readonly KindTally[], filter: Search
   return { lead: `${topic}${fails.length && !filter ? '読み込めた種類には、' : ''}ありませんでした。`, sup };
 }
 
-/** 短いカタカナのことばだけで書いてあるものが、見つかったものの何分の1より少なければ、そう言うか */
-const FEW_ALONE = 10;
+/** 短いカタカナのことばの1文は、そのことばだけで書いてあるものも、ひらがなで書いてあるものも、見つかったもののこれだけ分の1より少ないとき */
+const FEW = 10;
 
 /**
  * 短いカタカナのことば（「レジ」）でさがしたとき、見つかったものの多くが、長いことばの一部（「クレジット」）に当たっただけなら、そう言う1文。
  *   ・そのことばだけで書いてあるものが1つも無いときと、1割に満たないとき。ほかのときと、短いことばが2つ以上のときは、何も言わない
+ *   ・ひらがなで書いてあるものは、そのことば（「ごみ」）か、ほかのことばの中（「ひとり親」）かが、字からは分からない。1割に満たなければ、
+ *     カタカナのことだけを言い（「カタカナの「トリ」だけ…」）、ほかは「ほとんど」と言う。1割以上なら、何も言わない
  *   ・読み込み中のものがあるあいだは言わない（これから見つかるかもしれない）。無いときの文は、出していない定例の発表にあるときも言わない
  *   ・ほかのことばといっしょにさがしたときは「見つからなかった」と言わない（そのことばだけなら、見つかるかもしれない）
  * 例のことばは、画面に出ている行から（まとまりを出す順）
@@ -257,12 +259,16 @@ export function shortSay(results: SearchResults, list: readonly KindTally[], fil
   const total = totalOf(counted);
   if (!word || short.size > 1 || !total || counted.some(t => t.state === 'loading' || t.part === 'loading')) return '';
   const kinds = orderKinds(Object.values(results.kinds).filter(k => counted.some(t => t.kind === k.kind && t.total))).flatMap(k => results.kinds[k]?.short ?? []);
-  const alone = kinds.reduce((sum, k) => sum + k.alone, 0);
-  if (alone * FEW_ALONE >= total || (!alone && kinds.some(k => k.hidden))) return '';
+  const sum = (key: 'alone' | 'unsure' | 'hidden'): number => kinds.reduce((s, k) => s + k[key], 0);
+  const alone = sum('alone');
+  const unsure = sum('unsure');
+  if (alone * FEW >= total || unsure * FEW >= total || (!alone && sum('hidden'))) return '';
+  const own = `${unsure ? 'カタカナの' : ''}「${word}」だけのことば`;
   const longer = [...new Set(kinds.flatMap(k => k.longer))].slice(0, 3).map(w => `「${w}」`);
-  if (alone) return `「${word}」だけのことばがあるのは${n(alone)}件で、先に並べています。ほかは、${longer.slice(0, 2).join('')}${longer.length ? 'など、' : ''}長いことばの一部です。`;
+  if (alone) return `${own}があるのは${n(alone)}件で、先に並べています。${unsure ? 'ほかのほとんどは' : 'ほかは'}、${longer.slice(0, 2).join('')}${longer.length ? 'など、' : ''}長いことばの一部です。`;
   const inside = `${longer.join('')}${longer.length ? 'など、' : ''}長いことばの一部に入っているものです。`;
-  return terms.length > 1 || filter ? `この中に、「${word}」だけのことばはありません。${inside}` : `「${word}」だけのことばは、見つかりませんでした。下は、${inside}`;
+  if (terms.length > 1 || filter) return `この中に、${own}はありません。${unsure ? 'ほとんどは、' : ''}${inside}`;
+  return `${own}は、見つかりませんでした。${unsure ? 'ほとんどは' : '下は'}、${inside}`;
 }
 
 /** 読み込み中の種類があるあいだの、数の前のことば */

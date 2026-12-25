@@ -678,11 +678,23 @@ async function run() {
       await page.waitForSelector('#v-search .sx-g');
       const went = { q: await page.inputValue('#sxQ'), n: Number(String((await kindsOf(page))[0].n).replace(/,/g, '')) };
       check(where, '札を押すと、残りのことばで開き、「すべて」の件数は札のとおり', went.q === three[0].text && went.n === three[0].n, { went, three });
-      // 短いカタカナのことば：長いことばの一部に当たっただけのものは、あとに。そう言う1文
-      await page.fill('#sxQ', 'レジ');
-      await page.waitForSelector('#v-search .sx-short');
-      const till = { say: (await page.locator('#v-search .sx-short').innerText()).replace(/\s/g, ''), firsts: await page.$$eval('#v-search .sx-g', gs => gs.slice(0, 1).map(g => g.querySelector('.sx-rows > li').textContent)) };
-      check(where, '「レジ」：「クレジット」「レジリエンス」に当たっただけのものは、あとに並べ、そう言う', /^「レジ」だけのことば(?:があるのは\d+件で、先に並べています。ほか|は、見つかりませんでした。下)は、「[ァ-ヶー]+」.*など、長いことばの一部(?:に入っているもの)?です。$/.test(till.say) && till.say.includes('先に並べて') === !!till.firsts[0].match(/(^|[^ァ-ヶー])レジ($|[^ァ-ヶー])/), till);
+      // 短いカタカナのことば：長いことばの一部に当たっただけのものは、あとに。そう言う1文（ひらがなで書いてあるものもあれば「カタカナの…」「ほとんどは」）。
+      // どのことばに1文が出るかは、データの日でちがう
+      const tills = [];
+      for (const w of ['レジ', 'カメラ', 'ドア', 'ネジ']) {
+        await page.fill('#sxQ', w);
+        await answered(page, w);
+        await waitLoaded(page);
+        tills.push({ w, ...(await page.evaluate(() => ({ say: (document.querySelector('#v-search .sx-short')?.textContent ?? '').replace(/[\s\u200b]/g, ''), first: document.querySelector('#v-search .sx-g .sx-rows > li')?.textContent ?? '', wide: document.documentElement.scrollWidth > innerWidth }))) });
+      }
+      const LONGER = '(?:「[ァ-ヶー]+」)*(?:など、)?長いことばの一部(?:に入っているもの)?です。$';
+      const saidWell = ({ w, say, first }) =>
+        new RegExp(`^「${w}」だけのことば(?:があるのは[\\d,]+件で、先に並べています。ほかは|は、見つかりませんでした。下は)、${LONGER}`).test(say) ||
+        new RegExp(`^カタカナの「${w}」だけのことば(?:があるのは[\\d,]+件で、先に並べています。ほかの|は、見つかりませんでした。)ほとんどは、${LONGER}`).test(say)
+          ? !say.includes('先に並べて') || new RegExp(`(?<![ァ-ヶー])${w}(?![ァ-ヶ])`).test(first)
+          : false;
+      const spoken = tills.filter(t => t.say);
+      check(where, '短いカタカナのことば（「レジ」）：「クレジット」のような長いことばの一部に当たっただけなら、そう言う。「先に並べています」と言えば、いちばん上の行に、そのことばがある', spoken.length > 0 && spoken.every(saidWell) && tills.every(t => t.first && !t.wide), tills);
 
       /* ---------- 府省の名前・当初予算の無い事業 ---------- */
       await page.fill('#sxQ', MINISTRY);

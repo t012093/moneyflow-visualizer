@@ -727,12 +727,23 @@ describe('短いカタカナのことば（3文字まで）：そのことばだ
     const c = of([['レジリエンス強化'], ['クレジット制度'], ['ＰＯＳレジの改修'], ['ソフトウェア', '（レジやパソコンなどの機器）']]);
     expect(titles(c, 'レジ')).toEqual(['ＰＯＳレジの改修', 'ソフトウェア', 'レジリエンス強化', 'クレジット制度']);
     expect(titles(c, 'ﾚｼﾞ')).toEqual(titles(c, 'レジ'));
-    expect(found(c, 'レジ')).toEqual({ alone: 2, hidden: 0, longer: ['レジリエンス', 'クレジット'] });
+    expect(found(c, 'レジ')).toEqual({ alone: 2, unsure: 0, inside: 2, hidden: 0, longer: ['レジリエンス', 'クレジット'] });
   });
   it('そのことばだけ：記号・漢字・英字・ひらがなが隣にあってもよい。長音が続けば、長いことばの一部', () => {
-    const c = of([['バス・タクシー'], ['路線バス'], ['BRTバスの整備'], ['バスー'], ['ばす停'], ['マイクロバス'], ['よりフォーラム']]);
-    expect(found(c, 'バス')).toMatchObject({ alone: 4, longer: ['バスー', 'マイクロバス'] });
-    expect(found(c, 'リフォ')).toMatchObject({ alone: 0, longer: [] });
+    const c = of([['バス・タクシー'], ['路線バス'], ['BRTバスの整備'], ['バスー'], ['マイクロバス']]);
+    expect(found(c, 'バス')).toEqual({ alone: 3, unsure: 0, inside: 2, hidden: 0, longer: ['バスー', 'マイクロバス'] });
+  });
+  it('ひらがなで書いてある所は、そのことば（「ごみ」）か、ほかのことばの中（「ひとり親」「確かめられる」）か、字からは決められない：先に出さず、「そのことばだけ」とも「長いことばの一部」とも数えない', () => {
+    const c = of([['ひとり親家庭の支援'], ['トリの調査'], ['ペトリオット'], ['確かめられる資料'], ['カメラの更新'], ['ごみの処理'], ['よりフォーラム']]);
+    expect(titles(c, 'トリ')).toEqual(['トリの調査', 'ひとり親家庭の支援', 'ペトリオット']);
+    expect(found(c, 'トリ')).toEqual({ alone: 1, unsure: 1, inside: 1, hidden: 0, longer: ['ペトリオット'] });
+    expect(titles(c, 'カメラ')[0]).toBe('カメラの更新');
+    expect(found(c, 'カメラ')).toMatchObject({ alone: 1, unsure: 1 });
+    // 当たるもの自体は減らさない
+    expect(titles(c, 'ゴミ')).toEqual(['ごみの処理']);
+    expect(found(c, 'ゴミ')).toMatchObject({ alone: 0, unsure: 1, longer: [] });
+    // ひらがなとカタカナにまたがる所も
+    expect(found(c, 'リフォ')).toMatchObject({ alone: 0, unsure: 1, longer: [] });
   });
   it('3つ以上の音のことばは、終わりの長音のちがいを、ちがうことばとみなさない（さがすときと同じ）', () => {
     const c = of([['サーバーワークス'], ['サーバーの更新'], ['人口センサス']]);
@@ -749,7 +760,11 @@ describe('短いカタカナのことば（3文字まで）：そのことばだ
     expect(searchCorpus(c, parseQuery('パソコン'), 1).hits[0]?.excerpt).toBe('確かめること：レジやパソコンなどの機器か。使っていないか');
     for (const q of ['機器', 'イカ', 'いか']) expect(titles(c, q), q).toEqual([]);
   });
-  it('種類の順：そのことばだけのものがある種類が、題に長いことばのある種類より先', () => {
-    expect(orderKinds([{ kind: 'projects', strength: 2 }, { kind: 'programs', strength: 0, short: { alone: 1, hidden: 0, longer: [] } }])).toEqual(['programs', 'projects']);
+  it('種類の順：そのことばだけのものがある種類が、題に長いことばのある種類より先。ひらがなで書いてあるもののほうが多いことば（「ゴミ」→「ごみ」）では、変えない', () => {
+    const short = (alone: number, unsure: number, inside: number) => ({ alone, unsure, inside, hidden: 0, longer: [] });
+    const of = (projects: ReturnType<typeof short>) => orderKinds([{ kind: 'projects', strength: 2, short: projects }, { kind: 'programs', strength: 0, short: short(1, 0, 0) }]);
+    expect(of(short(0, 0, 3))).toEqual(['programs', 'projects']);
+    expect(of(short(0, 1, 3))).toEqual(['programs', 'projects']);
+    expect(of(short(0, 3, 1))).toEqual(['projects', 'programs']);
   });
 });

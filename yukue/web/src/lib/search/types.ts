@@ -179,9 +179,13 @@ export interface KindResult {
 
 /** 短いカタカナのことばが、どう当たったか */
 export interface ShortFound {
-  /** そのことばだけで書いてあるもの（「レジ」。「クレジット」の一部ではない）の件数。total のうちの数 */
+  /** カタカナで、そのことばだけで書いてあるもの（「レジ」。「クレジット」の一部ではない）の件数。total のうちの数 */
   alone: number;
-  /** 出さなかった定例の発表のうち、そのことばだけで書いてあるものの件数 */
+  /** alone ではなく、ひらがなの所に当たったものの件数。そのことば（「ごみ」）か、ほかのことばの中（「ひとり親」）かは、分からない */
+  unsure: number;
+  /** 長いことばの一部にだけ当たったものの件数（alone・unsure・inside を足すと total） */
+  inside: number;
+  /** 出さなかった定例の発表のうち、alone か unsure のものの件数 */
   hidden: number;
   /** ほかの行（hits の順）で、そのことばを一部に含む、長いことば（書いてあるまま。重ならないもの、SHORT_EXAMPLES 個まで） */
   longer: string[];
