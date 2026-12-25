@@ -685,7 +685,8 @@ interface Row {
   link: SourceLink;
 }
 
-function rowsOf(f: Found, ctx: ChatContext, amtState: TopicTools['amtState']): Row[] {
+/** 見つかったものの行。place は、聞かれた地域（対象の地域が多いとき、その名前を前に出す） */
+function rowsOf(f: Found, ctx: ChatContext, amtState: TopicTools['amtState'], place = ''): Row[] {
   const { model, today } = ctx;
   const grants = f.grants.map((g): Row => {
     const state = PHASE[jgrantPhase(g, today, grantProgram(g, model))];
@@ -693,7 +694,7 @@ function rowsOf(f: Found, ctx: ChatContext, amtState: TopicTools['amtState']): R
     const until = g.end ? deadlinePhrase(deadlineTile(model.watchIndex, { key: jgrantKey(g.id), title: g.title, date: g.end }, today), today) : '締切の記載なし';
     const now = [state, start, until].filter(Boolean).join('・');
     const cap = fmtYen(g.maxAmount);
-    const area = areaLabel(g.area);
+    const area = areaLabel(g.area, 2, place);
     return { state, end: g.end ?? '9999', text: `・${g.title}${area ? `（${area}）` : ''}：${cap ? `上限 ${cap}（${now}）` : now}`, link: { name: g.title, url: g.url } };
   });
   const programs = f.programs.map(
@@ -909,7 +910,7 @@ export function grantTopicAnswer(question: string, ctx: ChatContext, tools: Topi
 
   /** 見つかったものの行。head は「…は」まで。words は、市区町村の名前を聞かれたときに、書き方のちがう題のことを言うため */
   const told = (f: Found, head: string, max: number, area = '', words: readonly string[] = []): Part => {
-    const rows = rowsOf(f, ctx, tools.amtState);
+    const rows = rowsOf(f, ctx, tools.amtState, area);
     const top = rows.slice(0, max);
     const more = rows.length > max ? [`ほかに${rows.length - max}件あります。`] : [];
     // 一覧（受付中の補助金）には、確かめた制度は並ばない。件数のちがいが分かるように、内わけを言う

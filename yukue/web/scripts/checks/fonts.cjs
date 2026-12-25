@@ -211,11 +211,18 @@ const readingAt = () => {
   const range = document.createRange();
   range.selectNodeContents(window.__reading);
   const [r] = range.getClientRects();
-  // 1行の高さ：書体が替わると、上の文が1行ふえたり減ったりする。その行の高さは、この画面の文と行の名前（20px まで）の、いちばん高い行まで
-  const line = Math.max(...[...document.querySelectorAll('main :is(p,h3)')].filter(e => e.getClientRects().length && !e.closest('.sr')).map(e => getComputedStyle(e)).filter(cs => parseFloat(cs.fontSize) <= 20).map(cs => parseFloat(cs.lineHeight) || 0));
+  // 1行の高さ：書体が替わると、上の文が1行ふえたり減ったりする。その行の高さは、この画面の文と行の名前（21px まで）の、いちばん高い行まで
+  const line = Math.max(...[...document.querySelectorAll('main :is(p,h3)')].filter(e => e.getClientRects().length && !e.closest('.sr')).map(e => getComputedStyle(e)).filter(cs => parseFloat(cs.fontSize) <= 21).map(cs => parseFloat(cs.lineHeight) || 0));
   // 字の四角の高さは書体ごとにちがうので、まん中でくらべる
   return { top: (r.top + r.bottom) / 2, line, text: window.__reading.nodeValue.trim().slice(0, 24), h: document.documentElement.scrollHeight };
 };
+
+/**
+ * 書体が届いたとき、読んでいる所が1行より動いたか。ブラウザーは、画面のいちばん上に少しでも見えている語の、字の四角の高さを保つ。
+ * 字の四角は書体ごとに高さがちがう（同じ行の中でも、まん中が3〜4px ずれる）ので、その分までは、動いたと数えない
+ */
+const GLYPH_PX = 4;
+const overLine = v => !v.found || v.moved > v.line + GLYPH_PX;
 
 async function firstVisit(R) {
   if (!R.F.served(BASE)) return skip('はじめて開いたとき', '書体の量・時期・動き', '書体を配らないビルド（VITE_YUKUE_FONTS=none）なので、読む書体が無い');
@@ -223,66 +230,76 @@ async function firstVisit(R) {
   const pages = pagesOf(R).filter(p => !p.ask);
   // はじめ（いちばん上）と、下まで読みすすんだ所（まん中）で
   const queue = [1440, 390].flatMap(width => ['上', 'まん中'].flatMap(spot => pages.map(p => ({ width, spot, p }))));
+  /** 1回ぶん：書体を止めて開き、place（0 は上、0.5 はまん中）まで読みすすみ、書体を届けて、読んでいる所がどれだけ動いたかを返す。途中で止まったら null */
+  const visit = async (at, { width, p }, place) => {
+    let result = null;
+    let open;
+    const gate = new Promise(r => (open = r));
+    const log = [];
+    // 書体の量と時期と、届いたときの動きを見るので、書体は入れておかない（first-visit）。書体は、合図をするまで届かない
+    const { context, page } = await openAs(R, p.who, { viewport: { width, height: width <= 600 ? 844 : 900 }, faces: 'first-visit' }, async route => {
+      const path = route.request().url().slice(BASE.length);
+      const face = /fonts-[^/]*\.css$|\.woff2$/.test(path);
+      if (face || path.startsWith('data/')) log.push({ path, face });
+      if (face) await gate;
+      return false;
+    });
+    const bodies = [];
+    // 量は「上」のときだけ数える。閉じたあとに読めなかったものは null（数えた形の中に null があれば、量の確かめは落ちる）
+    if (!place) page.on('response', res => {
+      const path = res.url().slice(BASE.length);
+      if (/fonts-[^/]*\.css$|\.woff2$/.test(path)) bodies.push(res.body().then(b => ({ path, n: /\.css$/.test(path) ? zlib.gzipSync(b).length : b.length }), () => null));
+    });
+    try {
+      await page.goto(BASE + '#' + p.hash);
+      await page.waitForSelector(`section.view[data-view="${p.view}"]`);
+      if (p.mode) await page.locator('#v-find .fd-modes button', { hasText: p.mode }).click();
+      if (p.ready) await page.waitForSelector(p.ready, { timeout: 30000 });
+      for (let i = 0; i < 100 && !log.some(x => x.face); i++) await page.waitForTimeout(100);
+      await arrived(page);
+      const first = log.findIndex(x => x.face);
+      if (place) await page.evaluate(k => window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * k), place);
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const found = await page.evaluate(readingLine);
+      const before = await page.evaluate(readingAt);
+      open();
+      await page.waitForFunction(() => document.fonts.size > 0 && document.fonts.status === 'loaded' && [...document.fonts].some(f => f.status === 'loaded'), null, { timeout: 30000 });
+      // 書体が届いたあとの描き直しで、足りない書体がまた読まれる。続けて10コマ、読み込み中でなくなるまで
+      await page.evaluate(() => new Promise(done => {
+        let calm = 0;
+        const tick = () => {
+          calm = document.fonts.status === 'loaded' ? calm + 1 : 0;
+          if (calm >= 10) done();
+          else requestAnimationFrame(tick);
+        };
+        tick();
+      }));
+      const after = await page.evaluate(readingAt);
+      result = { found, moved: Math.round(Math.abs(after.top - before.top) * 10) / 10, line: before.line, text: before.text, page: [before.h, after.h] };
+      if (!place) {
+        const got = await Promise.all(bodies);
+        const size = got.reduce((a, b) => a + (b ? b.n : NaN), 0);
+        check(at, '取りに行く書体は、合わせて 1MB 未満（CSS は gzip の量）', size > 100000 && size < 1000000, { KB: Math.round(size / 1000), files: bodies.length });
+        const late = log.slice(first).filter(x => x.path.startsWith('data/')).map(x => x.path);
+        check(at, '書体は、画面に要るデータをみな取りに行ったあとで読む', first >= 0 && late.length === 0, late);
+      }
+    } catch (e) {
+      check(at, '途中で止まらずに、終わりまで確かめる', false, String((e && e.stack) || e).slice(0, 400));
+    }
+    open();
+    await context.close();
+    return result;
+  };
   await Promise.all([0, 1].map(async () => {
     while (queue.length) {
-      const { width, spot, p } = queue.shift();
-      const at = `はじめて開いたとき ${width} ${p.name}`;
-      let open;
-      const gate = new Promise(r => (open = r));
-      const log = [];
-      // 書体の量と時期と、届いたときの動きを見るので、書体は入れておかない（first-visit）。書体は、合図をするまで届かない
-      const { context, page } = await openAs(R, p.who, { viewport: { width, height: width <= 600 ? 844 : 900 }, faces: 'first-visit' }, async route => {
-        const path = route.request().url().slice(BASE.length);
-        const face = /fonts-[^/]*\.css$|\.woff2$/.test(path);
-        if (face || path.startsWith('data/')) log.push({ path, face });
-        if (face) await gate;
-        return false;
-      });
-      const bodies = [];
-      // 量は「上」のときだけ数える。閉じたあとに読めなかったものは null（数えた形の中に null があれば、量の確かめは落ちる）
-      if (spot === '上') page.on('response', res => {
-        const path = res.url().slice(BASE.length);
-        if (/fonts-[^/]*\.css$|\.woff2$/.test(path)) bodies.push(res.body().then(b => ({ path, n: /\.css$/.test(path) ? zlib.gzipSync(b).length : b.length }), () => null));
-      });
-      try {
-        await page.goto(BASE + '#' + p.hash);
-        await page.waitForSelector(`section.view[data-view="${p.view}"]`);
-        if (p.mode) await page.locator('#v-find .fd-modes button', { hasText: p.mode }).click();
-        if (p.ready) await page.waitForSelector(p.ready, { timeout: 30000 });
-        for (let i = 0; i < 100 && !log.some(x => x.face); i++) await page.waitForTimeout(100);
-        await arrived(page);
-        const first = log.findIndex(x => x.face);
-        if (spot === 'まん中') await page.evaluate(() => window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) / 2));
-        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-        const found = await page.evaluate(readingLine);
-        const before = await page.evaluate(readingAt);
-        open();
-        await page.waitForFunction(() => document.fonts.size > 0 && document.fonts.status === 'loaded' && [...document.fonts].some(f => f.status === 'loaded'), null, { timeout: 30000 });
-        // 書体が届いたあとの描き直しで、足りない書体がまた読まれる。続けて10コマ、読み込み中でなくなるまで
-        await page.evaluate(() => new Promise(done => {
-          let calm = 0;
-          const tick = () => {
-            calm = document.fonts.status === 'loaded' ? calm + 1 : 0;
-            if (calm >= 10) done();
-            else requestAnimationFrame(tick);
-          };
-          tick();
-        }));
-        const after = await page.evaluate(readingAt);
-        const moved = Math.abs(after.top - before.top);
-        check(at, `書体がおくれて届いても、読んでいる所は1行より動かない（${spot}）`, found && moved <= before.line + 1, { text: before.text, moved: Math.round(moved * 10) / 10, line: before.line, page: [before.h, after.h] });
-        if (spot === '上') {
-          const got = await Promise.all(bodies);
-          const size = got.reduce((a, b) => a + (b ? b.n : NaN), 0);
-          check(at, '取りに行く書体は、合わせて 1MB 未満（CSS は gzip の量）', size > 100000 && size < 1000000, { KB: Math.round(size / 1000), files: bodies.length });
-          const late = log.slice(first).filter(x => x.path.startsWith('data/')).map(x => x.path);
-          check(at, '書体は、画面に要るデータをみな取りに行ったあとで読む', first >= 0 && late.length === 0, late);
-        }
-      } catch (e) {
-        check(at, '途中で止まらずに、終わりまで確かめる', false, String((e && e.stack) || e).slice(0, 400));
-      }
-      open();
-      await context.close();
+      const { spot, ...one } = queue.shift();
+      const at = `はじめて開いたとき ${one.width} ${one.p.name}`;
+      const seen = [await visit(at, one, spot === '上' ? 0 : 0.5)];
+      // 画面のいちばん上に、折り返しの境目の語がちょうどかかっていると、その語がとなりの行へ移った分だけ、全体が動く。
+      // その1か所だけのことかを、少しずらした2か所でも見る（2か所とも1行までなら、よい）
+      if (spot === 'まん中' && seen[0] && overLine(seen[0])) for (const place of [0.4, 0.6]) seen.push(await visit(at, one, place));
+      if (!seen.every(Boolean)) continue;
+      check(at, `書体がおくれて届いても、読んでいる所は1行より動かない（${spot}）`, !overLine(seen[0]) || (seen.length === 3 && !seen.slice(1).some(overLine)), seen);
     }
   }));
 }

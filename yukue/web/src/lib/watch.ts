@@ -5,6 +5,7 @@
  * デザインのファイル（design/yukue-sample/index.html）の同じ名前の関数を、実際のデータ（Jグランツ、人が整えた制度、政策の動き）に合わせて移したもの。
  */
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
+import { clockText } from '../../../shared/clock.ts';
 import { foldText, hasWord, searchText } from '../../../shared/words.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
 import { dayText, daysBetween, eventDateLabel, farDeadline, isUsableIso, jstDayOf, leftText, parseYmd } from './dates.ts';
@@ -1041,6 +1042,10 @@ export interface Candidate {
   firstSeen: string | null;
   /** 締切（YYYY-MM-DD） */
   end: string | null;
+  /** 締切の時刻（「17時」。Jグランツの補助金と、Jグランツから集めた動きの記録にあるもの。無ければ ''）。人が確かめた制度の時刻は、受付の文で読む（endTime） */
+  time: string;
+  /** その時刻を過ぎた印（lib/timeUp.ts） */
+  timeUp?: true;
   /** 公式のページ（https だけ） */
   url: string | null;
   urlName: string;
@@ -1057,7 +1062,7 @@ export interface Candidate {
   prog: Program | null;
   /**
    * 公募の動きの候補だけ：同じ公募のページの、同じ回の制度（lib/updates.ts の pageProgram）。ウォッチでは別のものとして数えるが、
-   * 締切の時刻（動きには日付しか無い）は、これで読む
+   * 受付の文に締切の時刻が書いてあれば、これで読む
    */
   round?: Program | null;
   /** 題が、AIが書いた動きの題か（動きの候補だけ。行と答えに「AI要約」の札を付ける。lib/updates.ts の aiTitle） */
@@ -1130,7 +1135,11 @@ function fillGaps(into: Candidate, from: Candidate): void {
     into.who = from.who;
   }
   into.amount ??= from.amount;
-  into.end ??= from.end;
+  if (!into.end && from.end) {
+    into.end = from.end;
+    into.time = from.time;
+    into.timeUp = from.timeUp;
+  }
   // 締切より前に済ませる手順の期限は、人が整えた制度にしかない（持続化補助金の様式4の発行依頼など）
   into.prog ??= from.prog;
 }
@@ -1169,6 +1178,8 @@ export function buildWatchIndex(src: {
       start: g.start,
       firstSeen: null,
       end: g.end,
+      time: clockText(g.endTime),
+      timeUp: g.timeUp,
       url: isHttps(g.url) ? g.url : null,
       urlName: 'Jグランツ',
       amount: amount ? `上限 ${amount}` : null,
@@ -1203,6 +1214,7 @@ export function buildWatchIndex(src: {
       start: null,
       firstSeen: null,
       end: p.deadline ?? null,
+      time: '',
       url: isHttps(p.link.url) ? p.link.url : null,
       urlName: p.link.name || '公式のページ',
       amount: p.amt || null,
@@ -1246,6 +1258,8 @@ export function buildWatchIndex(src: {
       start: null,
       firstSeen: u.firstSeen || null,
       end: u.deadline ?? null,
+      time: clockText(u.deadlineTime),
+      timeUp: u.timeUp,
       url: first?.url ?? null,
       urlName: first?.name ?? '',
       amount: u.amount ?? null,
@@ -1293,23 +1307,34 @@ export interface Hit {
   noAud: boolean;
 }
 
-/** 締切 end の時刻を、もう過ぎたか（時刻が分かるのは、人が確かめた制度と、同じ公募のものだけ） */
-const endTimeUp = (c: Pick<Candidate, 'prog' | 'round'> | null, end: string, today: string): boolean => {
+type Closes = Pick<Candidate, 'prog' | 'round' | 'end' | 'time' | 'timeUp'>;
+
+/** 締切 end の時刻が書いてある、人が確かめた制度（同じ公募のものも）。無ければ null */
+const timedProgram = (c: Closes | null, end: string): Program | null => {
   const p = c?.prog ?? c?.round;
-  return !!p && isTimeUp(withDeadline(p, end), today);
+  return p && p.deadline === end && deadlineTime(p) ? p : null;
 };
 
-/** 締切 end の時刻（「17時」）。分かるのは、人が確かめた制度と、同じ公募のものだけ。ほかは ''（docs/dates.md：時刻があれば、どの画面でも添える） */
-export const endTime = (c: Pick<Candidate, 'prog' | 'round'> | null, end: string): string => {
-  const p = c?.prog ?? c?.round;
-  return p && p.deadline === end ? deadlineTime(p) : '';
+/** 締切 end の時刻を、もう過ぎたか（時刻の読み方は endTime と同じ） */
+const endTimeUp = (c: Closes | null, end: string, today: string): boolean => {
+  const p = timedProgram(c, end);
+  return p ? isTimeUp(p, today) : !!c && isTimeUp({ deadline: c.end === end ? end : undefined, timeUp: c.timeUp }, today);
+};
+
+/**
+ * 締切 end の時刻（「17時」）。人が確かめた制度の受付の文か、データの記録の時刻（Jグランツ）。どちらにも無い・ほかの日の締切なら ''
+ * （docs/dates.md：時刻があれば、どの画面でも添える）
+ */
+export const endTime = (c: Closes | null, end: string): string => {
+  const p = timedProgram(c, end);
+  return p ? deadlineTime(p) : c && c.end === end ? c.time : '';
 };
 
 /**
  * いま動けるものか：締切を過ぎたもの・受付が終わった制度は、待ち受けに合ったものとして数えない
  * （「次の回を待つ」で入れた待ち受けが、終わった回にすぐ合ってしまわないように）
  */
-const isOpenNow = (c: Pick<Candidate, 'src' | 'end' | 'prog' | 'round'>, today: string): boolean =>
+const isOpenNow = (c: Closes & Pick<Candidate, 'src'>, today: string): boolean =>
   !(c.end && (c.end < today || endTimeUp(c, c.end, today))) && !(c.src === 'program' && c.prog?.status === 'closed');
 
 /**
@@ -1624,7 +1649,7 @@ export interface DeadlineTile {
   left: number;
   /** 締切（YYYY-MM-DD）。手順の期限が無ければ date と同じ */
   end: string;
-  /** 締切の時刻（制度の受付の文に書かれていれば「17時」、無ければ ''） */
+  /** 締切の時刻（「17時」。分からなければ ''：endTime） */
   time: string;
   /**
    * 締切が、締切の定めがないものとして扱う、Jグランツの遠い仮の日付か（lib/dates.ts の farDeadline）。そう扱う締切は、あと何日かを言わず
@@ -1714,7 +1739,7 @@ export function deadlineTile(index: WatchIndex, d: { key: string; title: string;
     date: step?.date ?? end,
     left: step ? step.left : endLeft,
     end,
-    time: endTime(c, end),
+    time: endTime(c ?? shut, end),
     far: !shut && !step && !cut?.passed && (c?.src === 'jgrant' || d.key.startsWith(jgrantKey(''))) && farDeadline(end, today),
     step,
     stepPast: cut?.passed ?? null,
@@ -1762,7 +1787,7 @@ export const endLabel = (d: Pick<DeadlineTile, 'end' | 'time'>, today: string): 
  * 新しい申請を受け付けていない窓口は、そのことと、Jグランツに載っている日（どちらも、あと何日かは言わない）
  */
 export function deadlinePhrase(d: DeadlineTile, today: string): string {
-  if (d.shut && d.left >= 0) return `${SHUT_TEXT}（${listedUntil(d.end, today)}）`;
+  if (d.shut && d.left >= 0) return `${SHUT_TEXT}（${listedUntil(d.end, today, d.time)}）`;
   if (d.far) return `締切の${grantUntil(d.end, today)}`;
   if (d.left >= 0 && d.stepPast)
     return `${cutPastText(d.stepPast, today)}。すでに依頼した人だけが、${endLabel(d, today)}まで申請できます${d.step ? `。${cutNextText(d.step, today)}です` : ''}`;

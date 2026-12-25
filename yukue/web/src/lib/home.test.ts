@@ -115,6 +115,14 @@ describe('homeAgenda', () => {
     expect(rows[0]).toMatchObject({ kind: 'calendar', title: 'GX地域共創補助金2026（2次公募）の締切', href: '#updates/curated%3Agx', days: 11 });
   });
 
+  it('予定の指す公募が、締切の時刻を過ぎたら、その日のうちから出さない（時刻は、公募の記録か、同じ公募の制度から）', () => {
+    const u = update({ id: 'jgrants:x', type: 'grant', title: '「試しの補助金」の公募', deadline: TODAY, deadlineTime: '12:00', stage: { steps: ['公募中', '採択'], index: 0, label: '公募中' } });
+    const rows = (item: typeof u, today = TODAY) =>
+      homeAgenda({ calendar: [cal(TODAY, '試しの補助金の締切', { updateId: u.id })], matters: [], programs: [], updates: [item], index: buildWatchIndex({ updates: [item], jgrants: [], jgrantsAt: '', updatesAt: '', programs: [] }), hasUpdate: () => true }, today).rows.map(r => r.kind);
+    expect(rows(u)).toEqual(['calendar']);
+    expect(rows({ ...u, timeUp: true })).toEqual([]);
+  });
+
   describe('締切より前の手順の期限がある公募（持続化補助金：様式4の発行依頼は12月4日まで、締切は12月15日。実データと同じつながり）', () => {
     const JG = 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU';
     const g = jgrant({ id: 'a0WfQ000003kEuHUAU', title: '小規模事業者持続化補助金（創業型）', end: '2026-12-15' });

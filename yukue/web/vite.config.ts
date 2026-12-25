@@ -167,7 +167,7 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '127.0.0.1',
       // 画面のフォルダーの外では、コネクターの道具の一覧（サーバーが書き出した JSON）と、画面・サーバー・収集システムが共有する決まり（shared/）のうち、画面が使うものだけを読ませる
-      fs: { allow: [here, resolve(here, '../server/connector-tools.json'), resolve(here, '../shared/dates.ts'), resolve(here, '../shared/regions.ts'), resolve(here, '../shared/site.ts'), resolve(here, '../shared/words.ts'), resolve(here, '../shared/yen.ts')] }
+      fs: { allow: [here, resolve(here, '../server/connector-tools.json'), resolve(here, '../shared/clock.ts'), resolve(here, '../shared/dates.ts'), resolve(here, '../shared/regions.ts'), resolve(here, '../shared/site.ts'), resolve(here, '../shared/words.ts'), resolve(here, '../shared/yen.ts')] }
     },
     preview: { host: '127.0.0.1' },
     test: {

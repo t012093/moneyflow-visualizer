@@ -110,6 +110,13 @@ describe('読み込んだデータの形を確かめる', () => {
     // 受付は終わったと書いてあった窓口は、文と読んだ日だけ（載っている日は無い）
     const over = { quote: '本年度の支援申込受付は終了いたしました。', read: '2026-12-24' };
     expect(cleanJGrants({ generatedAt: 't', items: [{ id: 'a', title: '補助金', told: over, procedure: true }] })?.items[0]).toMatchObject({ told: over, procedure: true });
+    // 締切の時刻は、読める HH:MM だけ残す。締切の日の無いもの・その日の終わり・読めない時刻は、欄ごと無し
+    const hours = cleanJGrants({ generatedAt: 't', items: [['2026-12-28', '17:00'], ['2026-12-28', '23:59'], ['2026-12-28', '17時'], [null, '17:00'], ['2026-12-28', 17]].map(([end, endTime], i) => ({ id: `h${i}`, title: '補助金', end, endTime })) });
+    expect(hours?.items.map(g => g.endTime)).toEqual(['17:00', undefined, undefined, undefined, undefined]);
+    expect(hours?.items[1]).not.toHaveProperty('endTime');
+    expect(cleanJGrants({ generatedAt: 't', items: ['17:00', '夕方'].map((listedTime, i) => ({ id: `l${i}`, title: '補助金', told: { ...told, listedTime } })) })?.items.map(g => g.told)).toEqual([{ ...told, listedTime: '17:00' }, told]);
+    const base = { date: '2026-12-01', type: 'grant', theme: 'industry', title: '公募' };
+    expect(cleanUpdates({ generatedAt: 't', items: [{ ...base, id: 'a', deadline: '2026-12-28', deadlineTime: '12:00' }, { ...base, id: 'b', deadline: '2026-12-28', deadlineTime: '99:00' }, { ...base, id: 'c', deadlineTime: '12:00' }] })?.items.map(u => u.deadlineTime)).toEqual(['12:00', undefined, undefined]);
     // 新しい申請を受け付けていない窓口の印（収集システムが付ける）は残す。true でなければ付けない
     const procs = cleanJGrants({ generatedAt: 't', items: [{ id: 'p', title: '［第十回］事業再構築補助金（交付申請等）', procedure: true }, { id: 'q', title: '公募', procedure: 'yes' }] });
     expect(procs?.items.map(g => g.procedure)).toEqual([true, undefined]);

@@ -867,6 +867,12 @@ describe('締切', () => {
       expect(at(many, [...grants, shut, practice]).sum.deadlines.map(d => d.key)).toEqual(['jg:shoene', 'jg:shut', 'jg:practice', 'jg:recent', 'jg:old']);
     });
 
+    it('Jグランツの記録に締切の時刻があれば、載っている日と時刻を言う', () => {
+      const d = at(w, [...grants, { ...shut, endTime: '17:00' }]).sum.deadlines.find(x => x.key === 'jg:shut')!;
+      expect(d.time).toBe('17時');
+      expect(deadlinePhrase(d, TODAY)).toBe('新しい申請を受け付けていない窓口です（Jグランツの記載は12月10日（木）17時まで）');
+    });
+
     it('遠い仮の日付（きょうから10年より先）の窓口も、「締切の定めなし」ではなく、受け付けていないと言う', () => {
       const long = { ...shut, end: '2040-12-31' };
       const d = at(w, [...grants, long]).sum.deadlines.find(x => x.key === 'jg:shut')!;

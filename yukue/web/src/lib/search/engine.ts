@@ -296,6 +296,16 @@ export function markQuery(text: string, q: MarkQuery): TextPart[] {
   });
 }
 
+/**
+ * 当たった所の前の、終わりの BEFORE 字まで。近くに「、」「。」の切れ目があれば、そのあとから：
+ * 「…川県、愛知県、滋賀県、」ではなく「…愛知県、滋賀県、」。残りが短くなりすぎるときは、切れ目の前から
+ */
+function tailOf(before: string): string {
+  const tail = before.slice(before.length - BEFORE).replace(/^[・\s]+/, '');
+  const at = tail.search(/[、。]/) + 1;
+  return tail.length - at >= BEFORE / 2 ? tail.slice(at) : tail;
+}
+
 /** text の中の、さがしたことばの前後。1か所に入りきらないことばは、そのことばの前後をあとに続ける */
 function aroundTerms(text: string, q: MarkQuery): string {
   let out = '';
@@ -306,7 +316,7 @@ function aroundTerms(text: string, q: MarkQuery): string {
     if (at < 0) break;
     const before = parts.slice(0, at).map(p => p.text).join('');
     const after = parts.slice(at).map(p => p.text).join('');
-    const piece = (before.length > BEFORE ? '…' + before.slice(before.length - BEFORE) : before) + (after.length > AFTER ? after.slice(0, AFTER) + '…' : after);
+    const piece = (before.length > BEFORE ? '…' + tailOf(before) : before) + (after.length > AFTER ? after.slice(0, AFTER) + '…' : after);
     out += out.endsWith('…') && piece.startsWith('…') ? piece.slice(1) : piece;
     // はじめに当たったことばは、必ず入っている（入っていなくても、くり返さない）
     const hit = foldText(parts[at]?.text ?? '');

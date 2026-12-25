@@ -68,7 +68,8 @@ describe('締切の行', () => {
   it('新しい申請を受け付けていない窓口は、残りの日数を言わず、朱にも線にもしない。日付は、Jグランツの記載として', () => {
     const shut = tile({ shut: cand({ amount: '上限 500万円' }), date: '2026-12-28', end: '2026-12-28', left: 4 });
     const due = tileDue(shut, TODAY);
-    expect(due).toEqual({ word: '新規の受付なし', rest: 'Jグランツの記載は12月28日（月）まで', soon: false, over: true });
+    expect(due).toEqual({ word: '新規の受付なし', rest: 'Jグランツの記載は12月28日（月）17時まで', soon: false, over: true });
+    expect(tileDue({ ...shut, time: '' }, TODAY).rest).toBe('Jグランツの記載は12月28日（月）まで');
     // 地域と上限額は、Jグランツの記録のまま
     expect(tileText(shut)).toEqual({ name: '補助金A', who: '対象の地域：全国', amount: '上限 500万円', noAmount: '' });
     expect(orderTiles([shut, tile({ key: 'jg:b' })], TODAY).map(d => d.key)).toEqual(['jg:b', 'jg:a']);

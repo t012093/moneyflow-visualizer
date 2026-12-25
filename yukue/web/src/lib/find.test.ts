@@ -256,7 +256,11 @@ describe('締切より前の手順の期限（cutoffs）と、受付の文', () 
 
   it('締切の時刻を、受付の文から読む', () => {
     expect(deadlineTime(JIZOKU)).toBe('17時');
-    expect(deadlineTime({ statusText: '受付中 ・ 2026年12月14日 12時まで' })).toBe('12時');
+    // 昼の12時は「正午」、その日の終わりは日付だけ
+    expect(deadlineTime({ statusText: '受付中 ・ 2026年12月14日 12時まで' })).toBe('正午');
+    expect(deadlineTime({ statusText: '受付中 ・ 2026年12月14日 24時まで' })).toBe('');
+    expect(deadlineTime({ statusText: '受付中 ・ 2026年12月14日 9時5分まで' })).toBe('9時5分');
+    expect(deadlineTime({ statusText: '受付中 ・ 2026年12月14日 25時まで' })).toBe('');
     expect(deadlineTime({ statusText: '受付中 ・ 2026年12月25日 15時30分まで' })).toBe('15時30分');
     expect(deadlineTime({ statusText: '通年' })).toBe('');
   });

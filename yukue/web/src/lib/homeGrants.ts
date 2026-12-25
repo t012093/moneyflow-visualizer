@@ -2,7 +2,7 @@
 import type { JGrant } from '../types.ts';
 import { dayText } from './dates.ts';
 import { fmtYen } from './format.ts';
-import { areaLabel, areaParts } from './jgrants.ts';
+import { areaLabel, areaParts, grantClock } from './jgrants.ts';
 
 /** 列の中で開くのは、ここまで。多いときは、制度をさがすの一覧へ */
 export const OPEN_MAX = 15;
@@ -17,8 +17,13 @@ export function nearGrants(ids: readonly string[], byId: ReadonlyMap<string, JGr
   return [...list.filter(mine), ...list.filter(g => !mine(g))];
 }
 
-/** 名前の下の1行：（列に2日より多く入るときは）締切の日・地域・上限の金額。分からないものは書かない */
-export const grantMeta = (g: Pick<JGrant, 'area' | 'maxAmount' | 'end'>, today: string, withDay: boolean): string[] => {
+/**
+ * 名前の下の1行：締切の時刻（「17時まで」。列にいくつかの日が入るときは、日も：「12月28日（月）17時」）・地域・上限の金額。
+ * 分からないものは書かない（時刻の無い締切は、その日の終わりまで）。pref は、マイページの都道府県（地域が多いとき、その名前を前に出す）
+ */
+export const grantMeta = (g: Pick<JGrant, 'area' | 'maxAmount' | 'end' | 'endTime'>, today: string, withDay: boolean, pref = ''): string[] => {
   const max = fmtYen(g.maxAmount);
-  return [withDay && g.end ? dayText(g.end, today) : '', areaLabel(g.area), max ? `上限${max}` : ''].filter(Boolean);
+  const time = grantClock(g);
+  const until = withDay && g.end ? `${dayText(g.end, today)}${time}` : time && `${time}まで`;
+  return [until, areaLabel(g.area, 2, pref), max ? `上限${max}` : ''].filter(Boolean);
 };

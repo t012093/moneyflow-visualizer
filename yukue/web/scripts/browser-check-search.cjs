@@ -1806,7 +1806,7 @@ async function run() {
         if (both) await page.waitForSelector(`#v-search a.k-go[href="#find/${encodeURIComponent(p.id)}"]`, { timeout: 15000 }).catch(() => {});
         const up = await rowParts(page, `#updates/${encodeURIComponent(u.id)}`);
         // 「公募中（…まで）」の言い方はしない。札のあとの読み上げの一言（「（4段階のうち2段階め）」）は、その言い方ではない
-        const due = dueText(u.deadline, day, forms.timeOf(p.statusText));
+        const due = dueText(u.deadline, day, forms.timeOf(p.statusText) || forms.hourText(u.deadlineTime));
         const want = passed ? '' : nextText(next);
         const chips = passed ? ['公募中', '依頼済みの人だけ'] : ['公募中'];
         check(where, `さがす：公募の動きの行は、左に「${due}」と状態のことば「${chips.join('」「')}」${want ? `、題の下に「${want}」` : ''}（「公募中（…まで）」の言い方はしない）`, !!up && up.due === due && up.chips.join('|') === chips.join('|') && up.c.includes(want) && !/公募中（[^）]*まで）/.test(up.all) && (passed || !up.all.includes('依頼済みの人だけ')), up);
@@ -2060,13 +2060,13 @@ async function run() {
       updates.items
         .filter(u => !u.noise && callStep(u) && !u.deadline)
         .map(u => [u, twinOfItem(u)])
-        .find(([u, t]) => t && !t.noise && callStep(t) && t.deadline && t.stage.steps[t.stage.index] === u.stage.steps[u.stage.index]) || null
+        .find(([u, t]) => t && !t.noise && callStep(t) && t.deadline > dataDay && t.stage.steps[t.stage.index] === u.stage.steps[u.stage.index]) || null
     );
     let pair = realPair;
     let files;
     if (!pair) {
       // 締切のある、受付の段階の実際の動きを写して、締切のある片方（e-Gov などの記録）と、締切の無い片方（府省のページ）を作る
-      const src = updates.items.find(u => !u.noise && callStep(u) && u.deadline && u.links.some(l => l.url.startsWith('https://')));
+      const src = updates.items.find(u => !u.noise && callStep(u) && u.deadline > dataDay && u.links.some(l => l.url.startsWith('https://')));
       const mk = (tag, url, other) => {
         const item = JSON.parse(JSON.stringify(src));
         Object.assign(item, { id: `${cases.SYN}twin-${tag}:${src.id}`, title: cases.MARK + src.title, links: [{ name: tag === 'a' ? '公表の一覧' : '府省のページ', url }, { name: (tag === 'a' ? '府省のページ' : '公表の一覧') + TWIN_MARK, url: other }] });
@@ -2079,6 +2079,7 @@ async function run() {
       const a = mk('a', A, B);
       const b = mk('b', B, A);
       delete b.deadline;
+      delete b.deadlineTime;
       pair = [b, a];
       files = { 'updates/latest.json': { ...updates, items: [...updates.items, a, b] } };
       cases.ran(where0, '同じ件の2つの知らせの行', b, 'データに、受付の段階で片方だけが締切を記録している、同じ件の2つの知らせが無い', src.id);
@@ -2111,7 +2112,7 @@ async function run() {
       check(
         where,
         `締切を記録していない知らせの行（${bare.id}）に、同じ件の知らせ（${rec.id}）と同じ状態のことばと、同じ「いつまで」`,
-        !!b && !!r && r.chips.length > 0 && b.chips.join() === r.chips.join() && r.due === dueText(rec.deadline, dataDay) && b.due === r.due,
+        !!b && !!r && r.chips.length > 0 && b.chips.join() === r.chips.join() && r.due === dueText(rec.deadline, dataDay, forms.hourText(rec.deadlineTime)) && b.due === r.due,
         { bare: b, rec: r }
       );
       await noOverflowSimple(page, where, check);

@@ -1,4 +1,5 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
+import { clockText } from '../../../shared/clock.ts';
 import type { Briefing, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
 import { dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
 import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, statusWord, type Dated } from './find.ts';
@@ -421,15 +422,22 @@ export function callCut(prog: CallProgram | null | undefined, deadline: string, 
   return { prog: prog.id, passed, next, word: passed ? statusWord(prog, today) : null };
 }
 
-/** 締切 deadline の公募と同じ回の制度で、締切の時刻をもう過ぎたか（動きの締切は日付だけなので、その日のうちは、これだけが分かる） */
-const roundTimeUp = (prog: CallProgram | null | undefined, deadline: string, today: string): boolean => !!prog && sameRound(prog, deadline) && isTimeUp(prog, today);
+/** 動きの締切と、その時刻（deadlineTime）・時刻を過ぎた印（timeUp） */
+export type Closing = Pick<UpdateItem, 'deadline' | 'deadlineTime' | 'timeUp'>;
 
-/** 締切 deadline の公募と同じ回の制度に書いてある、締切の時刻（「17時」。無ければ ''） */
-export const roundTime = (prog: CallProgram | null | undefined, deadline: string): string => (prog && sameRound(prog, deadline) ? deadlineTime(prog) : '');
+/**
+ * 動きの締切の時刻（time：「17時」。分からなければ ''）と、その時刻をもう過ぎたか（up）。公募と同じ回の制度（prog）に時刻が書いてあれば、それで、
+ * 無ければ、動きの記録の時刻（Jグランツから集めた公募）で読む。どちらも無ければ、その日の終わりまで
+ */
+export function closingOf(u: Closing, today: string, prog?: CallProgram | null): { time: string; up: boolean } {
+  const round = prog && sameRound(prog, u.deadline) ? prog : null;
+  const time = round ? deadlineTime(round) : '';
+  return round && time ? { time, up: isTimeUp(round, today) } : { time: clockText(u.deadlineTime), up: isTimeUp(u, today) };
+}
 
 /** この動きの締切が、まだ来ていないか（締切をウォッチするボタンを出すか）。prog は同じ公募の制度（callState と同じ） */
-export const deadlineAhead = (u: Pick<UpdateItem, 'deadline'>, today: string, prog?: CallProgram | null): boolean =>
-  !!u.deadline && !!deadlineLabel(u.deadline, today) && !roundTimeUp(prog, u.deadline, today);
+export const deadlineAhead = (u: Closing, today: string, prog?: CallProgram | null): boolean =>
+  !!u.deadline && !!deadlineLabel(u.deadline, today) && !closingOf(u, today, prog).up;
 
 /** 締切の1行に足すことば：期限まではその期限（「…の発行依頼は12月4日（金）まで（あと1日）」）、過ぎたら「依頼済みの人だけ」 */
 export const cutText = (cut: CallCut, today: string): string | null => (cut.passed ? cut.word : cut.next ? cutNextText(cut.next, today) : null);
@@ -438,21 +446,22 @@ export const cutText = (cut: CallCut, today: string): string | null => (cut.pass
  * 公募・意見募集が、きょう（日本時間）どうなっているか。締切（deadline）をきょうとくらべて決める。どの画面・答えも、これを使う
  * （収集したときの段階の名前「公募中」「意見募集」を、締切を過ぎてからも、いまの状態として出さないように）。
  * 受付の段階でないもの、締切の日付がない・読めないものは null（分からない状態は言わない）。
- * prog は、同じ公募の、人が確かめた制度（lib/callProgram.ts の callProgram）。その制度が同じ回（sameRound）で、締切の時刻が書いてあれば、日付のすぐあとに
- * 時刻も言う（「12月15日（火）17時まで」。その時刻を過ぎれば、終わり）。公募中で、締切より前の手順の期限があれば、
+ * 締切の時刻が分かれば（closingOf）、日付のすぐあとに時刻も言う（「12月15日（火）17時まで」。その時刻を過ぎれば、終わり）。
+ * prog は、同じ公募の、人が確かめた制度（lib/callProgram.ts の callProgram）。その制度が同じ回（sameRound）で、公募中で、締切より前の手順の期限があれば、
  * 印のことば（word）と日付の1行（line）は公式の状態のまま、短い1行・かっこ・文に、その期限のこと（まで／過ぎて、依頼済みの人だけ）を足す。
  * 動きの題や要約には書き足さない
  */
-export function callState(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: string, prog?: CallProgram | null): CallState | null {
+export function callState(u: Pick<UpdateItem, 'stage'> & Closing, today: string, prog?: CallProgram | null): CallState | null {
   const kind = callKind(u);
   const deadline = u.deadline;
   if (!kind || !deadline || !/^\d{4}-\d{2}-\d{2}$/.test(deadline)) return null;
   const days = daysBetween(today, deadline);
   if (days == null) return null;
-  const left = kind === 'call' && roundTimeUp(prog, deadline, today) ? -1 : days;
+  // 意見募集は、制度の受付ではないので、制度の時刻では読まない
+  const { time, up } = closingOf(u, today, kind === 'call' ? prog : null);
+  const left = up ? -1 : days;
   const name = CALL_NAME[kind];
   const day = dayText(deadline, today);
-  const time = kind === 'call' ? roundTime(prog, deadline) : '';
   if (left < 0) {
     const short = `${name}は${day}で終了`;
     return { kind, phase: 'closed', deadline, time, left, word: `${name}は終了`, line: `${day}で締め切られました`, short, note: short, sentence: `${name}は${day}で締め切られました。` };
@@ -664,7 +673,9 @@ export function twinSeen(u: UpdateItem, upById: ReadonlyMap<string, UpdateItem>)
   if (hit && hit.src === u) return hit;
   const twin = twinOf(u, upById);
   const borrowed = twinDeadline(u, twin);
-  const made = { item: twin ? twinStaged(borrowed ? { ...u, deadline: borrowed } : u, twin) : u, twin, borrowed, src: u };
+  // 締切を借りたら、その時刻も
+  const own = borrowed && twin ? { ...u, deadline: borrowed, deadlineTime: twin.item.deadlineTime, timeUp: twin.item.timeUp } : u;
+  const made = { item: twin ? twinStaged(own, twin) : u, twin, borrowed, src: u };
   memo.set(u.id, made);
   return made;
 }

@@ -182,7 +182,7 @@ function truths(texts, corpusText, day) {
     // 日数のことばと、そのとなりの日付。うしろに日付（行の左の締切）、前に日付（「締切 …・あとN日」「…7:05（3日前）」）
     const pairs = [
       ...[...t.matchAll(new RegExp(`(あと(\\d+)日|きょう|あした)${DAY}`, 'g'))].map(m => ({ all: m[0], n: m[2] ? Number(m[2]) : m[1] === 'きょう' ? 0 : 1, ymd: ymdOf(m[3], m[4], m[5]) })),
-      ...[...t.matchAll(new RegExp(`締切${DAY}(?:\\d{1,2}時|\\d{1,2}:\\d{2})?(?:まで)?・(あと(\\d+)日|きょうまで)`, 'g'))].map(m => ({ all: m[0], n: m[6] ? Number(m[6]) : 0, ymd: ymdOf(m[1], m[2], m[3]) })),
+      ...[...t.matchAll(new RegExp(`締切${DAY}(?:\\d{1,2}時(?:\\d{1,2}分)?|正午|\\d{1,2}:\\d{2})?(?:まで)?・(あと(\\d+)日|きょうまで)`, 'g'))].map(m => ({ all: m[0], n: m[6] ? Number(m[6]) : 0, ymd: ymdOf(m[1], m[2], m[3]) })),
       ...[...t.matchAll(new RegExp(`${DAY}(?:\\d{1,2}:\\d{2})?（(きょう|きのう|(\\d+)日前)）`, 'g'))].map(m => ({ all: m[0], n: m[6] ? -Number(m[6]) : m[5] === 'きょう' ? 0 : -1, ymd: ymdOf(m[1], m[2], m[3]) }))
     ];
     for (const p of pairs) if (forms.daysBetween(day, p.ymd) !== p.n) bad.add(`「${p.all}」は、画面の日 ${day} から ${forms.daysBetween(day, p.ymd)}日 ${at}`);

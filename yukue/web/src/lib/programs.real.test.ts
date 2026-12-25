@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { clockText, saidTime } from '../../../shared/clock.ts';
 import { AIMS, BFORM, INCOME, INDUSTRY, KIDS, KOYO, OFORM, WORK, type MatchLevel } from '../content.ts';
 import { cleanJGrants, cleanPrograms } from '../data/load.ts';
 import files from '../data/files.json';
@@ -675,5 +676,18 @@ describe('実際のデータで：自分で確かめることと、申請の準�
     }
     const gyomu = byId.get('gyomu');
     if (gyomu?.apply) expect(applyLead(gyomu.apply, isOver(gyomu, '2026-12-05'))).toBe('対象の確認と、そろえるものの一覧を手伝い、提出先をご案内します。提出は、ご本人が行います。');
+  });
+});
+
+describe('締切の時刻が、制度の文とJグランツの記録の両方にあるとき', () => {
+  it('同じ公募の同じ日の締切なら、時刻も同じ（ちがえば、どちらかの書き写しがまちがっている）', () => {
+    const grants = cleanJGrants(JSON.parse(readFileSync(fileURLToPath(new URL(`../../../data/${files.jgrants}`, import.meta.url)), 'utf8')))?.items ?? [];
+    const src = { programs, watchIndex: buildWatchIndex({ updates: [], updatesAt: '', jgrants: grants, jgrantsAt: '', programs }) };
+    const pairs = grants.flatMap(g => {
+      const p = grantProgram(g, src);
+      const said = clockText(saidTime(p?.statusText));
+      return p && p.deadline === g.end && said && g.endTime ? [{ id: p.id, grant: g.id, program: said, record: clockText(g.endTime) }] : [];
+    });
+    expect(pairs.filter(x => x.program !== x.record)).toEqual([]);
   });
 });

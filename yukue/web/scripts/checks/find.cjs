@@ -276,9 +276,12 @@ async function walk(v) {
     check(where, 'Jグランツ：件数（帯の答えも、一覧の見出しの数も、同じ）', (await counted()) === `${open.length.toLocaleString('ja-JP')}件` && (await answer()) === band, { count: await counted(), band: await answer() });
     const links = await page.locator(`${LISTED} .k-act a`).evaluateAll(as => as.map(a => a.getAttribute('href')));
     check(where, 'Jグランツ：リンクは https だけ', links.length > 0 && links.every(h => h.startsWith('https://')), links.slice(0, 2));
+    // 締切の時刻は、同じ公募の制度の文にあればそれ、無ければ、Jグランツの記録（endTime）
+    const hourOf = g => forms.timeOf((data.programs.find(p => p.status !== 'closed' && !!g.end && p.deadline === g.end && jgPageIdsOf(p).includes(g.id)) || {}).statusText) || forms.hourText(g.endTime);
+    const orderOf = g => (g.end ? `${g.end}T${g.endTime && forms.hourText(g.endTime) ? g.endTime : '24:00'}` : '9');
     const grantOf = g => {
       const n = g.end ? forms.daysBetween(today, g.end) : null;
-      const day = g.end ? forms.dayText(g.end, today) : '';
+      const day = g.end ? `${forms.dayText(g.end, today)}${hourOf(g)}` : '';
       const soon = !!g.start && g.start > today;
       return {
         when: soon ? `受付前${forms.dayText(g.start, today)}から` : !g.end ? '受付中締切の記載なし' : n > 99 ? `${day}まで` : `${n === 0 ? 'きょう' : n === 1 ? 'あした' : `あと${n}日`}${day}まで`,
@@ -290,7 +293,7 @@ async function walk(v) {
       const g = open.find(y => y.id === x.id);
       return !g || x.name !== g.title || (!jgHeldProgOf(g) && x.when !== grantOf(g).when) || !grantOf(g).amt.test(x.amt);
     });
-    check(where, 'Jグランツ：題・いつまで・上限額が、集めたデータのとおり（締切の近い順）', odd.length === 0 && seen.every((x, k) => !k || (open.find(g => g.id === seen[k - 1].id).end || '9') <= (open.find(g => g.id === x.id).end || '9')), odd.slice(0, 3));
+    check(where, 'Jグランツ：題・いつまで（分かれば、締切の時刻も）・上限額が、集めたデータのとおり（締切の近い順。同じ日なら、時刻の早い順）', odd.length === 0 && seen.every((x, k) => !k || orderOf(open.find(g => g.id === seen[k - 1].id)) <= orderOf(open.find(g => g.id === x.id))), odd.slice(0, 3).map(x => ({ ...x, want: grantOf(open.find(g => g.id === x.id) || {}).when })));
     // 地域：札（すべて・全国と設定の都道府県・全国だけ）と、ほかの地域をえらぶ欄
     const pref = SAVED.biz.pref;
     const pills = await page.locator('#v-find .fd-area .chips button').evaluateAll(bs => bs.map(b => ({ v: b.dataset.v, name: b.textContent, on: b.getAttribute('aria-pressed') })));
@@ -386,8 +389,8 @@ async function walk(v) {
         }
       : null;
     const n = forms.daysBetween(today, g.end);
-    // 締切の日と、同じ公募の制度の文にある時刻
-    const until = `${mdOf(g.end)}${forms.timeOf(p.statusText)}まで`;
+    // 締切の日と、同じ公募の制度の文にある時刻（無ければ、Jグランツの記録の時刻）
+    const until = `${mdOf(g.end)}${forms.timeOf(p.statusText) || forms.hourText(g.endTime)}まで`;
     check(
       where,
       `Jグランツ：同じ公募の制度（${p.id}）の手順の期限を過ぎた補助金（${g.id}）は、一覧と数に入れたまま、いつまでと文が制度の行と同じで、制度のくわしい内容へのリンクがある`,
@@ -517,7 +520,7 @@ async function reveal(R) {
     const shift = n => new Date(Date.parse(today + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10);
     const id = 'syn' + String(src.id).replace(/[^A-Za-z0-9]/g, '');
     grant = { ...JSON.parse(JSON.stringify(src)), id, title: '確かめ用：' + src.title, start: shift(-20), end: shift(30), url: `https://www.jgrants-portal.go.jp/subsidy/${id}` };
-    delete grant.procedure;
+    for (const k of ['procedure', 'endTime', 'told']) delete grant[k];
     grantFile = { ...data.jgrants, items: [...data.jgrants.items, grant] };
   }
   if (grant) kinds.push({ name: '補助金（「この補助金」）', addr: 'find/' + encodeURIComponent(grant.id), sel: `[id="jg-${grant.id}"]` });
@@ -637,8 +640,9 @@ async function facts(R) {
     for (const d of daysIn(s)) DAYS.add(d).add(d.replace(/^\d+/, ''));
     for (const y of yenIn(s)) YENS.add(y);
   }
-  for (const g of data.jgrants.items) for (const x of [g.start, g.end]) if (x) addDay(x.slice(0, 10));
-  for (const g of data.jgrants.items) for (const s of [g.title, g.area, g.employees]) if (s) (daysIn(s).forEach(d => DAYS.add(d).add(d.replace(/^\d+/, ''))), yenIn(s).forEach(y => YENS.add(y)));
+  // Jグランツの説明の文（told：引いた文・読んだ日・受付の終わりとして載っている日）も、一覧にそのまま出る
+  for (const g of data.jgrants.items) for (const x of [g.start, g.end, g.told?.read, g.told?.listed]) if (x) addDay(x.slice(0, 10));
+  for (const g of data.jgrants.items) for (const s of [g.title, g.area, g.employees, g.told?.quote]) if (s) (daysIn(s).forEach(d => DAYS.add(d).add(d.replace(/^\d+/, ''))), yenIn(s).forEach(y => YENS.add(y)));
   addDay(forms.jstOf(data.jgrants.generatedAt).ymd);
   for (const x of [today, who.yesterday]) addDay(x);
   // 補助金の上限額：円の数を、画面と同じ決まり（1万円から先は万円・億円。千円の位までなら万円の小数1桁、それより細かければ円まで。切り上げない）で

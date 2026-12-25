@@ -553,6 +553,15 @@ describe('話題で補助金を聞かれたときの答え', () => {
       expect(a.actions?.map(x => x.run)).toEqual([list('', '全国')]);
     });
 
+    it('多くの地域が対象の補助金は、聞かれた地域の名前を前に出す（なぜ並ぶのかが分かるように）', () => {
+      const many = '北海道、宮城県、茨城県、滋賀県、京都府、大阪府';
+      const { ask } = setup({ jgrants: { generatedAt: '2026-12-04T22:00:00.000Z', items: [jgrant({ id: 'm', title: '既存住宅の流通の補助金', area: many, end: '2026-12-25' })] } });
+      const row = (q: string): string | undefined => rows(ask(q))[0];
+      expect(row('京都の補助金は？')).toMatch(/^・既存住宅の流通の補助金（京都府、北海道、ほか4地域）：/);
+      expect(row('関西の補助金は？')).toMatch(/^・既存住宅の流通の補助金（滋賀県、京都府、ほか4地域）：/);
+      expect(row('住宅の補助金は？')).toMatch(/^・既存住宅の流通の補助金（北海道、宮城県、ほか4地域）：/);
+    });
+
     it('地域の並びの中に名前があれば数え、一覧も同じ地域で絞る（「北海道・宮城県・茨城県など15地域」）', () => {
       const a = setup().ask('茨城県の補助金は？');
       expect(rows(a).map(r => r.slice(1, r.indexOf('（')))).toEqual(['既存住宅流通活性化事業']);

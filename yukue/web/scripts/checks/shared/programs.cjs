@@ -38,16 +38,17 @@ function groupRules(today) {
 
 /**
  * 制度の行のいちばん左（いつまで）の文を、確かめの側で別に作る（日付は docs/dates.md の決まり：date-forms.cjs）。
- * きょう・あしたはことば、2〜99日は「あとN日」と日付、その先は日付そのもの。過ぎたら「締切を過ぎました」、受付が終わったら「受付終了」
+ * きょう・あしたはことば、2〜99日は「あとN日」と日付、その先は日付そのもの。過ぎたら「締切を過ぎました」、受付が終わったら「受付終了」。
+ * 締切の時刻（time）は、受付の文から
  */
-function dueWords(p, today) {
+function dueWords(p, today, time = forms.timeOf(p.statusText)) {
   if (p.status === 'closed') {
     const m = /(\d{4})年(\d{1,2})月(\d{1,2})日/.exec(p.statusText.normalize('NFKC'));
     const end = m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : '';
     return '受付終了' + (end && end <= today ? forms.dayText(end, today) : '');
   }
   if (p.deadline) {
-    const until = `${forms.timeOf(p.statusText)}まで`;
+    const until = `${time}まで`;
     const n = forms.daysBetween(today, p.deadline);
     const day = forms.dayText(p.deadline, today);
     if (n < 0) return `締切を過ぎました${day}${until}`;

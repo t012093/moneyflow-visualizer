@@ -26,6 +26,10 @@ describe('homeNews（新しい動き）', () => {
   it('締切のある人の書いた動き・ふだん外す発表・要約の無い動き・締切の過ぎた動きは入れない', () => {
     const ups = [hand('due', '2026-12-14', { deadline: '2026-12-25', summary: '' }), auto('noise', '2026-12-14', { noise: true }), auto('bare', '2026-12-14', { summary: '' }), auto('over', '2026-12-14', { deadline: '2026-12-20' })];
     expect(ids(homeNews(null, ups, TODAY))).toEqual([]);
+    // きょうが締切のものは入れる。締切の時刻を過ぎたら（印は lib/timeUp.ts）、その日のうちから入れない
+    const today = auto('today', '2026-12-14', { deadline: TODAY, deadlineTime: '09:00' });
+    expect(ids(homeNews(null, [today], TODAY))).toEqual(['today']);
+    expect(ids(homeNews(null, [{ ...today, timeUp: true }], TODAY))).toEqual([]);
   });
 
   it('同じ動き・同じ公式のページは、1度だけ', () => {

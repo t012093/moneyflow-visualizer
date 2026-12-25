@@ -20,12 +20,12 @@ const { STAGE_FRAMES, STOP_FRAMES, stageFacts, ranOnce, openStages } = require('
 /** 空白と改行を抜いた文字（行のいちばん左は、数・日付・段階が行を分けて並ぶ） */
 const flat = s => (s || '').replace(/\s+/g, '');
 /**
- * 行のいちばん左の、締切の言い方（docs/dates.md）：「きょう」「あした」「あと2〜99日」のあとに「締切 12月21日（月）」。
+ * 行のいちばん左の、締切の言い方（docs/dates.md）：「きょう」「あした」「あと2〜99日」のあとに「締切 12月21日（月）」（時刻が分かれば「…17時」）。
  * 100日より先は、日付だけ（「締切 2027年4月1日（木）」）。空白を抜いた形
  */
-const dueWant = (date, today) => {
+const dueWant = (date, today, time = '') => {
   const n = forms.daysBetween(today, date);
-  return `${n === 0 ? 'きょう' : n === 1 ? 'あした' : n > 99 ? '' : `あと${n}日`}締切${forms.dayText(date, today)}`;
+  return `${n === 0 ? 'きょう' : n === 1 ? 'あした' : n > 99 ? '' : `あと${n}日`}締切${forms.dayText(date, today)}${time}`;
 };
 /** 政策の動き：並び・絞り込み・0件・開いた中（要点・段階の線・資料・締切・AIの札）、ホームから1件を開く */
 async function walk(v) {
@@ -313,7 +313,8 @@ async function walk(v) {
     await upFill(page, due.title);
     const when = flat(await text(`[id="up-${due.id}"] .up-when`));
     // 締切は、行のいちばん左に「あと16日」「締切 12月21日（月）」（docs/dates.md）
-    check(where, '締切を「あとN日」で出す', when.startsWith(dueWant(due.deadline, today)), { when, want: dueWant(due.deadline, today) });
+    const want = dueWant(due.deadline, today, forms.hourText(due.deadlineTime));
+    check(where, '締切を「あとN日」で出す（分かれば、時刻も）', when.startsWith(want), { when, want });
     await upFill(page, '');
   }
   await dueC.done();

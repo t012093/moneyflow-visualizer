@@ -4,6 +4,7 @@
  */
 import type { Briefing, UpdateItem } from '../types.ts';
 import { daysBetween } from './dates.ts';
+import { isTimeUp } from './find.ts';
 import { resolveBriefing, safeLinks, aiTitle } from './updates.ts';
 
 /** 人が書いた動きを「新しい」と言う日数 */
@@ -45,7 +46,7 @@ export function homeNews(briefing: Briefing | null, updates: readonly UpdateItem
   const newer = (a: UpdateItem, b: UpdateItem): number => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
   const visible = updates.filter(u => !u.noise);
   for (const u of visible.filter(u => byHand(u) && !u.deadline && age(u, today) <= NEWS_DAYS).sort(newer)) add(row(u));
-  for (const u of visible.filter(u => u.summary && !(u.deadline && u.deadline < today)).sort((a, b) => b.importance - a.importance || newer(a, b))) add(row(u));
+  for (const u of visible.filter(u => u.summary && !(u.deadline && (u.deadline < today || isTimeUp(u, today)))).sort((a, b) => b.importance - a.importance || newer(a, b))) add(row(u));
   const rows = out.map((r, i) => ({ r, i })).sort((a, b) => newer(a.r.update, b.r.update) || a.i - b.i).map(x => x.r);
   return { rows, sources: new Set(rows.flatMap(r => safeLinks(r.update.links).map(l => l.url))).size };
 }

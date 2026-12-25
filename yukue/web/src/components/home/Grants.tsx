@@ -156,6 +156,7 @@ function Column({ g, byId }: { g: FallGroup; byId: ReadonlyMap<string, JGrant> }
 
 function Grant({ g, withDay, today }: { g: JGrant; withDay: boolean; today: string }) {
   const { model } = useApp();
+  const { pref } = useUi().pf;
   const id = `hj-${g.id}`;
   const cut = callCut(keyProgram(canonicalKey(model.watchIndex, jgrantKey(g.id)), model), g.end ?? '', today);
   const cutLine = cut && cutText(cut, today);
@@ -172,7 +173,7 @@ function Grant({ g, withDay, today }: { g: JGrant; withDay: boolean; today: stri
         </p>
       )}
       <p className="hm-gm">
-        <KeepDates text={grantMeta(g, today, withDay).join('・')} />
+        <KeepDates text={grantMeta(g, today, withDay, pref).join('・')} />
       </p>
       <DeadlineButton dkey={jgrantKey(g.id)} name={id} />
     </li>

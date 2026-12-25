@@ -23,7 +23,7 @@ import {
 } from '../../lib/about.ts';
 import { collectedText, dayText, jstDayOf } from '../../lib/dates.ts';
 import { pieces } from '../../lib/format.ts';
-import { filterJGrants, jgrantProcedureCount } from '../../lib/jgrants.ts';
+import { filterJGrants, jgrantProcedures } from '../../lib/jgrants.ts';
 import { useApp } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
 import type { SourceStatus } from '../../types.ts';
@@ -109,7 +109,7 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
   /** 「制度をさがす」に出している、受付中の補助金の数。補助金のファイルは、起動のあとに届くことがある */
   const openGrants = filterJGrants(data.jgrants.items, { query: '', area: '' }, today).length;
   /** その数に入れていない、新しい申請を受け付けていない窓口の数（くわしいわけは、制度をさがすの一覧の下に） */
-  const shutGrants = jgrantProcedureCount(data.jgrants.items, today);
+  const shutGrants = jgrantProcedures(data.jgrants.items, today).length;
   const jgFile = fileStatus(data, 'jgrants');
   const jgFig: Figure =
     jgFile.state === 'waiting'

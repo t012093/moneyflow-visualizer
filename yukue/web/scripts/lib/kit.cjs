@@ -131,7 +131,8 @@ async function upFill(page, text) {
 
 /**
  * 「受付中の補助金」として並べ、数えるもの（画面の lib/jgrants.ts の isListedGrant、AIのサーバーの jgrantIsCall・jgrantNotClosed と同じ）：
- * 新しく申し込む公募（新しい申請を受け付けていない窓口の印 procedure が無い）で、締切を過ぎていないもの（受付前のものも入る）
+ * 新しく申し込む公募（新しい申請を受け付けていない窓口の印 procedure が無い）で、締切を過ぎていないもの（受付前のものも入る）。
+ * 確かめの「いま」は、その日に閉まるどの補助金の、締切の時刻よりも前（lib/pin.cjs）なので、日付だけで見る
  */
 const listedGrants = (data, today) => data.jgrants.items.filter(g => !g.procedure && (!g.end || g.end >= today));
 

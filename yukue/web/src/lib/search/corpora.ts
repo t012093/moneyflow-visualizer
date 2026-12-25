@@ -15,7 +15,7 @@ import { farDeadline } from '../dates.ts';
 import { farDue, grantDue, programDue, rowAmt } from '../due.ts';
 import { cutNextText, cutoffOf, statusWord, withDeadline } from '../find.ts';
 import { amountParts, choOf, fmtYen } from '../format.ts';
-import { areaLabel, filterJGrants } from '../jgrants.ts';
+import { areaLabel, areaSplit, filterJGrants, grantClock } from '../jgrants.ts';
 import { aiTitle, aiWritten, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterAiTitle, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
 import { makeDoc, rawField, type Corpora } from './engine.ts';
@@ -104,6 +104,19 @@ const UPDATE_FIELDS: readonly FieldSpec[] = [
   { key: 'amount', w: W.text, ex: true, label: '金額' }
 ];
 
+/** 公募・意見募集の動きの、段階と締切（時刻と、それを過ぎた印も）と、同じ公募の制度。きょうの状態は、画面が日付で決める（view.ts の hitCall） */
+function callOf(u: UpdateItem, prog: Program | null): HitBase['call'] | null {
+  if (!u.stage) return null;
+  return {
+    stage: u.stage,
+    ...(u.deadline ? { deadline: u.deadline } : {}),
+    ...(u.deadlineTime ? { deadlineTime: u.deadlineTime } : {}),
+    ...(u.timeUp ? { timeUp: true as const } : {}),
+    ...(prog ? { prog } : {})
+  };
+}
+const callIn = (call: HitBase['call'] | null): Pick<HitBase, 'call'> => (call ? { call } : {});
+
 /**
  * 政策の動き。同じ点数なら新しい順（同じ日なら重要度の高い順）。人事・入札・会見などは noise の印を付ける。
  * 段階は、説明の文には書かず stage に入れる（行の印。ことばは政策の動きの行と同じ updateStage の word）。
@@ -132,7 +145,7 @@ export function updatesCorpus(
       const t = typeInfo(u.type);
       const seen = twinSeen(u, upById).item;
       const prog = seen.stage && callKind(seen) ? progOf(u) : null;
-      const call = seen.stage && callKind(seen) ? { stage: seen.stage, ...(seen.deadline ? { deadline: seen.deadline } : {}), ...(prog ? { prog } : {}) } : null;
+      const call = callKind(seen) ? callOf(seen, prog) : null;
       const owner = ownerOf(u);
       const stage = updateStage(seen, owner, unsure);
       const out: HitBase = {
@@ -144,7 +157,7 @@ export function updatesCorpus(
         href: routeHref('updates', textArg(u.id)),
         external: false,
         ...(stage ? { stage } : {}),
-        ...(call ? { call } : {}),
+        ...callIn(call),
         ...(aiTitle(u) ? { ai: true } : aiWritten(u) ? { aiText: true } : {})
       };
       const last = stage?.undated && owner ? lastRecorded(owner.events) : null;
@@ -232,7 +245,7 @@ export function mattersCorpus(
         context: join([m.amount]),
         badge: { text: t.n },
         ...matterHref(m),
-        ...(u?.stage ? { call: { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}), ...(prog ? { prog } : {}) } } : {}),
+        ...callIn(u && callOf(u, prog)),
         ...(matterAiTitle(m, upById) ? { ai: true } : matterAi(m, upById) ? { aiText: true } : {})
       };
       if (stage) out.stage = stage;
@@ -251,6 +264,8 @@ const PROGRAM_FIELDS: readonly FieldSpec[] = [
   { key: 'kind', w: W.meta, ex: true, label: '種類' },
   { key: 'by', w: W.meta, org: true, ex: true, label: '担当' },
   { key: 'area', w: W.meta },
+  // 多くの地域が対象のとき、行の説明（「北海道、宮城県、ほか13地域」）に名前の出ない地域。ここに当たったら、題の下に出す
+  { key: 'areas', w: W.meta, ex: true, label: '対象の地域' },
   { key: 'who', w: W.text, ex: true, label: '対象' },
   { key: 'amount', w: W.text, ex: true, label: '金額' },
   { key: 'note', w: W.text, ex: true, label: '金額の説明' }
@@ -299,6 +314,12 @@ const capText = (g: Pick<JGrant, 'maxAmount'>): string => {
   return max ? `上限 ${max}` : '';
 };
 
+/** 対象の地域を、行の説明（areaLabel）に名前の出るものと、出ないものに */
+const areasOf = (area: string): [shown: string, rest: string] => {
+  const { shown, rest } = areaSplit(area);
+  return [shown.join('、'), rest.join('、')];
+};
+
 /**
  * 制度（人が整えたもの）と、受付中の補助金（Jグランツ）。
  * grants は、受付の終わったものを外しておく（lib/jgrants.ts の filterJGrants）。
@@ -322,8 +343,8 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
     items,
     x =>
       'p' in x
-        ? [x.p.name, x.g && x.g.title !== x.p.name ? x.g.title : null, x.p.aka?.map(a => a.name) ?? null, x.p.kind, x.p.by, '', x.p.who, x.p.amt, x.p.amtNote]
-        : [x.g.title, null, null, '補助金', '', x.g.area, x.g.employees, capText(x.g), ''],
+        ? [x.p.name, x.g && x.g.title !== x.p.name ? x.g.title : null, x.p.aka?.map(a => a.name) ?? null, x.p.kind, x.p.by, '', '', x.p.who, x.p.amt, x.p.amtNote]
+        : [x.g.title, null, null, '補助金', '', ...areasOf(x.g.area), x.g.employees, capText(x.g), ''],
     (x, v) => makeDoc(v, 'p' in x ? PROGRAM_RANK : x.g.end ? PROGRAM_RANK / 2 - ymdNumber(x.g.end) : 0),
     x => {
       if ('p' in x) {
@@ -343,7 +364,9 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
         const end = x.p.deadline ?? x.g?.end;
         // 制度に締切が書かれていなくて、同じ公募のJグランツに遠い仮の日付だけがあるときは、補助金の行と同じ「締切の定めなし」
         const far = !x.p.deadline && x.p.status !== 'closed' && !!end && farDeadline(end, today);
-        if (today) out.due = far ? farDue(end, today) : programDue(end ? withDeadline(x.p, end) : x.p, today);
+        // 締切をJグランツの記録から補ったら、時刻もその記録から
+        const time = x.p.deadline || !x.g ? undefined : grantClock(x.g);
+        if (today) out.due = far ? farDue(end, today) : programDue(end ? withDeadline(x.p, end) : x.p, today, time);
         return withSource(withDate(out, end, 'deadline'), x.p.link);
       }
       const g = x.g;

@@ -487,7 +487,14 @@ export function Fold({ label, children, className }: { label: ReactNode; childre
   return (
     <div className={className ? `k-fold ${className}` : 'k-fold'}>
       <button className="k-fold-t" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-        {label}
+        {typeof label === 'string' ? (
+          // 1つのまとまりに（ボタンは中身を横に並べるので、そのままだと、文節ごとに分かれて並ぶ）
+          <span>
+            <Ja text={label} />
+          </span>
+        ) : (
+          label
+        )}
         <Ic name="chev" />
       </button>
       <div className="k-fold-b" id={id} hidden={!open}>

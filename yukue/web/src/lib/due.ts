@@ -8,7 +8,7 @@
 import type { JGrant, Program } from '../types.ts';
 import { dayText, daysBetween, farDeadline } from './dates.ts';
 import { cutNextText, cutPastText, deadlineTime, isTimeUp, statusWord, type Dated } from './find.ts';
-import { farNote } from './jgrants.ts';
+import { farNote, grantClock, isPastEnd } from './jgrants.ts';
 import { endLabel, NEAR_DAYS, type DeadlineTile } from './watch.ts';
 
 /** 行の下の線の右はしが表す日数（残りの日数の線） */
@@ -69,14 +69,15 @@ const inParens = (text: string): string => /（([^（）]{1,18})）/.exec(text)?
  *   受付が終わった … 「受付終了」と、終わった日（受付の文に日付があるとき）
  *   締切がある     … dueView（過ぎていれば「締切を過ぎました」）
  *   締切が無い     … データの短いことば（short.when。「通年」「春と秋」）と、その説明。無ければ、受付の状態（「通年」「これから」）と、受付の文のかっこの中
- * 先に済ませる手順の期限を過ぎたもの（依頼済みの人だけが申請できる）も、締切の数で言う（そのことは、行の中の1文で言う：components/CutLine.tsx の CutPast）
+ * 先に済ませる手順の期限を過ぎたもの（依頼済みの人だけが申請できる）も、締切の数で言う（そのことは、行の中の1文で言う：components/CutLine.tsx の CutPast）。
+ * time は、締切の時刻（受付の文に書いてあるもの。締切を、同じ補助金のJグランツの記録から補ったときは、その記録の時刻）
  */
-export function programDue(p: Dated & Pick<Program, 'statusText' | 'short'>, today: string): DueView {
+export function programDue(p: Dated & Pick<Program, 'statusText' | 'short'>, today: string, time = deadlineTime(p)): DueView {
   if (p.status === 'closed') {
     const end = firstDay(p.statusText);
     return { word: '受付終了', ...(end && end <= today ? { date: dayText(end, today) } : {}), soon: false, over: true };
   }
-  const due = dueView(p.deadline, today, deadlineTime(p), isTimeUp(p, today));
+  const due = dueView(p.deadline, today, time, isTimeUp(p, today));
   if (due) return due;
   const text = p.short?.when ? (p.short.whenText ?? '') : inParens(p.statusText);
   return { word: p.short?.when ?? statusWord(p, today), ...(text ? { rest: text } : {}), soon: false, over: false };
@@ -111,12 +112,9 @@ export function watchedDue(d: Pick<DeadlineTile, 'date' | 'left' | 'end' | 'time
 /** Jグランツの遠い仮の締切：締切の定めがないものとして扱う。日数も線も「まで」も言わず、書いてある日付は、もとを名指して添える（docs/dates.md） */
 export const farDue = (end: string, today: string): DueView => ({ word: '締切の定めなし', rest: farNote(end, today), soon: false, over: false });
 
-/**
- * Jグランツの補助金のいつまで。締切の時刻は、Jグランツのデータに無いので、同じ公募の、人が確かめた制度に書いてあるとき（time）だけ。
- * 遠い仮の締切（lib/dates.ts の farDeadline）は farDue
- */
-export const grantDue = (g: Pick<JGrant, 'end'>, today: string, time = ''): DueView | null =>
-  g.end && farDeadline(g.end, today) ? farDue(g.end, today) : dueView(g.end, today, time);
+/** Jグランツの補助金のいつまで。time は締切の時刻（lib/jgrants.ts の grantClock）。遠い仮の締切（lib/dates.ts の farDeadline）は farDue */
+export const grantDue = (g: Pick<JGrant, 'end' | 'endTime' | 'timeUp'>, today: string, time = grantClock(g)): DueView | null =>
+  g.end && farDeadline(g.end, today) ? farDue(g.end, today) : dueView(g.end, today, time, isPastEnd(g, today));
 
 /** 行に出す金額・だれのため・名前：短い言い方があればそれ、無ければ元の文 */
 export const rowAmt = (p: Pick<Program, 'amt' | 'short'>): string => p.short?.amt ?? p.amt;

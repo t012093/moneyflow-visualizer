@@ -17,7 +17,7 @@ import { cutoffOf, deadlineTime, isOpenNow, isTimeUp } from './find.ts';
 import { isListedGrant, jgrantPhase } from './jgrants.ts';
 import { nextPassed } from './matters.ts';
 import { tidyText } from './text.ts';
-import { aiTitle, callCut, cutText, deadlineAhead, matterAiTitle, roundTime, sameRound, type AiSpot } from './updates.ts';
+import { aiTitle, callCut, closingOf, cutText, deadlineAhead, matterAiTitle, sameRound, type AiSpot } from './updates.ts';
 import { canonicalKey, jgrantKey, NEAR_DAYS, programKey, updateKey, type WatchIndex } from './watch.ts';
 
 /* ---------- 割合の書き方 ---------- */
@@ -150,9 +150,12 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
   // 制度は、政策の動きの行と同じ callProgram（その動きが一覧から無くなっていれば、同じ補助金としてまとめた制度：keyProgram）
   let upOf: Map<string, UpdateItem> | null = null;
   const join = { watchIndex: input.index, programs: input.programs };
-  const progOfRow = (key: string, updateId?: string): Program | null => {
+  const updateOf = (id: string | undefined): UpdateItem | undefined => {
     upOf ??= new Map(input.updates.map(u => [u.id, u]));
-    const u = updateId ? upOf.get(updateId) : undefined;
+    return id ? upOf.get(id) : undefined;
+  };
+  const progOfRow = (key: string, updateId?: string): Program | null => {
+    const u = updateOf(updateId);
     return u ? callProgram(u, join) : keyProgram(key, join);
   };
   const cutOfRow = (key: string, date: string, updateId?: string): string | null => {
@@ -167,9 +170,11 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
   for (const c of input.calendar) {
     if (!parseYmd(c.date) || calendarEnd(c) < today) continue;
     const key = c.updateId ? canonicalKey(input.index, updateKey(c.updateId)) : `cal:${c.date}:${c.title}`;
-    // 同じ公募の制度の、締切の時刻（「正午まで」）を過ぎた締切は、次の日と同じに、もう出さない（lib/timeUp.ts）
+    // その公募の、締切の時刻（「正午まで」）を過ぎた締切は、次の日と同じに、もう出さない（lib/timeUp.ts）
     const prog = c.updateId ? progOfRow(key, c.updateId) : null;
     if (prog && sameRound(prog, c.date) && isTimeUp(prog, today)) continue;
+    const linked = updateOf(c.updateId);
+    if (linked && linked.deadline === c.date && isTimeUp(linked, today)) continue;
     if (!take(key)) continue;
     const cut = c.updateId ? cutOfRow(key, c.date, c.updateId) : null;
     const matter = matterOfCalendar(c, input.matters);
@@ -205,7 +210,7 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
   }
 
   const withDeadline = input.updates.filter(u => !u.noise && !!u.deadline && !!parseYmd(u.deadline) && deadlineAhead(u, today, callProgram(u, join)));
-  const updateRow = (u: UpdateItem, key: string, cut: string | null, time = roundTime(callProgram(u, join), u.deadline ?? '')): HomeAgendaRow => ({
+  const updateRow = (u: UpdateItem, key: string, cut: string | null, time = closingOf(u, today, callProgram(u, join)).time): HomeAgendaRow => ({
     key,
     kind: 'update',
     date: u.deadline ?? null,

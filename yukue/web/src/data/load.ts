@@ -8,6 +8,7 @@
  * 置かれていないファイル（404、またはデータの代わりにページが返ってきた）も、見に来た人には「読み込めなかった」と同じ（もう一度読み込める）。
  * 収集システムが書きかえるファイルなので、形のおかしい項目は1件ずつ捨てて、画面が止まらないようにする。
  */
+import { clockText } from '../../../shared/clock.ts';
 import { isAudId, isThemeId, isUpdateType } from '../content.ts';
 import files from './files.json';
 import type {
@@ -382,6 +383,9 @@ export function cleanDocs(docsRaw: unknown, pointsRaw: unknown): { docs?: DocLin
   return { docs: docs.length ? docs : undefined, points: points.length ? points : undefined };
 }
 
+/** 締切の時刻（HH:MM）。読めない時刻と、その日の終わり（23:59）は、無いものとする（日付だけで言う） */
+const closeTime = (v: unknown): string | undefined => (isStr(v) && clockText(v) ? v : undefined);
+
 function cleanUpdate(v: unknown): UpdateItem | null {
   if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.date) || !isStr(v.title) || !isStr(v.type) || !isStr(v.theme)) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return null;
@@ -391,6 +395,7 @@ function cleanUpdate(v: unknown): UpdateItem | null {
       : undefined;
   const qa = cleanQa(v.qa);
   const { docs, points } = cleanDocs(v.docs, v.points);
+  const deadline = isStr(v.deadline) && /^\d{4}-\d{2}-\d{2}$/.test(v.deadline) ? v.deadline : undefined;
   return {
     id: v.id,
     date: v.date,
@@ -403,7 +408,8 @@ function cleanUpdate(v: unknown): UpdateItem | null {
     ministry: strOr(v.ministry, ''),
     amount: isStr(v.amount) && v.amount ? v.amount : undefined,
     stage,
-    deadline: isStr(v.deadline) && /^\d{4}-\d{2}-\d{2}$/.test(v.deadline) ? v.deadline : undefined,
+    deadline,
+    deadlineTime: deadline && closeTime(v.deadlineTime),
     qa,
     links: cleanLinks(v.links),
     sourceId: strOr(v.sourceId, ''),
@@ -657,13 +663,15 @@ export function cleanCalendar(v: unknown): CalendarEntry[] | null {
 }
 
 /**
- * 公式の説明から読んだこと（JGrant.told。収集システムが付ける）：文と、読んだ日。締切を説明の日にしたものだけ、Jグランツに載っている日も。
+ * 公式の説明から読んだこと（JGrant.told。収集システムが付ける）：文と、読んだ日。締切を説明の日にしたものだけ、Jグランツに載っている日（と時刻）も。
  * どれかが読めなければ、無いものとする
  */
 function cleanTold(v: unknown): JGrant['told'] {
   if (!isObj(v) || !isStr(v.quote) || !v.quote || !isDay(v.read)) return undefined;
   if (v.listed === undefined) return { quote: v.quote, read: v.read };
-  return isDay(v.listed) ? { quote: v.quote, read: v.read, listed: v.listed } : undefined;
+  if (!isDay(v.listed)) return undefined;
+  const listedTime = closeTime(v.listedTime);
+  return { quote: v.quote, read: v.read, listed: v.listed, ...(listedTime ? { listedTime } : {}) };
 }
 
 export function cleanJGrants(v: unknown): JGrantsFile | null {
@@ -672,13 +680,16 @@ export function cleanJGrants(v: unknown): JGrantsFile | null {
   for (const g of v.items) {
     if (!isObj(g) || !isStr(g.id) || !isStr(g.title)) continue;
     const told = cleanTold(g.told);
+    const end = isStr(g.end) && g.end ? g.end : null;
+    const endTime = end ? closeTime(g.endTime) : undefined;
     items.push({
       id: g.id,
       title: g.title,
       area: strOr(g.area, ''),
       maxAmount: isNum(g.maxAmount) ? g.maxAmount : null,
       start: isStr(g.start) && g.start ? g.start : null,
-      end: isStr(g.end) && g.end ? g.end : null,
+      end,
+      ...(endTime ? { endTime } : {}),
       employees: isStr(g.employees) && g.employees ? g.employees : null,
       url: strOr(g.url, ''),
       ...(told ? { told } : {}),

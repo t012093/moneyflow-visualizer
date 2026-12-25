@@ -92,7 +92,7 @@ export function firstPart(sum: Pick<WatchSummary, 'deadlines' | 'matters' | 'con
  * 新しい申請を受け付けていない窓口は「新規の受付なし」と、Jグランツに載っている日
  */
 export function tileDue(d: DeadlineTile, today: string): DueView {
-  if (d.shut && d.left >= 0) return { word: SHUT_WORD, rest: listedUntil(d.end, today), soon: false, over: true };
+  if (d.shut && d.left >= 0) return { word: SHUT_WORD, rest: listedUntil(d.end, today, d.time), soon: false, over: true };
   if (d.far) return farDue(d.end, today);
   const p = d.c?.prog;
   if (p && d.c?.src === 'program' && p.status === 'closed' && d.left >= 0) return programDue(p, today);

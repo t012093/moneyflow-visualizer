@@ -399,6 +399,21 @@ describe('結果の形（種類ごと）', () => {
     expect(first(programsCorpus(programs, grants), '医療機器')).toMatchObject({ context: 'Jグランツ ・ 東京都', amt: '上限 14万円' });
   });
 
+  it('補助金：対象の地域が多くて、行の説明に名前の出ない地域に当たったら、題の下にその所を出す（出ている地域・全国のときは出さない）', () => {
+    const many: JGrant = { ...grants[0]!, id: 'g-many', title: '住宅の流通の補助金', area: '北海道、宮城県、茨城県、埼玉県、千葉県、東京都、神奈川県、愛知県、滋賀県、京都府、大阪府' };
+    const c = programsCorpus([], [many, { ...grants[0]!, id: 'g-all', title: '全国の補助金', area: '全国' }], {});
+    const kyoto = first(c, '京都');
+    expectUniform(kyoto);
+    expect(kyoto).toMatchObject({ id: 'jgrants:g-many', context: 'Jグランツ ・ 北海道、宮城県、ほか9地域' });
+    // 途中から出すときも、名前の途中や「、」で始めない（「…県、愛知県」「…、神奈川県」にしない）
+    expect(kyoto.excerpt).toBe('対象の地域：…神奈川県、愛知県、滋賀県、京都府、大阪府');
+    expect(first(c, '住宅 大阪').excerpt).toBe('対象の地域：…愛知県、滋賀県、京都府、大阪府');
+    expect(first(c, '宮城').excerpt).toBeUndefined();
+    expect(first(c, '全国').excerpt).toBeUndefined();
+    // 「ほかN地域」の「地域」には当たらない
+    expect(searchCorpus(c, parseQuery('地域'), 9).total).toBe(0);
+  });
+
   it('補助金：上限の額は、制度をさがすの行と同じ額（切り上げない）。遠い仮の締切は、その行と同じ「締切の定めなし」で、あと何日かを数えない', () => {
     // 2026年12月の記録にある形（data/programs/jgrants.json：上限 2,798,000円、締切 2124年3月31日）
     const today = '2026-12-17';
@@ -427,7 +442,11 @@ describe('結果の形（種類ごと）', () => {
     expect(due({ status: 'closed' })).toMatchObject({ word: '受付終了' });
     // Jグランツの補助金と1行にまとめた制度は、制度に締切が無ければ、補助金の締切
     const merged = programsCorpus([{ ...p, deadline: undefined }], grants, { today: '2026-12-05', grantOf: () => 'g-soon' });
-    expect(first(merged, '医療の制度').due).toMatchObject({ n: 5, date: '12月10日（木）' });
+    expect(first(merged, '医療の制度').due).toMatchObject({ n: 5, date: '12月10日（木）', rest: 'まで' });
+    // 時刻も、締切を補った補助金の記録から。制度に締切があれば、制度の文から
+    const timed = (x: Partial<(typeof programs)[number]>) => first(programsCorpus([{ ...p, ...x }], grants.map(g => (g.id === 'g-soon' ? { ...g, endTime: '16:30' } : g)), { today: '2026-12-05', grantOf: () => 'g-soon' }), '医療の制度').due;
+    expect(timed({ deadline: undefined })).toMatchObject({ date: '12月10日（木）', rest: '16時30分まで' });
+    expect(timed({})).toMatchObject({ date: '12月15日（火）', rest: '17時まで' });
     const g = programsCorpus([], grants, { today: '2026-12-05' });
     expect(first(g, '医療DX').due).toMatchObject({ n: 5, soon: true });
     // 締切の無い補助金と、きょうの日付が分からないときは、持たない

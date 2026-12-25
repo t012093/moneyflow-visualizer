@@ -38,7 +38,7 @@ import { corpIdOf, projectIdOf } from './lib/projects.ts';
 import { holdScroll } from './lib/readingHold.ts';
 import { ScrollMemory, type Anchor } from './lib/scrollMemory.ts';
 import { parseSearchArg } from './lib/search/arg.ts';
-import { nextDeadlineMoment, sameTimeUp, stampTimeUp } from './lib/timeUp.ts';
+import { nextMoment, sameStamps, stampData } from './lib/timeUp.ts';
 import { AppContext, useApp, useUi, type AppServices } from './state/context.ts';
 import { watchMomentsInBrowser } from './state/day.ts';
 import { holdOnDayChange, type DayHold } from './state/dayHold.ts';
@@ -1086,6 +1086,7 @@ export function App({ onReady }: { onReady?: (() => void) | undefined } = {}) {
         live.services.store.replaceModel(model, { reveal: !touched.current });
         live = { data, services: { ...live.services, model } };
         setBoot({ status: 'ready', services: live.services });
+        armMoments();
       } catch (e) {
         console.error(e);
         setBroken(true);
@@ -1102,11 +1103,16 @@ export function App({ onReady }: { onReady?: (() => void) | undefined } = {}) {
       show(waitFile(live.data, key));
       readOptional(key, ctl.signal).then(onLate, () => undefined);
     };
-    /** 締切の時刻を過ぎた制度が出たら（lib/timeUp.ts）、印を付けた model に入れかえる。開いたままのタブで「きょう」が締切のままにならないように */
+    /** 締切の時刻を過ぎたものが出たら（lib/timeUp.ts）、印を付けた model に入れかえる。開いたままのタブで「きょう」が締切のままにならないように */
     let stopMoments = (): void => undefined;
     const checkMoments = (): void => {
-      if (live && !sameTimeUp(live.services.model.programs, stampTimeUp(live.data.programs, Date.now()))) show(live.data);
+      if (live && !sameStamps(live.services.model.data, stampData(live.data, Date.now()))) show(live.data);
     };
+    /** 次の締切の時刻を待つ。データが入れかわるたびにかけ直す（起動のあとに届いた補助金の時刻も、待つものに入れる） */
+    function armMoments(): void {
+      stopMoments();
+      stopMoments = watchMomentsInBrowser(checkMoments, t => (live ? nextMoment(live.data, t) : null));
+    }
     loadData(ctl.signal, { onLate }).then(
       data => {
         if (ctl.signal.aborted) return;
@@ -1119,7 +1125,7 @@ export function App({ onReady }: { onReady?: (() => void) | undefined } = {}) {
           const chat = new ChatController(store, provider, prefersReducedMotion);
           live = { data, services: { store, chat, model } };
           setBoot({ status: 'ready', services: live.services });
-          stopMoments = watchMomentsInBrowser(checkMoments, t => nextDeadlineMoment(data.programs, t));
+          armMoments();
         } catch (e) {
           console.error(e);
           setBroken(true);

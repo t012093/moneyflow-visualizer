@@ -60,10 +60,21 @@ const fyLabel = year => {
 const fyFull = year => (year >= 1989 ? `${fyLabel(year)}（${year}年度）` : fyLabel(year));
 /** 締切の残り：「あと16日」「きょうまで」 */
 const leftText = n => (n === 0 ? 'きょうまで' : `あと${n}日`);
+/** 締切の時刻（データの HH:MM）の書き方：「17時」「16時30分」、昼の12時は「正午」。その日の終わり（23:59・24:00）と、読めないものは ''（日付だけ） */
+const hourText = time => {
+  const m = /^(\d{2}):(\d{2})$/.exec(time || '');
+  if (!m || Number(m[1]) > 23 || Number(m[2]) > 59 || time === '23:59') return '';
+  return time === '12:00' ? '正午' : `${Number(m[1])}時${Number(m[2]) ? `${Number(m[2])}分` : ''}`;
+};
 /** 締切の時刻：受付のようすの文（制度の statusText）の「17時まで」「12時30分まで」から「17時」「12時30分」。書いていなければ '' */
 const timeOf = text => {
   const m = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(text || '');
-  return m ? `${Number(m[1])}時${Number(m[2]) ? `${Number(m[2])}分` : ''}` : '';
+  return m ? hourText(`${m[1].padStart(2, '0')}:${(m[2] || '').padStart(2, '0')}`) : '';
+};
+/** 締切（日と、分かれば時刻 HH:MM）を、その瞬間（ミリ秒）に過ぎているか。時刻の無い締切は、その日の終わりまで */
+const closedAt = (ymd, time, ms) => {
+  const today = jstOf(new Date(ms).toISOString()).ymd;
+  return ymd < today || (ymd === today && !!hourText(time) && Date.parse(`${ymd}T${time}:00+09:00`) <= ms);
 };
 /** 締切：「締切 12月21日（月）・あと16日」。時刻（time。「17時」）が分かれば、日のすぐあとに。過ぎていれば null */
 const deadlineLabel = (ymd, today, time = '') => {
@@ -112,4 +123,4 @@ const RULE_BREAKS = [
  */
 const BARE_DAY = /(?<![\d年])(?:\d{4}年)?\d{1,2}月\d{1,2}日(?!（[日月火水木金土]）)/g;
 
-module.exports = { DOW, partsOf, dowOf, daysBetween, jstOf, dayText, dayCompact, ageText, collectedText, fyLabel, fyFull, leftText, timeOf, deadlineLabel, deadlineDayLabel, farDeadline, RULE_BREAKS, BARE_DAY };
+module.exports = { DOW, partsOf, dowOf, daysBetween, jstOf, dayText, dayCompact, ageText, collectedText, fyLabel, fyFull, leftText, hourText, timeOf, closedAt, deadlineLabel, deadlineDayLabel, farDeadline, RULE_BREAKS, BARE_DAY };

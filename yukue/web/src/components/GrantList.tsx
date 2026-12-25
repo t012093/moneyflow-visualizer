@@ -9,7 +9,7 @@ import { dataName } from '../lib/about.ts';
 import { grantProgram } from '../lib/callProgram.ts';
 import { collectedText, farDeadline } from '../lib/dates.ts';
 import { grantAmt, grantSub, grantWhen } from '../lib/grantRow.ts';
-import { areaName, areaNow, filterJGrants, isListedGrant, jgrantPhase, jgrantProcedureCount, listedAreas, listedRegions, nearArea, toldText } from '../lib/jgrants.ts';
+import { areaName, areaNow, filterJGrants, isListedGrant, jgrantPhase, jgrantProcedures, listedAreas, listedRegions, nearArea, shutText, toldText } from '../lib/jgrants.ts';
 import { jgrantsState, type JGrantsState } from '../lib/jgrantsFile.ts';
 import { isHttps } from '../lib/updates.ts';
 import { jgrantKey } from '../lib/watch.ts';
@@ -94,7 +94,7 @@ export function GrantSearch() {
  */
 function GrantRow({ g, anchor = true }: { g: JGrant; anchor?: boolean }) {
   const { model } = useApp();
-  const { today } = useUi();
+  const { today, jgArea, pf } = useUi();
   const nameId = `${useId()}-n`;
   const prog = grantProgram(g, model);
   const told = toldText(g, today);
@@ -106,7 +106,7 @@ function GrantRow({ g, anchor = true }: { g: JGrant; anchor?: boolean }) {
       tabIndex={-1}
       nameId={nameId}
       name={g.title}
-      sub={grantSub(g, today).map(t => (
+      sub={grantSub(g, today, areaNow(jgArea, pf.pref)).map(t => (
         <span key={t} className="fd-part">
           <Ja text={t} />
         </span>
@@ -217,16 +217,42 @@ function AreaFilter({ area, areas, regions }: { area: string; areas: readonly st
   );
 }
 
-/** 一覧の終わり：どこから集めたか・いつの内容か・除いたもの */
-function GrantEnd({ asOf, procedures }: { asOf: string; procedures: number }) {
-  const n = procedures.toLocaleString('ja-JP');
+/**
+ * 一覧の終わり：どこから集めたか・いつの内容か・除いたもの（shut）。
+ * 除いた窓口のうち、公式の説明の文で分かったものは、名前とその文も出す（題では分からず、文は収集システムが読んだものなので、読む人が確かめられるように）
+ */
+function GrantEnd({ asOf, shut }: { asOf: string; shut: readonly JGrant[] }) {
+  const { today } = useUi();
+  const n = shut.length.toLocaleString('ja-JP');
+  const told = shut.filter(g => g.told);
   return (
     <div className="fd-end">
       <P>{`デジタル庁の補助金の申請システム「Jグランツ」から集めた、受付中の補助金です${asOf ? `（${asOf} 時点）` : ''}。申請の前に、Jグランツで最新の条件を確認してください。`}</P>
-      {procedures > 0 && (
+      {shut.length > 0 && (
         // AIのサーバーの答え（server/src/tools.ts）と同じことば
         <Fold label={`除いたもの：新しい申請を受け付けていない窓口 ${n}件`} className="fd-jg-proc">
           <P>{`Jグランツには、このほかに、新しい申請を受け付けていない窓口（採択されたあとの手続き・公募が終わった補助金・練習用など）が${n}件載っています。受付中の補助金ではないので、除いています。`}</P>
+          {told.length > 0 && (
+            <>
+              <P>{`次の${told.length}件は、題ではなく、Jグランツの説明の文で分かったものです。`}</P>
+              <ul className="fd-list">
+                {told.map(g => (
+                  <li key={g.id}>
+                    {isHttps(g.url) ? (
+                      <a className="lnk" href={g.url} target="_blank" rel="noopener">
+                        <Ja text={g.title} title />
+                        <Ext />
+                        <NewTab />
+                      </a>
+                    ) : (
+                      <Ja text={g.title} title />
+                    )}
+                    <P>{shutText(g, today)}</P>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </Fold>
       )}
     </div>
@@ -287,7 +313,7 @@ function Found({ file }: { file: JGrantsFile }) {
             <P>{`${list.length.toLocaleString('ja-JP')}件のうち、${shown.length.toLocaleString('ja-JP')}件を表示しています`}</P>
           </div>
         )}
-        <GrantEnd asOf={asOf ?? ''} procedures={jgrantProcedureCount(file.items, today)} />
+        <GrantEnd asOf={asOf ?? ''} shut={jgrantProcedures(file.items, today)} />
       </Section>
     </>
   );

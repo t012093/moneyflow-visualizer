@@ -5,7 +5,7 @@
 import type { Way } from '../../../../shared/words.ts';
 import type { DueView } from '../due.ts';
 import type { Stage } from '../../types.ts';
-import type { CallProgram, RowStage } from '../updates.ts';
+import type { CallProgram, Closing, RowStage } from '../updates.ts';
 
 /** さがす相手の種類。並びは、結果のまとまりを出す既定の順 */
 export const SEARCH_KINDS = ['updates', 'matters', 'programs', 'budget', 'projects', 'payees', 'datasets'] as const;
@@ -74,7 +74,7 @@ export interface SearchHit {
    * （lib/search/view.ts の hitContext。結果の形はデータを読んだときに1回だけ作るので）。
    * prog は、政策の動きの公募と同じ公募の、人が確かめた制度（lib/callProgram.ts。締切より前の手順の期限を、日付で言い足す）
    */
-  call?: { stage: Stage; deadline?: string; prog?: CallProgram };
+  call?: { stage: Stage; prog?: CallProgram } & Closing;
   /** 題をAIが書いた政策の動き、またはその動きから題を写した追える案件（題に「AI要約」の札を付ける） */
   ai?: boolean;
   /** 題は発表元のままで、要約と「何が変わる」などだけをAIが書いたもの（題には付けず、その文を抜き出したときに、文のあとに札：view.ts の aiExcerpt） */

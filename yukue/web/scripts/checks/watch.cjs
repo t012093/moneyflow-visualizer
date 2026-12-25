@@ -1651,7 +1651,7 @@ async function cutoffDays(R) {
         const at = tiles.findIndex(t => t.id === 'wd-jg:' + mid.id);
         const w0 = wants.find(x => x.tile);
         const j = w0 ? tiles.indexOf(w0.tile) : -1;
-        if (at >= 0 && j >= 0 && mid.end >= day) {
+        if (at >= 0 && j >= 0 && !forms.closedAt(mid.end, mid.endTime, Date.parse(`${day}T03:00:00Z`))) {
           const before = w0.next ? true : w0.passed ? false : null;
           if (before !== null) check(where, `並び：手順の期限の前は期限の日で並べ、過ぎたら受付中の補助金（${mid.end}締切）のあと`, before ? j < at : j > at, tiles.map(t => t.id));
         }

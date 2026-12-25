@@ -1258,7 +1258,7 @@ async function run() {
      */
     const listedByTitle = (g, day) => {
       const terms = nfkc(g.title).split(/\s+/).filter(Boolean);
-      return jgAll.filter(x => !x.procedure && (!x.end || x.end >= day) && terms.every(t => nfkc(`${x.title}\n${x.area}`).includes(t))).length;
+      return jgAll.filter(x => !x.procedure && !(x.end && forms.closedAt(x.end, x.endTime, Date.parse(`${day}T03:00:00Z`))) && terms.every(t => nfkc(`${x.title}\n${x.area}`).includes(t))).length;
     };
     const days = [addDays(cut0.date, -1), cut0.date, addDays(cut0.date, 1), p0.deadline, addDays(p0.deadline, 1)];
     const runs = [];
@@ -1379,8 +1379,8 @@ async function run() {
         const jc = got.inList
           ? { when: await textIn(`${card} .k-when`), cut: await textIn(`${card} .fd-cut`), past: await textIn(`${card} .fd-cutpast`), all: await text(card), link: await page.locator(`${card} a.fd-same[href="#find/${encodeURIComponent(p0.id)}"]`).count() }
           : null;
-        // 締切の時刻は、同じ公募の制度の文から
-        const wantWhen = dueWords({ status: 'open', statusText: p0.statusText, deadline: jgTied.end }, day);
+        // 締切の時刻は、同じ公募の制度の文から（無ければ、Jグランツの記録の時刻）
+        const wantWhen = dueWords({ status: 'open', statusText: p0.statusText, deadline: jgTied.end }, day, forms.timeOf(p0.statusText) || forms.hourText(jgTied.endTime));
         if (over) {
           check(where, `Jグランツの同じ補助金（${jgTied.id}）：締切を過ぎたら、一覧に出さない`, got.status === `${n}件` && !jc, { got, jc });
         } else if (past) {
@@ -1453,7 +1453,7 @@ async function run() {
       empty: { ...real, items: [] },
       closed: { ...real, items: real.items.map(g => ({ ...g, start: '2019-12-01', end: '2020-01-01' })) },
       // 締切を公式の説明の日にした補助金（JGrant.told）。日々のデータに無い日もあるので、受付中の1件にもとの文を付けて作る
-      told: { ...real, items: [{ ...real.items.find(g => !g.procedure), id: 'yukueCheckTold', title: '締切を公式の説明の日にした補助金', start: addDays(today, -30), end: addDays(today, 30), told: { quote: '交付申請の受付は、令和の、ある月の、ある日の17時で締め切ります。', read: addDays(today, -1), listed: addDays(today, 90) } }] }
+      told: { ...real, items: [{ ...real.items.find(g => !g.procedure), id: 'yukueCheckTold', title: '締切を公式の説明の日にした補助金', start: addDays(today, -30), end: addDays(today, 30), endTime: '17:00', told: { quote: '交付申請の受付は、令和の、ある月の、ある日の17時で締め切ります。', read: addDays(today, -1), listed: addDays(today, 90), listedTime: '16:30' } }] }
     };
     for (const size of SIZES) {
       const where = `Jグランツ/${size.name}`;
@@ -1542,7 +1542,7 @@ async function run() {
       check(
         where,
         '締切を公式の説明の日にした補助金：もとの文とJグランツに載っている日を、行の中にたたんで持ち、押すと、名前の列の幅いっぱいに出る',
-        before.n === 1 && before.open === 'false' && !!told && told.seen && told.wide > 0.8 && told.text.startsWith(`Jグランツの説明の文に「${quote}」とあります（`) && /受付の終わりとして載っている日は、.+です。$/.test(told.text),
+        before.n === 1 && before.open === 'false' && !!told && told.seen && told.wide > 0.8 && told.text.startsWith(`Jグランツの説明の文に「${quote}」とあります（`) && /受付の終わりとして載っているのは、.+16時30分です。$/.test(told.text),
         { before, told }
       );
       await noOverflow(page, check, where, 'Jグランツ（公式の説明にある締切をひらく）', '#v-find');

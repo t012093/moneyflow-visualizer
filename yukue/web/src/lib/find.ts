@@ -2,6 +2,7 @@
  * 制度をさがす：合う制度とすべての制度の並べ方、段階ごとの数、「答えると分かること」、開いた行に出す条件の並べ方、締切。
  * どれも純粋な関数（「きょう」は引数で受け取る）。判定そのものは match.ts（制度のデータの rules）が行う。
  */
+import { clockText, saidTime } from '../../../shared/clock.ts';
 import { LV, type AudId, type GROUPS, type MatchLevel } from '../content.ts';
 import type { Program, SourceLink } from '../types.ts';
 import { dayText, daysBetween } from './dates.ts';
@@ -67,13 +68,7 @@ export function isOver(p: Pick<Program, 'status' | 'deadline' | 'timeUp'>, today
 }
 
 /** 締切の時刻（受付の文の「12月15日 17時まで」から「17時」）。書かれていなければ ''。日付のすぐあとに、間をあけずに置く（「12月15日（火）17時まで」） */
-export function deadlineTime(p: Partial<Pick<Program, 'statusText'>>): string {
-  const m = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(p.statusText ?? '');
-  if (!m) return '';
-  const h = Number(m[1]);
-  if (h > 24) return '';
-  return m[2] && Number(m[2]) ? `${h}時${Number(m[2])}分` : `${h}時`;
-}
+export const deadlineTime = (p: Partial<Pick<Program, 'statusText'>>): string => clockText(saidTime(p.statusText));
 
 export interface CutoffState {
   /** これから来る期限のうち、いちばん近いもの（left はあと何日か。きょうなら 0） */

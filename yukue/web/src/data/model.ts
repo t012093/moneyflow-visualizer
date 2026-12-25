@@ -2,14 +2,17 @@
 import { makeFormatters, type Formatters } from '../lib/format.ts';
 import { drillModel, rootModel, type FlowModel } from '../lib/flowModel.ts';
 import { buildMatterIndex } from '../lib/matters.ts';
-import { sameTimeUp, stampTimeUp } from '../lib/timeUp.ts';
+import { stampData } from '../lib/timeUp.ts';
 import { sortUpdates, withoutNoise } from '../lib/updates.ts';
 import { buildWatchIndex, type WatchIndex } from '../lib/watch.ts';
 import type { BudgetFile, FlowSource, FlowUse, Matter, Program, UpdateItem } from '../types.ts';
 import { fileStatus, type AppData } from './load.ts';
 
 export interface Model {
+  /** 画面が読むデータ。締切の時刻を過ぎたものには、印がある（lib/timeUp.ts） */
   data: AppData;
+  /** もとのデータ（印を付ける前の、読み込んだまま） */
+  raw: AppData;
   budget: BudgetFile;
   fy: BudgetFile['fy'];
   fmt: Formatters;
@@ -43,19 +46,20 @@ export interface Model {
 /**
  * prev は、起動のあとに届いたファイルを入れて作り直すとき（App.tsx）の、前の model。予算と動きが同じなら、それから作った部品
  * （図・索引・書式・並べた動き）は前のものをそのまま使う（図や一覧を、同じ中身で描き直させない。強調などの画面の状態も残る）。
- * now（ミリ秒）は、締切の時刻を過ぎた制度に印を付けるための、いまの時刻。渡さなければ、締切はどれも日付だけで見る（テスト）
+ * now（ミリ秒）は、締切の時刻を過ぎたものに印を付けるための、いまの時刻。渡さなければ、締切はどれも日付だけで見る（テスト）
  */
-export function buildModel(data: AppData, prev?: Model, now?: number): Model {
-  const { budget } = data;
+export function buildModel(raw: AppData, prev?: Model, now?: number): Model {
+  const data = now === undefined ? raw : stampData(raw, now, prev);
+  const { budget, programs } = data;
   const base = prev && prev.budget === budget ? prev : budgetParts(budget);
   const ups = prev && prev.data.updates === data.updates ? prev : updateParts(data.updates.items);
   const { updates, upById } = ups;
-  const programs = now === undefined ? data.programs : programsAt(data.programs, now, prev);
   // 案件のファイルを待っている・読めなかったときは、動きから案件の一覧を組み立てない（届けば、作り直す：App.tsx）
   const matters = buildMatterIndex(data.matters.items, updates, upById, { derive: fileStatus(data, 'matters').state === 'ready' });
   return {
     ...base,
     data,
+    raw,
     budget,
     fy: budget.fy,
     updates,
@@ -73,12 +77,6 @@ export function buildModel(data: AppData, prev?: Model, now?: number): Model {
       programs
     })
   };
-}
-
-/** 締切の時刻を過ぎたものに印を付けた制度。印の付いたものが前の model と同じなら、前のものをそのまま使う */
-function programsAt(list: readonly Program[], now: number, prev?: Model): readonly Program[] {
-  const next = stampTimeUp(list, now);
-  return prev && prev.data.programs === list && sameTimeUp(prev.programs, next) ? prev.programs : next;
 }
 
 /** 予算だけから作る部品 */

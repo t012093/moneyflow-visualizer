@@ -57,7 +57,7 @@ export function UpdateRow({ u, open, today, watched, anchor = true, onToggle }: 
   const call = callState(seen, today, prog);
   // 行の印と、開いた中の段階の線は、同じことば。属する案件がその段階にまだ着いていなければ、進めているところの形
   const st = updateStage(seen, model.matterOf(u.id), fileUnsure(model.data, 'matters') !== null);
-  const due = rowDue(call, borrowed ?? u.deadline, today);
+  const due = rowDue(call, seen, today);
   const bodyId = `upb-${u.id}`;
   return (
     <article className="up" id={anchor ? `up-${u.id}` : undefined} ref={row}>
