@@ -143,7 +143,7 @@ div.k-sup>.srcl{margin-left:12px}
 /* お金のゆくえの番号の列（番号のある行が1つでもあるとき、どの行も同じだけあける） */
 .pj-pgs.is-no>.k-row.pj-pg{padding-left:36px}
 .pj-pg .pj-no{position:absolute;left:0;top:26px}
-.pj-share{display:block;font-size:17px;font-weight:500;line-height:1.5}
+.pj-share{display:block;font-size:17px;font-weight:500;line-height:1.5;white-space:nowrap}
 .pj-ct{margin-top:14px;border-top:1px solid var(--rule-2)}
 .pj-ct li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 24px;padding:12px 0;border-bottom:1px solid var(--rule-3);font-size:17px;line-height:1.65}
 .pj-ct li:last-child{border-bottom:0}

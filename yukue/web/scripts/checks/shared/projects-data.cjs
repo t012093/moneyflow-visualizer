@@ -664,6 +664,8 @@ module.exports = ctx => {
           }));
         await page.waitForFunction(q => { const h = new URLSearchParams(location.hash.split('/').slice(1).join('/')); const w = new URLSearchParams(q); return [...w].every(([k, v]) => h.get(k) === v); }, arg);
         if (total != null) await page.waitForFunction(n => document.querySelector('#pjList .k-cnt .n')?.textContent === n, num(total));
+        // 支出先は、件数を別に数えていないので、出ている行がどれも、さがしたことばのものになるまで（しぼる前の一覧の行をえらばない）
+        else await page.waitForFunction(q => [...document.querySelectorAll('#pjList a.pj-row')].every(a => a.textContent.includes(q)), o.q);
         const rowsNow = () => page.locator('#pjList .pj-list > li').count();
         const before0 = await rowsNow();
         await page.locator('#pjList .feed-more:not(#pjEarlier) .btn').click();
