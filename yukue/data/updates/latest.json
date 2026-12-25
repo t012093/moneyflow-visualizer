@@ -4515,36 +4515,6 @@
       "enriched": "rules"
     },
     {
-      "id": "jgrants:a0WfQ000004MkbNUAS",
-      "date": "2026-12-11",
-      "type": "grant",
-      "theme": "industry",
-      "title": "【事前着手届出】令和8年度GX戦略地域制度におけるコンビナート等再生に向けた事業化促進事業（二次公募 コンビナート等再生Pre-FEED補助金）",
-      "summary": "Jグランツに掲載された補助金です。締切は2027年1月29日（金）です。対象地域は全国です。",
-      "ministry": "Jグランツ掲載",
-      "stage": {
-        "steps": [
-          "予告",
-          "公募中",
-          "審査",
-          "採択"
-        ],
-        "index": 1,
-        "label": "公募中"
-      },
-      "deadline": "2027-01-29",
-      "links": [
-        {
-          "name": "Jグランツ",
-          "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ000004MkbNUAS"
-        }
-      ],
-      "sourceId": "jgrants",
-      "firstSeen": "2026-12-11T10:56:13.708Z",
-      "importance": 49,
-      "enriched": "rules"
-    },
-    {
       "id": "env:a7d28e240018",
       "date": "2026-12-11",
       "type": "grant",

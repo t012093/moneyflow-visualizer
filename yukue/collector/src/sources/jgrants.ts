@@ -35,18 +35,35 @@ export function areaLabel(raw: string): string {
 }
 
 /**
- * 採択のあとの手続き（交付申請・実績報告・各種の報告や届・請求）と、練習用の窓口。新しく申し込む公募ではないので、
- * 「動き」に公募として出さない。公開APIにこれを示す項目はないので、題の言葉で決める。
- * 「支給申請」「1年目申請用」「共同申請」「中間手続補助」は、申し込みそのものなので含めない。
+ * 新しく申し込めない窓口：採択のあとの手続き（交付申請・実績報告・各種の報告や届・請求。2年目からの申請も、1年目に採択された人だけのもの）と、
+ * 練習用の窓口。Jグランツには受付中として載っているが、新しく申し込む公募ではないので、「動き」に公募として出さない。公開APIにこれを示す項目はないので、題の言葉で決める。
+ * 「支給申請」「1年目申請用」「中間手続補助」は、申し込みそのものなので含めない。
+ * 公募の終わった補助金の題も：ものづくり補助金の「（N次締切）」と事業再構築補助金（共同申請の届出など）は、採択のあとの手続きのために開いている
+ * （どちらも公式サイトに「本補助金の公募は終了しております」。2026-12-25に確かめた）
  */
-const PROCEDURE = /交付申請|実績報告|状況報告|税額報告|消費税報告|撤回届|変更届|中止申請|変更承認申請|完了後|(?:奨励金|補助金|助成金|交付金|給付金)請求|練習用/;
+const PROCEDURE =
+  /交付申請|実績報告|状況報告|税額報告|消費税報告|(?:撤回|変更|中止|廃止|辞退|取下げ?|事前着手)届|中止申請|変更承認申請|完了後|[2-9]年目申請|(?:奨励金|補助金|助成金|交付金|給付金)請求|練習用|事業再構築補助金|ものづくり・商業・サービス生産性向上促進補助金（\d+次締切）/;
 
-export const isProcedure = (title: string): boolean => PROCEDURE.test(title);
+/**
+ * 新しい申し込みは終わったと、公式の説明文に書いてあるのに、あとの手続きのために窓口が開いたままの補助金（ID → 書いてあることば）。題と受付の日付からは分からず、
+ * 一覧のAPIには説明文が無いので、説明文を読んで確かめたものだけを、ここに置く（2026-12-25 に、一覧にあった263件の説明文を読んだ）
+ */
+const ENDED: ReadonlyMap<string, string> = new Map([
+  ['a0WJ2000000pSPQMA2', '本年度の支援申込受付は終了いたしました。'],
+  ['a0WJ200000CDNiaMAH', '本年度の支援申込受付は、令和7年11月14日(金)をもちまして終了いたしました。'],
+  ['a0WJ200000CDYkAMAX', '本年度の支援申込受付は、令和8年11月13日(金)をもちまして終了いたしました。'],
+  ['a0WJ200000CDRArMAP', '本事業の今年度新規申請受付は終了いたしました。'],
+  ['a0WJ20000087jeOMAQ', '昨年度（令和６年度） に補助金の交付を受けた医療機関・薬局様へ 消費税及び地方消費税の仕入控除税額報告を受け付けております。'],
+  ['a0WJ200000CDdtHMAT', 'エントリー申請受付期間 令和8年8月17日（月）～9月7日（月） … 交付申請を行う前に、エントリー申請を行うものとします。']
+]);
 
-/** 補助金に、採択のあとの手続きかどうかの印を、いまの決まりで付け直す（題だけで決まるので、通信はしない） */
+/** 新しく申し込めない窓口か（題の言葉か、説明文を読んで確かめた表） */
+export const isProcedure = (title: string, id = ''): boolean => PROCEDURE.test(title) || ENDED.has(id);
+
+/** 補助金に、新しく申し込めない窓口の印を、いまの決まりで付け直す（題とIDだけで決まるので、通信はしない） */
 export function markProcedure(g: JGrant): JGrant {
   const { procedure: _, ...rest } = g;
-  return isProcedure(g.title) ? { ...rest, procedure: true } : rest;
+  return isProcedure(g.title, g.id) ? { ...rest, procedure: true } : rest;
 }
 
 export function grantFromApi(row: ApiRow): JGrant | null {
@@ -120,12 +137,12 @@ export function grantToItem(g: JGrant, now: Date): UpdateItem {
 /**
  * 前に作った「動き」の項目を、いまの決まりで作り直す。通信はせず、項目に残っている値
  * （正式な題・締切・説明の中の対象地域・金額）だけを使う。対象地域は、です・ますにそろえる前の書き方（「対象地域：全国。」）からも読む。
- * 採択のあとの手続きなら null（一覧から外す）。人やAIが整えた項目は、外すかどうかだけを決め、文は変えない。
+ * 新しく申し込めない窓口なら null（一覧から外す）。人やAIが整えた項目は、外すかどうかだけを決め、文は変えない。
  */
 export function rederiveGrantItem(item: UpdateItem): UpdateItem | null {
   // 以前の題には「、受付中」を付けていた。正式な題は originalTitle に残してある
   const title = item.originalTitle ?? item.title.replace(/、受付中$/, '');
-  if (isProcedure(title)) return null;
+  if (isProcedure(title, item.id.replace(/^jgrants:/, ''))) return null;
   if (item.enriched !== 'rules') return item;
   const area = /対象地域(?:：|は)(.+?)(?:です)?。/.exec(item.summary)?.[1] ?? '指定なし';
   const next: UpdateItem = { ...item, ...grantFields(title, item.deadline ?? null, area, item.amount) };
@@ -155,7 +172,7 @@ export const jgrantsSource: Source = {
     const grants = [...byId.values()]
       .filter(g => !g.end || g.end >= today)
       .sort((a, b) => (a.end ?? '9999').localeCompare(b.end ?? '9999') || a.title.localeCompare(b.title, 'ja'));
-    // 全国向けで、まだ見ていない公募だけを「動き」に出す（採択のあとの手続きは出さない）。数が多いので、上限額の大きい順に絞る
+    // 全国向けで、まだ見ていない公募だけを「動き」に出す（新しく申し込めない窓口は出さない）。数が多いので、上限額の大きい順に絞る
     const fresh = grants.filter(g => /全国/.test(g.area) && !g.procedure && !ctx.state.seen[`jgrants:${g.id}`]);
     for (const g of grants) ctx.state.seen[`jgrants:${g.id}`] ??= ctx.now.toISOString();
     // 地域や年度だけがちがう同じ補助金（【近畿支部】【四国支部】…）は、1件だけ出す

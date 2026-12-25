@@ -569,7 +569,7 @@ export function mergeReportSources(prev: RunReport | null, order: string[], curr
 
 /**
  * 専用の読み方で作る項目のうち、項目に残っている値だけから、いまの決まりで作り直せるもの。
- * null を返したものは、いまの決まりでは一覧に載せない（Jグランツの採択のあとの手続きなど）。
+ * null を返したものは、いまの決まりでは一覧に載せない（Jグランツの、新しく申し込めない窓口など）。
  */
 const REDERIVE: Record<string, (item: UpdateItem) => UpdateItem | null> = {
   jgrants: rederiveGrantItem,

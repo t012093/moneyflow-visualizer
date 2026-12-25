@@ -197,7 +197,7 @@ const JGrantS = z.object({
   end: Ymd.nullable().catch(null),
   employees: z.string().nullable().catch(null),
   url: z.string().refine(isHttps),
-  // 採択のあとの手続きや練習用の窓口に、収集システムが付ける印（公募として数えない・並べない）
+  // 新しく申し込めない窓口（採択のあとの手続き・受付の終わった補助金・練習用）に、収集システムが付ける印（公募として数えない・並べない）
   procedure: z.boolean().optional().catch(undefined)
 });
 

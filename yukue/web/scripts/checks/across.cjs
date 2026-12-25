@@ -52,7 +52,7 @@ async function grantCounts(R) {
   check(
     where,
     '制度をさがす：除いたものの数を、AIのサーバーと同じことばで言う',
-    procs > 0 && procNote.includes(`Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が${procs.toLocaleString('ja-JP')}件載っています。新しい申請の受付ではないので、除いています。`),
+    procs > 0 && procNote.includes(`Jグランツには、このほかに、新しく申し込めない窓口が${procs.toLocaleString('ja-JP')}件載っています。採択されたあとの手続き（交付申請・実績報告など）と、受付の終わった補助金と、練習用の窓口です。受付中の補助金には数えていません。`),
     procNote
   );
   await context.close();
