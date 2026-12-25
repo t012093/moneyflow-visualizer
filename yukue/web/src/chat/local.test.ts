@@ -18,7 +18,7 @@ import type { BudgetFile } from '../types.ts';
 import { runViewAction } from './actions.ts';
 import { ChatController } from './controller.ts';
 import { briefLead, createLocalProvider, LATER_NOTE, LATER_NOTE_MS, LATER_WAIT_MS, localAnswer, quotedTitle, searchWords, topicWords, wholeRuns } from './local.ts';
-import { BRIEF_QUESTION, screenLabel, suggestions } from './screen.ts';
+import { BRIEF_QUESTION, LIFE_QUESTION, screenLabel, suggestions } from './screen.ts';
 import type { ChatContext, ChatProvider, ChatReply } from './types.ts';
 
 const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
@@ -712,6 +712,10 @@ describe('かんたん応答（手元の規則で答える）', () => {
           expect(a.text, q).toContain('入れた設定は、このブラウザーの中にだけ保存します。');
           expect(a.action, q).toBeUndefined();
           expect(a.actions, q).toBeUndefined();
+        } else if (q === LIFE_QUESTION) {
+          // 暮らしの状況：どの制度を開くかは読む人がえらぶので、画面は動かさず、ボタンを付ける（実際のデータでの答えは screen.test.ts）
+          expect(a.action, q).toBeUndefined();
+          expect(a.actions?.length, q).toBeGreaterThan(0);
         } else expect(a.action, q).toBeDefined();
       }
     }

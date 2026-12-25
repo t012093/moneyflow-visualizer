@@ -354,7 +354,7 @@ async function loading(R) {
   // 「AIに聞く」は、はじめは閉じている
   await page.click('.hdr .btn-ai');
   await page.waitForSelector('#shell.dock-open');
-  await page.click('.dock .sugg button >> nth=1');
+  await page.click('.dock .sugg button:has-text("国の借金の返済にいくら使っている？")');
   await page.waitForSelector('.dock .msg.ai .act');
   const texts = await page.evaluate(() => window.__bubbleTexts);
   const final = await page.locator('.dock .msg.ai').last().locator('.bub:not(.thinking)').textContent();
