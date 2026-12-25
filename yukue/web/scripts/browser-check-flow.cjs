@@ -252,6 +252,14 @@ const tableShapes = () => {
 };
 /** 金額の見かたの切りかえが、何行に並んでいるか */
 const unitRows = page => page.evaluate(() => new Set([...document.querySelectorAll('#v-flow .mn-units button')].map(b => Math.round(b.getBoundingClientRect().top))).size);
+/** 金額の見かたの切りかえの、見えている字と、その字そのままの名前で見つかるボタンの数 */
+const unitNames = async page => {
+  const seen = await page.evaluate(() =>
+    [...document.querySelectorAll('#v-flow .mn-units button')].map(b => [...b.childNodes].filter(n => n.nodeType === 3 || n.getBoundingClientRect().width > 1).map(n => n.textContent).join(''))
+  );
+  const found = await Promise.all(seen.map(name => page.locator('#v-flow .mn-units').getByRole('button', { name, exact: true }).count()));
+  return { seen, found };
+};
 /** いまいる場所の行の下から、名前までのあき。いまの項目の名前と波が見えているか、その名前だけが次の行に落ちていないか */
 const headGap = page =>
   page.evaluate(() => {
@@ -356,6 +364,8 @@ async function run() {
       check(where, '表：金額は列の中に収まり、右はしがそろう。前年度からの増減は、狭い幅では1行（率だけが次の行に落ちない）', shapes.out.length === 0 && (wide || shapes.tall === 0), shapes);
       check(where, '表：番号の付いた見出し（1人あたり）も、ほかの見出しと同じ高さで、列の右はしにそろう', !wide || (Math.abs(shapes.headRight) <= 1 && shapes.headLow <= 1), shapes);
       if (width >= STEP.words) check(where, '金額の見かたの3つは、1行に並ぶ', (await unitRows(page)) === 1, await unitRows(page));
+      const units = await unitNames(page);
+      check(where, '金額の見かたの3つの、読み上げの名前は、見えている字のとおり（声で操作する人は、見えている字で呼ぶ）', units.found.join() === '1,1,1', units);
 
       /* 項目のページ：FULL の幅では全部、ほかの幅では1つずつ */
       const full = FULL.includes(width);

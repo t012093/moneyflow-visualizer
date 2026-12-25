@@ -176,9 +176,9 @@
   .mn-rows li{padding-right:20px}
   .mn-day .n{font-size:32px}
 }
-/* 600〜1439px：3つで1つの切りかえなので、1行に収まるように、「国民」「予算」は見せない（読み上げの名前には残す） */
+/* 600〜1439px：3つで1つの切りかえなので、1行に収まるように、「国民」「予算」は出さない。読み上げの名前も、見えている字のとおり（声で操作する人は、見えている字で呼ぶ） */
 @container main (min-width:599.99px) and (max-width:1439.98px){
-  .mn-units button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .mn-units button span{display:none}
 }
 /* ---------- 1023px まで：1列に ---------- */
 @container main (max-width:1023.98px){
