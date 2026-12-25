@@ -5,6 +5,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { tooLongNote, whoAnswers } from '../../chat/texts.ts';
 import { profileForAi } from '../../lib/aiProfile.ts';
+import { useMediaQuery } from '../../lib/hooks.ts';
 import { plainSearchArg } from '../../lib/search/arg.ts';
 import { useApp, useChatState, useUi } from '../../state/context.ts';
 
@@ -16,6 +17,8 @@ export function AskForm() {
   const { ai, busy } = useChatState();
   const { pf } = useUi();
   const input = useRef<HTMLInputElement>(null);
+  // 幅360pxなどの電話では、欄が図のとなりでせまい。例は、終わりまで見える長さにする
+  const small = useMediaQuery('(max-width:374.98px)');
   const [note, setNote] = useState<string | null>(null);
   const words = (): string => input.current?.value.trim() ?? '';
   const refuse = (text: string): void => {
@@ -44,7 +47,7 @@ export function AskForm() {
           type="text"
           enterKeyHint="send"
           autoComplete="off"
-          placeholder="例：防衛費は？"
+          placeholder={small ? '例：防衛費' : '例：防衛費は？'}
           aria-describedby="homeAskNote"
           onInput={() => note && setNote(null)}
         />
