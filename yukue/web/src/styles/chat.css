@@ -27,8 +27,8 @@
 .ctx{padding:0 24px 12px;color:var(--quiet);font-size:15px;line-height:1.6;border-bottom:1px solid var(--rule-2)}
 .ctx b{color:var(--ink)}
 
-/* 質問と答え */
-.msgs{display:flex;flex:1;flex-direction:column;gap:22px;min-height:0;padding:20px 24px;border-bottom:1px solid var(--rule-2);overflow-y:auto;overscroll-behavior:contain}
+/* 質問と答え。position は、読み上げだけの字（.sr）を、この欄の中に収めるため（無いと、長い会話のとき、うしろの画面の終わりに空きができる） */
+.msgs{position:relative;display:flex;flex:1;flex-direction:column;gap:22px;min-height:0;padding:20px 24px;border-bottom:1px solid var(--rule-2);overflow-y:auto;overscroll-behavior:contain}
 .msg{display:grid;gap:10px;min-width:0}
 .msg.user{align-self:flex-end;max-width:88%}
 .bub{font-size:16px;line-height:1.8;overflow-wrap:anywhere;white-space:pre-wrap}

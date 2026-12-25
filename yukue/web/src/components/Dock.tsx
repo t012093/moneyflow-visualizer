@@ -64,16 +64,21 @@ const boxOf = (msgs: HTMLElement): HTMLElement => (getComputedStyle(msgs).overfl
 /** 答えのはじめの2行ぶんの高さ（px） */
 const TWO_LINES = 64;
 
-/** 動く要素のいまの形（lib/follow.ts）。いちばん上に出すもの（質問か答え）の上には、欄の内側の余白ぶんの間をあける */
+/**
+ * 動く要素のいまの形（lib/follow.ts）。いちばん上に出すもの（質問か答え）の上には、欄の内側の余白ぶんの間をあける。
+ * 位置は、画面の上での位置の差で測る（offsetTop は使わない：横に並べて開く列は、うしろの画面を送った分だけ offsetTop が変わる）
+ */
 const paneOf = (msgs: HTMLElement): Pane => {
-  const { scrollTop, scrollHeight, clientHeight, offsetTop } = boxOf(msgs);
-  const asked = msgs.querySelectorAll<HTMLElement>('.msg.user');
+  const box = boxOf(msgs);
+  const { scrollTop, scrollHeight, clientHeight } = box;
+  const from = box.getBoundingClientRect().top - scrollTop + (parseFloat(getComputedStyle(msgs).paddingTop) || 0);
+  const at = (el: Element): number => Math.round(el.getBoundingClientRect().top - from);
+  const asked = msgs.querySelectorAll('.msg.user');
   const q = asked[asked.length - 1];
-  const from = offsetTop + (parseFloat(getComputedStyle(msgs).paddingTop) || 0);
   const a = q?.nextElementSibling;
-  const head = a?.querySelector<HTMLElement>('.bub') ?? a;
-  const answer = a instanceof HTMLElement && head instanceof HTMLElement ? { top: a.offsetTop - from, first: head.offsetTop + Math.min(head.offsetHeight, TWO_LINES) - from } : null;
-  return { scrollTop, scrollHeight, clientHeight, question: q ? askedAt(q.offsetTop - from, answer, clientHeight) : null };
+  const head = a?.querySelector('.bub') ?? a;
+  const answer = a && head ? { top: at(a), first: at(head) + Math.min(Math.round(head.getBoundingClientRect().height), TWO_LINES) } : null;
+  return { scrollTop, scrollHeight, clientHeight, question: q ? askedAt(at(q), answer, clientHeight) : null };
 };
 
 /** 動く要素の上の端に見えている行（終わりより下にいれば、いちばん下のもの）と、上の端からの位置 */

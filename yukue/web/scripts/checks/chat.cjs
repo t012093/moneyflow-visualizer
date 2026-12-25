@@ -827,6 +827,24 @@ async function panel(R) {
     await context.close();
   }
 
+  // 長い会話でも、うしろの画面は長くならない（目に見えない読み上げの字が、会話の欄の外へ出て、ページの終わりのあとに空きを作らない）
+  {
+    const { context, page, settled, answered, top } = await askPage(browser, { width: 1440, height: 900, hash: 'me' });
+    await page.click(top);
+    await settled(true);
+    for (let i = 0; i < 5; i++) {
+      const n = await page.locator('.dock .msg.ai').count();
+      await page.fill('#q', '児童手当とは');
+      await page.keyboard.press('Enter');
+      await answered(n);
+    }
+    await page.evaluate(() => (location.hash = 'me'));
+    await page.waitForSelector('section.view[data-view="me"]');
+    const long = await page.evaluate(() => ({ talk: document.querySelector('.dock .msgs').scrollHeight, page: document.documentElement.scrollHeight, content: Math.ceil(document.body.getBoundingClientRect().height) }));
+    check('AIに聞く：答えの出し方/1440×900', '長い会話でも、うしろの画面は、その中身の長さのまま', long.talk > long.content && long.page <= long.content + 1, long);
+    await context.close();
+  }
+
   // 電話の幅で、とても長い題の案件：画面の1行も、質問の例も2行まで（字は全部あって、読み上げでは全部読める。何を聞く例かは、いつも見える）。
   // はじめの1問のあとは、質問の例は答えの終わりに続き、答えに場所をゆずる
   const longest = (data.matters ? data.matters.items : []).reduce((a, m) => (a && a.title.length >= m.title.length ? a : m), null);
@@ -1430,7 +1448,8 @@ async function low(R) {
     ['1280×1024 の窓を400%に拡大', 320, 256, 4],
     ['横にした小さい電話', 667, 375, 2],
     ['横にした電話', 844, 390, 3],
-    ['1280×720 の窓を200%に拡大', 640, 360, 2]
+    ['1280×720 の窓を200%に拡大', 640, 360, 2],
+    ['横に並べて開く、ひらたい窓', 1280, 400, 1]
   ]) {
     const at = `${name}（${width}×${height}）`;
     const { context, page, errors, settled, answered, top } = await askPage(browser, { width, height, scale, hash: 'home', saved: { 'yukue.profile': SAVED.biz } });
@@ -1459,7 +1478,7 @@ async function low(R) {
         }
         const parts = [...dock.children].filter(e => e.getClientRects().length && !e.classList.contains('sr'));
         return {
-          first: [Math.round(tops[0]), Math.round(ends[Math.min(1, ends.length - 1)])], win: innerHeight, scroll: Math.round(dock.scrollTop), end: Math.round(dock.scrollHeight - dock.clientHeight),
+          first: [Math.round(tops[0]), Math.round(ends[Math.min(1, ends.length - 1)])], from: Math.round(box(dock).top), win: innerHeight, scroll: Math.round(dock.scrollTop), end: Math.round(dock.scrollHeight - dock.clientHeight),
           field: seen(document.getElementById('q')), send: seen(dock.querySelector('.send')), close: seen(dock.querySelector('.icon-btn')), place: seen(dock.querySelector('.ctx')),
           // 中に、べつに縦に動く所を作らない（打つ欄は、長く打ったときだけ）
           inner: [...dock.querySelectorAll('*')].filter(e => e.id !== 'q' && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map(e => e.className),
@@ -1475,15 +1494,18 @@ async function low(R) {
     for (const [q, what] of [
       ['防衛費は？', '短い質問'],
       ['私に合う制度は？', '長い答え'],
-      longest && [`「${longest.title}」は、その後どうなった？`, `${longest.title.length}字の題を引いた質問`]
+      longest && [`「${longest.title}」は、その後どうなった？`, `${longest.title.length}字の題を引いた質問`],
+      ['仕事を辞めたら、もらえるお金は？', '画面を動かさない答え']
     ].filter(Boolean)) {
       const n = await page.locator('.dock .msg.ai').count();
+      // うしろの画面を途中まで読んでいても、同じ（横に並べて開く列は、窓についてくる）
+      await page.evaluate(() => scrollTo(0, 900));
       await page.fill('#q', q);
       await page.keyboard.press('Enter');
       await answered(n);
       await page.waitForTimeout(150);
       const s = await look();
-      check(where, `${at}：${what}のあと、答えのはじめの2行が、窓の中に見える`, s.first[0] >= 0 && s.first[1] <= s.win, s);
+      check(where, `${at}：${what}のあと、答えのはじめの2行が、窓の中に見える`, s.first[0] >= s.from && s.first[1] <= s.win, s);
       check(where, `${at}：${what}のあと、題も欄も、答えの上に残らない。重ならず、横にはみ出さない`, !s.close && !s.inner.length && !s.clash.length && s.side <= 0, s);
       // 終わりまで送ると、欄がある（つぎの質問は、そこから。答えのはじめへ、上へもどる）
       await page.evaluate(() => {
