@@ -102,7 +102,7 @@ export function Header({ view, dock, changes = 0, onToggleDock }: NavProps) {
   }, []);
 
   return (
-    <header className="hdr" ref={ref}>
+    <header className="hdr" ref={ref} data-dock={dock || undefined}>
       <a className="skip" href="#main" onClick={skipToMain}>
         本文へ
       </a>

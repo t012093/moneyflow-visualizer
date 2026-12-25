@@ -116,6 +116,8 @@
 /* ボタンの列：塗りか、ふちのボタンを1つ。その下に、ことばのボタンを1つ */
 .k-act{display:flex;flex-direction:column;align-items:center;gap:7px}
 .k-act .btn{width:var(--b);padding-left:12px;padding-right:12px}
+/* 塗り・ふちのボタンの下では、まん中。ことばのボタンだけのときは、ページの右はしの線にそろえる */
+@container main (min-width:719.99px){:is(.k-act,.k-band-b,.k-two-b):not(:has(.btn))>:is(.lnk,.tog){align-self:flex-end}}
 .k-more-b{margin-top:6px}
 /* 行のつづき（くわしく・経過）：名前の列から右はしまで */
 .k-more{grid-column:var(--nc)/-1;min-width:0}

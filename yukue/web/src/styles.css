@@ -179,7 +179,7 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
 }
 @media (max-width:1279.98px){.hdr-in,.nav,.hdr-act{gap:24px}}
 @media (max-width:1023.98px){
-  .hdr-in{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  .hdr-in{padding-left:max(4.103%,env(safe-area-inset-left,0px));padding-right:max(4.103%,env(safe-area-inset-right,0px))}
   .hdr-in,.nav,.hdr-act{gap:clamp(12px,2.2vw,24px)}
   .brand{gap:8px}
   .brand-mark{width:27px;height:27px}
@@ -190,6 +190,10 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
   .nav-n{min-width:22px;height:22px;margin-left:5px;padding:0 6px;font-size:14px}
   .hdr-mag{width:44px;height:44px;padding:0}
 }
+/* 左右のあきは、どの幅でも、本文（--m）と同じ */
+@media (max-width:599.98px){.hdr-in{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}}
+/* 右に「AIに聞く」を開いた広い画面：上のメニューも、本文の幅の中に（ロゴと本文の左はしがそろい、メニューが欄の上へ出ない） */
+@media (min-width:1424px){.hdr[data-dock]{padding-right:var(--dock-w)}}
 @media (max-width:679.98px){
   .nav,.btn-ai{display:none}
   .hdr-watch{display:inline-flex}
