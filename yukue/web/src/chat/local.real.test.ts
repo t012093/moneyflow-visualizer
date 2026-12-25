@@ -724,6 +724,12 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
         continue;
       }
       const a = plain(q);
+      // 申請のしかたは、あとの回から、提出先とそろえるもので答える（だれが対象のどんな制度かの説明だけだった）
+      const how = model.programs.find(p => q === `${p.name}の申請方法は？`)?.apply;
+      if (how) {
+        expect(a.text, q).toContain(`提出先は、${how.where}で`);
+        continue;
+      }
       const first = changed(q);
       if (first) {
         expect(a.text.startsWith(first), `${q}：${a.text}`).toBe(true);

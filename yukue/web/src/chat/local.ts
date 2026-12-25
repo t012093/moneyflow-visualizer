@@ -33,7 +33,7 @@ import { argText, textArg } from '../state/route.ts';
 import { applyProgramOf, currentFlow } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
-import { aboutMe, ANY_TOWN, briefAsk, CHANNEL_RE, cityIn, DAY_WORD, dayAsk, doItForMeAsk, isNounLike, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, ownDataAsk, plainNews, saysPlace, saysThing, sentAsk, thingToBuy, toolLike, TOWN_AID_RE, townIn, USE_RE, watchHelpAsk, whoAsk } from './asks.ts';
+import { aboutMe, ANY_TOWN, briefAsk, CHANNEL_RE, cityIn, DAY_WORD, dayAsk, doItForMeAsk, howAsk, isNounLike, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, ownDataAsk, plainNews, saysPlace, saysThing, sentAsk, stateAsk, thingToBuy, toolLike, TOWN_AID_RE, townIn, USE_RE, watchHelpAsk, whoAsk } from './asks.ts';
 import { billAnswer } from './bills.ts';
 import { budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
 import { absentIn, needsIn, whichAsk, withoutNeeds, type Absent } from './needs.ts';
@@ -152,8 +152,8 @@ function programNameSpans(q: string, programs: readonly Program[]): [number, num
   return out;
 }
 
-/** 「いちばん大きい」「多い順」などのことば */
-const BIGGEST_RE = /一番|いちばん|最大|大きい|おおきい|多い|おおい|順/;
+/** 「いちばん大きい」「多い順」などのことば（「手順」は、ちがう） */
+const BIGGEST_RE = /一番|いちばん|最大|大きい|おおきい|多い|おおい|(?<!手)順/;
 
 /** 予算と税のことだけを言う語（くらべる質問に出てきても、ほかの話題ではない） */
 const MONEY_WORD_RE = /^(?:[0-9０-９一二三四五]+番目|事業費)$|^(?:国の?|一般会計|特別会計)?(?:予算|税金|税収|税|国税|収入|歳入|歳出|支出|国費|分野|項目|内訳|金額|総額|割合|順番|会計|使途|用途|公費|財政|出費|負担|増減|増加|減少|上昇|増額|減額)+(?:額|費|順|先)?$/;
@@ -334,7 +334,7 @@ function otherYear(q: string, ctx: ChatContext): string {
 }
 
 /** 開いている画面のことを、名前を言わずに聞いているか（「条件は？」「内訳は？」。前の答えで開いた制度・予算の項目の、続きの質問） */
-const BARE_PROGRAM_RE = /^(?:じゃあ|では|それで|あと)?、?(?:(?:自分|私|わたし|うち)[はも])?(?:(?:この制度|これ|それ|その)の?)?(?:対象になる|受けられる|申請できる)?(?:条件|要件|対象|(?:次の)?(?:締切|締め切り|しめきり|期限)|金額|担当|窓口|(?:必要な?|そろえる)書類|必要なもの|いくら(?:もらえる)?|いつまで|どうやって申請する|申請(?:の)?(?:方法|しかた|仕方))(?:の|は|って|を?教えて|を?知りたい|です|か|いつ|何|なに)*[?？。]*$/;
+const BARE_PROGRAM_RE = /^(?:じゃあ|では|それで|あと)?、?(?:(?:自分|私|わたし|うち)[はも])?(?:(?:この制度|これ|それ|その)の?)?(?:対象になる|受けられる|申請できる)?(?:条件|要件|対象|(?:次の)?(?:締切|締め切り|しめきり|期限)|金額|担当|窓口|(?:必要な?|そろえる)書類|必要なもの|いくら(?:もらえる)?|いつまで|どうやって申請する|申請(?:の)?(?:方法|しかた|仕方))(?:の|は|って|を?教えて|を?知りたい|です|か|いつ|何|なに|どこ)*[?？。]*$/;
 const BARE_FLOW_RE = /^(?:じゃあ|では|それで|あと)?、?(?:(?:この|これ|それ|その)の?)?(?:税率|内訳|割合|推移|金額|いくら|(?:去年|昨年|前年度?)(?:より|から|と比べて)(?:増え|減っ)た|何に使われている|もっと(?:詳し|くわし)く|くわしく|詳しく)(?:の|は|って|を?教えて|を?見せて|です|か)*[?？。]*$/;
 
 /** 開いている制度（「制度をさがす」で開いた制度・申請の準備の制度） */
@@ -345,12 +345,16 @@ function openProgram({ model, state }: ChatContext): Program | null {
 /** 開いている画面のことを聞いた質問（上の2つ）の答え。どれでもなければ null */
 function ansHere(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply | null {
   const { model, state } = ctx;
-  const who = whoAsk(q);
+  const how = howAsk(q);
+  const who = !how && whoAsk(q);
   const need = needAsk(q);
-  if (who || need || BARE_PROGRAM_RE.test(q)) {
+  const open = !how && stateAsk(q);
+  if (who || need || how || open || BARE_PROGRAM_RE.test(q)) {
     const p = openProgram(ctx);
+    // 「まだ申請できる？」「次の募集はいつ？」は、名前を言って聞かれたときと同じ、受付の状態
+    if (p && open) return ansProgramStates([p], ctx);
     // 「だれが使える？」「うちは対象になる？」は、その制度の対象と条件。「何を準備すればいい？」は「必要な書類は？」と同じ答え
-    if (p) return p.apply && (need || /書類|必要なもの|申請/.test(q)) && !who && !condOnly(q) ? ansApply(p, ctx, q) : ansProgram(p, ctx, q, who);
+    if (p) return p.apply && (need || how || /書類|必要なもの|申請/.test(q)) && !who && !condOnly(q) ? ansApply(p, ctx, q) : ansProgram(p, ctx, q, who);
   }
   if (BARE_FLOW_RE.test(q)) {
     const page = currentFlow(model, state);
@@ -520,8 +524,10 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   const callQ = OPEN_RE.test(rest);
   // 言われた制度（ps）の、聞かれたことに合う答え
   const ansOf = (ps: readonly Program[]): ChatReply => {
-    if (ps.length > 1 && (!callQ || COND_RE.test(q))) return ansSeveral(ps, q, ctx);
-    return callQ ? ansProgramStates(ps, ctx) : ps[0]!.apply && papersAsk(q) ? ansApply(ps[0]!, ctx, q) : ansProgram(ps[0]!, ctx, q);
+    // 「どこに申し込めばいい？」は、受付のことではない
+    const open = callQ && !WHERE_RE.test(q);
+    if (ps.length > 1 && (!open || COND_RE.test(q))) return ansSeveral(ps, q, ctx);
+    return open ? ansProgramStates(ps, ctx) : ps[0]!.apply && applyAsk(q) ? ansApply(ps[0]!, ctx, q) : ansProgram(ps[0]!, ctx, q);
   };
   // 略した名前（「小規模持続化補助金はいくら？」「IT補助金の締切は？」）。1つなら、どの制度のことかを先に言う
   if (short && !noted.length && !names.length && !spend && !notProgram) {
@@ -1755,7 +1761,7 @@ function ansNeed(q: string, ctx: ChatContext, hits: SiteHits): ChatReply | null 
   const lead = `${absent ? absent.say : `${[...new Set(needs.map(n => n.when))].join('や、')}の制度`}で、このサイトの一覧に載せているのは、${ps.length === 1 ? ps[0]!.name : `次の${ps.length}件`}です。`;
   const [one] = ps;
   if (one && ps.length === 1) {
-    const a = one.apply && papersAsk(q) ? ansApply(one, ctx, q) : ansProgram(one, ctx, q);
+    const a = one.apply && applyAsk(q) ? ansApply(one, ctx, q) : ansProgram(one, ctx, q);
     const actions = [...(a.actions ?? []), ...(jg ? [jg.act] : [])];
     return { ...a, text: [...first, lead, a.text, ...end].join('\n'), ...(actions.length ? { actions } : {}) };
   }
@@ -1934,11 +1940,11 @@ function ansCalledMore(ps: readonly Program[], lead: string): ChatReply {
   };
 }
 
-/** ほかの呼び方で聞かれた制度：はじめに、どの制度のことかを言う。書類を聞いていれば、そろえるもの（申請の準備と同じ） */
+/** ほかの呼び方で聞かれた制度：はじめに、どの制度のことかを言う。書類・申請のしかたを聞いていれば、提出先とそろえるもの（申請の準備と同じ） */
 function ansCalled(p: Program, said: string, q: string, ctx: ChatContext): ChatReply {
   const town = ownKind(said) ? townIn(q) : '';
   const lead = town ? `${town}が独自に行う${ownKind(said)}は、このサイトには載せていません。国の制度の${p.name}は、次のとおりです。` : `${calledLine(p, said)}${nameSaid(p, said)}`;
-  const a = p.apply && papersAsk(q) ? ansApply(p, ctx, q) : ansProgram(p, ctx, q);
+  const a = p.apply && applyAsk(q) ? ansApply(p, ctx, q) : ansProgram(p, ctx, q);
   return { ...a, text: `${lead}\n${a.text}` };
 }
 
@@ -1993,7 +1999,7 @@ function ansSides(q: string, ctx: ChatContext, hits: SiteHits): ChatReply | null
  * 開くボタン。書類・提出先を聞いていれば、1つずつ聞く聞き方（ansPapersOf）。受付のことを聞いているときは、受付の文だけを答える（ansProgramStates）
  */
 function ansSeveral(ps: readonly Program[], q: string, ctx: ChatContext): ChatReply {
-  if (papersAsk(q) || /どこ[にへで]|提出先|手続き|申請(?:方法|のしかた|の仕方)/.test(q)) return ansPapersOf(ps, ctx.today);
+  if (applyAsk(q)) return ansPapersOf(ps, ctx.today);
   return { text: [`名前の合う制度は、${ps.length}件あります。${EACH_LINE}`, ...ps.flatMap(p => eachRow(p, ctx.today)), SEE_MORE].join('\n'), actions: ps.map(openerOf), sources: programLinks(ps) };
 }
 
@@ -2017,6 +2023,11 @@ function ansPapersOf(ps: readonly Program[], today: string): ChatReply {
 
 /** そろえる書類を聞いているか（「必要な書類は？」。対象の条件を聞いているときは、ちがう） */
 const papersAsk = (q: string): boolean => /書類|必要なもの|持ち物|そろえ/.test(q) && !condOnly(q);
+/** 申請を出す先を聞いていることば（「どこに申請する？」「申請はどこ？」「窓口は？」） */
+const WHERE_RE = /どこ[にへで]は?(?:申請|申し?込|出[すせし]|提出|手続|相談|行[くけっ]|もらえ)|(?:申請|提出|申し?込み?|手続き?|相談)(?:先|(?:する)?(?:の|場所|所)?(?:は|って|が)どこ)|窓口/;
+const HOW_TO_RE = /手続き?(?![\p{Script=Han}])|手順|申請(?:方法|の?(?:しかた|仕方|流れ))|どうやって(?:申請|申し?込|もら)|(?:電子|オンライン|ネット)で?の?(?:申請|申し?込)/u;
+/** 提出先とそろえるもの（ansApply）で答えることを聞いているか（「どこに申請する？」「申請方法は？」「必要な書類は？」） */
+const applyAsk = (q: string): boolean => papersAsk(q) || ((WHERE_RE.test(q) || HOW_TO_RE.test(q)) && !condOnly(q));
 
 /** 制度の対象・確かめること・条件・金額の説明のうち、もの thing のことを書いている文。なければ null */
 const thingSaid = (p: Program, thing: string): string | null => [p.who, ...(p.confirm ?? []), ...(p.criteria ?? []), p.amtNote].map(x => saysThing(x, thing)).find(Boolean) ?? null;

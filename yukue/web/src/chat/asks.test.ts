@@ -4,7 +4,7 @@ import { filterJGrants } from '../lib/jgrants.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
-import { cityIn, doItForMeAsk, notifyAsk, ownDataAsk, saysThing, sentAsk, thingToBuy, townIn, watchHelpAsk } from './asks.ts';
+import { cityIn, doItForMeAsk, howAsk, notifyAsk, ownDataAsk, saysThing, sentAsk, stateAsk, thingToBuy, townIn, watchHelpAsk } from './asks.ts';
 import { ansSelf, nounWords } from './local.ts';
 
 // 聞き方の見分け（chat/asks.ts）と、その答え。答えは実際のデータ（yukue/data）で確かめ、件数・額・題はデータから読む
@@ -255,6 +255,46 @@ describe('聞かれたことに答える：近いことばの、ほかのこと�
     }
     // 話題のない「情報」は、これまでどおり
     expect(ask('補助金の情報は？').text).toMatch(/^制度の一覧で/);
+  });
+});
+
+describe('制度の受付と、申請のしかたを聞かれたら、そのことを答える（だれが対象の制度かの説明ではなく）', () => {
+  const STATE = ['まだ申請できる？', 'まだ間に合う？', 'もう申請できない？', 'いま申し込める？', '今からでも間に合いますか？', 'この補助金はまだ間に合う？', '受付中？', '受付は終わった？', 'あと何日？', '締切まであと何日？', 'いつ締め切られる？', 'いつから？', '次の募集は？', '次の回はいつ？', '次の受付はいつから？'];
+  const HOW = ['どこに申請する？', 'どこに出せばいい？', 'どこに申し込めばいいですか？', 'どこで申請できる？', '書類はどこに出す？', '提出先は？', '申請先はどこ？', '手順は？', '申請の手続きは？', '書類は？', '電子申請できる？', 'オンラインで申請できる？', '準備は何から始める？', '窓口は？', '窓口はどこ？', '次に何をすればいい？'];
+
+  it('見分け：ほかの制度・ほかの話題のことばがあれば、開いている制度のことではない', () => {
+    for (const q of STATE) expect([stateAsk(q), howAsk(q)], q).toEqual([true, false]);
+    for (const q of HOW) expect([stateAsk(q), howAsk(q)], q).toEqual([false, true]);
+    for (const q of ['まだ申請できる補助金は？', 'まだ間に合うものはある？', '受付が終わったものは？', '児童手当はまだ申請できる？', '次の補助金は？', '次の締切は？', 'あと何日で選挙？', 'いつから消費税は下がる？', '申請できる？', 'お金はどこに行く？', '国会の手続きは？', '政策の流れは？', '一番近い窓口は？', '担当はどこ？'])
+      expect([stateAsk(q), howAsk(q)], q).toEqual([false, false]);
+  });
+  it('制度を開いているとき：その制度の、受付の状態。提出先とそろえるもの（ほかの制度の一覧で答えない）', () => {
+    for (const hash of ['find/gyomu', 'find/it-dx', 'find/jidou', 'apply/it-dx', 'apply/gyomu']) {
+      const p = prog(hash.split('/')[1]!);
+      for (const q of STATE) {
+        const a = ask(q, open(hash));
+        expect(a.text.startsWith(`・${p.name}：`), `${hash} ${q}：${a.text}`).toBe(true);
+        expect(a.action, `${hash} ${q}`).toBeUndefined();
+      }
+      for (const q of HOW) expect(ask(q, open(hash)).text, `${hash} ${q}`).toContain(`提出先は、${p.apply!.where}で`);
+    }
+    expect(ask('担当はどこ？', open('find/gyomu')).text).toContain('・担当：厚生労働省');
+    // 制度を開いていなければ、これまでどおり
+    expect(ask('まだ申請できる？').text).toMatch(/^制度の一覧で/);
+  });
+  it('名前を言って、出す先・申請のしかたを聞かれたとき', () => {
+    for (const [name, id] of [['児童手当', 'jidou'], ['業務改善助成金', 'gyomu'], ['失業保険', 'kihon'], ['IT導入補助金', 'it-dx']] as const) {
+      for (const tail of ['はどこに申請する？', 'はどこに申し込めばいい？', 'の申請方法は？', 'の提出先は？', 'の窓口は？', 'の申請はどこ？', 'の手続きは？', 'はどうやって申請する？', 'の手順は？'])
+        expect(ask(`${name}${tail}`).text, `${name}${tail}`).toContain(`提出先は、${prog(id).apply!.where}で`);
+      // 対象・受付・金額を聞いていれば、これまでどおり
+      for (const tail of ['は？', 'はいくら？', 'の対象は？', 'の手続きの対象は？', 'の締切は？']) expect(ask(`${name}${tail}`).text, `${name}${tail}`).not.toContain('提出先は、');
+    }
+    // 2つ以上の制度に当たる名前は、1つずつ聞く聞き方
+    expect(ask('持続化補助金はどこに申し込めばいい？').text).toMatch(/^提出先とそろえる書類は、制度ごとにちがいます。/);
+  });
+  it('「手順は？」に、「大きい順」の「順」と読んで、予算の大きさで答えない', () => {
+    for (const q of ['手順は？', '申請の手順は？', '手続きの手順を教えて']) expect(ask(q).text, q).not.toContain('いちばん大きい');
+    expect(ask('予算の大きい順に教えて').text).toContain('社会保障');
   });
 });
 
