@@ -2,7 +2,8 @@
  * かんたん応答で、2つ以上の制度を名前でならべて聞かれたときの見分け（「児童手当と児童扶養手当のちがいは？」「持続化補助金とIT導入補助金、どっちがいい？」
  * 「生活保護と失業保険は？」）。答えは local.ts（ansSides）が、どの制度も同じ順（対象・金額・いまの状態）で並べる。
  * せまく読む：制度の名前（短い名前・ほかの呼び方・前の名前も。watch.ts の progsNamed）と、ならべることば・くらべることばだけでできている質問だけ。
- * 予算や動きのこと（「…の予算は？」）、ウォッチの頼み（「…をウォッチして」）は、ほかの規則が答える
+ * 予算や動きのこと（「…の予算は？」）、ウォッチの頼み（「…をウォッチして」）は、ほかの規則が答える。
+ * お金の種類のちがい（「補助金と助成金のちがいは？」）も、ここで見分ける（kindsAsk）
  */
 import type { Program } from '../types.ts';
 import { NOT_THE_PROGRAM_RE } from './asks.ts';
@@ -42,7 +43,7 @@ const BEST_RE = /どっち|どちら|どれ/;
 const BY_DATA_RE = /多|高い|大き|早|はや/;
 const PAPERS_RE = /書類|必要な?もの|そろえる|準備|申請方法|手続き|しかた|仕方|提出先/;
 /** くらべていると分かることば。あれば、片方の名前が制度の一覧に無くても読む */
-const COMPARE_RE = /ちがい|ちがう|ちがって|違|くらべ|比べ|比較|同じ|おなじ/;
+const COMPARE_RE = /ちがい|ちがう|ちがって|違|差|くらべ|比べ|比較|同じ|おなじ/;
 /** 名前のあとの、この規則の知らない話題（「の所得制限」「、採択率」） */
 const TOPIC = /[の、]([^のと、\s]{2,10})$/;
 /** 制度の説明では答えにならない話題（予算・動き）と、ウォッチの頼み（「…が変わったら教えて」「締切を知らせて」） */
@@ -71,8 +72,8 @@ function split(body: string, named: (s: string) => readonly Program[], gone: boo
   return null;
 }
 
-/** 2つ以上の制度を、名前でならべて聞いている質問か。そうでなければ null */
-export function sidesAsk(q: string, ctx: ChatContext): SidesAsk | null {
+/** 質問を、名前のところ（body）と、終わりのたずねることば（tail）に分ける。長い文なら null */
+function cut(q: string): { body: string; tail: string } | null {
   const text = q
     .normalize('NFKC')
     .replace(/[?!。\s]+$/, '')
@@ -82,7 +83,25 @@ export function sidesAsk(q: string, ctx: ChatContext): SidesAsk | null {
   if (text.length > LONGEST) return null;
   let body = text;
   for (let m = TAIL.exec(body); m; m = TAIL.exec(body)) body = body.slice(0, m.index);
-  const tail = text.slice(body.length);
+  return { body, tail: text.slice(body.length) };
+}
+
+/** お金の種類のことば */
+const KIND = '(?:補助金|助成金|給付金|手当|支援金|交付金|奨励金|融資|貸付金?|減税|控除)';
+const KINDS = new RegExp(`^(${KIND})(?:と|や|、|・| )(${KIND})(?:と(?:の)?)?$`);
+
+/** お金の種類のちがいを聞いている質問か（「補助金と助成金のちがいは？」）。その2つのことば。そうでなければ null */
+export function kindsAsk(q: string): readonly [string, string] | null {
+  const said = cut(q);
+  const m = said && (COMPARE_RE.test(said.tail) || BEST_RE.test(said.tail)) ? KINDS.exec(said.body) : null;
+  return m && m[1] !== m[2] ? [m[1]!, m[2]!] : null;
+}
+
+/** 2つ以上の制度を、名前でならべて聞いている質問か。そうでなければ null */
+export function sidesAsk(q: string, ctx: ChatContext): SidesAsk | null {
+  const said = cut(q);
+  if (!said) return null;
+  const { body, tail } = said;
   const named = (said: string): readonly Program[] => {
     const s = said.replace(/20\d\d(?:年度?)?$/, '');
     const ps = progsNamed(said, ctx);

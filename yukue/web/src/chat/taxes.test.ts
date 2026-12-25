@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { acts, ask } from '../test/realData.ts';
-import { besideTax, taxFirst } from './taxes.ts';
+import { besideTax, taxFirst, taxLawAsk } from './taxes.ts';
 
 // 税の名前を言った質問の、額のほかのこと（chat/taxes.ts）と、その答え。答えは実際のデータ（yukue/data）で確かめる
 const NOT_FOUND = 'このサイトのデータには見つかりませんでした。かわりに、国の予算に入る額を答えます。';
@@ -86,6 +86,22 @@ describe('額のほかのことを聞いた質問', () => {
     expect(law).toContain('いつから：');
     // 時期を聞かれたときは、いまの率を先に言う（chat/vat.ts）。動きを聞かれたら、法律のことだけ
     for (const q of ['消費税の減税は？', '消費税減税の動きは？', '消費税減税のニュースは？']) expect(law.endsWith(ask(q).text), `${q}：${ask(q).text}`).toBe(true);
+  });
+  it('「消費税の改正は？」「消費税の法律は？」も、税率を変える、成立した法律で（いつから・何が変わる）。そういう法律の無い税は、ほかの規則', () => {
+    const law = ask('消費税はいつから下がる？');
+    expect(law.text).toContain('・いつから：');
+    // 時期を聞かれたときだけ、いまの率を先に言う（chat/vat.ts）。法律の説明と、開く画面は同じ
+    for (const q of ['消費税の改正は？', '消費税法の改正は？', '消費税の法改正はいつから？', '消費税の法律は？', '消費税はどうなる？', '食料品の消費税はどうなる？']) {
+      const a = ask(q);
+      expect(a.text, q).toContain('・いつから：');
+      expect(law.text.endsWith(a.text), `${q}：${a.text}`).toBe(true);
+      expect(a.action, q).toEqual(law.action);
+    }
+    // 法案を聞かれたら、進み具合（chat/bills.ts）
+    expect(ask('消費税の法案は？').text).toContain('名前に「消費税」が入った');
+    for (const q of ['所得税の改正は？', '地方消費税の改正は？']) expect(ask(q).text, q).not.toContain('・いつから：');
+    for (const q of ['消費税の法案は？', '消費税の法律案は？', '消費税の改正案は？', '消費税は？', '税の法律は？', '消費税の動きは？']) expect(taxLawAsk(q), q).toBeNull();
+    expect(taxLawAsk('所得税法の改正は？')).toBe('所得税');
   });
   it('額・割合・増減を聞くことばでは、これまでどおり額だけ', () => {
     for (const q of ['所得税は？', '所得税はいくら？', '所得税について教えて', '法人税の増減は？', '法人税の税収は？', '消費税の内訳は？', '消費税の推移は？', '消費税の税率は？', '消費税は何%？', '所得税は去年より上がった？', '所得税の割合は？', '所得税の意味は？']) {
