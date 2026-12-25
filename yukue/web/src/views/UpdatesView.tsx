@@ -8,7 +8,7 @@
  * 「この動き」の節に開いて出し、一覧は上から、いつもの条件で出す（一覧のうしろのほうまで描かない）
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Section } from '../components/Kit.tsx';
+import { P, Section } from '../components/Kit.tsx';
 import { NoResults, NotHereLine } from '../components/States.tsx';
 import { useSayCount, useTypedWords } from '../components/listWords.ts';
 import { chosenConds } from '../components/updates/conds.ts';
@@ -155,7 +155,7 @@ export function UpdatesView() {
         {!list.length && (
           <div className="up-end">
             <NoResults conds={conds.filter(c => c.key !== 'all').map(c => c.word)} typed={st.upQuery.trim()} what="動き" onClear={clear}>
-              {!st.upAll && <p className="nr-note">定例の発表（人事・入札・会見など）は、「定例の発表も出す」で並べます。</p>}
+              {!st.upAll && <P className="nr-note">定例の発表（人事・入札・会見など）は、「定例の発表も出す」で並べます。</P>}
             </NoResults>
           </div>
         )}

@@ -370,9 +370,6 @@ export function DayInColumn({ text }: { text: string }) {
   );
 }
 
-/** 行のいちばん左：いつまで。大きな数（「あと2日」。3けたからは、列に入る大きさに）か、ことばか、日付そのもの。その下に日付 */
-export function When({ word, n, day, before = 'あと', after = '日', date, rest, children, className }: WhenProps) {
-  return (
 /** いちばん左の列（広い画面で174px）の1行に入る、「1月17日（日）17時まで」の字数。これより長いものを箱にすると、3行に分かれる */
 const DAY_REST_FITS = 13;
 
@@ -409,6 +406,9 @@ export function DayAndRest({ date, rest }: { date: string; rest: string }) {
   );
 }
 
+/** 行のいちばん左：いつまで。大きな数（「あと2日」。3けたからは、列に入る大きさに）か、ことばか、日付そのもの。その下に日付 */
+export function When({ word, n, day, before = 'あと', after = '日', date, rest, children, className }: WhenProps) {
+  return (
     <div className={className ? `k-when ${className}` : 'k-when'}>
       {word !== undefined ? (
         <p className="k-days is-word">{typeof word === 'string' ? <Ja text={word} /> : word}</p>

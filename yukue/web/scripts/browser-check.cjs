@@ -176,7 +176,7 @@ const REST = [
   'across.grantCounts', 'home.grantsSoon', 'watch.sizes', 'watch.track',
   'watch.stages', 'search.stages', 'updates.stages', 'watch.stopped', 'watch.moved', 'watch.undo', 'watch.matches', 'watch.others', 'watch.news', 'watch.wait', 'home.stopped', 'updates.stopped',
   'watch.draft', 'header.sizes', 'header.room', 'home.figures', 'home.askBrief', 'home.manyBills',
-  'states.crash', 'keep.saving', 'keep.again', 'keep.tabs', 'keep.typing', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'watch.cutoffDays',
+  'states.crash', 'keep.saving', 'keep.again', 'keep.tabs', 'keep.typing', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'header.edges', 'header.low', 'header.rows', 'watch.cutoffDays',
   'fonts.fallback', 'fonts.afterData', 'fonts.weights', 'fonts.firstVisit', 'states.boot', 'states.failed', 'states.everyMain', 'find.failed', 'about.failed', 'states.silent',
   'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'chat.late', 'chat.panel', 'chat.examples', 'chat.inPlace', 'chat.small', 'chat.typed', 'about.late',
   'updates.numbers', 'updates.hidden', 'updates.sameStep', 'updates.marks', 'updates.matters', 'updates.fit',

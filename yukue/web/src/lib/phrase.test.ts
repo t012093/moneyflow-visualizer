@@ -68,6 +68,8 @@ describe('文節の切れ目（phrases）', () => {
     expect(folds('（出生時両立支援コースほか）')).toEqual(['（出生時両立支援', 'コースほか）']);
     expect(folds('（またはメンバー）の').join('')).toBe('（またはメンバー）の');
     expect(folds('（またはメンバー）の').length).toBeGreaterThan(1);
+    // とじるかっこのあとが長いとき。途中（「パブリックコメ｜ント）」）で折れないように
+    expect(folds('（パブリックコメント）について')).toEqual(['（パブリックコメント）', 'について']);
     for (const p of ['（大企業）', '（正社員化）の', 'ものづくり', '国際海上物品運送法の']) expect(folds(p)).toEqual([p]);
   });
 

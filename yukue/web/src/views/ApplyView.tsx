@@ -128,7 +128,7 @@ function AboutProgram({ p, ap }: { p: Program; ap: ProgramApply }) {
               v && (
                 <div key={k}>
                   <dt>{k}</dt>
-                  <dd>{v}</dd>
+                  <dd>{typeof v === 'string' ? <Ja text={v} /> : v}</dd>
                 </div>
               )
           )}

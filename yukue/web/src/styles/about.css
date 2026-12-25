@@ -32,8 +32,8 @@
 .ab-tbl thead th{border-bottom-color:var(--rule);color:var(--quiet);white-space:nowrap}
 .ab-tbl tbody th{width:25%}
 .ab-tbl tbody td:nth-child(2){width:15%}
-.ab-tbl tbody td:nth-child(3){width:23%}
-.ab-tbl tbody td:nth-child(4){width:15%}
+.ab-tbl tbody td:nth-child(3){width:26%}
+.ab-tbl tbody td:nth-child(4){width:11%}
 .ab-sub{display:block;color:var(--quiet)}
 .ab-pc{white-space:nowrap}
 .ab-tbl :is(th,td){word-break:auto-phrase}

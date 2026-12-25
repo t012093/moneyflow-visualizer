@@ -199,8 +199,8 @@ export function StandThemeButton({ theme }: { theme: ThemeId }) {
  * 札は、札の説明（「このサイトについて」）へのリンク
  */
 export function OpenPoints({ m }: { m: Matter }) {
-  if (!m.open) return <p className="k-hint">この案件の未定の点は、まだ整理されていません。</p>;
-  if (!m.open.length) return <p className="k-hint">この案件で、未定とされている点はありません。</p>;
+  if (!m.open) return <P className="k-hint">この案件の未定の点は、まだ整理されていません。</P>;
+  if (!m.open.length) return <P className="k-hint">この案件で、未定とされている点はありません。</P>;
   return (
     <ul className="wo">
       {m.open.map((o, i) => (

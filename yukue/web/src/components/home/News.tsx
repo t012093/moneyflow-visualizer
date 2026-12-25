@@ -18,7 +18,7 @@ import type { ThemeId, UpdateItem } from '../../types.ts';
 import { FileNote } from '../FileNote.tsx';
 import { useColumn } from '../flow/useColumn.ts';
 import { Turn, type TurnItem } from '../flow2/Turn.tsx';
-import { Ja } from '../Kit.tsx';
+import { Ja, P } from '../Kit.tsx';
 import { AiAfter, KeepDates, StageMark } from '../UpdateBits.tsx';
 import { focusAdded } from '../viewFocus.ts';
 import { HomeHead, HomeText } from './HomeHead.tsx';
@@ -156,7 +156,7 @@ function Followed({ follow, today, onPick }: { follow: readonly ThemeId[]; today
           ))}
         </ul>
       ) : (
-        <p>分野をえらぶと、その分野の新しい動きを、ここに1件ずつ出します。</p>
+        <P>分野をえらぶと、その分野の新しい動きを、ここに1件ずつ出します。</P>
       )}
       <button className="lnk" type="button" onClick={onPick}>
         {rows.length ? '分野をえらびなおす' : '分野をえらぶ'}

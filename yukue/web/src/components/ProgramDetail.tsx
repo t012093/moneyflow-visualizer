@@ -41,7 +41,7 @@ function Item({ term, children }: { term: string; children: ReactNode }) {
 /** 申請のしかた：提出先と、その説明。提出先のページが公式のページと別のときだけ、そのリンク */
 function How({ p, nameId }: { p: Program; nameId: string }) {
   const ap = p.apply;
-  if (!ap) return <p>申請のしかたは、公式ページで確かめてください。</p>;
+  if (!ap) return <P>申請のしかたは、公式ページで確かめてください。</P>;
   return (
     <>
       <p>
@@ -129,7 +129,7 @@ export function ProgramDetail({ p, m, today, nameId, onSetting }: { p: Program; 
               </li>
             ))}
           </ul>
-          {p.checkedAt && <p>{`公式ページで確かめた日：${dayText(p.checkedAt, today)}`}</p>}
+          {p.checkedAt && <P>{`公式ページで確かめた日：${dayText(p.checkedAt, today)}`}</P>}
         </Item>
       </dl>
       <p className="fd-ai">

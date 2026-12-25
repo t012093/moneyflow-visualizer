@@ -1,5 +1,5 @@
 /*
- * 部分「header」：上のメニュー（ヘッダー）と、電話の幅の下のメニュー、ページの終わりのメニュー。
+ * 部分「header」：上のメニュー（ヘッダー）と、電話の幅の下のメニュー、ページの終わりのメニュー。左右のはし、低い窓、横に流れる列。
  */
 const fs = require('fs');
 const path = require('path');
@@ -402,4 +402,151 @@ async function focusTabs(R) {
   await context.close();
 }
 
-module.exports = { walk, sizes, room, focusTop, hitAreas, focusTabs };
+/* ---------- 左右のはし：ロゴと本文の左、いちばん右のことばと本文の右が、どの幅でもそろう（右に「AIに聞く」を開いた広い画面も） ---------- */
+async function edges(R) {
+  const { browser } = R;
+  const where = 'ヘッダーの左右のはし';
+  console.log(`\n== ${where} ==`);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP' });
+  await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+  const page = await context.newPage();
+  await page.goto(BASE + '#about');
+  await page.waitForSelector('section.view[data-view="about"]');
+  await fontsSettled(page);
+  // 本文の右はし（区切りの線の右はし）と、開いた欄の左はしも測る
+  const measure = () =>
+    page.evaluate(() => {
+      const shown = e => e.getClientRects().length > 0;
+      const inner = document.querySelector('.hdr-in');
+      const cs = getComputedStyle(inner);
+      const box = inner.getBoundingClientRect();
+      const sec = document.querySelector('#main .k-sec').firstElementChild;
+      const main = sec.getBoundingClientRect();
+      const m = getComputedStyle(sec);
+      const dock = document.querySelector('#shell.dock-open .dock');
+      const last = Math.max(...[...document.querySelectorAll('.hdr .nav a, .hdr .hdr-act > *')].filter(shown).map(e => e.getBoundingClientRect().right));
+      const r = x => Math.round(x * 10) / 10;
+      return { hdr: [r(box.left + parseFloat(cs.paddingLeft)), r(box.right - parseFloat(cs.paddingRight))], page: [r(main.left + parseFloat(m.paddingLeft)), r(main.right - parseFloat(m.paddingRight))], last: r(last), dock: dock ? r(dock.getBoundingClientRect().left) : null };
+    });
+  const near = (a, b) => a.every((x, i) => Math.abs(x - b[i]) <= 1);
+  for (const width of widths(320, 390, under(600), 600, 640, under(STEP.words), STEP.words, 768, STEP.full, under(STEP.tall), STEP.tall, 1180, 1440, 1920)) {
+    await page.setViewportSize({ width, height: 900 });
+    const h = await measure();
+    check(`${where}/${width}`, 'ロゴとメニューの列の左右のはしが、本文とそろう', near(h.hdr, h.page), h);
+  }
+  await page.locator('.hdr .btn-ai').click();
+  await page.waitForSelector('#shell.dock-open');
+  for (const width of widths(1440, 1600, 1920)) {
+    await page.setViewportSize({ width, height: 900 });
+    const h = await measure();
+    check(`${where}/${width}/AIに聞く`, '右に「AIに聞く」を開いても、左右のはしが本文とそろい、メニューが欄の上へ出ない', h.dock !== null && near(h.hdr, h.page) && h.last <= h.dock, h);
+  }
+  await context.close();
+}
+
+/* ---------- 低い窓（400% に大きくした表示・横にした電話）：上も下も本文といっしょに流れ、窓に残らない ---------- */
+async function low(R) {
+  const { browser } = R;
+  const where = '低い窓';
+  console.log(`\n== ${where} ==`);
+  for (const [width, height, bars] of [[320, 256, false], [667, 375, false], [844, 390, false], [390, 844, true]]) {
+    const at = `${where}/${width}×${height}`;
+    const context = await browser.newContext({ viewport: { width, height }, locale: 'ja-JP', reducedMotion: 'reduce' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    for (const view of ['find', 'about']) {
+      await page.goto(BASE + '#' + view);
+      await page.waitForSelector(`section.view[data-view="${view}"]`);
+      await fontsSettled(page);
+      const top = await page.evaluate(() => Math.round(document.querySelector('.hdr').getBoundingClientRect().top));
+      await page.evaluate(() => window.scrollTo(0, 600));
+      await page.waitForTimeout(150);
+      const r = await page.evaluate(() => {
+        const y = window.scrollY;
+        // 窓の中に見えている、上と下のメニューの高さ
+        const seen = ['.hdr', '.tabbar'].map(sel => {
+          const el = document.querySelector(sel);
+          if (!el || !el.getClientRects().length) return 0;
+          const b = el.getBoundingClientRect();
+          return Math.max(0, Math.round(Math.min(b.bottom, innerHeight) - Math.max(b.top, 0)));
+        });
+        return { y, seen, doc: document.documentElement.scrollWidth - innerWidth };
+      });
+      check(at, bars ? `${view}：ふつうの高さの電話では、上も下も窓に残る` : `${view}：送った先では、上も下のメニューも窓に残らない`, top === 0 && r.y > 300 && r.doc <= 0 && r.seen.every(h => (bars ? h > 40 : h === 0)), r);
+      // キーボード：進んだ先の終わりが、窓の外に出たままにならない
+      const out = [];
+      let n = 0;
+      for (let i = 0; i < 25; i++) {
+        await page.keyboard.press('Tab');
+        const f = await page.evaluate(() => {
+          const el = document.activeElement;
+          if (!el || el === document.body) return null;
+          const b = el.getBoundingClientRect();
+          const cover = [...document.querySelectorAll('.hdr, .tabbar')].some(m => !m.contains(el) && m.getClientRects().length && /sticky|fixed/.test(getComputedStyle(m).position) && b.top < m.getBoundingClientRect().bottom - 1 && b.bottom > m.getBoundingClientRect().top + 1);
+          return { what: (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 16), top: Math.round(b.top), bottom: Math.round(b.bottom), h: Math.round(b.height), cover };
+        });
+        if (!f || !f.h) continue;
+        n++;
+        if (f.cover || f.bottom <= 0 || f.top >= height) out.push(f);
+      }
+      check(at, `${view}：キーボードで進んだ所が、メニューに隠れず、窓の中にある`, n >= 15 && out.length === 0, { n, out: out.slice(0, 3) });
+    }
+    // 終わりまで送ると、下のメニューがある（行けなくならない）
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(150);
+    const end = await page.evaluate(() => {
+      const t = document.querySelector('.tabbar');
+      if (!t || !t.getClientRects().length) return null;
+      const b = t.getBoundingClientRect();
+      const f = document.querySelector('.foot-p').getBoundingClientRect();
+      return { top: Math.round(b.top), bottom: Math.round(b.bottom), foot: Math.round(f.bottom), win: innerHeight, press: [...t.children].map(x => Math.round(x.getBoundingClientRect().height)) };
+    });
+    if (width < STEP.words) check(at, 'ページの終わりに、下のメニューがある（どれも高さ44px以上。ページの終わりの文を隠さない）', !!end && end.bottom <= end.win + 1 && end.top >= 0 && end.foot <= end.top + 1 && end.press.every(h => h >= 44), end);
+    await context.close();
+  }
+}
+
+/* ---------- 横に流れる列（帯の中のメニュー・立場の札）：続きのある側がうすくなり、キーボードで移った項目が見える ---------- */
+async function rows(R) {
+  const { browser } = R;
+  for (const [width, hash, sel] of [[320, 'updates', '.k-local'], [390, 'updates', '.k-local'], [320, 'search/' + encodeURIComponent('補助金'), '.k-local'], [390, 'find/all', '.fd-aud']]) {
+    const where = `横に流れる列/${width}/${decodeURIComponent(hash)} ${sel}`;
+    const context = await browser.newContext({ viewport: { width, height: 844 }, locale: 'ja-JP', reducedMotion: 'reduce' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    await page.goto(BASE + '#' + hash);
+    const row = page.locator(`#main ${sel}`).first();
+    await row.waitFor();
+    await fontsSettled(page);
+    await page.waitForTimeout(300);
+    const state = () =>
+      row.evaluate(ul => ({ over: ul.scrollWidth - ul.clientWidth, left: Math.round(ul.scrollLeft), more: ul.dataset.more || '', mask: getComputedStyle(ul).maskImage !== 'none' || getComputedStyle(ul).webkitMaskImage !== 'none' }));
+    const want = s => (s.over <= 1 ? '' : s.left <= 1 ? 'end' : s.left >= s.over - 1 ? 'start' : 'both');
+    const first = await state();
+    check(where, '続きのある側だけを言い、その側がうすくなる（ぜんぶ入るときは、何もしない）', first.more === want(first) && first.mask === (first.over > 1), first);
+    if (first.over > 1) {
+      await row.evaluate(ul => (ul.scrollLeft = 0));
+      await page.waitForTimeout(100);
+      const items = await row.locator('a, button').count();
+      await row.locator('a, button').first().focus();
+      const bad = [];
+      for (let i = 0; i < items; i++) {
+        if (i) await page.keyboard.press('Tab');
+        await page.waitForTimeout(60);
+        const f = await row.evaluate(ul => {
+          const el = document.activeElement;
+          const b = el.getBoundingClientRect();
+          const u = ul.getBoundingClientRect();
+          return { what: el.textContent, inRow: ul.contains(el), left: Math.round(b.left - Math.max(0, u.left)), right: Math.round(Math.min(innerWidth, u.right) - b.right) };
+        });
+        if (!f.inRow || f.left < 0 || f.right < 0) bad.push(f);
+      }
+      check(where, 'キーボードで移った項目は、どれも、はしまで見える所に来る', items > 1 && bad.length === 0, bad);
+      const last = await state();
+      check(where, '終わりまで送ると、うすいのは左だけ', last.more === want(last), last);
+    }
+    await context.close();
+  }
+}
+
+module.exports = { walk, sizes, room, focusTop, hitAreas, focusTabs, edges, low, rows };

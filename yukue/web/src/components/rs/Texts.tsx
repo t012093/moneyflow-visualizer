@@ -3,7 +3,7 @@ import { useId, useState } from 'react';
 import { projectsArg, yearsRun } from '../../lib/projects.ts';
 import { routeHref } from '../../state/route.ts';
 import type { RsProject } from '../../types.ts';
-import { P, Section } from '../Kit.tsx';
+import { Ja, P, Section } from '../Kit.tsx';
 import { Term, useOverflow } from '../RsBits.tsx';
 
 export function Texts({ project: p }: { project: RsProject }) {
@@ -81,7 +81,7 @@ function Clamp({ title, text }: { title: string; text: string }) {
     <div className="pj-clamp-w">
       <h3 className="k-h3">{title}</h3>
       <p className={open ? 'pj-text' : 'pj-text is-fold'} id={id} ref={ref}>
-        {body}
+        <Ja text={body} />
       </p>
       {(over || open) && (
         <button className="lnk" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>

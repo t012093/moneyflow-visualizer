@@ -40,8 +40,8 @@ export const DocList = ({ sources }: { sources: readonly BudgetSource[] }) => (
 /** 金額の見かたの説明。人口の数字は、統計局の資料へのリンク。兆円は、全体のページだけ（出どころの金額を、数字だけで書くため：lib/flow/lines.ts の shortAmount） */
 export function UnitNote({ unit }: { unit: Unit }) {
   const { model } = useApp();
-  if (unit === 'man') return <span className="mn-unit">「1万円のうち」は、国の予算の総額を1万円としたときの金額です。</span>;
-  if (unit === 'cho') return <span className="mn-unit">単位は兆円です。</span>;
+  if (unit === 'man') return <span className="mn-unit"><Ja text="「1万円のうち」は、国の予算の総額を1万円としたときの金額です。" /></span>;
+  if (unit === 'cho') return <span className="mn-unit"><Ja text="単位は兆円です。" /></span>;
   const pop = popSource(model.budget);
   return (
     <span className="mn-unit">

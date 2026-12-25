@@ -13,7 +13,7 @@ import { showAboutSection } from '../components/aboutSection.ts';
 import { SrcLinks } from '../components/Bits.tsx';
 import { FileNote, fileUnsure } from '../components/FileNote.tsx';
 import { FoldRow, Folds } from '../components/Folds.tsx';
-import { Band, jumpTo, Local, Num, P, Section } from '../components/Kit.tsx';
+import { Band, Ja, jumpTo, Local, Num, P, Section } from '../components/Kit.tsx';
 import { AiTag } from '../components/UpdateBits.tsx';
 import { focusQuietly } from '../components/viewFocus.ts';
 import { AI_PROFILE_LOCAL, AI_PROFILE_NONE, AI_PROFILE_RULE, LAW_LINKS, LAW_NOTE, PRIVACY_LINKS } from '../content.ts';
@@ -53,7 +53,7 @@ function FoldList({ items, marked = false }: { items: readonly FoldItem[]; marke
     <Folds marked={marked}>
       {items.map(it => (
         <FoldRow key={it.head} head={it.head} deep mark={marked ? (it.by ?? []).map(b => MAKER_LABEL[b]).join('と') : undefined}>
-          {it.body}
+          {typeof it.body === 'string' ? <Ja text={it.body} /> : it.body}
         </FoldRow>
       ))}
     </Folds>

@@ -4,7 +4,7 @@ import { changeOf, laterOnItem, splitLead } from '../../lib/flowDetail.ts';
 import { pageItem, pageTerm, type FlowPage } from '../../lib/flowPage.ts';
 import { amountText, choOf, fmtCho, sharePct, totalOf } from '../../lib/format.ts';
 import { amountBy, amountWords, figureWidth, UNITS } from '../../lib/money/amounts.ts';
-import { phrases } from '../../lib/phrase.ts';
+import { folds, phrases } from '../../lib/phrase.ts';
 import { changeWords, lineWords, shareWords, type LineCount } from '../../lib/money/words.ts';
 import { fmtShare } from '../../lib/yen.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -107,7 +107,7 @@ export function ItemHead({ page, lines }: { page: Exclude<FlowPage, { kind: 'who
   return (
     <div className="mn-head">
       <Crumbs page={page} />
-      <h1 style={{ '--len': [...item.name].length, '--word': Math.max(...phrases(item.name, true).map(w => [...w].length)) } as CSSProperties}>
+      <h1 style={{ '--len': [...item.name].length, '--word': Math.max(...phrases(item.name, true).flatMap(folds).map(w => [...w].length)) } as CSSProperties}>
         <Ja text={item.name} title />
         {term && <small>{`（${term}）`}</small>}
       </h1>

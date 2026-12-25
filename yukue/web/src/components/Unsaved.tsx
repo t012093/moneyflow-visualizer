@@ -16,9 +16,10 @@ import { useApp, useUi } from '../state/context.ts';
 import { OVERLAY_QUERY, SAVE_KEYS, type SaveKey } from '../state/store.ts';
 import '../styles/keep.css';
 import { Ic } from './Icons.tsx';
+import { P } from './Kit.tsx';
 import { saveBackupFile } from './saveFile.ts';
-
 import { readingBand } from './viewFocus.ts';
+
 /** ほかのタブで中身が変わっていたので、押した操作をしなかったときの1行（操作したところに出す） */
 export const STALE_LINE = 'ほかのタブで内容が変わったので、いまの内容を表示しました。もう一度操作してください。';
 
@@ -312,7 +313,7 @@ export function UnsavedMark() {
           </button>
           <div className="keep-pane" id={id} hidden={!open}>
             <p className="keep-pane-h">{`保存できていないもの：${names}`}</p>
-            <p id={id + '-why'}>このブラウザーに保存できませんでした。保存を止める設定か、空きがないのかもしれません。このタブをとじると消えます。</p>
+            <P id={id + '-why'}>このブラウザーに保存できませんでした。保存を止める設定か、空きがないのかもしれません。このタブをとじると消えます。</P>
             <div className="keep-act">
               <button className="btn" type="button" ref={saveRef} aria-describedby={id + '-why'} onClick={saveFile}>
                 ファイルに保存
