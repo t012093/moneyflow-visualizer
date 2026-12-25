@@ -263,6 +263,9 @@ async function typeAndClear(page) {
   await page.waitForSelector('#sx-land');
 }
 
+/** 欄の字は先に変わり、結果はそのあとに来る。帯（長いことばは、支える文）が q を引くまで待つ（前のことばの結果や件数を読まない） */
+const answered = (page, q) =>
+  page.waitForFunction(w => (document.querySelector('#v-search .k-band')?.textContent ?? '').replace(/\s+/g, ' ').includes(`「${w}`), [...q.replace(/\s+/g, ' ').trim()].slice(0, 20).join(''));
 const waitLoaded = page =>
   page.waitForFunction(() => !document.querySelector('#v-search .sx-list>.is-loading, #v-search .sx-wait.is-loading') && ![...document.querySelectorAll('#v-search .sx-kinds .n')].some(n => n.textContent.startsWith('…')), null, { timeout: 20000 });
 
@@ -633,6 +636,7 @@ async function run() {
 
       /* ---------- 法人番号 ---------- */
       await page.fill('#sxQ', CORP_TYPED);
+      await answered(page, CORP_TYPED);
       await page.waitForFunction(() => document.querySelector('#v-search .sx-g .sx-gh'));
       await waitLoaded(page);
       if (corp) {
@@ -669,8 +673,8 @@ async function run() {
       await shot('search-fewer');
       await page.locator('#v-search .sx-nohit .chips a.chip').first().click();
       await page.waitForSelector('#v-search .sx-g');
-      const went = { q: await page.inputValue('#sxQ'), n: Number((await kindsOf(page)).reduce((sum, k) => sum + Number(String(k.n).replace(/,/g, '')), 0)) };
-      check(where, '札を押すと、残りのことばで開き、件数は札のとおり', went.q === three[0].text && went.n === three[0].n, { went, three });
+      const went = { q: await page.inputValue('#sxQ'), n: Number(String((await kindsOf(page))[0].n).replace(/,/g, '')) };
+      check(where, '札を押すと、残りのことばで開き、「すべて」の件数は札のとおり', went.q === three[0].text && went.n === three[0].n, { went, three });
       // 短いカタカナのことば：長いことばの一部に当たっただけのものは、あとに。そう言う1文
       await page.fill('#sxQ', 'レジ');
       await page.waitForSelector('#v-search .sx-short');
@@ -679,6 +683,7 @@ async function run() {
 
       /* ---------- 府省の名前・当初予算の無い事業 ---------- */
       await page.fill('#sxQ', MINISTRY);
+      await answered(page, MINISTRY);
       await page.waitForFunction(() => document.querySelector('#v-search .sx-g .sx-gh'));
       await waitLoaded(page);
       const mOrder = await page.$$eval('#v-search .sx-g:not(.sx-wait) .sx-gh', els => els.map(e => e.id));
@@ -688,6 +693,7 @@ async function run() {
       const zero = index.projects.find(p => p.id && p.n && p.b <= 0);
       if (zero) {
         await page.fill('#sxQ', zero.id);
+        await answered(page, zero.id);
         await page.waitForSelector('#v-search .sx-g:has(#sx-g-projects) .sx-row a.k-go');
         const zr = await page.locator('#v-search .sx-g:has(#sx-g-projects) .sx-row').first().innerText();
         check(where, '当初予算の無い事業は「0円」ではなく「当初予算なし」、線も出さない', zr.includes('当初予算なし') && !/(^|\D)0円/.test(zr) && (await page.locator('#v-search .sx-g:has(#sx-g-projects) .k-line').count()) === 0, zr);
@@ -1202,6 +1208,7 @@ async function run() {
         await page.fill('#sxQ', q);
         await page.press('#sxQ', 'Enter');
         await page.waitForFunction(w => document.querySelector('#v-search .sx-kinds') && decodeURIComponent(location.hash).length > 8 && document.getElementById('sxQ').value === w, q);
+        await answered(page, q);
         await waitLoaded(page);
       };
       const countsNow = async () => (await kindsOf(page)).map(k => `${k.id}:${k.n}`).join(' ');
