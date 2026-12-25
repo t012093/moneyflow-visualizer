@@ -144,6 +144,8 @@ function held(text: string, paren = PAREN): Set<number> {
   for (const w of KEEP) for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + 1)) hold(i, i + w.length);
   // 折り返さない空き（「データの窓口 2」の、ことばと数のあいだ）の前後
   for (const m of text.matchAll(/\u00a0/g)) hold(m.index - 1, m.index + 2);
+  // ならべた数（「受付中 2件・通年 5件」「いま申請できそう 2件、…」）の、ことばと数のあいだ
+  for (const m of text.matchAll(/(?<=[^\s、。]) (?=[\d,]+件(?:[・、。）]| ・|です|$))/g)) hold(m.index - 1, m.index + 2);
   // ことばをつなぐハイフン（「J－クレジット」）の前後
   for (const m of text.matchAll(/[－‐‑]/g)) hold(m.index - 1, m.index + 2);
   return no;

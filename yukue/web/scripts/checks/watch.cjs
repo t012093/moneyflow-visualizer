@@ -3668,9 +3668,9 @@ async function unread(R) {
       await page.waitForSelector('#shell.dock-open');
       await page.fill('#q', 'いま何をウォッチしている？');
       await page.keyboard.press('Enter');
-      // 文は少しずつ出る。下のボタンが出たら、終わり
-      await page.waitForSelector('.dock .msg.ai:last-of-type .act');
-      const talk = await flat('.dock .msg.ai:last-of-type');
+      // 文は少しずつ出る。下のボタンが出たら、終わり（電話の幅では、答えのあとに質問の例が続くので、答えのうちの最後のものを見る）
+      await page.waitForFunction(() => [...document.querySelectorAll('.dock .msg.ai')].at(-1)?.querySelector('.act'));
+      const talk = (await page.locator('.dock .msg.ai').last().innerText()).replace(/\s+/g, '');
       check(where, '「AIに聞く」の答えも、同じことを言う', calm ? talk.includes('前回から、動きはありません。') && !talk.includes(said.answer) : talk.includes(`${said.answer}${said.body.replace('ここに出します', 'ウォッチとホームに出します')}`) && !talk.includes('動きはありません'), talk.slice(-220));
       await done();
     }
