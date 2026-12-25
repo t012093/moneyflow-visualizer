@@ -74,6 +74,7 @@ describe('ならべて聞かれた制度の答え', () => {
   /** 1つの制度の行 */
   const row = (id: string, who: string, amt: string, note?: string): string =>
     [`・${prog(id).name}`, ...(note ? [`　${note}`] : []), `　対象：${who}`, `　金額：${amt}`, `　いまの状態：${statusLine(prog(id), today).replace(/。?$/, '。')}`].join('\n');
+  const states = (...names: string[]) => names.map(id => `・${prog(id).name}：${statusLine(prog(id), today).replace(/。?$/, '。')}`);
   const openers = (...names: string[]) => names.map(id => ({ label: `「${prog(id).name}」を開く`, run: { kind: 'program', id } }));
 
   it('ちがいは？：どちらも、同じ順（対象・金額・いまの状態）で並べ、開くボタンを1つずつ。画面は動かさない', () => {
@@ -105,9 +106,9 @@ describe('ならべて聞かれた制度の答え', () => {
     expect(a.text.split('\n')[0]).toBe('「所得制限」のことは、決まった規則では答えられません。対象・金額・いまの状態は、それぞれ次のとおりです。');
     expect(a.actions).toEqual(openers('jidou', 'jifu'));
   });
-  it('必要な書類は？：1つずつ聞く聞き方と、開くボタンだけ', () => {
+  it('必要な書類は？：1つずつ聞く聞き方と、それぞれの受付の状態、開くボタン', () => {
     const a = ask('業務改善助成金とIT導入補助金の必要な書類は？');
-    expect(a.text).toBe(`そろえる書類は、制度ごとにちがいます。「${prog('gyomu').name}の必要な書類は？」のように、1つずつ聞いてください。`);
+    expect(a.text).toBe([`提出先とそろえる書類は、制度ごとにちがいます。「${prog('gyomu').name}の必要な書類は？」のように、1つずつ聞いてください。`, ...states('gyomu', 'it-dx')].join('\n'));
     expect(a.actions).toEqual(openers('gyomu', 'it-dx'));
     // その聞き方で、そろえるものを答える
     expect(ask(`${prog('gyomu').name}の必要な書類は？`).text).toMatch(/そろえるものは|必要だったものは/);
@@ -125,6 +126,31 @@ describe('ならべて聞かれた制度の答え', () => {
     expect(a.text).toBe(['「特別児童扶養手当」という名前の制度は、このサイトの制度の一覧にはありません。載せている制度は、次のとおりです。', row('jidou', prog('jidou').short!.who!, prog('jidou').short!.amt!), MORE].join('\n'));
     expect(acts(a)[0]).toEqual(openers('jidou')[0]);
     expect(acts(a)[1]).toEqual({ label: '「特別児童扶養手当」でさがす', run: { kind: 'search', query: '特別児童扶養手当' } });
+  });
+  it('1つの名前が2つ以上の制度にあたるとき（持続化補助金の、創業型と一般型）も、額・対象を聞かれたら、同じ形で。受付を聞かれたら、受付の文だけ', () => {
+    const two = ['jizoku-p', 'jizoku-tsujo'];
+    const rows = two.map(id => row(id, prog(id).short!.who!, prog(id).short?.amt ?? prog(id).amt));
+    for (const q of ['持続化補助金はいくら出る？', '持続化補助金の金額は？', '持続化補助金は？', '持続化補助金の対象は？', '持続化補助金に応募できる条件は？', '持続化補助金は何に使える？', '持続化補助金を使って広告を出したい']) {
+      const a = ask(q);
+      expect(a.text, q).toBe(['名前の合う制度は、2件あります。対象・金額・いまの状態は、それぞれ次のとおりです。', ...rows, MORE].join('\n'));
+      expect(a.actions, q).toEqual(openers(...two));
+      expect(a.action, q).toBeUndefined();
+      expect(a.sources?.map(s => s.name), q).toEqual(two.map(id => prog(id).name));
+    }
+    for (const q of ['持続化補助金の必要な書類は？', '持続化補助金はどこに申請する？']) {
+      expect(ask(q).text, q).toBe([`提出先とそろえる書類は、制度ごとにちがいます。「${prog('jizoku-p').name}の必要な書類は？」のように、1つずつ聞いてください。`, ...states(...two)].join('\n'));
+      expect(ask(q).actions, q).toEqual(openers(...two));
+    }
+    for (const q of ['持続化補助金の締切は？', '持続化補助金はまだ申し込める？']) expect(ask(q).text.split('\n').slice(0, 2), q).toEqual(states(...two));
+  });
+  it('年だけ・「補助金の」のあとのことばだけでは、名前に同じ字のある制度のことにしない', () => {
+    for (const q of ['2026年の補助金は？', '2025年の補助金は？', '2026年の動きは？', '2025年の法律は？', '2026', '2026-12-05', '補助金の補助率は？', '補助金の規模は？']) {
+      expect(ask(q).text, q).not.toMatch(/^・|^名前の合う制度は/);
+      expect(ask(q).text, q).not.toContain(prog('gx-p').statusText);
+    }
+    // 名前の中の年は、これまでどおり
+    expect(ask('デジタル化・AI導入補助金2026は？').text.startsWith(prog('it-dx').name)).toBe(true);
+    expect(ask('GX地域共創補助金2026とは？').text.startsWith(prog('gx-p').name)).toBe(true);
   });
   it('ほかの答えは変わらない', () => {
     expect(ask('防衛費と教育費はどちらが多い？').text).toContain('当初予算の額です。');

@@ -506,7 +506,8 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   // そのことばでサイトの中をさがして当たるものがあれば、話題を外した一覧を答えにせず、さがすボタンを先に、一覧を開くボタンを2つめに出す
   // （画面は動かさない）。そうでなければ、いつもの答え（handOff）
   if (named.length) {
-    const a = callQ || named.length > 1 ? ansProgramStates(named, ctx, q) : named[0]!.apply && papersAsk(q) ? ansApply(named[0]!, ctx, q) : ansProgram(named[0]!, ctx, q);
+    const several = named.length > 1 && (!callQ || COND_RE.test(q));
+    const a = several ? ansSeveral(named, q, ctx) : callQ ? ansProgramStates(named, ctx) : named[0]!.apply && papersAsk(q) ? ansApply(named[0]!, ctx, q) : ansProgram(named[0]!, ctx, q);
     // 「ものづくり補助金は？」に、名前の似た別の補助金で答えるときは、別のものだと先に言う
     const one = noted[0] ? { ...a, text: `載せているのは、${/別の/.test(noted[0].nameNote!) ? '名前の似た、' : ''}${noted[0].name}です。${nameSaid(noted[0], q)}\n${a.text}` } : a;
     // 制度に使っている国のお金を聞かれたとき（「児童手当の予算は？」「生活保護にいくら使っている？」）は、制度の説明では答えにならない。
@@ -518,7 +519,7 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
     const name = named.find(p => p.name === body)?.name;
     const words = name ?? searchWords(body);
     const runs = wholeRuns(q);
-    return (name || words.split(' ').every(w => runs.includes(w) && topicRun(w))) && words && hits(words) ? ansSearch(words, one.action) : one;
+    return (name || words.split(' ').every(w => runs.includes(w) && topicRun(w))) && words && hits(words) ? ansSearch(words, one.action ?? FIND_ALL) : one;
   }
   if (PROGRAM_RE.test(rest) || town) {
     const aud = matchAud(q);
@@ -1827,9 +1828,10 @@ const NAME_TAIL = /(?:は|って|とは|の|に|を|が)?(?:まだ|いま|今|�
  * いちばん似ているものを、同じ度合いのものはすべて（一般型と創業型など）
  */
 function namedPrograms(q: string, ctx: ChatContext): Program[] {
-  const body = q.replace(/[?？!！。\s]+$/, '').replace(NAME_TAIL, '');
-  // 「地域の補助金をさがしたい」の「地域」は、名前（「GX地域共創補助金」）の一部ではない
-  if (body.length < 2 || /^(?:地域|地元)の/.test(body)) return [];
+  // 「2026年の動きは？」の年は、名前（「デジタル化・AI導入補助金2026」）の一部ではない。名前のほかの字で見分ける
+  const body = q.replace(/[?？!！。\s]+$/, '').replace(NAME_TAIL, '').replace(/20\d\d/g, ' ').trim();
+  // 「地域の補助金をさがしたい」の「地域」、「補助金の規模は？」の「規模」も、名前（「GX地域共創補助金」「小規模事業者持続化補助金」）の一部ではない
+  if (body.length < 2 || /^(?:地域|地元|補助金|助成金|給付金)の/.test(body)) return [];
   const scoreOf = nameScorer(body);
   let best = 2;
   let out: Program[] = [];
@@ -1918,17 +1920,10 @@ function ansSides(q: string, ctx: ChatContext, hits: SiteHits): ChatReply | null
     const said = alias(one);
     return said ? ansCalled(one, said, q, ctx) : null;
   }
-  const opens = ps.map((p): ReplyAction => ({ label: `「${p.name}」を開く`, run: { kind: 'program', id: p.id } }));
-  if (want === 'papers') {
-    const eg = ps.find(p => p.apply) ?? one!;
-    return { text: `そろえる書類は、制度ごとにちがいます。「${eg.name}の必要な書類は？」のように、1つずつ聞いてください。`, actions: opens, sources: programLinks(ps) };
-  }
-  const row = (p: Program): string[] => {
+  if (want === 'papers') return ansPapersOf(ps, ctx.today);
+  const noteOf = (p: Program): string => {
     const said = alias(p);
-    const note = sides.map(s => (s.ps.includes(p) ? nameSaid(p, s.said) : '')).find(Boolean) ?? (said ? `「${said}」にあたる国の制度です。` : '');
-    // 「だれのため」の文に「金額は、子ども1人の場合」とある制度は、それを金額のほうに添える
-    const [, who = rowWho(p), of = ''] = /^(.*)。金額は、(.+)$/.exec(rowWho(p)) ?? [];
-    return [`・${p.name}`, ...(note ? [`　${note}`] : []), `　対象：${who}`, `　金額：${rowAmt(p)}${of ? `（${of}）` : ''}`, `　いまの状態：${programStateText(p, ctx.today)}`];
+    return sides.map(s => (s.ps.includes(p) ? nameSaid(p, s.said) : '')).find(Boolean) ?? (said ? `「${said}」にあたる国の制度です。` : '');
   };
   const found = gone.filter(w => hits(w) !== false);
   return {
@@ -1938,14 +1933,41 @@ function ansSides(q: string, ctx: ChatContext, hits: SiteHits): ChatReply | null
       ...(gone.length
         ? [`${gone.map(w => `「${w}」`).join('')}という名前の制度は、このサイトの制度の一覧にはありません。載せている制度は、次のとおりです。`]
         : want === 'compare'
-          ? [`${topic ? `「${topic}」のことは、決まった規則では答えられません。` : ''}対象・金額・いまの状態は、それぞれ次のとおりです。`]
+          ? [`${topic ? `「${topic}」のことは、決まった規則では答えられません。` : ''}${EACH_LINE}`]
           : []),
-      ...ps.flatMap(row),
+      ...ps.flatMap(p => eachRow(p, ctx.today, noteOf(p))),
       SEE_MORE
     ].join('\n'),
-    actions: [...opens, ...found.map((w): ReplyAction => ({ label: searchLabel(w), run: { kind: 'search', query: w } }))],
+    actions: [...ps.map(openerOf), ...found.map((w): ReplyAction => ({ label: searchLabel(w), run: { kind: 'search', query: w } }))],
     sources: programLinks(ps)
   };
+}
+
+/**
+ * 名前で聞かれた制度が2つ以上のとき（「持続化補助金はいくら出る？」の、創業型と一般型）：2つの名前をならべて聞かれたとき（ansSides）と同じ行と、
+ * 開くボタン。書類・提出先を聞いていれば、1つずつ聞く聞き方（ansPapersOf）。受付のことを聞いているときは、受付の文だけを答える（ansProgramStates）
+ */
+function ansSeveral(ps: readonly Program[], q: string, ctx: ChatContext): ChatReply {
+  if (papersAsk(q) || /どこ[にへで]|提出先|手続き|申請(?:方法|のしかた|の仕方)/.test(q)) return ansPapersOf(ps, ctx.today);
+  return { text: [`名前の合う制度は、${ps.length}件あります。${EACH_LINE}`, ...ps.flatMap(p => eachRow(p, ctx.today)), SEE_MORE].join('\n'), actions: ps.map(openerOf), sources: programLinks(ps) };
+}
+
+const EACH_LINE = '対象・金額・いまの状態は、それぞれ次のとおりです。';
+
+/** 制度をならべた答えの、1つの制度の行。note は、名前のことで添えること（「…にあたる国の制度です。」） */
+function eachRow(p: Program, today: string, note = ''): string[] {
+  // 「だれのため」の文に「金額は、子ども1人の場合」とある制度は、それを金額のほうに添える
+  const [, who = rowWho(p), of = ''] = /^(.*)。金額は、(.+)$/.exec(rowWho(p)) ?? [];
+  return [`・${p.name}`, ...(note ? [`　${note}`] : []), `　対象：${who}`, `　金額：${rowAmt(p)}${of ? `（${of}）` : ''}`, `　いまの状態：${programStateText(p, today)}`];
+}
+
+const openerOf = (p: Program): ReplyAction => ({ label: `「${p.name}」を開く`, run: { kind: 'program', id: p.id } });
+
+/** 2つ以上の制度の、提出先・そろえる書類を聞かれたとき：1つずつ聞く聞き方と、それぞれの受付の状態（終わった回のために、そろえさせない）、開くボタン */
+function ansPapersOf(ps: readonly Program[], today: string): ChatReply {
+  const eg = ps.find(p => p.apply) ?? ps[0]!;
+  const ask = `提出先とそろえる書類は、制度ごとにちがいます。「${eg.name}の必要な書類は？」のように、1つずつ聞いてください。`;
+  return { text: [ask, ...ps.map(p => stateRow(p, today))].join('\n'), actions: ps.map(openerOf), sources: programLinks(ps) };
 }
 
 /** そろえる書類を聞いているか（「必要な書類は？」。対象の条件を聞いているときは、ちがう） */
@@ -2011,25 +2033,19 @@ function programAct(p: Program, ctx: ChatContext): Pick<ChatReply, 'action' | 'a
   return view === 'apply' || (view === 'find' && arg === textArg(p.id)) ? { actions: [act] } : { action: act };
 }
 
-/**
- * 名前で聞かれた制度の、きょうの受付の状態（「制度をさがす」で開いた中の「受付」と同じ statusLine の文）。公式ページを出典に。
- * いくつかの制度に当たって、条件を聞いているときは、それぞれの制度を開くボタンも
- */
-function ansProgramStates(ps: readonly Program[], ctx: ChatContext, q: string): ChatReply {
-  const { today } = ctx;
+/** 名前で聞かれた制度の、きょうの受付の状態（「制度をさがす」で開いた中の「受付」と同じ statusLine の文）。公式ページを出典に */
+function ansProgramStates(ps: readonly Program[], ctx: ChatContext): ChatReply {
   const [one] = ps;
-  const conds = ps.length > 1 && COND_RE.test(q);
-  const lines = ps.map(p => `・${p.name}：${programStateText(p, today)}`);
   return {
-    text: [...lines, ...(conds ? ['条件は制度ごとにちがいます。下のボタンで開く制度の「公式ページに書かれている条件」で見られます。'] : []), PROGRAM_NOTE].join('\n'),
-    ...(ps.length === 1 && one
-      ? programAct(one, ctx)
-      : conds
-        ? { actions: ps.map(p => ({ label: `${p.name}を開く`, run: { kind: 'program', id: p.id } })) }
-        : { action: { label: '「制度をさがす」を表示', run: { kind: 'programs', aud: 'all' } } }),
+    text: [...ps.map(p => stateRow(p, ctx.today)), PROGRAM_NOTE].join('\n'),
+    ...(ps.length === 1 && one ? programAct(one, ctx) : { action: FIND_ALL }),
     sources: programLinks(ps)
   };
 }
+
+const FIND_ALL: ReplyAction = { label: '「制度をさがす」を表示', run: { kind: 'programs', aud: 'all' } };
+
+const stateRow = (p: Program, today: string): string => `・${p.name}：${programStateText(p, today)}`;
 
 /** 受付の文に、まだの手順の期限を添える（受付の文がその日を言っていれば、くり返さない） */
 function programStateText(p: Program, today: string): string {

@@ -485,11 +485,11 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(ask('テスト用の補助金の条件は？').action).toBeUndefined();
     store.go('apply', { applyId: 'hojo', arg: 'hojo' });
     expect(ask('テスト用の補助金の条件は？').action).toBeUndefined();
-    // いくつかの制度に当たって条件を聞かれたら、それぞれの制度を開くボタン
+    // いくつかの制度に当たって条件を聞かれたら、それぞれの制度を開くボタン（行の中身は sides.test.ts）
     const both = ask('持続化補助金の条件は？');
-    expect(both.text).toContain('条件は制度ごとにちがいます。下のボタンで開く制度の「公式ページに書かれている条件」で見られます。');
+    expect(both.text).toContain('くわしい条件は、下のボタンで開く制度の中で見られます。');
     expect(both.action).toBeUndefined();
-    expect(both.actions).toEqual(two.map(x => ({ label: `${x.name}を開く`, run: { kind: 'program', id: x.id } })));
+    expect(both.actions).toEqual(two.map(x => ({ label: `「${x.name}」を開く`, run: { kind: 'program', id: x.id } })));
   });
 
   it('制度の答え：締切や、先に済ませる手順の期限を過ぎたら「受付中」と言わない（「制度をさがす」の行と同じことば）', () => {
