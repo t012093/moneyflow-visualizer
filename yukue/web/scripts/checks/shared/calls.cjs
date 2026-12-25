@@ -3,7 +3,7 @@
  * 同じ動きと案件を、それぞれの画面の部分（updates.calls・chat.calls・flow.calls・search.calls・watch.calls・find.calls・home.calls）で開く。
  *
  * 締切を過ぎた公募・意見募集は、どこでも「…は終了」と、その日（題は発表元の言葉のまま。状態は題の横の印で言う）。
- * 締切の日付の無い公募は、状態を言わない。AIが書いた題・要約・要点は、政策の動きのカードのほかでも（お金の流れの「関連する動き」・さがすの行
+ * 締切の日付の無い公募は、状態を言わない。AIが書いた題・要約・要点は、政策の動きの行のほかでも（お金の流れの「関連する動き」・さがすの行
  * （動きと、その動きから題を写した追える案件）・ウォッチの案件・待ち受けに合った行・締切の行・前回からの動き・ホームの行・かんたん応答の答え）
  * 「AI要約」の札を付ける（「このサイトについて」の「札のないものは、発表元の文か、人が書いた文です」）。
  * いまの実データにはAIが書いた動きが無いので、1件を足して確かめる。追える案件（matters.json）にも、その動きと、締め切られた意見募集の案件を足す
@@ -122,13 +122,13 @@ async function openCalls(R, size) {
     await page.waitForTimeout(150);
   };
   const inner = async sel => (await page.locator(sel).first().innerText()).replace(/\s+/g, ' ').trim();
-  // 行の名前（h3。.row-t は前の形）と、その下の1行（行の部品 Row は .k-sub、ホームの池は h3 の次の p）の文（札の文字は除く）と、札ごとに、その行の始めから札までの文（札が、どの文字のすぐあとにあるか）
+  // 行の名前（h3。.row-t は前の形）と、その下の1行（行の部品 Row は .k-sub、ホームの池は h3 の次の p）の文（札の文字と、読み上げだけの字は除く）と、札ごとに、その行の始めから札までの文（札が、どの文字のすぐあとにあるか）
   const tagRows = sel =>
     page.locator(sel).evaluateAll(rs =>
       rs.map(r => {
         const plain = el => {
           const c = el.cloneNode(true);
-          for (const t of c.querySelectorAll('.up-ai')) t.remove();
+          for (const t of c.querySelectorAll('.up-ai, .sr')) t.remove();
           return c.textContent;
         };
         const before = [...r.querySelectorAll('.up-ai')].map(tag => {
@@ -272,7 +272,7 @@ async function openCalls(R, size) {
     check(where, `読み上げの名前（Chromium）：#${decodeURIComponent(hash)} の、AIが書いた文を引く名前と説明に、AIの印`, (hash === 'find' || a.n > 0) && a.bad.length === 0, a);
   };
 
-  /** 作った動きをウォッチに足す（政策の動きのカードのボタンで。控えの題の印も、ボタンを押したときに残る）。AIが書いた動きは、締切もウォッチする（締切の行を見る） */
+  /** 作った動きをウォッチに足す（政策の動きの行のボタンで。控えの題の印も、ボタンを押したときに残る）。AIが書いた動きは、締切もウォッチする（締切の行を見る） */
   const watchCall = async id => {
     await go('updates');
     await upFill(page, 'テスト');

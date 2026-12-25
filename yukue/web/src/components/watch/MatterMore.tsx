@@ -4,9 +4,10 @@
  */
 import type { ReactNode } from 'react';
 import { typeInfo } from '../../content.ts';
+import { aiMarked } from '../../lib/aiMark.ts';
 import { eventDateLabel } from '../../lib/dates.ts';
 import { hasStages, nextWord } from '../../lib/matters.ts';
-import { eventAi, matterAi, safeLinks } from '../../lib/updates.ts';
+import { eventAi, matterAi, matterAiTitle, safeLinks } from '../../lib/updates.ts';
 import { stoppedState } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { Matter } from '../../types.ts';
@@ -26,6 +27,8 @@ const Item = ({ title, id, children }: { title: ReactNode; id?: string; children
 /** 「その後は？」（AIに聞く）と、同じ件をほかの画面で見る道 */
 function Ways({ m, ai }: { m: Matter; ai: boolean }) {
   const { store, chat, model } = useApp();
+  /** 案件をいくつも開いているとき、どの案件のボタンかを、読み上げの名前で言う */
+  const of = `：${aiMarked(m.title, matterAiTitle(m, model.upById))}`;
   const u = m.updateIds.map(id => model.upById.get(id)).find(x => x != null);
   const ask = (): void => {
     // AIが書いた題は、聞いた文（自分の吹き出し）に引かない（札を付けられない）。人が書いた題の答えが動かすのと同じく、
@@ -39,16 +42,16 @@ function Ways({ m, ai }: { m: Matter; ai: boolean }) {
   return (
     <p className="w-ways">
       <button className="lnk" type="button" onClick={ask}>
-        その後は？<span className="sr">（AIに聞く）</span>
+        その後は？<span className="sr">（AIに聞く）{of}</span>
       </button>
       {u && (
         <button className="lnk" type="button" onClick={() => store.openUpdate(u.id)}>
-          政策の動きで読む
+          政策の動きで読む<span className="sr">{of}</span>
         </button>
       )}
       {model.useById.has(m.theme) && (
         <button className="lnk" type="button" onClick={() => store.selectFlow(m.theme)}>
-          お金の流れで見る
+          お金の流れで見る<span className="sr">{of}</span>
         </button>
       )}
     </p>

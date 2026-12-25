@@ -28,4 +28,7 @@
   .cn-snip{grid-template-columns:minmax(0,1fr)}
   .cn-snip .btn,.cn-repo{display:none}
   .cn-snip pre{white-space:pre-wrap;overflow-wrap:anywhere}
+  /* 「くわしく」の中身（渡らないもの・できないことの説明）は、閉じたままでも刷る。開くためのことばは刷らない */
+  #cn-can .k-fold-b[hidden]{display:grid!important}
+  #cn-can .k-fold-t{display:none}
 }

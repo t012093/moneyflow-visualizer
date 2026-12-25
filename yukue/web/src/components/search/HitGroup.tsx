@@ -1,4 +1,5 @@
 /** 1つの種類の結果の節：左に種類の名前・件数・ひとこと、右に行、その下に「もっと見る」と、くわしい数え方・出典 */
+import type { ReactNode } from 'react';
 import { KIND_NAMES, type SearchKind } from '../../lib/search/types.ts';
 import { groupNote, groupSources, listHref, onlyNoiseSay, rowsMaxYen, totalOf } from '../../lib/search/view.ts';
 import { useApp } from '../../state/context.ts';
@@ -19,6 +20,8 @@ export function HitGroup(props: Props) {
   const { model } = useApp();
   const r = results.kinds[kind];
   if (!r) return null;
+  // 同じことばのボタンが種類ごとにあるので、どの種類のものかを、読み上げの名前で言う
+  const which = <span className="sr">：{KIND_NAMES[kind]}</span>;
   // 制度と補助金で、受付中の補助金をまださがせていないとき：その1行（「もう一度読み込む」は、そのファイルだけを読み直す）。
   // 件数には「+」を付ける（人が確かめた制度だけの数を、制度と補助金のすべてとしては言わない）
   const part = kind === 'programs' && !!data.grants;
@@ -49,6 +52,7 @@ export function HitGroup(props: Props) {
             <button className="btn btn-ghost sx-more" type="button" onClick={e => onMore(kind, shown, r.total, e)}>
               もっと見る
               <span className="sx-rest">{`あと${num(r.total - shown)}件`}</span>
+              {which}
             </button>
           )}
           {list && (
@@ -61,11 +65,11 @@ export function HitGroup(props: Props) {
       <NoiseNote {...props} />
       <div className="sx-gn">
         {about?.more && (
-          <Fold label="数え方をくわしく">
+          <Fold label={<>数え方をくわしく{which}</>}>
             <P>{about.more}</P>
           </Fold>
         )}
-        <Sources links={sourcesOf(props, groupSources(r.hits))} />
+        <Sources links={sourcesOf(props, groupSources(r.hits))} which={which} />
       </div>
     </Section>
   );
@@ -133,7 +137,7 @@ function sourcesOf({ kind, data }: Props, rows: Link[]): Link[] {
 /** 出典の行に、そのまま並べる数（それより多いときは、残りをたたむ。行の多い画面で、出典の行が本文より長くならないように） */
 const SOURCES_SHOWN = 3;
 
-function Sources({ links }: { links: Link[] }) {
+function Sources({ links, which }: { links: Link[]; which: ReactNode }) {
   if (!links.length) return null;
   const rest = links.slice(SOURCES_SHOWN);
   return (
@@ -145,7 +149,7 @@ function Sources({ links }: { links: Link[] }) {
         ))}
       </p>
       {rest.length > 0 && (
-        <Fold label={`ほかの出典 ${num(rest.length)}件`} className="sx-more-src">
+        <Fold label={<>{`ほかの出典 ${num(rest.length)}件`}{which}</>} className="sx-more-src">
           <p className="srcs">
             {rest.map(l => (
               <SrcLink key={l.url} link={l} />

@@ -462,7 +462,7 @@ async function made(R) {
   }
 }
 
-/** 公募・意見募集の、きょうの状態と、AIが書いた文の札（checks/shared/calls.cjs）：カード、カードの「AIに聞く」、読み上げの名前 */
+/** 公募・意見募集の、きょうの状態と、AIが書いた文の札（checks/shared/calls.cjs）：行、行の「AIに聞く」、読み上げの名前 */
 async function calls(R) {
   for (const size of SIZES) {
     const { where, page, go, inner, card, dayAt, dl, AI_T, CLOSED_T, humanQa, humanQaC, setDock, pressAsk, tour, done } = await openCalls(R, size);
@@ -488,18 +488,18 @@ async function calls(R) {
     await page.locator(`${card('syn:closed-call')} .up-h`).click();
     await upFill(page, '');
 
-    // 政策の動きのカードの「AIに聞く」：AIが書いた題は、聞いた文（自分の吹き出し。札を付けられない）に引かず、「この件」で聞く。
+    // 政策の動きの行の「AIに聞く」：AIが書いた題は、聞いた文（自分の吹き出し。札を付けられない）に引かず、「この件」で聞く。
     // 答えは開いている動きのことで、画面の1行に、その題と札。人が書いた題なら、これまでどおり題で聞く
     await go('updates/' + encodeURIComponent('syn:ai-call'));
     const bAi = await pressAsk(`${card('syn:ai-call')} .up-body button:has-text("AIに聞く")`);
     check(
       where,
-      '政策の動きのカードの「AIに聞く」：AIが書いた題を聞いた文に引かず「この件」で聞く。答えはその動きのこと、画面の1行に題と札',
+      '政策の動きの行の「AIに聞く」：AIが書いた題を聞いた文に引かず「この件」で聞く。答えはその動きのこと、画面の1行に題と札',
       bAi.q === 'この件をわかりやすく説明して' && bAi.a.includes('［AI要約］AIが書いた要約の文です。') && bAi.a.includes(`意見募集は${dl(dayAt(3))}まで（あと3日）です。`) && bAi.tags === 1 && bAi.before.endsWith(` › ${AI_T}`),
       bAi
     );
     // 人が書いた題で、要点のある動き（上の humanQa。データに無ければ作ったもの）
-    const humanLabel = '政策の動きのカードの「AIに聞く」：人が書いた題は、題で聞く（「「題」をわかりやすく説明して」）';
+    const humanLabel = '政策の動きの行の「AIに聞く」：人が書いた題は、題で聞く（「「題」をわかりやすく説明して」）';
     cases.ran(where, humanLabel, humanQa, '人が書いた題で、要点のある動きが、データに無い', humanQaC && humanQaC.from);
     if (!humanQa) check(where, `${humanLabel}（作った場合）：データから、作るもとの動きが見つかる`, false, '人が書いた、ふだん外す発表でない動きが無い');
     else {
@@ -522,7 +522,7 @@ async function calls(R) {
   }
 }
 
-/** 公募の動きと、同じ公募の制度の、締切より前に済ませる手順の期限（checks/shared/cutoffs.cjs）：動きのカードと、そこから制度へ */
+/** 公募の動きと、同じ公募の制度の、締切より前に済ませる手順の期限（checks/shared/cutoffs.cjs）：動きの行と、そこから制度へ */
 async function cutoffs(R) {
   const { u, p, runs } = cutoffCase(R);
   for (const run of runs) {
@@ -533,30 +533,30 @@ async function cutoffs(R) {
     const href = await page.locator(`${card} .up-cut a`).getAttribute('href').catch(() => null);
     check(
       where,
-      passed ? '動きのカード：印は「公募中」のまま、となりに「依頼済みの人だけ」' : '動きのカード：期限まえは、印は「公募中」だけ（「依頼済みの人だけ」は出さない）',
+      passed ? '動きの行：印は「公募中」のまま、となりに「依頼済みの人だけ」' : '動きの行：期限まえは、印は「公募中」だけ（「依頼済みの人だけ」は出さない）',
       JSON.stringify(chips) === JSON.stringify(passed ? ['公募中', '依頼済みの人だけ'] : ['公募中']),
       chips
     );
     check(
       where,
-      passed ? '動きのカード：期限を過ぎたことと、すでに依頼した人だけが申請できること（制度をさがすと同じことば）' : `動きのカード：期限の札（${next && next.left === 0 ? 'きょうまで' : `あと${next ? next.left : '-'}日`}）`,
+      passed ? '動きの行：期限を過ぎたことと、すでに依頼した人だけが申請できること（制度をさがすと同じことば）' : `動きの行：期限の札（${next && next.left === 0 ? 'きょうまで' : `あと${next ? next.left : '-'}日`}）`,
       passed
         ? cutLine.includes(flat(`${passed.what}は${md(passed.date)}で締め切られました。すでに依頼した人だけが申請できます。`))
         : !!next && cutLine.includes(flat(nextChip(next))),
       cutLine
     );
     const w1 = await wide();
-    check(where, '動きのカード：横にはみ出さない', w1.doc <= w1.win, w1);
+    check(where, '動きの行：横にはみ出さない', w1.doc <= w1.win, w1);
     if (passed) {
       const pw = await pastWhole(card);
-      check(where, '動きのカード：期限を過ぎたことの1文の日付と短いかっこ書きは、途中で折れない', pw.ok, pw);
+      check(where, '動きの行：期限を過ぎたことの1文の日付と短いかっこ書きは、途中で折れない', pw.ok, pw);
     }
-    // 1回押すと、その制度のカード（同じ期限の札か、注意の文）
+    // 1回押すと、その制度の行（同じ期限の札か、注意の文）
     if (href) await page.click(`${card} .up-cut a`);
     await page.waitForSelector(`[id="prog-${p.id}"]`, { timeout: 8000 }).catch(() => undefined);
     const hashNow = await page.evaluate(() => decodeURIComponent(location.hash));
     const progCut = (await page.locator(`[id="prog-${p.id}"] ${passed ? '.fd-cutpast' : '.fd-cut'}`).count()) === 1;
-    check(where, `動きのカードから1回押すと、制度のカード（#find/${p.id}）。そこにも同じ期限の${passed ? '注意の文' : '札'}`, decodeURIComponent(href || '') === `#find/${p.id}` && hashNow === `#find/${p.id}` && progCut, { href, hashNow, progCut });
+    check(where, `動きの行から1回押すと、制度の行（#find/${p.id}）。そこにも同じ期限の${passed ? '注意の文' : '札'}`, decodeURIComponent(href || '') === `#find/${p.id}` && hashNow === `#find/${p.id}` && progCut, { href, hashNow, progCut });
     if (SHOTS && size.width <= 390) {
       fs.mkdirSync(SHOTS, { recursive: true });
       await page.goto(BASE + '#updates/' + encodeURIComponent(u.id));
@@ -567,11 +567,11 @@ async function cutoffs(R) {
   }
 }
 
-/** 開いたままのタブで、日付が変わる（checks/shared/midnight.cjs）：カードの状態と、読む人の場所・フォーカス・打った文字・開いたカード */
+/** 開いたままのタブで、日付が変わる（checks/shared/midnight.cjs）：行の状態と、読む人の場所・フォーカス・打った文字・開いた行 */
 async function midnight(R) {
   for (const how of HOWS) {
     const { where, page, inner, D, D1, dl, dl0, cross, done } = await openMidnight(R, how);
-    // 政策の動き：打った文字・開いたカード・フォーカス・スクロールを用意して、0時をまたぐ
+    // 政策の動き：打った文字・開いた行・フォーカス・スクロールを用意して、0時をまたぐ
     await page.goto(BASE + '#updates');
     await page.waitForSelector('section.view[data-view="updates"]');
     // 起動のあとに届くファイルが、みな届いてから（届いたときの描き直しと、0時の描き直しを分けて見る）
@@ -621,7 +621,7 @@ async function midnight(R) {
     }));
     check(
       where,
-      '政策の動き：日付が変わっても、読んでいた場所・フォーカス・打った文字・開いたカードはそのまま',
+      '政策の動き：日付が変わっても、読んでいた場所・フォーカス・打った文字・開いた行はそのまま',
       place0.y > 0 && Math.abs(place1.top - place0.top) <= 1 && place1.focus === 'upQ' && place1.q === '日付テスト' && place1.open === 'true',
       { place0, place1 }
     );
@@ -809,7 +809,7 @@ async function stopped(R) {
       if ((m.type() === 'error' || m.type() === 'warning') && !(m.location().url || '').startsWith('https://fonts.')) errors.push(m.text());
     });
     page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
-    /** #updates/<id> で開いた動きのカードの、段階の線と行の点の形 */
+    /** #updates/<id> で開いた動きの行の、段階の線と行の点の形 */
     const shapeOf = async id => {
       await page.goto(BASE + '#updates/' + encodeURIComponent(id));
       const card = `[id="up-${id}"]`;
@@ -881,7 +881,7 @@ async function stopped(R) {
           g.dots.every((x, i) => (i > stopAt ? /\bstp\b/.test(x.cls) && x.line === 'none' && x.ring === x.plain : !/\bstp\b/.test(x.cls))),
         g.dots
       );
-      check(where, '止まった法案の動きのカード：横にはみ出さない', g.wide, undefined);
+      check(where, '止まった法案の動きの行：横にはみ出さない', g.wide, undefined);
     }
 
     if (movingUp) {
@@ -903,14 +903,14 @@ async function stopped(R) {
         g.dots.length === movingUp.stage.steps.length && g.dots.every(x => !/\bstp\b/.test(x.cls)) && g.dots.slice(1).every(x => x.line !== 'none'),
         g.dots
       );
-      check(where, '動いている法案の動きのカード：横にはみ出さない', g.wide, undefined);
+      check(where, '動いている法案の動きの行：横にはみ出さない', g.wide, undefined);
     }
     check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
     await context.close();
   }
 }
 
-/** 「政策の動き」のいま：アドレス・履歴の長さ・カードの数・件数の文・条件の札・ことばの欄・開いたカード・「この動き」の節があるか・位置 */
+/** 「政策の動き」のいま：アドレス・履歴の長さ・行の数・件数の文・条件の札・ことばの欄・開いた行・「この動き」の節があるか・位置 */
 const state = page =>
   page.evaluate(() => ({
     hash: decodeURIComponent(location.hash),
@@ -929,7 +929,7 @@ const shown = page => page.waitForFunction(() => !document.querySelector('main [
 
 /*
  * 絞り込みと開いた動きはアドレスに。件数は絞り込みの行に。
- * アドレス（state/route.ts の updatesArg）：押してえらぶ条件は履歴に積み、打ったことばとカードの開け閉めは書きかえる。
+ * アドレス（state/route.ts の updatesArg）：押してえらぶ条件は履歴に積み、打ったことばと行の開け閉めは書きかえる。
  * 読み直し・「戻る」「進む」で、同じ条件・同じ開いた動き・同じ位置に戻る。
  * 件数：絞り込みの行の「35件」（数字が先。読み上げの欄ではない）。変わったら、打ち終わってから「お知らせ」の欄で1回だけ言う。
  * ことばの欄：日本語の変換中は、絞り込まない・アドレスを書かない・読み上げない（確定してから）。
@@ -993,14 +993,14 @@ async function address(R) {
     const s2 = await state(page);
     check(where, 'ことばを打つと、アドレスに書くが、履歴は積まない', s2.len === s1.len && s2.cnt === `${n(want.length)}件` && s2.conds.includes(`ことば「${lawWord}」の条件を外す`), s2);
 
-    // カードを開く：アドレスに open=…（履歴は積まない）。少し下へ動いてから、読み直す
+    // 行を開く：アドレスに open=…（履歴は積まない）。少し下へ動いてから、読み直す
     const target = want[Math.min(2, want.length - 1)];
     const sel = `[id="up-${target.id}"]`;
     await page.click(`${sel} .up-h`);
     await page.waitForSelector(`${sel} .up-body`);
     const openHash = `#updates/type=law&q=${lawWord}&open=${target.id}`;
     const s3 = await state(page);
-    check(where, 'カードを開くと、アドレスに開いた動き（open=）を書く。履歴は積まない', s3.hash === openHash && s3.len === s1.len, s3);
+    check(where, '行を開くと、アドレスに開いた動き（open=）を書く。履歴は積まない', s3.hash === openHash && s3.len === s1.len, s3);
     await page.evaluate(sel => {
       const el = document.querySelector(sel);
       window.scrollTo(0, Math.max(0, el.getBoundingClientRect().top + scrollY - 120));
@@ -1008,7 +1008,7 @@ async function address(R) {
     await page.waitForFunction(() => scrollY > 0).catch(() => undefined);
     // 位置は、スクロールが止まったときに履歴の項目へ書く（App.tsx の useScrollPlace）。時計を進めて書かせる
     if (pinned != null) await page.clock.runFor(1000);
-    // 同じ位置：開いたカードが、画面の同じ高さに来る（読み直すと絞り込みの欄はたたんだ形から出るので、その分だけ scrollY は小さくなる。
+    // 同じ位置：開いた行が、画面の同じ高さに来る（読み直すと絞り込みの欄はたたんだ形から出るので、その分だけ scrollY は小さくなる。
     // スクロールの仕組みは、上に見えていた要素を同じ高さに戻す：lib/scrollMemory.ts）
     const topOf = sel => page.evaluate(sel => Math.round(document.querySelector(sel).getBoundingClientRect().top), sel);
     const yBefore = await page.evaluate(() => Math.round(scrollY));
@@ -1020,7 +1020,7 @@ async function address(R) {
     const topAfter = await topOf(sel);
     check(
       where,
-      '読み直すと、同じ条件（種類・ことば）・同じ開いた動き・同じ位置（開いたカードが画面の同じ高さ）',
+      '読み直すと、同じ条件（種類・ことば）・同じ開いた動き・同じ位置（開いた行が画面の同じ高さ）',
       s4.hash === openHash && s4.cnt === s3.cnt && JSON.stringify(s4.conds) === JSON.stringify(s3.conds) && JSON.stringify(s4.open) === JSON.stringify([`up-${target.id}`]) && s4.y > 0 && Math.abs(topAfter - topBefore) <= 2,
       { s4, yBefore, topBefore, topAfter }
     );
@@ -1250,7 +1250,7 @@ async function pointed(R) {
     // collect と reclassify は、保存する一覧をこの並び（collector の store.ts の byNewest。collect は AIによる整形のあとにも並べ直す）で書き、
     // CI の reclassify --check がそれを確かめるので、保存した順の先頭とも同じになる。ここで確かめるのは画面の並べ方なので、保存した順にはよらずに求める
     const first = visible.reduce((a, u) => (u.date > a.date || (u.date === a.date && u.importance > a.importance) ? u : a), visible[0]);
-    check(where, '#updates/動き：一覧は上から60件（うしろのほうまで描かない）。一覧のカードは開かない', r.feed === 60 && r.feedFirst === `up-${first.id}` && r.feedOpen === 0, { ...r, first: first.id });
+    check(where, '#updates/動き：一覧は上から60件（うしろのほうまで描かない）。一覧の行は開かない', r.feed === 60 && r.feedFirst === `up-${first.id}` && r.feedOpen === 0, { ...r, first: first.id });
     check(where, '#updates/動き：一覧の中の場所へは、節のリンクで（条件の形 open=…）', r.go === goHref, { go: r.go, goHref });
     // 節のリンクで、一覧の中の場所へ（そこまで出して、そこまで動かす）。「戻る」で「この動き」、もう一度「戻る」で来た画面（ホーム）
     const late = await pressWithLateFonts(page, fonts, '#v-updates .up-pt-go a', `#v-updates .feed ${anchor}`);
@@ -1261,7 +1261,7 @@ async function pointed(R) {
     const seen = await restAt(page, `#v-updates .feed ${anchor}`);
     check(
       where,
-      '#updates/動き：リンクを押すと、一覧の中のその動きを開いて、そこまで出し（60件ずつ。一覧の終わりまで）、そこまで動かして止まる（開いたカードは見えている高さの真ん中に。高ければ上の端を上の帯の 16px 下に。節は消える）',
+      '#updates/動き：リンクを押すと、一覧の中のその動きを開いて、そこまで出し（60件ずつ。一覧の終わりまで）、そこまで動かして止まる（開いた行は見えている高さの真ん中に。高ければ上の端を上の帯の 16px 下に。節は消える）',
       !j.pt && j.cards === Math.min(visible.length, Math.ceil((at + 1) / 60) * 60) && JSON.stringify(j.open) === JSON.stringify([`up-${far.id}`]) && rest.ok && seen.ok && (!F.served(BASE) || late),
       { ...j, lateFonts: late, rest, seen }
     );
@@ -1270,7 +1270,7 @@ async function pointed(R) {
     await page.goBack();
     await page.waitForSelector('section.view[data-view="home"]');
     check(where, '#updates/動き：「戻る」で「この動き」、もう一度「戻る」で来た画面（ホーム）へ', (await page.evaluate(() => location.hash)) === '#home' && (await page.evaluate(() => history.length)) === len0 + 2, await page.evaluate(() => location.hash));
-    // 「この動き」がある形で一覧のカードを押す：そのカードを開いて条件の形（open=…）に書きかえる（履歴は積まない）。押したカードは同じ高さに残る
+    // 「この動き」がある形で一覧の行を押す：その行を開いて条件の形（open=…）に書きかえる（履歴は積まない）。押した行は同じ高さに残る
     await page.goForward();
     await page.waitForSelector(`#v-updates .up-pt${anchor}`);
     if (SHOTS) {
@@ -1289,7 +1289,7 @@ async function pointed(R) {
     const after = await page.evaluate(sel => ({ top: Math.round(document.querySelector(sel).getBoundingClientRect().top), len: history.length, hash: location.hash, pt: !!document.querySelector('#v-updates .up-pt') }), card);
     check(
       where,
-      '「この動き」がある形で一覧のカードを押すと、そのカードを開き、アドレスは open=…（履歴は積まない）。節が消えても、押したカードは同じ高さ',
+      '「この動き」がある形で一覧の行を押すと、その行を開き、アドレスは open=…（履歴は積まない）。節が消えても、押した行は同じ高さ',
       after.hash === '#updates/' + new URLSearchParams({ open: other.id }).toString() && after.len === before.len && !after.pt && Math.abs(after.top - before.top) <= 1,
       { before, after }
     );
@@ -1341,7 +1341,7 @@ async function place(R) {
   }
 }
 
-// 読む人が、動いている途中でホイールを回したら、読む人が勝つ（そこで止め、カードの所へ戻さない）。390×844
+// 読む人が、動いている途中でホイールを回したら、読む人が勝つ（そこで止め、行の所へ戻さない）。390×844
 async function wheel(R) {
   const { browser, visible } = R;
   const where = '一覧の中の場所を見る（途中で読む人が動かす）';
@@ -1361,7 +1361,7 @@ async function wheel(R) {
     await page.waitForSelector('#v-updates .up-pt .up-pt-go a');
     await restOf(page);
     const sel = `#v-updates .feed [id="up-${u.id}"]`;
-    // リンクを押したあとの最初のスクロール（アドレスが open=… になってから）と、ホイールが来たときの位置とカードの位置を覚える
+    // リンクを押したあとの最初のスクロール（アドレスが open=… になってから）と、ホイールが来たときの位置と行の位置を覚える
     await page.evaluate(sel => {
       window.__ykFirst = null;
       window.__ykWheel = null;
@@ -1382,7 +1382,7 @@ async function wheel(R) {
     const r = await restAt(page, sel);
     check(
       where,
-      'リンクを押して動いている途中に、ホイールを上へ回すと、そこで止まる（止まったあと、カードの所へ戻さない）',
+      'リンクを押して動いている途中に、ホイールを上へ回すと、そこで止まる（止まったあと、行の所へ戻さない）',
       rest.ok && !!w && w.below && r.y <= w.y + 1 && r.top >= r.band[1],
       { id: u.id, wheel: w, rest, at: r }
     );

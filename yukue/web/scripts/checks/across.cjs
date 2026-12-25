@@ -6,6 +6,8 @@ const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { BASE, check, skip, listedGrants, getJson } = require('../lib/kit.cjs');
+const { sameNames } = require('./shared/names.cjs');
+const { pagesOf, storageOf, savedOf, toPage, calm, still } = require('./shared/pages.cjs');
 /*
  * ---------- 受付中の補助金の数は、どの画面でも1つ（AIのサーバーの決まりと同じ） ----------
  * ホームの数・「制度をさがす」の帯と一覧の件数・さがすの「制度・補助金」の行・「このサイトについて」の行が、同じ数で、
@@ -319,4 +321,52 @@ async function hour(R) {
   await late.close();
 }
 
-module.exports = { grantCounts, newTab, hour };
+/*
+ * ---------- 読み上げの名前：行き先のちがうボタンが、同じ名前にならない（1440px・390px。閉じたままと、ぜんぶ開いて） ----------
+ * 重なりやすい形で見る：同じ日に同じことが起きた2つの法案を追っていて（ウォッチとホームに、同じ文の行が2つ並ぶ）、
+ * 同じ題の意見募集を2つの府省が出している（政策の動き）
+ */
+async function names(R) {
+  const { browser, data, today } = R;
+  const EVENT = '確かめ用の同じ日の決定';
+  const bills = ((data.matters && data.matters.items) || []).filter(m => m.origin === 'bill' && !m.stop).slice(0, 2);
+  const moved = bills.map(m => ({ ...m, cur: m.steps.length - 1, events: [...m.events, { date: today, at: m.steps.length - 1, text: EVENT, links: m.links }], updatedAt: today }));
+  const [first] = data.updates.items.filter(u => !u.noise);
+  const twin = { ...first, id: `${cases.SYN}same-title`, ministry: '環境省', links: [{ name: '発表', url: 'https://www.example.go.jp/same' }] };
+  const files = {
+    'matters.json': { ...data.matters, items: [...moved, ...data.matters.items.filter(m => !bills.includes(m))] },
+    'updates/latest.json': { ...data.updates, items: [first, twin, ...data.updates.items.filter(u => u !== first)] }
+  };
+  const saved = savedOf(R);
+  saved['yukue.watch'] = { ...saved['yukue.watch'], matters: moved.map(m => ({ id: m.id, cur: m.cur - 1, title: m.title })) };
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const where = `読み上げの名前/${width}`;
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width, height }, hasTouch: width < 700, locale: 'ja-JP', storageState: storageOf(saved) });
+    await context.route('**/*', cases.serve(BASE, files));
+    const page = await context.newPage();
+    const pages = [...pagesOf(R).filter(p => p.who === 'used' && !p.ask), { name: 'さがす（省エネ）', hash: `search/${encodeURIComponent('省エネ')}`, view: 'search', ready: '#v-search .sx-row' }];
+    for (const p of pages) {
+      const at = `${decodeURIComponent(p.hash)}${p.mode ? `（${p.mode}）` : ''}`;
+      await toPage(page, p);
+      // 作った2つの形が、ほんとうに並んでいる
+      if (p.view === 'watch') check(where, `ウォッチ：前回からの動きに「${EVENT}」が2つ`, (await page.locator('#w-moved .w-mv', { hasText: EVENT }).count()) === 2);
+      if (p.view === 'home') check(where, `ホーム：ウォッチ中の変化に「${EVENT}」が2つ`, (await page.locator('#homeWatchRows li', { hasText: EVENT }).count()) === 2);
+      await sameNames(page, where, at);
+      for (let i = 0; i < 3; i++) {
+        const n = await page.evaluate(() => {
+          const shut = [...document.querySelectorAll('main button[aria-expanded="false"], main details:not([open]) > summary')].filter(e => e.getClientRects().length && !e.disabled);
+          shut.forEach(e => e.click());
+          return shut.length;
+        });
+        if (!n) break;
+        await calm(page);
+        await still(page);
+      }
+      await sameNames(page, where, `${at}（ぜんぶ開いて）`);
+    }
+    await context.close();
+  }
+}
+
+module.exports = { grantCounts, newTab, hour, names };

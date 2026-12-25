@@ -47,13 +47,13 @@ async function walk(v) {
   check(where, 'すべての制度：受付のようす（締切がある・通年・依頼済みの人だけ・終わった）で分け、組の中は締切の近い順', rows.every(r => r.group === allOf(progOf(r.id))) && inOrder(rows, data.programs), rows.map(r => `${r.group}:${r.id}`));
   check(where, '設定がないときは「あなたに合う制度」を出さない', (await mode('合う制度').count()) === 0 && (await count('#v-find .fd-modes button')) === 2, undefined);
   check(where, '設定がないときは、段階の印を出さない', (await count('#v-find .fd-lv')) === 0, undefined);
-  await page.click('#v-find .chips[aria-label="立場"] button:has-text("NPO・団体")');
+  await page.click('#v-find .fd-aud button:has-text("NPO・団体")');
   await openAllRows(page);
   rows = await readRows(page);
   const npo = data.programs.filter(p => p.aud.includes('npo')).map(p => p.id);
   check(where, '立場で絞る', JSON.stringify(rows.map(r => r.id).sort()) === JSON.stringify([...npo].sort()) && sum(await sectionCounts(page)) === npo.length, rows.map(r => r.id));
   check(where, '立場で絞ると、いまの件数を読み上げる', (await text('#v-find .k-band [role="status"]')) === `NPO・団体の制度は、${npo.length}件。`, await text('#v-find .k-band [role="status"]'));
-  await page.click('#v-find .chips[aria-label="立場"] button:has-text("すべて")');
+  await page.click('#v-find .fd-aud button:has-text("すべて")');
   check(where, '制度をさがす：「サンプル」「見本」と書かない', !/サンプル|見本/.test(await text('#v-find')), undefined);
 
   /* ---- 例でためす：子育て中の会社員 ---- */
@@ -441,7 +441,7 @@ async function notHere(R) {
       // 日付は、文と一覧の日の形（「12月16日（水）」：docs/dates.md）
       const endedSaid = `この補助金は、もう一覧に並べていません。受付は${forms.dayText(yesterday, today)}で終わりました。`;
       check(where, '制度をさがす：受付を終えた補助金は、集めた記録の締切の日（きのう）を言う', r2.line.replace(/\s+/g, '').startsWith(endedSaid) && r2.lines === 1, r2.line);
-      check(where, '制度をさがす：受付を終えた補助金のカードは出さない', (await page.locator(`#v-find [id="jg-${ended.id}"], #v-find #fd-here`).count()) === 0, undefined);
+      check(where, '制度をさがす：受付を終えた補助金の行は出さない', (await page.locator(`#v-find [id="jg-${ended.id}"], #v-find #fd-here`).count()) === 0, undefined);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `nothere-find-ended-${width}-${scheme}.png`) });
     }
     await done();

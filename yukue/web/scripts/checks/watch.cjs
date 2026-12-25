@@ -409,7 +409,7 @@ async function walk(v) {
   const movedTexts = await page.locator('#w-moved .w-mv h3 .k-go').evaluateAll(readPlain);
   await go('home');
   const homeSmall = (await page.locator('#homeWatchH').innerText()).replace(/\s+/g, '');
-  const pond = await page.locator('#homeWatchRows .hm-pr.is-go').evaluateAll(rs => rs.filter(r => r.querySelector('.hm-pd').textContent !== 'これから').map(r => ({ text: r.querySelector('h3').textContent.replace(/\s+/g, ''), near: false })));
+  const pond = await page.locator('#homeWatchRows .hm-pr.is-go').evaluateAll(rs => rs.filter(r => r.querySelector('.hm-pd').textContent !== 'これから').map(r => ({ text: r.querySelector('h3 .hm-cl').textContent.replace(/\s+/g, ''), near: false })));
   // 近い締切の知らせは、すぐ下の締切の行（.hm-pr。押すところが無い）が言うので、変化の行にはしない
   const dueRows = await page.locator('#homeWatchRows .hm-pr:not(.is-go)').count();
   const at = pond.map(p => movedTexts.indexOf(p.text));
@@ -1915,7 +1915,7 @@ async function calls(R) {
     const cHuman = chips.find(c => c.s === '対象');
     check(
       where,
-      'ウォッチ：段階の線の、AIが整理した未定の点の札のすぐあとに「AIが整理」の札。押す前に出る文と読み上げの名前（Chromium）の終わりに「（AIが整理）」（人が整理した点には付けない）',
+      'ウォッチ：段階の線の、AIが整理した未定の点の札のすぐあとに「AIが整理」の札。押す前に出る文の終わりと、読み上げの名前（Chromium）の案件の名前の前に「（AIが整理）」（人が整理した点には付けない）',
       chips.length === 2 &&
         !!cAi &&
         !!cHuman &&
@@ -1923,7 +1923,7 @@ async function calls(R) {
         cAi.title.startsWith(`${OPEN_AI}：`) &&
         cAi.title.endsWith('（AIが整理）') &&
         cAi.label.startsWith(`まだ決まっていないこと：${OPEN_AI}（`) &&
-        cAi.label.endsWith('（AIが整理）') &&
+        cAi.label.endsWith('（AIが整理）：作った案件：未定の点の札') &&
         cAi.name === cAi.label &&
         cHuman.tag === null &&
         cHuman.title.startsWith(`${OPEN_HUMAN}：`) &&
@@ -2893,11 +2893,11 @@ async function stopped(R) {
     }
 
     if (rw) {
-      // 進んだ日の読み上げの全文：見えている日付のうしろに「、「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る」
+      // 進んだ日の読み上げの全文：見えている日付のうしろに「、「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る：〈案件の題〉」
       const card = await openPreview(rw.id);
       const names = await page.locator(`${card} ol.life .tk-b:not(.tk-new)`).evaluateAll(bs => bs.map(b => b.textContent.trim().replace(b.querySelector('time').textContent, '').replace((b.querySelector('.w-new') || {}).textContent || '', '')));
-      const wantNames = rw.reachedOn.map((d, i) => (d ? `、「${rw.steps[i]}」の段階に進んだ日（${eventDay(d)}）の内容を見る` : null)).filter(Boolean);
-      check(where, `進んだ日の読み上げの全文（#watch/${rw.id}）：「「段階の名前」の段階に進んだ日（日付）の内容を見る」`, wantNames.length > 0 && JSON.stringify(names) === JSON.stringify(wantNames), { names, wantNames });
+      const wantNames = rw.reachedOn.map((d, i) => (d ? `、「${rw.steps[i]}」の段階に進んだ日（${eventDay(d)}）の内容を見る：${data.matters.items.find(m => m.id === rw.id).title}` : null)).filter(Boolean);
+      check(where, `進んだ日の読み上げの全文（#watch/${rw.id}）：「「段階の名前」の段階に進んだ日（日付）の内容を見る：案件の題」`, wantNames.length > 0 && JSON.stringify(names) === JSON.stringify(wantNames), { names, wantNames });
     }
     await done();
   }
@@ -3283,7 +3283,9 @@ const movedRows = page =>
     rs.map(r => {
       const sr = r.querySelector('h3 .sr').textContent.replace(/：$/, '');
       const t = r.querySelector('time');
-      return { date: t ? t.getAttribute('datetime') : '', kind: sr, text: r.querySelector('h3').textContent.replace(/\s+/g, '').slice(sr.length + 1), of: (r.querySelector('.k-sub') || { textContent: '' }).textContent.replace(/\s+/g, '') };
+      const seen = r.querySelector('h3').cloneNode(true);
+      for (const x of seen.querySelectorAll('.sr')) x.remove();
+      return { date: t ? t.getAttribute('datetime') : '', kind: sr, text: seen.textContent.replace(/\s+/g, ''), of: (r.querySelector('.k-sub') || { textContent: '' }).textContent.replace(/\s+/g, '') };
     })
   );
 

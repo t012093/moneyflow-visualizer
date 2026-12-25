@@ -7,6 +7,7 @@ import { useRef } from 'react';
 import { typeInfo } from '../../content.ts';
 import { fileUnsure } from '../../data/fileState.ts';
 import { callProgram } from '../../lib/callProgram.ts';
+import { dayText } from '../../lib/dates.ts';
 import { aiTitle, aiWritten, callState, twinSeen, updateStage } from '../../lib/updates.ts';
 import { rowDue } from '../../lib/updateRow.ts';
 import { useApp } from '../../state/context.ts';
@@ -44,10 +45,12 @@ interface Props {
   today: string;
   watched: boolean;
   anchor?: boolean;
+  /** 一覧に同じ題の動きがほかにもある：題のボタンに、日付・発表元・種類の説明を添える（見出しの名前は、題だけのまま） */
+  same?: boolean;
   onToggle: (el: HTMLElement | null) => void;
 }
 
-export function UpdateRow({ u, open, today, watched, anchor = true, onToggle }: Props) {
+export function UpdateRow({ u, open, today, watched, anchor = true, same = false, onToggle }: Props) {
   const { model } = useApp();
   const row = useRef<HTMLElement>(null);
   // 同じ件の知らせ（別の情報源が出した、同じ件の動き）が、締切や段階のことばをくわしく記録していれば、それで言う（lib/updates.ts の twinSeen）
@@ -59,12 +62,13 @@ export function UpdateRow({ u, open, today, watched, anchor = true, onToggle }: 
   const st = updateStage(seen, model.matterOf(u.id), fileUnsure(model.data, 'matters') !== null);
   const due = rowDue(call, borrowed ?? u.deadline, today);
   const bodyId = `upb-${u.id}`;
+  const sayId = `ups-${u.id}`;
   return (
     <article className="up" id={anchor ? `up-${u.id}` : undefined} ref={row}>
       <div className={due.due?.soon ? 'up-hw is-go is-soon' : 'up-hw is-go'}>
         <div className="up-n">
           <h3>
-            <button className="up-h k-go" type="button" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={() => onToggle(row.current)}>
+            <button className="up-h k-go" type="button" aria-expanded={open} aria-controls={open ? bodyId : undefined} aria-describedby={same ? sayId : undefined} onClick={() => onToggle(row.current)}>
               {/* 行全体が押せるので、AIの札はリンクにしない（札の説明は、開いた中の1行：AiHelp） */}
               <span className="up-title">
                 <Ja text={u.title || '題の記録が無い発表'} title />
@@ -77,6 +81,11 @@ export function UpdateRow({ u, open, today, watched, anchor = true, onToggle }: 
               </span>
             </button>
           </h3>
+          {same && (
+            <span id={sayId} hidden>
+              {[dayText(u.date, today), u.ministry, typeInfo(u.type).n, u.deadline && `締切 ${dayText(u.deadline, today)}`].filter(Boolean).join('、')}
+            </span>
+          )}
           {u.summary && (
             <P className="up-sum">
               {u.summary}
