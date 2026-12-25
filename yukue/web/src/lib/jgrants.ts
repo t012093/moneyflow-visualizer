@@ -6,6 +6,7 @@
  * 締切より前に済ませる手順の期限（持続化補助金の「事業支援計画書（様式4）の発行依頼」など）も、制度の行と同じ決まり（lib/find.ts）で読む。
  * 並べて数えるもの（isListedGrant）は、制度を見ずに、Jグランツの受付の日付だけで決める（AIのサーバーと、どの画面の数もそろう）。
  */
+import { holdsWord } from '../../../shared/spellings.ts';
 import { PREFS } from '../content.ts';
 import type { JGrant, Program } from '../types.ts';
 import { isCutPast, isOver, type Dated } from './find.ts';
@@ -125,7 +126,7 @@ export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: 
       if (f.staff != null && !fitsStaff(g.employees, f.staff)) return false;
       if (!terms.length) return true;
       const hay = normalizeText(`${g.title}\n${g.area}`);
-      return terms.every(t => hay.includes(t));
+      return terms.every(t => holdsWord(hay, t));
     })
     .map((g, i) => ({ g, i }))
     .sort((a, b) => {

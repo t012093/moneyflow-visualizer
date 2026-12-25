@@ -2,7 +2,7 @@
  * 日本語の文字合わせと、金額・日付の書き方。どれも純粋な関数。
  */
 import { SHORT_NAMES } from '../../shared/offices.ts';
-import { otherSpellings } from '../../shared/spellings.ts';
+import { holdsWord, otherSpellings, wordAt } from '../../shared/spellings.ts';
 
 /**
  * 比べるための形にそろえる：全角・半角（NFKC）、大文字・小文字、カタカナ・ひらがな。
@@ -57,7 +57,7 @@ export const field = (text: string | null | undefined, w: number): Field => ({ t
 
 /**
  * どれだけ合っているか。どれかのことばがどの欄にもなければ 0。
- * ことばごとに、含んでいる欄の重みのうち大きいものを足す。欄がそのことばで始まるときは少し上げる。
+ * ことばごとに、含んでいる欄（shared/spellings.ts の holdsWord）の重みのうち大きいものを足す。欄がそのことばで始まるときは少し上げる。
  */
 export function score(fields: readonly Field[], ts: readonly string[]): number {
   if (!ts.length) return 1;
@@ -66,8 +66,8 @@ export function score(fields: readonly Field[], ts: readonly string[]): number {
     let best = 0;
     const forms = wordForms(t);
     for (const f of fields) {
-      if (!forms.some(x => f.text.includes(x))) continue;
-      const w = forms.some(x => f.text.startsWith(x)) ? f.w * 1.2 : f.w;
+      if (!forms.some(x => holdsWord(f.text, x))) continue;
+      const w = forms.some(x => wordAt(f.text, x) === 0) ? f.w * 1.2 : f.w;
       if (w > best) best = w;
     }
     if (best === 0) return 0;

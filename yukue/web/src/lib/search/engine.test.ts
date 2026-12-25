@@ -6,7 +6,7 @@ import { anyMatch, excerptOf, hasAllWords, hasTerm, makeDoc, markQuery, officeSa
 import { BONUS, W, type Corpus, type FieldSpec, type SearchKind } from './types.ts';
 import { rowsMaxYen } from './view.ts';
 import type { RsIndexFile } from '../../types.ts';
-import { otherSpellings } from '../../../../shared/spellings.ts';
+import { holdsWord, otherSpellings, wordAt } from '../../../../shared/spellings.ts';
 import { foldText } from '../text.ts';
 
 const FIELDS: readonly FieldSpec[] = [
@@ -664,6 +664,47 @@ describe('同じことばの、ほかの書き方（yukue/shared/spellings.ts）
     const q = parseQuery('子供');
     expect(markQuery('子ども・こども・子供', q).filter(p => p.hit).map(p => p.text)).toEqual(['子ども', 'こども', '子供']);
     expect(searchCorpus(c, parseQuery('子供手当'), 20).hits[0]?.excerpt).toContain('こども手当');
+  });
+});
+
+describe('短い英字のことば（3文字まで）：ほかの英字のことばの一部には、当てない（yukue/shared/spellings.ts の wordAt）', () => {
+  it('前にもうしろにも英字が続かない所だけ。日本語・記号・数字のとなりは、ことばの切れ目。4文字からと、日本語のまざることばは、これまでどおり', () => {
+    const at = (text: string, word: string) => wordAt(foldText(text), foldText(word));
+    for (const [text, word, want] of [
+      ['ITを活用する', 'IT', 0],
+      ['中小企業のＩＴ化', 'it', 5],
+      ['digitalとIT', 'IT', 8],
+      ['INPITの相談', 'IT', -1],
+      ['Development', 'EV', -1],
+      ['EVs と PHEV', 'EV', 0],
+      ['EVsの', 'EV', 0],
+      ['Everest', 'EV', -1],
+      ['ESG・SDGs', 'SDG', 4],
+      ['GX2040ビジョン', 'GX', 0],
+      ['Beyond5G', '5G', 6],
+      ['15Gbps', '5G', -1],
+      ['5G基地局', '5G', 0],
+      ['H30年度', 'H3', -1],
+      ['H3ロケット', 'H3', 0],
+      ['CO2の排出', 'CO2', 0],
+      ['OpenJAXA', 'JAXA', 4],
+      ['Ｗｅｂサイト', 'web', 0],
+      ['digit導入', 'it導入', 3],
+      ['補助金', '補助', 0],
+      ['', 'IT', -1]
+    ] as const) expect(at(text, word), `${text}／${word}`).toBe(want);
+    expect(wordAt('it, it', 'it', 1)).toBe(4);
+    // 大文字にそろえた文（待ち受けの照合）でも同じ
+    expect([holdsWord('INPITの公募', 'IT'), holdsWord('IT導入補助金', 'IT'), holdsWord('SDGSの推進', 'SDG')]).toEqual([false, true, true]);
+  });
+  it('さがしたとき：一部に当たるだけのものは出ない。印も付けない', () => {
+    const c = plain([{ t: 'ITの活用' }, { t: 'INPITの相談窓口' }, { t: '地域の産業', desc: 'Digital と IT 人材' }, { t: 'Visit Japan' }]);
+    expect(titles(c, 'IT')).toEqual(['ITの活用', '地域の産業']);
+    expect(titles(c, 'digital')).toEqual(['地域の産業']);
+    expect(titles(c, 'it 人材')).toEqual(['地域の産業']);
+    const marks = (text: string, word: string) => markQuery(text, parseQuery(word)).filter(p => p.hit).map(p => p.text);
+    expect(marks('Digital と IT 人材、INPIT', 'it')).toEqual(['IT']);
+    expect(searchCorpus(c, parseQuery('IT'), 20).hits[1]?.excerpt).toContain('Digital と IT 人材');
   });
 });
 

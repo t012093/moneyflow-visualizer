@@ -14,6 +14,7 @@
  *     外したことばは、別のことばの途中で切れる所（「エコカ」と「エコカンパニー」）には当てない
  *   ・3文字までのカタカナのことば（「レジ」）は、長いことばの一部（「クレジット」「レジリエンス」）にも当たりやすいので、
  *     そのことばだけで書いてあるもの（前にもうしろにも、カタカナと長音が続かない）を先に出す。当たるもの自体は減らさない（standsAlone）
+ *   ・3文字までの英字のことば（「IT」「EV」）は、ほかの英字のことばの一部（「digital」「development」）には当てない（yukue/shared/spellings.ts の wordAt）
  *   ・カタカナだけのことばは、物の名前（「レジ」「パソコン」）のことが多いので、制度の「確かめること」（FieldSpec.kana の欄）も見る
  *   ・府省や公的な団体の略した名前（「国交省」「JICA」。yukue/shared/offices.ts）は、データに書いてある正式な名前でもさがす。どちらかがあれば当たり。
  *     正式な名前でもさがしたことは、画面で伝える（officeSay）
@@ -23,7 +24,7 @@
  * 種類ごとの並べ方とは別に、種類（まとまり）の並べ方は orderKinds に書く。
  */
 import { SHORT_NAMES } from '../../../../shared/offices.ts';
-import { otherSpellings } from '../../../../shared/spellings.ts';
+import { holdsWord, otherSpellings, wordAt } from '../../../../shared/spellings.ts';
 import { foldText, foldWidth, markTerms, queryTerms, toHiragana, type TextPart } from '../text.ts';
 import { BONUS, SEARCH_KINDS, type Corpus, type Doc, type FieldSpec, type KindResult, type SearchHit, type SearchKind, type SearchOptions, type ShortFound, type Strength } from './types.ts';
 
@@ -160,8 +161,8 @@ const MID_WORD = /[ぁぃぅぇぉっゃゅょゎん]/;
  * 長音が続く所（「えこかー」）、ことばの終わり、漢字や記号が続く所、ほかのかなが続く所（「こんぴゅーたしすてむ」）は数える
  */
 export function hasTerm(text: string, term: string, cut: boolean): boolean {
+  if (!cut) return holdsWord(text, term);
   let at = text.indexOf(term);
-  if (!cut) return at >= 0;
   while (at >= 0) {
     const next = text[at + term.length];
     if (next === undefined || !MID_WORD.test(next)) return true;
@@ -187,7 +188,7 @@ const formsOf = (term: string, q: MarkQuery): readonly string[] => {
 };
 
 /** text（そろえた文）に、さがすことば term があるか。略した名前なら正式な名前で、ほかの書き方があることばならその書き方で、書いてあってもよい */
-export const hasWord = (text: string, term: string, q: MarkQuery): boolean => hasTerm(text, term, q.cut.has(term)) || formsOf(term, q).some(f => text.includes(f));
+export const hasWord = (text: string, term: string, q: MarkQuery): boolean => hasTerm(text, term, q.cut.has(term)) || formsOf(term, q).some(f => holdsWord(text, f));
 
 /** 府省や団体の略した名前（「国交省」「JICA」）でさがしたとき、正式な名前でもさがしていること。無ければ '' */
 export const officeSay = (q: Pick<Query, 'offices'>): string => [...q.offices.values()].map(o => `「${o.typed}」は、「${o.name}」でもさがしています。`).join('');
@@ -383,6 +384,7 @@ export interface MarkQuery {
 export function markQuery(text: string, q: MarkQuery): TextPart[] {
   const terms = q.terms.flatMap(t => [t, ...formsOf(t, q)]);
   return markTerms(text, terms, (folded, at, term) => {
+    if (wordAt(folded, term, at) !== at) return -1;
     let end = at + term.length;
     if (!q.cut.has(term)) return end;
     if (MID_WORD.test(folded[end] ?? '')) return -1;

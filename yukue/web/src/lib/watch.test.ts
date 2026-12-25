@@ -550,6 +550,18 @@ describe('条件に合うものをさがす', () => {
     expect(sum.changes.some(c => /交付申請|練習用/.test(c.text))).toBe(false);
   });
 
+  it('3文字までの英字のことばは、ほかの英字のことばの一部には合わない（「さがす」と同じ決まり）', () => {
+    const ix = buildWatchIndex({
+      updates: [],
+      updatesAt: '2026-12-01T21:00:00.000Z',
+      jgrants: [jgrant({ id: 'inpit', title: 'INPITの海外出願の補助金' }), jgrant({ id: 'it', title: '中小企業のIT化の補助金' })],
+      jgrantsAt: '2026-12-01T22:00:00.000Z',
+      programs: []
+    });
+    expect(hitsOf(readCond('ITの補助金'), ix, TODAY, themeName).map(h => h.c.key)).toEqual(['jg:it']);
+    expect(hitsOf(readCond('INPITの補助金'), ix, TODAY, themeName).map(h => h.c.key)).toEqual(['jg:inpit']);
+  });
+
   it('種類を言わなければ、補助金・制度の動きと制度から。法律と税は、種類を言ったときだけ', () => {
     expect(keys(readCond('省エネ'))).toEqual(['jg:later', 'jg:shoene', 'prog:hojo']);
     expect(keys(readCond('省エネの法律'))).toEqual(['up:gian:shoene']);

@@ -1,5 +1,8 @@
 /**
- * 同じことばの、ほかの書き方。どの書き方で打っても同じものが見つかるように、画面の「さがす」とAIのサーバーが、同じ決まりを使う。
+ * ことばの当て方。どの書き方で打っても同じものが見つかるように、画面の一覧と「さがす」、AIのサーバーが、同じ決まりを使う。
+ *
+ * 1. 書いてある所（wordAt）：3文字までの英字のことば（「IT」「EV」「5G」）は、ほかの英字のことばの一部（「digital」「development」）に当てない。
+ * 2. ほかの書き方（otherSpellings）：
  *   ・「子供」「こども」「子ども」
  *   ・「手当て」と「手当」
  *   ・制度の呼び名の、字の間の「の」（「高校の無償化」と「高校無償化」、「IT導入の補助金」と「IT導入補助金」）
@@ -22,3 +25,26 @@ export function otherSpellings(word: string): string[] {
   out.delete(word);
   return [...out];
 }
+
+/** 3文字までの、英字の入ったことば（半角にそろえたもの） */
+const SHORT_LATIN = /^(?=.*[a-z])[a-z0-9]{1,3}$/i;
+/** 2つの字が、英字どうしか、数字どうしか（＝1つのことばの中で続いている） */
+const sameRun = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && [/[a-z]/i, /[0-9]/].some(re => re.test(a) && re.test(b));
+
+/**
+ * そろえた文 text の、from から先で、ことば word（同じくそろえた形）が、はじめに書いてある所。無ければ -1。
+ * 3文字までの英字のことばは、そのことばだけで書いてある所（前にもうしろにも、同じ種類の字が続かない。終わりの s は、あってもよい：「SDG」と「SDGs」）
+ */
+export function wordAt(text: string, word: string, from = 0): number {
+  let at = text.indexOf(word, from);
+  if (!SHORT_LATIN.test(word)) return at;
+  for (; at >= 0; at = text.indexOf(word, at + 1)) {
+    const end = at + word.length;
+    if (sameRun(text[at - 1], word[0])) continue;
+    if (!sameRun(word.at(-1), text[end]) || (/s/i.test(text[end] ?? '') && !sameRun('s', text[end + 1]))) return at;
+  }
+  return -1;
+}
+
+/** そろえた文 text に、ことば word が書いてあるか（wordAt の決まりで） */
+export const holdsWord = (text: string, word: string): boolean => wordAt(text, word) >= 0;

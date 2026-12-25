@@ -4,6 +4,7 @@
  * ことばを条件に読みかえる規則（standPhrase・readCond）、条件に合うものをさがす規則（hitsOf）、変化の数え方（changes）は、
  * デザインのファイル（design/yukue-sample/index.html）の同じ名前の関数を、実際のデータ（Jグランツ、人が整えた制度、政策の動き）に合わせて移したもの。
  */
+import { holdsWord } from '../../../shared/spellings.ts';
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
 import { dayText, daysBetween, eventDateLabel, isUsableIso, jstDayOf, leftText, parseYmd } from './dates.ts';
@@ -1334,13 +1335,13 @@ export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeN
     if (!isOpenNow(c, today)) continue;
     if (kinds.size ? !kinds.has(c.kind) : c.src === 'update' && c.kind !== '補助金・助成金' && c.kind !== '制度') continue;
     const title = fold(c.title);
-    const hitWords = words.filter(([, w]) => title.includes(w)).map(([w]) => w);
+    const hitWords = words.filter(([, w]) => holdsWord(title, w)).map(([w]) => w);
     const audOk = !!c.aud && c.aud.some(a => auds.includes(a));
     if (auds.length && c.aud && !audOk) continue;
     // 「子育て」のように対象としても読んだことばは、制度の対象がその人たちだけなら、題に無くてもよい（児童手当など）。
     // だれでも使える制度（高額療養費など）は、題にことばが無ければ合わせない
     const onlyAud = !!c.aud?.length && c.aud.every(a => auds.includes(a));
-    const setOk = (g: readonly (readonly [string, string])[]): boolean => g.some(([w, f]) => title.includes(f) || (onlyAud && cond.aud.some(a => a.includes(w))));
+    const setOk = (g: readonly (readonly [string, string])[]): boolean => g.some(([w, f]) => holdsWord(title, f) || (onlyAud && cond.aud.some(a => a.includes(w))));
     if (!sets.every(setOk)) continue;
     if (cond.theme.length && (!c.theme || !cond.theme.includes(c.theme))) continue;
     let areaWhy = '';
@@ -1410,7 +1411,7 @@ export interface WordGroupFact {
 export function wordGroupFacts(c: Condition, index: WatchIndex, today: string, themeName: (t: ThemeId) => string): WordGroupFact[] {
   const titles = index.candidates.filter(x => isOpenNow(x, today)).map(x => fold(x.title));
   return wordSets(c).map(words => {
-    const seen = words.some(w => titles.some(t => t.includes(fold(w))));
+    const seen = words.some(w => titles.some(t => holdsWord(t, fold(w))));
     const rest = dropWords(c, words);
     return { words, seen, rest: isSavable(rest) ? hitsOf(rest, index, today, themeName).length : null };
   });

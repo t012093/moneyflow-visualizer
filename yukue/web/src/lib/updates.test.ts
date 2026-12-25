@@ -131,6 +131,8 @@ describe('政策の動き：並べ方と絞り込み', () => {
     expect(ids(filterUpdates(items, { ...ALL, query: 'ai 肝炎' }))).toEqual([]);
     expect(ids(filterUpdates(items, { ...ALL, query: '   ' }))).toEqual(['a', 'b', 'c', 'e', 'f']);
     expect(matchesQuery(update({ id: 'x', title: '題', originalTitle: '正式な名前' }), '正式')).toBe(false);
+    // 短い英字のことばは、ほかの英字のことばの一部には当てない（「さがす」と同じ決まり）
+    expect(['INPITの公募', 'IT導入補助金'].map(title => matchesQuery(update({ id: 'x', title, summary: '', ministry: '' }), 'IT'))).toEqual([false, true]);
   });
 
   it('日付ごとにまとめる', () => {

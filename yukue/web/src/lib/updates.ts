@@ -1,4 +1,5 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
+import { holdsWord } from '../../../shared/spellings.ts';
 import type { Briefing, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
 import { dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
 import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, statusWord, type Dated } from './find.ts';
@@ -22,7 +23,7 @@ export function matchesQuery(u: UpdateItem, query: string): boolean {
   const terms = normalizeText(query).split(/\s+/).filter(Boolean);
   if (!terms.length) return true;
   const hay = normalizeText(`${u.title}\n${u.summary}\n${u.ministry}`);
-  return terms.every(t => hay.includes(t));
+  return terms.every(t => holdsWord(hay, t));
 }
 
 export interface UpdateFilter {

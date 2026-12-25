@@ -37,6 +37,18 @@ test('同じことばの、ほかの書き方（「子供」「こども」「�
   assert.ok(looselyIncludes('こども家庭庁', '子ども家庭庁'));
 });
 
+test('3文字までの英字のことば（「IT」「EV」）は、ほかの英字のことばの一部には合わない', () => {
+  const at = (text: string, query: string) => score([field(text, 2)], terms(query));
+  assert.equal(at('INPITの公募', 'IT'), 0);
+  assert.equal(at('Development', 'ＥＶ'), 0);
+  assert.ok(at('中小企業のIT導入', 'it') > 0);
+  // 欄のはじめに書いてあれば、少し上げる
+  assert.ok(at('IT導入補助金', 'IT') > at('中小企業のIT導入', 'IT'));
+  assert.equal(at('Item と IT', 'IT'), at('中小企業のIT導入', 'IT'));
+  assert.ok(looselyIncludes('IT総合戦略本部', 'IT'));
+  assert.ok(!looselyIncludes('INPIT', 'IT'));
+});
+
 test('府省や団体の略した名前（「国交省」「JICA」）は、正式な名前にも合う', () => {
   const at = (text: string, query: string) => score([field(text, 2)], terms(query));
   assert.equal(at('国土交通省', '国交省'), at('国土交通省', '国土交通省'));
