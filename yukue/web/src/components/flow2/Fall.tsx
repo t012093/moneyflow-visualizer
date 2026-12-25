@@ -42,6 +42,9 @@ function Peel({ trunk, pitch, chosen, className }: { trunk: readonly { id: strin
   );
 }
 
+/** 札と日付を、出さない幅の段（CSS の .no0〜.no3） */
+const noSteps = (steps: readonly number[]): string => [0, 1, 2, 3].map(s => (steps.includes(s) ? '' : ` no${s}`)).join('');
+
 /** 目盛り・件数の札・それ以降 */
 function Marks({ art, later, cls }: { art: FallArt; later: number; cls: string }) {
   const wide = cls === 'f2-w';
@@ -56,8 +59,13 @@ function Marks({ art, later, cls }: { art: FallArt; later: number; cls: string }
         </p>
       ))}
       {art.labels.map(l => (
-        <p key={l.end} className={`f2-drop${[0, 1, 2, 3].map(s => (l.steps.includes(s) ? '' : ` no${s}`)).join('')}`} style={{ '--x': `${l.x}%`, '--y': `${art.ground}px` } as CSSProperties}>
-          <span className="n">{l.count}</span>件<b>{l.date}</b>
+        <p key={l.end} data-day={l.end} className={`f2-drop${noSteps(l.steps)}`} style={{ '--x': `${l.x}%`, '--y': `${art.ground}px` } as CSSProperties}>
+          <span className="n">{l.count}</span>件
+          {l.dates.map(d => (
+            <b key={d.text} className={noSteps(d.steps).trim() || undefined}>
+              {d.text}
+            </b>
+          ))}
         </p>
       ))}
       {later > 0 && (

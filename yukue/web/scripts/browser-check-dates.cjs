@@ -15,7 +15,7 @@
  *   ・曜日の無い日（「12月5日」「2026年12月5日」）は、その画面が読んだデータの文（人が書いた文・集めた題と説明）にそのままあるものだけ
  *     （画面が組み立てた日付は、どれも曜日つき）
  *   ・日付の言うことが、画面の日とデータに合っている：曜日が正しい。年は、画面の日と同じ年なら書かず、ちがえば書く。
- *     「あと8日」「きょう」「（3日前）」は、となりの日付までの日数と同じ
+ *     「あと8日」「きょう」「（3日前）」は、となりの日付までの日数と同じ。ホームの補助金の図の札だけは、左の札が言った年をくり返さない（dropProblems）
  *   ・ここまでを、時計を3日・15日（年が変わる）・40日進めた画面でも。外国の時刻の端末（ロサンゼルス）では、日本の端末と、どの字も同じ
  *   ・お金の流れの段階の線は、決まりの短い形（「2025.08」「2025.12.26」「〜2026.04」「2027年」）か、ことば。
  *     10年の推移の軸は元号の年度（「平成29年度」「令和8年度」）で、見出しの年度と同じ書き方
@@ -94,7 +94,7 @@ const textsOf = page =>
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const el = n.parentElement;
-        if (!el || el.closest('script, style, template, code, pre, textarea')) continue;
+        if (!el || el.closest('script, style, template, code, pre, textarea, .f2-drop')) continue;
         const t = n.textContent.replace(/\s+/g, ' ').trim();
         if (t) out.push({ t, kind: 'text', inBlock: !!el.closest(BLOCK), live: !!el.closest('[aria-live]'), el: el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : '') });
       }
@@ -106,6 +106,7 @@ const textsOf = page =>
       }
       // ブロックの文字（いくつもの節に分かれた日付も、まとめて見る：「12.14」と「 月」が別の節のとき）
       for (const el of root.querySelectorAll(BLOCK)) {
+        if (el.closest('.f2-drop')) continue; // 図の札は dropProblems で見る
         const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
         if (t && t.length <= 20000) out.push({ t, kind: 'block', el: el.tagName.toLowerCase() });
       }
@@ -125,6 +126,19 @@ const fromData = (corpusText, t, i, len) => {
   }
   return false;
 };
+
+/**
+ * ホームの補助金の図の、見えている札の日付（data-day がその日）：短い形（いつも年つき）か、長い形。長い形の年を書かなくてよいのは、
+ * 画面の日と同じ年か、左の札がその年を言っているときだけ（図の上の月の目盛りと同じ）
+ */
+async function dropProblems(page, day) {
+  const drops = await page.locator('.f2-drop').evaluateAll(ps => ps.filter(p => p.getClientRects().length).map(p => ({ end: p.dataset.day, says: [...p.querySelectorAll('b')].filter(b => b.getClientRects().length).map(b => b.textContent.trim()) })));
+  return drops.flatMap(({ end, says }, i) => {
+    const said = i > 0 && drops[i - 1].end.slice(0, 4) === end.slice(0, 4);
+    const ok = [forms.dayCompact(end, day), said ? forms.dayText(end, end) : forms.dayText(end, day)];
+    return says.length === 1 && ok.includes(says[0]) ? [] : [`図の札（${end}）：「${says.join('」「')}」`];
+  });
+}
 
 /** 決まりの外の形と、データの文に無い曜日の無い日 */
 function ruleProblems(texts, corpusText) {
@@ -215,6 +229,7 @@ async function walk(R, where, at, options) {
       const problems = ruleProblems(texts, corpusText);
       check(`${where} ${p.name}`, '日付：2けたの年や、決まりの外の形が無い（曜日の無い日は、データの文にあるものだけ）', problems.length === 0, problems.slice(0, 8));
       const told = truths(texts, corpusText, day);
+      told.bad.push(...(await dropProblems(page, day)));
       dates += told.n;
       check(`${where} ${p.name}`, '日付：曜日と年の書き方が正しく、「あとN日」「きょう」「N日前」は、となりの日付と合う', told.bad.length === 0, told.bad.slice(0, 6));
       // 「お知らせ」の欄（aria-live）は、読み込みの途中で言ったことが残るので、端末どうしではくらべない

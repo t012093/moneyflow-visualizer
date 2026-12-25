@@ -179,7 +179,7 @@ const REST = [
   'watch.draft', 'header.sizes', 'header.room', 'home.figures', 'home.askBrief', 'home.manyBills',
   'states.crash', 'keep.saving', 'keep.again', 'keep.tabs', 'keep.typing', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'watch.cutoffDays',
   'fonts.fallback', 'fonts.afterData', 'fonts.weights', 'fonts.firstVisit', 'states.boot', 'states.failed', 'states.everyMain', 'find.failed', 'about.failed', 'states.silent',
-  'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'chat.late', 'chat.panel', 'chat.examples', 'chat.inPlace', 'chat.small', 'chat.typed', 'about.late',
+  'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'home.even', 'chat.late', 'chat.panel', 'chat.examples', 'chat.inPlace', 'chat.small', 'chat.typed', 'about.late',
   'updates.numbers', 'updates.hidden', 'updates.sameStep', 'updates.marks', 'updates.matters', 'updates.fit',
   'updates.address', 'updates.firstScreen', 'updates.pointed', 'updates.place', 'updates.wheel', 'find.reveal', 'find.lists', 'updates.reveal', 'watch.reveal',
   'find.acts', 'find.facts', 'find.sizes', 'me.undo', 'me.states', 'apply.order',

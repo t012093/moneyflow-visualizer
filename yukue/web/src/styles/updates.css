@@ -22,6 +22,8 @@
 #upF[aria-expanded="true"] .ic{transform:rotate(-90deg)}
 
 /* ---------- 絞り込みの欄 ---------- */
+/* 欄の左の端を、すぐ下の一覧の題（.up の --w）とそろえる */
+#upFP .k-field{grid-template-columns:196px minmax(0,1fr)}
 #upFP .inp{max-width:560px}
 .up-all{display:inline-flex;align-items:center;gap:12px;min-height:46px;margin-right:12px;font-weight:700;cursor:pointer}
 .up-all input{flex:none;width:22px;height:22px;margin:0}
@@ -106,6 +108,7 @@
 @container main (max-width:1439.98px){.up-end{padding-left:calc(var(--m) + 284px)}}
 @container main (max-width:1240px){
   .up{--w:160px}
+  #upFP .k-field{grid-template-columns:160px minmax(0,1fr)}
   .up-end{padding-left:calc(var(--m) + 236px)}
   .up-part,.qa>div{grid-template-columns:140px minmax(0,1fr)}
   /* 段階の線は、題の列いっぱいに */

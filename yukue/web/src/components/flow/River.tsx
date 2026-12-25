@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { ownAmount } from '../../lib/money/amounts.ts';
 import { shortAmount } from '../../lib/flow/lines.ts';
@@ -83,7 +83,15 @@ function Use({ item, amount, note, chosen, onPick, idOf, hrefOf }: RiverProps & 
   const a = amount(item);
   const body = (
     <>
-      <b>{item.name}</b>
+      <b>
+        {/* 折るのは「・」のあとだけ（「産業・／エネルギー」） */}
+        {item.name.split(/(?<=・)/).map((s, i) => (
+          <Fragment key={i}>
+            {i > 0 && <wbr />}
+            {s}
+          </Fragment>
+        ))}
+      </b>
       <span className="fl-amt">
         <Figure a={a} />
       </span>

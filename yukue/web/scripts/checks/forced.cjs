@@ -134,6 +134,9 @@ function ringless({ ats, press }) {
     for (let e = el, i = 0; e && i < 4; e = e.parentElement, i++) {
       const cs = getComputedStyle(e);
       out.push(cs.outlineStyle === 'none' ? '' : cs.outlineWidth + cs.outlineColor, cs.boxShadow, cs.borderBottomWidth, cs.borderBottomColor);
+      // 箱の上に重ねて描く枠（ホームの聞く欄。::after に付ける）
+      const over = getComputedStyle(e, '::after');
+      if (over.content !== 'none' && over.outlineStyle !== 'none') out.push(over.outlineWidth + over.outlineColor);
     }
     return out.join('|');
   };

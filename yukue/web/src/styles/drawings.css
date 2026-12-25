@@ -31,7 +31,10 @@
 .fl-cap{position:absolute;left:58.056%;width:11.6%;top:calc(var(--fl-cy) - 24px);font-size:15px;line-height:1.55;color:var(--quiet)}
 .fl-aside{position:absolute;z-index:1;right:var(--m);top:14px}
 .fl-uses{display:grid;padding:9px var(--m) 0}
-.fl-use{display:flex;flex-direction:column;align-items:flex-start;padding:0 10px 6px 0;line-height:1.4;color:inherit;text-decoration:none}
+/* 1つの名前が2行になっても、金額と前年度からの差の高さをそろえる（名前・金額・差の3段を、列どうしで分け合う） */
+.fl-uses>li,.fl-uses .fl-use{display:grid;grid-row:span 3;grid-template-rows:subgrid;justify-items:start}
+.fl-uses b{align-self:end}
+.fl-use{padding:0 10px 6px 0;line-height:1.4;color:inherit;text-decoration:none}
 .fl-use b{font-size:17px;font-feature-settings:"palt"}
 .fl-amt{white-space:nowrap}
 .fl-use .n{font-size:var(--fl-num);line-height:1.08}
@@ -82,6 +85,8 @@ button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration
 .fl-part h3{font-size:16px;line-height:24px}
 .fl-narrow .fl-part .fl-amt{height:auto;line-height:32px;margin-left:auto}.fl-part .n{font-size:28px}.fl-part small{font-size:15px;margin-left:2px}
 .fl-pend{position:relative;padding:4px var(--m) 8px var(--pad)}
+/* いちばん狭い画面：「エネルギー」が、名前の列に1行で入るように */
+@container main (max-width:339.98px){.fl-narrow .is-slim .fl-use b{padding-right:8px;font-size:15px}}
 @container main (min-width:600px){
   .fl-src.is-narrow .n{font-size:24px}.fl-src.is-narrow b{font-size:16px}
   .fl-narrow .fl-use b{font-size:20px;line-height:28px}.fl-narrow .fl-use .n{font-size:56px;line-height:58px}.fl-narrow .fl-amt{height:58px;line-height:58px}

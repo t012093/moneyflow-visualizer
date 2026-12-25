@@ -21,7 +21,7 @@ import { PAGE_SIZE } from '../content.ts';
 import { dayText } from '../lib/dates.ts';
 import { currentEntry, updateEntry } from '../lib/entryState.ts';
 import { listMarkStale, withListMark } from '../lib/projects.ts';
-import { filterUpdates, pageByDay } from '../lib/updates.ts';
+import { filterUpdates, pageByDay, routineLeft } from '../lib/updates.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { routeHref, textArg, updatesArg, updatesCondsOf } from '../state/route.ts';
 import { pointedUpdateId, updatesListKey } from '../state/store.ts';
@@ -77,6 +77,8 @@ export function UpdatesView() {
     () => filterUpdates(model.updates, { type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll }),
     [model.updates, st.upType, st.upTheme, st.upQuery, st.upAll]
   );
+  /** 0件のとき：同じ条件に合う、出していない定例の発表があるか（あるときだけ、並べ方を言う） */
+  const routine = !list.length && routineLeft(model.updates, { type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll }) > 0;
   const days = pageByDay(list, st.upLimit);
   const shown = Math.min(list.length, st.upLimit);
   /** 一覧を決める条件（開いている動きは入れない）。一覧の深さの印と、件数の読み上げの区切りに使う */
@@ -155,7 +157,7 @@ export function UpdatesView() {
         {!list.length && (
           <div className="up-end">
             <NoResults conds={conds.filter(c => c.key !== 'all').map(c => c.word)} typed={st.upQuery.trim()} what="動き" onClear={clear}>
-              {!st.upAll && <p className="nr-note">定例の発表（人事・入札・会見など）は、「定例の発表も出す」で並べます。</p>}
+              {routine && <p className="nr-note">定例の発表（人事・入札・会見など）は、「定例の発表も出す」で並べます。</p>}
             </NoResults>
           </div>
         )}
