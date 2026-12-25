@@ -70,7 +70,6 @@ button.qchip:hover{text-decoration-thickness:3px}
 .w-ev .srcs{margin-top:2px}
 
 /* ほかに動いている案件 */
-.w-others>.btn{max-width:100%}
 #w-others{margin-top:26px}
 
 /* ---------- 待ち受け ---------- */
@@ -88,7 +87,6 @@ button.qchip:hover{text-decoration-thickness:3px}
 .w-facts .w-new{margin:0}
 .w-hit .tog{order:0}
 .w-facts{display:flex;flex-wrap:wrap;gap:0 20px;font-size:17px;line-height:1.7}
-.w-hits+.lnk{margin-top:12px}
 /* 何にも合わないわけになっていることば */
 .w-miss{margin-top:10px}
 .w-miss li{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;font-size:16px;line-height:1.7}
@@ -131,7 +129,6 @@ button.qchip:hover{text-decoration-thickness:3px}
   /* 押せる高さは 44px のまま、行の高さは広げない（点と名前の高さをそろえる） */
   .life.is-many .tk-b{margin-block:-7px}
   .life.is-many .tk-q{margin-top:8px}
-  .w-others>.btn{width:100%}
 }
 
 /* 指で押すもの：せまい画面と、指で操作する端末では、44px 四方に。短い名前の札（「規模」）は、見えない余白を左右に重ねて広げる
@@ -141,14 +138,14 @@ button.qchip:hover{text-decoration-thickness:3px}
   .tk-b{min-width:44px;white-space:nowrap}
   .tk-q .qchip{position:relative}
   .tk-q .qchip::after{content:"";position:absolute;inset:0 auto 0 50%;width:max(100%,44px);transform:translateX(-50%)}
-  .w-miss .lnk,.w-hits+.lnk{min-height:44px}
+  .w-miss .lnk{min-height:44px}
 }
 @media (pointer:coarse){
   .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;align-items:center;min-height:44px}
   .tk-b{min-width:44px;white-space:nowrap}
   .tk-q .qchip{position:relative}
   .tk-q .qchip::after{content:"";position:absolute;inset:0 auto 0 50%;width:max(100%,44px);transform:translateX(-50%)}
-  .w-miss .lnk,.w-hits+.lnk{min-height:44px}
+  .w-miss .lnk{min-height:44px}
 }
 
 /* 印刷：足すためのもの（欄・候補・例）と、行のボタンは刷らない */

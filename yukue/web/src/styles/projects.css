@@ -61,7 +61,6 @@ div.k-sup>.srcl{margin-left:12px}
 .pj-rank .k-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px}
 .pj-rank .k-sub{margin:0}
 .pj-rank .k-amt,.pj-item .k-amt,.pj-pg .k-amt,.pj-pp .k-amt{text-align:right}
-.pj-all{margin-top:18px}
 
 /* ---------- 一覧 ---------- */
 .pj-item{padding:22px 0 24px}
@@ -282,7 +281,7 @@ div.k-sup>.srcl{margin-left:12px}
 @media (forced-colors:active){.pj-bar i,.pj-fb-s i,.pj-yr-t i,.pj-key{forced-color-adjust:none;outline:1px solid CanvasText}}
 @media print{
   .pj-fb,.pj-yr,.pj-ct li,.pj-flow-key li{break-inside:avoid}
-  .pj-ctrl,.pj-pager .btn,.pj-pager .lnk,.pj-all{display:none}
+  .pj-ctrl,.pj-pager .btn,.pj-pager .lnk{display:none}
   .pj-crumb a,.pj-crumb,.pj-meta,.pj-fig-s,.pj .k-band .srcl{color:var(--ink)}
   .is-main .n{font-size:48px}
   .pj-tbl th[scope="row"]{position:static}

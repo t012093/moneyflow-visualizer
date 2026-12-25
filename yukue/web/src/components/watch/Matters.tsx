@@ -22,7 +22,7 @@ function Others({ list, onAdd }: { list: readonly Matter[]; onAdd: (id: string) 
   const rest = list.length - page;
   if (!list.length) return null;
   return (
-    <div className="k-after w-others w-screen">
+    <div className="k-rest w-others w-screen">
       <button className="btn btn-ghost" type="button" aria-expanded={open} aria-controls="w-others" onClick={() => setOpen(!open)}>
         {open ? 'ほかに動いている案件をとじる' : `ほかに動いている案件を見る（${list.length}件）`}
       </button>
@@ -35,17 +35,19 @@ function Others({ list, onAdd }: { list: readonly Matter[]; onAdd: (id: string) 
           </Rows>
         )}
         {open && rest > 0 && (
-          <button
-            className="lnk"
-            type="button"
-            onClick={e => {
-              const byKey = e.detail === 0;
-              setPage(page + MORE_LIMIT);
-              requestAnimationFrame(() => focusAdded(box.current?.querySelectorAll('.k-row')[page], Math.min(rest, MORE_LIMIT), byKey));
-            }}
-          >
-            {rest > MORE_LIMIT ? `次の${MORE_LIMIT}件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`}
-          </button>
+          <p className="k-rest">
+            <button
+              className="btn btn-ghost"
+              type="button"
+              onClick={e => {
+                const byKey = e.detail === 0;
+                setPage(page + MORE_LIMIT);
+                requestAnimationFrame(() => focusAdded(box.current?.querySelectorAll('.k-row')[page], Math.min(rest, MORE_LIMIT), byKey));
+              }}
+            >
+              {rest > MORE_LIMIT ? `次の${MORE_LIMIT}件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`}
+            </button>
+          </p>
         )}
       </div>
     </div>

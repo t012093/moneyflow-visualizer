@@ -64,7 +64,7 @@ export function Moved({ changes, all, setAll }: { changes: readonly WatchChange[
         </Rows>
       </div>
       {rest > 0 && (
-        <p className="k-after w-screen">
+        <p className="k-rest w-screen">
           <button
             className="btn btn-ghost"
             type="button"

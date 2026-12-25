@@ -76,7 +76,7 @@ async function sameCount(page) {
     const again = [...document.querySelectorAll('#w-digest .sr')].map(e => e.textContent).filter(t => /\d件/.test(t));
     const rows = [...document.querySelectorAll('#w-moved .w-mv')];
     const shown = rows.filter(vis).length;
-    const more = [...document.querySelectorAll('#w-moved .k-after button')].filter(vis).map(b => b.textContent)[0] ?? '';
+    const more = [...document.querySelectorAll('#w-moved .k-rest button')].filter(vis).map(b => b.textContent)[0] ?? '';
     const parts = ['w-dl', 'w-m', 'w-stand', 'w-follow'].map((id, i) => {
       const item = document.querySelectorAll('#v-watch .k-local li')[i];
       return { id, menu: num([...(item?.querySelectorAll('.n') ?? [])].filter(vis)[0]), side: num(document.querySelector(`#${id} .k-cnt .n`)), rows: id === 'w-follow' ? document.querySelectorAll('#w-follow [aria-pressed="true"]').length : document.querySelectorAll(`#${id} .wd, #${id} .wm, #${id} .ws`).length };
@@ -3354,7 +3354,7 @@ async function moved(R) {
     }
 
     // 動きを押すと、その行へ動く。数は変わらない
-    await page.locator('#w-moved .k-after button').click();
+    await page.locator('#w-moved .k-rest button').click();
     await drawn(page);
     await agree('全部開いたあと', n0);
     for (const i of [0, rows.findIndex(r => r.kind === '待ち受け'), rows.length - 1]) {
@@ -3583,7 +3583,7 @@ async function matches(R) {
     const bad = [];
     for (;;) {
       const n = await page.locator(list).count();
-      const more = page.locator('[id="wsl-yk-many"] > .lnk, [id="wsl-yk-many"] .w-hits + .lnk');
+      const more = page.locator('[id="wsl-yk-many"] .w-hits + .k-rest .btn');
       const word = (await more.count()) ? (await more.innerText()).trim() : '';
       const rest = first.n - shown;
       const want = rest <= 0 ? '' : rest > 20 ? `次の20件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`;
@@ -3775,7 +3775,7 @@ async function others(R) {
     let steps = 0;
     for (;;) {
       const at = await page.locator(rows).count();
-      const more = page.locator('#w-others > .lnk');
+      const more = page.locator('#w-others > .k-rest .btn');
       const word = (await more.count()) ? (await more.innerText()).trim() : '';
       const rest = n - shown;
       const want = rest <= 0 ? '' : rest > 8 ? `次の8件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`;

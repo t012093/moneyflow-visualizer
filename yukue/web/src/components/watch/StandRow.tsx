@@ -52,17 +52,19 @@ function Hits({ cv, page, more }: { cv: CondView; page: number; more: () => void
         ))}
       </ul>
       {rest > 0 && (
-        <button
-          className="lnk"
-          type="button"
-          onClick={e => {
-            const byKey = e.detail === 0;
-            more();
-            requestAnimationFrame(() => focusAdded(box.current?.children[page], Math.min(rest, PAGE), byKey));
-          }}
-        >
-          {rest > PAGE ? `次の${PAGE}件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`}
-        </button>
+        <p className="k-rest">
+          <button
+            className="btn btn-ghost"
+            type="button"
+            onClick={e => {
+              const byKey = e.detail === 0;
+              more();
+              requestAnimationFrame(() => focusAdded(box.current?.children[page], Math.min(rest, PAGE), byKey));
+            }}
+          >
+            {rest > PAGE ? `次の${PAGE}件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`}
+          </button>
+        </p>
       )}
     </>
   );

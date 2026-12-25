@@ -60,10 +60,10 @@ function dueWords(p, today) {
 
 /** 「ほかN件を見る」と、たたんである対象外の見込みを、みな開く（一覧の制度を、ぜんぶ画面に出す） */
 async function openAllRows(page) {
-  const more = page.locator('#v-find .k-sec .k-after:not(.fd-more) button');
+  const more = page.locator('#v-find .k-sec .k-rest:not(.fd-more) button');
   for (let n = await more.count(); n > 0; n = await more.count()) {
     await more.first().click();
-    await page.waitForFunction(k => document.querySelectorAll('#v-find .k-sec .k-after:not(.fd-more) button').length < k, n);
+    await page.waitForFunction(k => document.querySelectorAll('#v-find .k-sec .k-rest:not(.fd-more) button').length < k, n);
   }
   const no = page.locator('#fd-no [aria-controls="fd-no-list"][aria-expanded="false"]');
   if (await no.count()) {

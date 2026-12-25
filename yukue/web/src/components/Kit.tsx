@@ -540,13 +540,16 @@ export function MoreArea({ id, open, label, children }: { id: string; open: bool
   );
 }
 
-/** 押すと開く、くわしい中身：下線のことばのボタンと、開いた中身（閉じているあいだも文書に残す） */
-export function Fold({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
+/**
+ * 押すと開く、くわしい中身：下線のことばのボタンと、開いた中身（閉じているあいだも文書に残す）。
+ * rest は、一覧ののこりをたたむとき：ボタンを、ほかの一覧ののこりと同じ、ふちのボタンに（styles/kit.css の .k-rest）
+ */
+export function Fold({ label, children, className, rest = false }: { label: ReactNode; children: ReactNode; className?: string; rest?: boolean }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
-    <div className={className ? `k-fold ${className}` : 'k-fold'}>
-      <button className="k-fold-t" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+    <div className={['k-fold', rest && 'k-rest', className].filter(Boolean).join(' ')}>
+      <button className={rest ? 'btn btn-ghost k-fold-t' : 'k-fold-t'} type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
         {label}
         <Ic name="chev" />
       </button>

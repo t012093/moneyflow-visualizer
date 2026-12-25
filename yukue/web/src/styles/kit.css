@@ -139,6 +139,10 @@
 .k-empty{font-size:19px;font-weight:700;line-height:1.7}
 .k-empty .lnk{margin-left:1em;font-size:inherit}
 .k-after{padding-top:26px}
+/* 一覧ののこりを出すボタン（「次の8件も見る」「もっと見る」など）：どの一覧でも、ふちのボタンを、最後の行の線から 24px の所に。
+   電話の幅では、1つだけのボタンと同じに、列の幅いっぱい（420px まで） */
+.k-rest{padding-top:24px}
+.k-rest>.btn{max-width:100%}
 
 /* 名前の下の、太い字の1行（合うかどうかの段階・依頼済みの人だけ、など） */
 .k-state{margin-top:6px;font-size:17px;font-weight:700;line-height:1.6}
@@ -160,9 +164,11 @@
 /* 押すと開く、くわしい中身（components/Kit.tsx の Fold） */
 .k-fold-t{display:inline-flex;align-items:center;gap:9px;padding:8px 0;font-size:17px;font-weight:700;line-height:1.5;text-align:start;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
 .k-fold-t:hover{text-decoration-thickness:3px}
+.k-fold-t.btn{padding:6px 22px;text-align:center;text-decoration:none}
 .k-fold-t .ic{width:13px;height:13px;stroke-width:3;transform:rotate(90deg);transition:transform .15s}
 .k-fold-t[aria-expanded="true"] .ic{transform:rotate(-90deg)}
 .k-fold-b{display:grid;gap:10px;padding:8px 0 4px;font-size:17px;line-height:1.75}
+.k-rest>.k-fold-b{padding-top:26px}
 
 /* まだ決まっていないこと（components/WatchBits.tsx の OpenPoints）：点の名前、根拠と発表のことば、分かる時期 */
 .wo li{padding:12px 0;border-bottom:1px solid var(--rule-3)}
@@ -470,6 +476,7 @@
   .k-nums .n{font-size:48px}
   .k-nums li{font-size:16px}
   .k-acts .btn{width:100%;max-width:420px}
+  .k-rest>.btn{width:100%;max-width:420px;margin-top:0;padding-inline:12px}
   .k-filter{padding-bottom:20px}
   .tbl{font-size:16px}
 }
@@ -512,6 +519,8 @@
   .k-row h3{break-after:auto}
   /* 行・節のボタンの列の、サイトの中へのリンク（ボタンそのものは styles.css が消す） */
   .k-act a:not([target]),.k-two-b a:not([target]),.k-more-b{display:none}
+  /* のこりを出すボタンだけの段落は、あきも残さない（横に件数の文があるものは <div> で、文を刷る） */
+  p.k-rest{display:none}
   /* 閉じたままの「くわしく」の名前だけを刷っても、紙では開けない（申請の準備は、開いて刷る。apply.css） */
   .k-fold:not(.ap *)>[aria-expanded="false"],.k-det:not([open],.ab-log,.ab-more)>summary{display:none}
   .tbl-wrap{overflow:visible}

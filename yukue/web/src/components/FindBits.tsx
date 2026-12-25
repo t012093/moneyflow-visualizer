@@ -130,7 +130,7 @@ export function PagedRows<T>({ id, list, limit, keyOf, row, must }: { id: string
     <div ref={box}>
       <Rows ordered>{(rest ? list.slice(0, limit) : list).map(row)}</Rows>
       {rest > 0 && (
-        <p className="k-after">
+        <p className="k-rest">
           <button
             className="btn btn-ghost"
             type="button"
