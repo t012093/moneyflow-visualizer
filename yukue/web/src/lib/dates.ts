@@ -210,6 +210,16 @@ export function dateTimeText(iso: string | null | undefined, today: string): str
   return s && t ? `${dayText(s.ymd, today)}${t}` : null;
 }
 
+/**
+ * 文が、きょうより先の日か月（「2027年4月1日」「2027年1月末」）を言っているか。年の無い日付（「12月から」）は、いつの年か分からないので数えない
+ */
+export function namesLaterDay(text: string, today: string): boolean {
+  return [...text.matchAll(/(\d{4})年(\d{1,2})月(?:(\d{1,2})日)?/g)].some(([, y, m, d]) => {
+    const ymd = [y, pad2(Number(m)), ...(d ? [pad2(Number(d))] : [])].join('-');
+    return ymd > today.slice(0, ymd.length);
+  });
+}
+
 /** その日が、きょうから何日前か：「きょう」「きのう」「3日前」（先の日も「きょう」）。読めなければ null */
 export function ageText(ymd: string, today: string): string | null {
   const n = daysBetween(ymd, today);

@@ -98,4 +98,12 @@ const RULE_BREAKS = [
  */
 const BARE_DAY = /(?<![\d年])(?:\d{4}年)?\d{1,2}月\d{1,2}日(?!（[日月火水木金土]）)/g;
 
-module.exports = { DOW, partsOf, dowOf, daysBetween, jstOf, dayText, dayCompact, ageText, collectedText, fyLabel, fyFull, leftText, timeOf, deadlineLabel, RULE_BREAKS, BARE_DAY };
+/**
+ * 前回よりあとに集めた情報が無いとき、ウォッチの帯（answer と body）と、ホームの池が言う文。iso は、いちばん新しい情報を集めた日時
+ */
+const unread = (iso, today) => ({
+  answer: '新しい情報は、まだありません。',
+  body: `いちばん新しい情報は、${collectedText(iso, today).replace(/（[^（）]*）$/, '')}に集めたものです。このあとに集めた情報に動きがあれば、ここに出します。`
+});
+
+module.exports = { unread, DOW, partsOf, dowOf, daysBetween, jstOf, dayText, dayCompact, ageText, collectedText, fyLabel, fyFull, leftText, timeOf, deadlineLabel, RULE_BREAKS, BARE_DAY };

@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { matter, update } from '../test/fixtures.ts';
-import type { Matter } from '../types.ts';
-import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, NEXT_PAST, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextPassed, nextSentence, nextStepName, nextWord, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT } from './matters.ts';
+import type { Matter, UpdateItem } from '../types.ts';
+import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, matterQa, NEXT_PAST, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextPassed, nextSentence, nextStepName, nextWord, plainTitle, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT } from './matters.ts';
 import { matterStop } from './updates.ts';
 
 /** 審議が止まった案件の、その状態のことば。動いている案件は null */
@@ -314,5 +314,52 @@ describe('ウォッチの行の1文（この先のこと）', () => {
     const plain = matterFromUpdate(update({ id: 'mhlw:2', date: '2026-11-24', type: 'system', sourceId: 'mhlw', title: '通知' }));
     expect(nextSentence(plain, TODAY)).toContain('11月24日');
     expect(nextSentence(plain, TODAY)).not.toContain('次の');
+  });
+});
+
+describe('人が書いた動きから引くもの：3つの答え・次の段階の時期・分かりやすい題', () => {
+  const TODAY = '2026-12-24';
+  const qa = (when: string) => ({ what: '税率が1%になります。', who: '買うすべての人です。', when });
+  const FUTURE = '税率の引き下げは、2027年4月1日から2029年3月31日までの2年間です。';
+  const law = matterFromUpdate(update({ id: 'gian:vat', date: '2026-12-14', type: 'tax', sourceId: 'shugiin', title: '負担の軽減のための法律', stage: { steps: ['国会審議', '成立', '施行'], index: 1, label: '成立' } }));
+  const hand = (id: string, date: string, when: string, more: Partial<UpdateItem> = {}) => update({ id, date, enriched: 'curated', sourceId: 'curated', title: `${date}の題`, qa: qa(when), ...more });
+  const withHand = (...us: UpdateItem[]) => ({ m: { ...law, updateIds: ['gian:vat', ...us.map(u => u.id)] } as Matter, by: new Map(us.map(u => [u.id, u])) });
+
+  it('案件が3つの答えを持たなければ、人が書いた、いちばん新しい動きのもの。持っていれば自分のもの', () => {
+    const { m, by } = withHand(hand('curated:a', '2026-11-20', '11月20日に公布されました。'), hand('curated:b', '2026-12-14', FUTURE));
+    expect(matterQa(m, by)).toMatchObject({ qa: qa(FUTURE), from: { id: 'curated:b' } });
+    expect(matterQa({ ...m, qa: qa('自分の文です。') }, by)).toEqual({ qa: qa('自分の文です。'), from: null });
+    // 法案の経過より前の状態のままで、印の外れた写し（enriched が rules）と、AIが書いた動きは引かない
+    for (const enriched of ['rules', 'ai'] as const) {
+      const off = withHand(hand('curated:b', '2026-12-14', FUTURE, { enriched }));
+      expect(matterQa(off.m, off.by)).toBeNull();
+      expect(plainTitle(off.m, off.by)).toBeNull();
+      expect(nextSentence(off.m, TODAY, off.by)).toBe(`次の段階は「施行」です。${NEXT_UNDATED}。`);
+    }
+  });
+
+  it('時期の記録の無い次の段階は、先の日か月を言う「いつから」の文のまま。過ぎた日・年の無い日だけの文なら、記録が無いと言う', () => {
+    const say = (when: string, today = TODAY) => {
+      const { m, by } = withHand(hand('curated:b', '2026-12-14', when));
+      return nextSentence(m, today, by);
+    };
+    expect(say(FUTURE)).toBe(`次の段階は「施行」です。${FUTURE}`);
+    expect(say('2027年1月末に公布の予定です。')).toBe('次の段階は「施行」です。2027年1月末に公布の予定です。');
+    for (const past of ['11月13日に成立、11月20日に公布されました。', '2026年12月14日に成立しました。', '2026年12月24日からです。', '2026年12月からです。', '12月からです。', '来年からです。']) expect(say(past), past).toBe(`次の段階は「施行」です。${NEXT_UNDATED}。`);
+    expect(say(FUTURE, '2029-03-31')).toBe(`次の段階は「施行」です。${NEXT_UNDATED}。`);
+    // 行とかっこの中の、短い言い方（文の終わりの「。」だけを取る）
+    const { m, by } = withHand(hand('curated:b', '2026-12-14', FUTURE));
+    expect(nextWord(m, TODAY, by)).toEqual({ kind: 'step', dated: true, what: '施行', note: FUTURE, short: FUTURE.slice(0, -1) });
+    // 次の節目があれば、それを先に。公布を待つ法律は、いままでどおり、公布の日の記録のこと
+    expect(nextWord({ ...m, next: { at: 2, when: '未定', what: '施行' } }, TODAY, by)).toMatchObject({ kind: 'next', when: '未定' });
+    expect(nextWord({ ...m, steps: ['国会審議', '成立', '公布', '施行'] }, TODAY, by)).toMatchObject({ what: '公布', note: `${PROMULGATION_UNDATED}。` });
+  });
+
+  it('分かりやすい題は、国会の議案の案件だけ。同じ題なら出さない', () => {
+    const { m, by } = withHand(hand('curated:b', '2026-12-14', FUTURE, { title: '税率を1%に下げる法律が成立' }));
+    expect(plainTitle(m, by)).toBe('税率を1%に下げる法律が成立');
+    expect(plainTitle({ ...m, title: '税率を1%に下げる法律が成立' }, by)).toBeNull();
+    expect(plainTitle({ ...m, origin: 'curated' }, by)).toBeNull();
+    expect(plainTitle(law, by)).toBeNull();
   });
 });

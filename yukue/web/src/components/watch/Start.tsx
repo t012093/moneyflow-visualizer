@@ -4,6 +4,7 @@
  */
 import type { OptionalKey } from '../../data/load.ts';
 import { callProgram } from '../../lib/callProgram.ts';
+import { plainTitle } from '../../lib/matters.ts';
 import { callDetail, matterAiTitle, matterCall, matterStage } from '../../lib/updates.ts';
 import type { Condition } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -28,6 +29,7 @@ export function CandidateRow({ m, onAdd }: { m: Matter; onAdd: (id: string) => v
   // 同じ公募の制度に、締切より前の手順の期限があれば、そのことも（政策の動きの行と同じ。lib/callProgram.ts）
   const call = matterCall(m, model.upById, today, u => callProgram(u, model));
   const st = matterStage(m, model.upById);
+  const plain = plainTitle(m, model.upById);
   const word = call ? [call.word, call.cut?.word].filter(Boolean).join('・') : (st?.word ?? '');
   return (
     <Row
@@ -50,7 +52,7 @@ export function CandidateRow({ m, onAdd }: { m: Matter; onAdd: (id: string) => v
           {matterAiTitle(m, model.upById) && <AiTag />}
         </button>
       }
-      sub={call && <KeepDates text={callDetail(call, today)} />}
+      sub={plain ? <Ja text={plain} title /> : call && <KeepDates text={callDetail(call, today)} />}
       act={
         <span className="tog" aria-hidden="true">
           <Ic name="plus" />

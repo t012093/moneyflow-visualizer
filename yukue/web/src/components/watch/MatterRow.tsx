@@ -6,13 +6,14 @@ import { useState, type ReactNode } from 'react';
 import { AI_MARK_TEXT } from '../../lib/aiMark.ts';
 import { callProgram } from '../../lib/callProgram.ts';
 import { dayText, eventDateLabel, leftText } from '../../lib/dates.ts';
-import { hasStages, nextSentence } from '../../lib/matters.ts';
+import { hasStages, nextSentence, plainTitle } from '../../lib/matters.ts';
 import { lastRecorded, matterAiTitle, matterCall, matterStageWord, type CallState } from '../../lib/updates.ts';
 import { freshEvents, matterMoved, NEAR_DAYS, type MatterView } from '../../lib/watch.ts';
 import { typeInfo } from '../../content.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import type { Matter } from '../../types.ts';
 import { LoadFailed } from '../FileNote.tsx';
+import { KeepDates } from '../KeepDates.tsx';
 import { DayInColumn, Ja, MoreArea, Row, When } from '../Kit.tsx';
 import { AiTag, CallCut, Phrases } from '../UpdateBits.tsx';
 import { DropButton } from './bits.tsx';
@@ -68,6 +69,7 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
   const call = matterCall(m, model.upById, today, x => callProgram(x, model));
   const cutProg = call?.cut ? model.programs.find(p => p.id === call.cut?.prog) : undefined;
   const ai = matterAiTitle(m, model.upById);
+  const plain = plainTitle(m, model.upById);
   const moved = !preview && matterMoved(v, model.watchIndex, seen);
   const fresh = freshEvents(v, model.watchIndex, seen);
   const logId = `wlog-${m.id}`;
@@ -104,8 +106,13 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
       }
       sub={
         <>
+          {plain && (
+            <span className="w-plain">
+              <Ja text={plain} title />
+            </span>
+          )}
           {m.amount && <b className="w-amt">{m.amount}</b>}
-          {nextSentence(m, today)}
+          <KeepDates text={nextSentence(m, today, model.upById)} />
         </>
       }
       mid={cutProg && <CallCut p={cutProg} today={today} />}

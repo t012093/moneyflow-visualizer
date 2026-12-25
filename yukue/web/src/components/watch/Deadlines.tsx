@@ -127,6 +127,8 @@ export function Deadlines({ tiles, n, undo }: { tiles: readonly DeadlineTile[]; 
   const list = useMemo(() => orderTiles(tiles, today), [tiles, today]);
   return (
     <Section id="w-dl" headId="w-dh" title="締切" n={n || undefined} live note={n ? <Note line={tiles.some(d => tileDue(d, today).line !== undefined)} /> : undefined}>
+      {/* 「ウォッチする」を押した人は、締切の前に知らせが来ると思う。来ないことを、行の前に言う */}
+      {n > 0 && <P className="k-text w-alone">締切が近づいても、お知らせは届きません。このページを開いて確かめてください。</P>}
       {tiles.length > 0 && (
         <Rows ordered label="ウォッチ中の締切">
           {list.map(d => {

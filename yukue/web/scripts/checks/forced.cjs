@@ -491,7 +491,27 @@ function pressSizes({ PRESS, need }) {
   return { n, bad: [...new Set(bad)] };
 }
 
-/** 押せるものは、電話の幅では 44px 四方から。マウスで使う広い画面でも 24px 四方から（docs/design.md） */
+/**
+ * 押せる形（ボタン・下線の字・札）に見えるのに、それ自身は押せるものでない字で、まん中を押しても何も動かないもの。page.evaluate に渡す。
+ * 行の全体が押せる形（.is-go）の「ウォッチする」のように、飾りの字が、下に広げたボタンの上に重なると、押しても何も起きない
+ */
+function deadWords(PRESS) {
+  const bad = [];
+  let n = 0;
+  for (const el of document.querySelectorAll('main :is(.tog,.btn,.lnk,.chip,.srcl,.is-go .k-act>*,.is-go .ic)')) {
+    if (el.closest(PRESS) || el.querySelector(PRESS) || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+    el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    n++;
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    // 狭い画面で全面に開いた「AIに聞く」の下
+    if (hit && hit.closest('.dock')) continue;
+    if (!hit || !hit.closest(PRESS)) bad.push(`${el.tagName.toLowerCase()}.${el.getAttribute('class') || ''}「${el.textContent.trim().slice(0, 14)}」の上に ${hit ? `${hit.tagName.toLowerCase()}.${hit.getAttribute('class') || ''}` : '何も無い'}`);
+  }
+  return { n, bad: [...new Set(bad)] };
+}
+
 /** 見えなくなった字：はみ出しをかくす箱の、右か左の端で切れている字。題を2行までにする箱（「…」が付く）は、下で切るので当たらない。page.evaluate に渡す */
 function cutWords() {
   const bad = [];
@@ -515,6 +535,7 @@ function cutWords() {
   return { n, bad: [...new Set(bad)] };
 }
 
+/** 押せるものは、電話の幅では 44px 四方から。マウスで使う広い画面でも 24px 四方から（docs/design.md） */
 async function press(R) {
   const phones = [{ width: 320, height: 700 }, PHONE].map(s => ({ ...s, touch: true, scheme: 'light', name: `${s.width}px`, need: 44 }));
   const see = async (page, p, at, run) => {
@@ -522,6 +543,9 @@ async function press(R) {
     check(at, '字が、箱の端で切れて見えなくならない', cut.n > 20 && cut.bad.length === 0, cut.bad.slice(0, 8));
     const got = await page.evaluate(pressSizes, { PRESS, need: run.need });
     check(at, `押せるものは、押せる範囲が高さ・幅とも ${run.need}px 以上で、ほかのものがかぶさらない`, got.n > 5 && got.bad.length === 0, { n: got.n, bad: got.bad.length, first: got.bad.slice(0, 10) });
+    const dead = await page.evaluate(deadWords, PRESS);
+    if (/ウォッチ（はじめて）/.test(at)) check(at, '見るものがある：行の全体が押せる形の「ウォッチする」', dead.n > 0, dead);
+    check(at, '押せる形に見える字は、まん中を押すと、押せるものに届く', dead.bad.length === 0, dead.bad.slice(0, 8));
   };
   await everyPage(R, '押せる範囲', [...phones, { ...WIDE, scheme: 'light', name: '1440px', need: 24 }], screen, see);
   // 待ち受けの下書き（ことばを入れると出る、条件の札）も

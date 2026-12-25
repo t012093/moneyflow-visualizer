@@ -35,6 +35,10 @@
 .w-left{font-weight:700}
 .k-when .k-date+.k-date{margin-top:0}
 .w-amt{margin-right:14px;color:var(--ink)}
+/* 正式な名前の下の、人が書いた動きの題 */
+.w-plain{display:block}
+/* 締切の行の前の、お知らせは届かないという文 */
+.w-alone{margin-bottom:22px}
 .wm>.life{grid-column:var(--nc)/-1}
 /* 左の列が高いとき（締切・残りの日数・動いたこと）も、段階の線は題のすぐ下に */
 @container main (min-width:720px){

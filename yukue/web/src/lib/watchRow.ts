@@ -3,7 +3,7 @@
  * 中身のまとめ（数・並び）は lib/watch.ts の summarizeWatch、画面は views/WatchView.tsx と components/watch/
  */
 import type { Program } from '../types.ts';
-import { dayText } from './dates.ts';
+import { dateTimeText, dayText } from './dates.ts';
 import { dueView, programDue, rowAmt, rowWho, shortName, type DueView } from './due.ts';
 import { statusWord, withDeadline } from './find.ts';
 import type { ChangeKind, DeadlineTile, WatchChange, WatchSummary } from './watch.ts';
@@ -16,26 +16,43 @@ export const PARTS = { deadline: 'w-dl', matter: 'w-m', cond: 'w-stand', follow:
 /**
  * 帯の答え：
  *   moved   … 前回から、N件の動きがある（ファイルが届いていないときも、いま分かっている数を言う）
- *   calm    … 動きは無い（要るファイルが、どれも読めたとき）
+ *   calm    … 動きは無い（要るファイルが、どれも読めて、前回よりあとに集めた情報を見たとき）
+ *   unread  … 前回よりあとに集めた情報が、まだ無い（動いたかどうかを、このサイトはまだ知らない。足したばかりのときも、これ）
  *   waiting … 要るファイルを待っているので、まだ数えている
  *   failed  … 要るファイルが読めなかったので、数えきれない
  *   empty   … まだ、何も置いていない
  */
-export type BandState = 'moved' | 'calm' | 'waiting' | 'failed' | 'empty';
+export type BandState = 'moved' | 'calm' | 'unread' | 'waiting' | 'failed' | 'empty';
 
-export function bandState(changes: number, watching: boolean, unsure: { waiting: number; failed: number }): BandState {
+/**
+ * 前回（seen）よりあとに集めた情報があるか。checkedAt は、いちばん新しい情報を集めた日時（lib/watch.ts の WatchIndex.checkedAt）。
+ * 同じ時刻・読めない日時は「無い」：動いていないとは、言い切れない
+ */
+export const hasNewer = (checkedAt: string, seen: string): boolean => Date.parse(checkedAt) > Date.parse(seen);
+
+/** ウォッチの帯・ホームの池・かんたん応答の「いま何をウォッチしている？」は、どれもこれで決める。from は、数えはじめる時（seen）と、情報を集めた日時 */
+export function bandState(changes: number, watching: boolean, unsure: { waiting: number; failed: number }, from: { seen: string; checkedAt: string }): BandState {
   if (!watching) return 'empty';
   if (changes > 0) return 'moved';
-  return unsure.failed ? 'failed' : unsure.waiting ? 'waiting' : 'calm';
+  if (unsure.failed) return 'failed';
+  if (unsure.waiting) return 'waiting';
+  return hasNewer(from.checkedAt, from.seen) ? 'calm' : 'unread';
 }
 
 /** 帯の1文（moved は数が大きいので、画面が組み立てる） */
 export const BAND_ANSWER: Record<Exclude<BandState, 'moved'>, string> = {
   calm: '前回から、動きはありません。',
+  unread: '新しい情報は、まだありません。',
   waiting: '前回からの動きを、数えています。',
   failed: '前回からの動きを、数えきれません。',
   empty: 'まだ、何もウォッチしていません。'
 };
+
+/** 「新しい情報は、まだありません。」の、つづきの文：いつの情報までを見たか（日時が分からなければ、言わない）と、このあとどうなるか。where は、動きが出る所（「AIに聞く」の答えでは、答えの所ではない） */
+export function unreadText(checkedAt: string, today: string, where = 'ここ'): string {
+  const at = dateTimeText(checkedAt, today);
+  return `${at ? `いちばん新しい情報は、${at}に集めたものです。` : ''}このあとに集めた情報に動きがあれば、${where}に出します。`;
+}
 
 const KIND_WORD: readonly (readonly [ChangeKind, string])[] = [
   ['matter', '案件'],

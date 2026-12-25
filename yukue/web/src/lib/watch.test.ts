@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { jgrant, matter, program, programs, update } from '../test/fixtures.ts';
 import { WATCH_PHRASES } from '../test/watchPhrases.ts';
-import type { Matter, ThemeId } from '../types.ts';
+import type { Matter, ThemeId, UpdateItem } from '../types.ts';
 import { matterStage } from './updates.ts';
 import { statusLine } from './find.ts';
 import {
@@ -1122,6 +1122,15 @@ describe('前回見たときからの変化', () => {
     expect(sum.changes.map(c => c.text)).toEqual(['段階が「公募」に進みました']);
     const next = summarizeWatch({ ...w, seen: '2026-12-02T03:00:00.000Z', matters: [{ id: 'm:call', cur: 0, title: '' }] }, index, { matterOf: id => (id === call.id ? { ...call, cur: 0 } : null), themeName }, TODAY);
     expect(next.upcoming.map(r => r.text)).toEqual(['次は「公募」']);
+  });
+
+  it('人が書いた動きの「いつから」が先の日を言うときは、その文を、案件の名前より先に', () => {
+    const law: Matter = matter({ id: 'gian:kaku-222-1', title: '負担の軽減のための法律', type: 'tax', origin: 'bill', steps: ['国会審議', '成立', '施行'], cur: 1, events: [{ date: '2026-11-14', at: 1, text: '参議院で可決し、成立' }], updateIds: ['curated:law'], updatedAt: '2026-11-14' });
+    const hand = update({ id: 'curated:law', date: '2026-11-14', enriched: 'curated', sourceId: 'curated', title: '税率を下げる法律が成立', qa: { what: '下がります。', who: 'すべての人です。', when: '引き下げは、2027年4月1日からです。' } });
+    const w: WatchState = { ...base, matters: [{ id: law.id, cur: 1, title: '' }], conds: [], deadlines: [] };
+    const of = (upById: ReadonlyMap<string, UpdateItem>) => summarizeWatch(w, { ...index, upById }, { matterOf: id => (id === law.id ? law : null), themeName }, TODAY).upcoming.map(r => [r.text, r.of]);
+    expect(of(new Map([[hand.id, hand]]))).toEqual([['次は「施行」', '引き下げは、2027年4月1日からです ・ 負担の軽減のための法律']]);
+    expect(of(new Map())).toEqual([['次は「施行」', '負担の軽減のための法律 ・ 時期は未記録']]);
   });
 
   it('審議が止まった案件（否決して「本院議了」）は、これからの予定に「次は…」を出さない', () => {

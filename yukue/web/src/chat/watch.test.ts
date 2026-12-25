@@ -1624,7 +1624,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
   });
 
   it('「いま何をウォッチしている？」と「待ち受けって何？」', () => {
-    const { ask, store } = setup();
+    const { ask, store, model } = setup();
     store.watchMatter('m:hosei2');
     ask('省エネの補助金が出たら教えて');
     const a = ask('いま何をウォッチしている？');
@@ -1632,8 +1632,15 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(a.text).toContain('・令和8年度 第2次補正予算（政府案を決定）');
     expect(a.text).toContain('・「省エネの補助金」');
     // 「前回」は、確かめた日（はじめて置いた日）のことで、最後に見た日ではない
-    expect(a.text).toContain('前回から、動きはありません。');
+    // 足したのは、いちばん新しい情報（12月2日7:00）を集めたあとなので、動いていないとは言わない（ウォッチの帯と同じ：lib/watchRow.ts）
+    expect(a.text).toContain('新しい情報は、まだありません。いちばん新しい情報は、12月2日（水）7:00に集めたものです。このあとに集めた情報に動きがあれば、ウォッチとホームに出します。');
+    expect(a.text).not.toContain('動きはありません');
     expect(a.text).not.toMatch(/見たとき|変化/);
+    // そのあとに集めた情報を見て、動きが無かったとき
+    const st = store.getState();
+    const later = localAnswer('いま何をウォッチしている？', { model, state: { ...st, watch: { ...st.watch, seen: '2026-12-01T21:30:00.000Z' } }, screen: '', today: TODAY });
+    expect(later.text).toContain('前回から、動きはありません。');
+    expect(later.text).not.toContain('新しい情報は');
     expect(a.action?.run).toEqual({ kind: 'watch' });
     // 何も置いていない人には、0件を並べず、置けるものを言う（ウォッチの画面と同じ文）
     const none = setup().ask('いま何をウォッチしている？');

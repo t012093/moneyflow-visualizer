@@ -99,7 +99,7 @@ export function WatchView() {
   const needs = watchNeeds(w);
   const waits = fileWaits(model.data, needs);
   const unsure = waits.waiting.length + waits.failed.length > 0;
-  const state = bandState(sum.changes.length, watching, { waiting: waits.waiting.length, failed: waits.failed.length });
+  const state = bandState(sum.changes.length, watching, { waiting: waits.waiting.length, failed: waits.failed.length }, { seen: w.seen, checkedAt: model.watchIndex.checkedAt });
 
   const previewId = preview?.id;
   const moving = useMemo(() => movingMatters(model.matters, id => watchedIds.has(id) || id === previewId), [model.matters, watchedIds, previewId]);

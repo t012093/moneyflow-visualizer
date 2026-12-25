@@ -719,8 +719,10 @@ async function midnight(R) {
 
 /** 審議が止まった法案をウォッチしても（checks/shared/stages.cjs）、ホームの「これからの節目と締切」に「次は…」を出さない */
 async function stopped(R) {
-  const { NOW_MS } = R;
+  const { NOW_MS, data, today } = R;
   const { stopped } = stageFacts(R);
+  // 数えはじめたのは、集めたあと：動きが無いとは言わず、いつ集めた情報までかを言う（watch.unread と同じ）
+  const news = forms.unread([data.updates.generatedAt, data.jgrants && data.jgrants.generatedAt].filter(Boolean).sort().pop(), today);
   for (const [width, scheme] of STOP_FRAMES) {
     const where = `止まった法案・議員の法案/${width}/${scheme}`;
     console.log(`\n== ${where} ==`);
@@ -738,10 +740,10 @@ async function stopped(R) {
     await page.reload();
     await page.waitForSelector('section.view[data-view="home"]');
     await closeDock();
-    await page.waitForFunction(() => /これからの締切や節目も、いまはありません/.test((document.querySelector('.hm-pond') || {}).textContent || '') || document.querySelector('#homeWatchRows li'), undefined, { timeout: 15000 }).catch(() => undefined);
+    await page.waitForFunction(() => /これからの締切や節目は、いまはありません/.test((document.querySelector('.hm-pond') || {}).textContent || '') || document.querySelector('#homeWatchRows li'), undefined, { timeout: 15000 }).catch(() => undefined);
     const rows = (await page.locator('#homeWatchRows li').allTextContents()).map(flat);
     const said = flat(await page.locator('#v-home .hm-pond .hm-p').innerText().catch(() => ''));
-    check(where, 'ウォッチした止まった法案は、ホームに「次は…」の行を出さない（これからの節目は無い、と言う）', said.includes('これからの締切や節目も、いまはありません。') && !rows.some(r => /次は/.test(r) || r.includes(flat(stopped.title))), { rows, said });
+    check(where, 'ウォッチした止まった法案は、ホームに「次は…」の行を出さない（これからの節目は無い、と言う）', said === `${news.answer}${news.body}これからの締切や節目は、いまはありません。` && !rows.some(r => /次は/.test(r) || r.includes(flat(stopped.title))), { rows, said });
     await done();
   }
 }
@@ -1213,12 +1215,16 @@ async function pond(R) {
   const dl = listedGrants(data, today).filter(g => g.end).sort((a, b) => (a.end < b.end ? -1 : 1)).slice(0, 7);
   const dead = dl.map(g => ({ key: `jg:${g.id}`, title: g.title, date: g.end }));
   const none = { matters: [], conds: [], deadlines: [], follow: [], seen: now };
+  const gone = { key: 'jg:syn-gone', title: '終わった補助金', date: addDays(today, -3) };
+  const fresh = forms.unread(data.updates.generatedAt, today);
   const CASES = [
     { name: '何も置いていない（はじめて）', watch: null, h: 'ウォッチ中の動き', want: { kind: null, link: 'ウォッチを始める' } },
     { name: '前回から動いた案件がある', watch: { ...none, matters: moving.map(m => ({ id: m.id, cur: m.cur - 1, step: m.steps[m.cur - 1], title: m.title })), seen: long }, h: '変化', want: { kind: 'changes' } },
     { name: '締切だけ（変化はない）', watch: { ...none, deadlines: dead.slice(0, 3) }, h: '締切', want: { kind: 'deadlines', n: 3, link: 'ウォッチを見る' } },
     { name: '締切がたくさん', watch: { ...none, deadlines: dead }, h: '締切', want: { kind: 'deadlines', n: dead.length, rows: 5, link: `ほか${dead.length - 5}件も、ウォッチで見る` } },
-    { name: '終わった締切だけ', watch: { ...none, deadlines: [{ key: 'jg:syn-gone', title: '終わった補助金', date: addDays(today, -3) }] }, want: { kind: null, link: 'ウォッチを見る' } }
+    // 数えはじめた時（いま）よりあとに集めた情報は、まだ無い
+    { name: '終わった締切だけ', watch: { ...none, deadlines: [gone] }, want: { kind: null, link: 'ウォッチを見る', lead: `${fresh.answer}${fresh.body}これからの締切や節目は、いまはありません。` } },
+    { name: '終わった締切だけ（前回よりあとの情報を見た）', watch: { ...none, deadlines: [gone], seen: long }, want: { kind: null, link: 'ウォッチを見る', lead: '前回から、変化はありません。これからの締切や節目も、いまはありません。' } }
   ];
   for (const size of SIZES) {
     for (const c of CASES) {
@@ -1289,7 +1295,7 @@ async function pond(R) {
         check(where, 'ホーム：池に出していない締切の数を言う', same(p0.link, [['#watch', c.want.link]]), p0.link);
       } else {
         check(where, 'ホーム：数えるものが無い池は、数も行も出さない（0件と大きく言わない）', p0.h === 'ウォッチ中の動き' && p0.n === 0 && p0.rows.length === 0 && p0.nav.length === 0 && same(p0.link, [['#watch', c.want.link]]), p0);
-        check(where, 'ホーム：何も置いていない人には何ができるかを、置いてある人には変化がないことを言う', c.watch ? p0.lead === '前回から、変化はありません。これからの締切や節目も、いまはありません。' && !w.start : p0.lead.startsWith('気になる法案や補助金をウォッチに入れておくと') && w.start, { p0, w });
+        check(where, 'ホーム：何も置いていない人には何ができるかを、置いてある人には変化がないこと（か、新しい情報がまだ無いこと）を言う', c.watch ? p0.lead === c.want.lead && !w.start : p0.lead.startsWith('気になる法案や補助金をウォッチに入れておくと') && w.start, { p0, w });
       }
       check(where, 'ページのエラーがない', errors.length === 0, errors);
       await context.close();
