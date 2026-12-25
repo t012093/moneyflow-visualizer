@@ -282,7 +282,9 @@ div.k-sup>.srcl{margin-left:12px}
 @media (forced-colors:active){.pj-bar i,.pj-fb-s i,.pj-yr-t i,.pj-key{forced-color-adjust:none;outline:1px solid CanvasText}}
 @media print{
   .pj-fb,.pj-yr,.pj-ct li,.pj-flow-key li{break-inside:avoid}
-  .pj-ctrl,.pj-pager .btn,.pj-pager .lnk,.pj-all{display:none}
+  .pj-ctrl,.pj-pager .btn,.pj-pager .lnk,.pj-all,.pj-title-more,.pj-clamp-w .lnk{display:none}
+  /* 紙では「続きを読む」を押せないので、長い名前・目的・概要も、終わりまで刷る */
+  .pj-item h3,.pj-title.is-fold,.pj-text.is-fold{display:block;overflow:visible}
   .pj-crumb a,.pj-crumb,.pj-meta,.pj-fig-s,.pj .k-band .srcl{color:var(--ink)}
   .is-main .n{font-size:48px}
   .pj-tbl th[scope="row"]{position:static}
