@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { GROUPS } from '../../content.ts';
 import type { GroupId, ProgramGroups } from '../../lib/find.ts';
 import { prefersReducedMotion } from '../../lib/hooks.ts';
+import { placeOf } from '../../lib/scrollMemory.ts';
 import { PROFILE_FIELDS, type ProfileField } from '../../lib/profile.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { Ja, jumpTo, Nums, P, Section } from '../Kit.tsx';
@@ -61,9 +62,13 @@ export function MySettings({ groups }: { groups: ProgramGroups }) {
   const formRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
 
-  // #me/<項目>：その項目まで動かして、フォーカスを移す。#me/settings：設定の節へ
+  // #me/<項目>：その項目まで動かして、フォーカスを移す。#me/settings：設定の節へ。
+  // 前に見ていた位置がある履歴の項目（「戻る」「進む」・読み込み直し）では、動かさない（App.tsx が、その位置へ戻す。読み方は components/apply/place.ts と同じ）
+  const came = useRef<string | null>(null);
   useEffect(() => {
-    if (!target && arg !== 'settings') return;
+    const kept = came.current !== arg && !!placeOf(window.history.state);
+    came.current = arg;
+    if (kept || (!target && arg !== 'settings')) return;
     const id = requestAnimationFrame(() => (target ? focusSetting(target) : jumpTo('me-settings')));
     return () => cancelAnimationFrame(id);
   }, [target, arg]);

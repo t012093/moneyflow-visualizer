@@ -154,10 +154,10 @@ describe('進みぐあいのことば', () => {
 
   it('行の中：書類があれば書類、無ければ確かめること。どちらも無ければ出さない', () => {
     const list = (n: number): never[] => Array.from({ length: n }) as never[];
-    expect(prepProgress({ checks: list(3), needs: list(4), checked: 3, ready: 2 })).toEqual({ done: 2, all: 4, text: '書類は、4つのうち2つ', end: 'そろいました。' });
+    expect(prepProgress({ checks: list(3), needs: list(4), checked: 3, ready: 2 })).toEqual({ done: 2, all: 4, text: '書類は、4つのうち2つそろいました。' });
     expect(prepProgress({ checks: [], needs: list(7), checked: 0, ready: 0 })?.text).toBe('書類は、7つあります。');
     expect(prepProgress({ checks: [], needs: list(7), checked: 0, ready: 7 })?.text).toBe('書類は、そろいました。');
-    expect(prepProgress({ checks: list(3), needs: [], checked: 1, ready: 0 })).toEqual({ done: 1, all: 3, text: '確かめることは、3つのうち1つ', end: 'すみました。' });
+    expect(prepProgress({ checks: list(3), needs: [], checked: 1, ready: 0 })).toEqual({ done: 1, all: 3, text: '確かめることは、3つのうち1つすみました。' });
     expect(prepProgress({ checks: [], needs: [], checked: 0, ready: 0 })).toBeNull();
   });
 });

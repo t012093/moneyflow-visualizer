@@ -82,11 +82,14 @@ input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
    ページ全体の scroll-padding-top にすると、節や1件へ動かすときの scroll-margin-top（各画面の CSS）と足し合わさって二重にずれるため、
    押せるものの側に、いちばん弱い指定（:where）で付ける。各画面に指定があれば、そちらが勝つ */
 :where(a[href],button,input,select,textarea,summary,[tabindex]){scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 8px)}
+/* 上のメニューの中のものには、付けない（いつも見えているのに、Tab で進むたびに、ページがメニューの高さだけ上へ動いてしまう） */
+:where(.hdr) :is(a[href],button){scroll-margin-top:0}
 /* 大きな数（Outfit） */
 .n{font-family:var(--font-num);font-weight:300;letter-spacing:-.005em}
 /* 長めのかっこ書き（components/Kit.tsx の Ja）：箱ごと次の行へ送る。列がこの箱より細いときだけ、中の切れ目で折れる。
-   リンクの下線は、箱の中へは引かれないので、囲みから写す（間に入れものがあれば、そこを通して） */
-ja-b{display:inline-block;max-width:100%;text-decoration:inherit;text-wrap:balance}
+   リンクの下線は、箱の中へは引かれないので、囲みから写す（間に入れものがあれば、そこを通して）。
+   1行めを左に出す指定（text-indent）は箱にも引きつがれて、箱の頭の字が前の字に重なるので、打ち消す */
+ja-b{display:inline-block;max-width:100%;text-indent:0;text-decoration:inherit;text-wrap:balance}
 :where(a,button) :has(ja-b){text-decoration:inherit}
 /* 途中で折らないことば（数と単位・日付。.up-nw は、文の中の日付と短いかっこ書き：components/KeepDates.tsx） */
 .nb,.up-nw,ja-t{white-space:nowrap}

@@ -148,8 +148,8 @@
 /* 名前の下の、太い字の1行（合うかどうかの段階・依頼済みの人だけ、など） */
 .k-state{margin-top:6px;font-size:17px;font-weight:700;line-height:1.6}
 
-/* 進みぐあい（いくつのうち、いくつ） */
-.k-prog{display:flex;align-items:center;gap:14px;margin-top:8px;font-size:17px;font-weight:700}
+/* 進みぐあい（いくつのうち、いくつ）。線が多くて、となりに文が入らなければ、文を次の行へ（せまい所に押しこんで、語の途中で折らない） */
+.k-prog{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;margin-top:8px;font-size:17px;font-weight:700}
 .k-seg{display:flex;gap:4px}
 .k-seg i{width:30px;height:6px;border-radius:3px;background:var(--track)}
 .k-seg .is-on{background:var(--bar)}
@@ -495,6 +495,8 @@
 @container main (max-width:359.98px){
   .k-row .k-act:has(>.tog)>.btn{grid-column:1/-1}
   .k-row .k-act>.btn~.tog{grid-column:1/-1;justify-self:center;margin:4px 0 0}
+  /* 「ウォッチしていません。」が、1行に入る大きさ */
+  .k-ans{font-size:25px}
 }
 
 /* ---------- 指で押すもの ----------

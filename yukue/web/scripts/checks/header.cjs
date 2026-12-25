@@ -332,6 +332,17 @@ async function focusTop(R) {
       await look();
     }
     check(where, `${view}：上へ戻っても、フォーカスした所がヘッダーの下に隠れない`, seen >= 30 && under.length === 0, { seen, under: under.slice(0, 3) });
+    // 読んでいるとちゅうで、メニューのリンクを Tab で進んでも、ページは動かない
+    await page.evaluate(() => {
+      window.scrollTo({ top: 900, behavior: 'instant' });
+      document.querySelector('.hdr a[href="#home"]').focus({ preventScroll: true });
+    });
+    const ys = [];
+    for (let i = 0; i < 6; i++) {
+      ys.push(await page.evaluate(() => (document.activeElement.closest('.hdr') ? Math.round(scrollY) : null)));
+      await page.keyboard.press('Tab');
+    }
+    check(where, `${view}：上のメニューの中を Tab で進んでも、ページは動かない`, ys.every(y => y !== null && y === ys[0]) && ys[0] > 300, ys);
   }
   await context.close();
 }

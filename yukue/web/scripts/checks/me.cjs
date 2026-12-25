@@ -122,6 +122,9 @@ async function walk(v) {
       }));
     await page.fill('#pf-staff', '12');
     const want = (await field()).tally;
+    // 従業員が0人だと対象にならない制度は、いつでも申請できるものにもあるので、受付が終わる日が来ても、空のときと数がちがう
+    await page.fill('#pf-staff', '0');
+    const none = (await field()).tally;
     await page.fill('#pf-staff', '');
     const empty = (await field()).tally;
     const cdp = await page.context().newCDPSession(page);
@@ -136,7 +139,14 @@ async function walk(v) {
     await cdp.send('Input.insertText', { text: '１２' });
     await settle();
     const done = await field();
-    check(where, 'マイページ：変換を確定すると 12 を保存し、「いまの設定で合う制度」は 12 で数える（入力方法を使わずに 12 と打ったときと同じ）', done.shown === '12' && done.stored === '12' && done.tally === want && done.note === '' && want !== empty, { done, want, empty });
+    check(where, 'マイページ：変換を確定すると 12 を保存し、「いまの設定で合う制度」は 12 で数える（入力方法を使わずに 12 と打ったときと同じ）', done.shown === '12' && done.stored === '12' && done.tally === want && done.note === '', { done, want });
+    await page.fill('#pf-staff', '');
+    await page.locator('#pf-staff').focus();
+    await cdp.send('Input.imeSetComposition', { text: '０', selectionStart: 1, selectionEnd: 1 });
+    await cdp.send('Input.insertText', { text: '０' });
+    await settle();
+    const zero = await field();
+    check(where, 'マイページ：確定した数は、「いまの設定で合う制度」の数にすぐ入る（変換で 0 を確定すると、空のときの数から、0 と打ったときの数に変わる）', zero.shown === '0' && zero.stored === '0' && zero.tally === none && none !== empty, { zero, none, empty });
     // 入力方法を使わずに「12人」：打っているあいだは打ったまま見せて 12 を保存し、何も言わない。離れたら 12 にそろえて、「人」を読まなかったと言う
     await page.fill('#pf-staff', '');
     await page.locator('#pf-staff').pressSequentially('12人');

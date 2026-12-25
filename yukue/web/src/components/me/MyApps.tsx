@@ -11,7 +11,7 @@ import { useApp, useUi } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
 import { CutChip, CutPast } from '../CutLine.tsx';
 import { DoneWhen } from '../DoneWhen.tsx';
-import { dueRow, Fold, P, Prog, Row, Rows, Section, When } from '../Kit.tsx';
+import { dueRow, Fold, Ja, P, Prog, Row, Rows, Section, When } from '../Kit.tsx';
 import { ProgramAct } from '../ProgramAct.tsx';
 import { useStay, useStayRow } from '../stayRow.ts';
 import { UndoLine, useUndo } from '../Undo.tsx';
@@ -30,10 +30,13 @@ function Progress({ p, rec }: AppEntry) {
   return (
     <Prog done={at.done} all={at.all}>
       <span className="sn">
-        {at.text}
-        {at.end && <span className="k-long">{at.end}</span>}
+        <Ja text={at.text} />
       </span>
-      {at.done >= at.all && <span className="sn">{next}</span>}
+      {at.done >= at.all && next && (
+        <span className="sn">
+          <Ja text={next} />
+        </span>
+      )}
     </Prog>
   );
 }

@@ -668,10 +668,10 @@ function Shell() {
 
   // 画面を切り替えたら、いちばん上から（「戻る」「進む」では、離れたときの位置から）見せる
   const route = `${st.view}/${st.arg}`;
-  // 制度をさがすは、1件を指すアドレスから #find に来たら（store の findN）、別の一覧なので、別のページとして扱う。
+  // 1件や条件を指すアドレスのまま、メニューでその画面を押したら（store の bareN）、別のページとして扱う。
   // 申請の準備は、制度の無いとき（準備の記録の一覧）と、1つの制度の準備とで、別のページ
   const list = st.view === 'apply' && !applyTarget(model.programs, st.arg, st.applyId).p;
-  const page = PAGE_PER_ARG.has(st.view) ? route : st.view === 'find' ? `find:${st.findN}` : list ? 'apply:list' : st.view;
+  const page = PAGE_PER_ARG.has(st.view) ? route : list ? 'apply:list' : `${st.view}:${st.bareN}`;
   useScrollPlace(route, page);
   // お金の流れの項目のページは、項目の名前を題にし、着いたことを読み上げる
   const item = st.view === 'flow' ? flowTitle(model.budget, argText(st.arg)) : null;

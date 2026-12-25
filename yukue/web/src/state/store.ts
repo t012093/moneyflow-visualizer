@@ -94,6 +94,12 @@ export interface UiState {
   today: string;
   /** URL の「#画面/」よりあと（1件を指すIDや、さがす条件）。なければ空文字。読み方は state/route.ts */
   arg: string;
+  /**
+   * 1件や条件を指すアドレスから、メニュー・リンク・「戻る」で、同じ画面の、画面だけのアドレス（#updates・#watch など）に来た回数。
+   * 中身が替わるので、App.tsx は別のページとして扱う（新しく来たら見出しから、「戻る」なら離れたときの位置から）。
+   * 画面の中で条件をえらび直したとき・1件を外したときは、ふやさない（ページもフォーカスも動かさない）
+   */
+  bareN: number;
   /* お金の流れ */
   /** 金額の見かた（兆円・億円／1人あたり／1万円のうち）。どの項目のページかは、アドレス（arg）だけが持つ */
   unit: Unit;
@@ -118,11 +124,6 @@ export interface UiState {
    * null は、いま見せている一覧が、読む人のもの
    */
   findOwn: FindList | null;
-  /**
-   * 1件を指すアドレスから、メニュー・リンク・「戻る」で #find に来た回数。一覧が替わるので、App.tsx は別のページとして扱う
-   * （新しく来たら上から、「戻る」なら離れたときの位置から）。画面の中で一覧をえらんで1件を外したときは、ふやさない（ページもフォーカスも動かさない）
-   */
-  findN: number;
   /* 申請の準備 */
   applyId: string | null;
   /* AIに聞く */
@@ -312,6 +313,7 @@ export class AppStore {
     this.state = {
       view: route.view,
       arg: route.arg,
+      bareN: 0,
       today: todayJst(env.now()),
       unit: 'cho',
       upType: 'all',
@@ -327,7 +329,6 @@ export class AppStore {
       jgSize: false,
       jgLimit: PAGE_SIZE,
       findOwn: null,
-      findN: 0,
       applyId: null,
       // 「AIに聞く」は、はじめは閉じておく（本文を広く使う）。前に開いたままにした人には、広い画面なら開いて出す
       dock: !env.isOverlay() && storage.getRaw('dock') === '1',
@@ -447,9 +448,9 @@ export class AppStore {
   show = (hash: string): void => {
     const { view, arg } = parseRoute(hash);
     if (view === this.state.view && arg === this.state.arg) return;
-    // 同じ「制度をさがす」の中で、1件を指すアドレスから #find へ
-    const findN = this.state.findN + (view === 'find' && !arg && this.state.view === 'find' ? 1 : 0);
-    this.set({ view, arg, findN, ...this.arrivalPatch(view, arg) });
+    // 同じ画面の、1件や条件を指すアドレス（#updates/動き、#find/制度、#watch/案件、#me/項目 など）から、画面だけのアドレスへ
+    const bareN = this.state.bareN + (view === this.state.view && !arg ? 1 : 0);
+    this.set({ view, arg, bareN, ...this.arrivalPatch(view, arg) });
   };
 
   /** アドレスで来たときの書きかえ。見せる1件（reveal）には、アドレスで来た印を付ける。1件を指していなければ、前の1件は残さない */

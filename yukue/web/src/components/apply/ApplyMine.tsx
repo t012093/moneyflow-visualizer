@@ -7,7 +7,7 @@ import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import type { Program } from '../../types.ts';
 import { DoneWhen } from '../DoneWhen.tsx';
-import { Band, dueRow, Local, P, Prog, Row, Rows, Section, type LocalItem } from '../Kit.tsx';
+import { Band, dueRow, Ja, Local, P, Prog, Row, Rows, Section, type LocalItem } from '../Kit.tsx';
 import { ProgramAct } from '../ProgramAct.tsx';
 import { StaleLine } from '../StaleLine.tsx';
 import { useStay, useStayRow } from '../stayRow.ts';
@@ -61,8 +61,7 @@ function StartedRow({ p }: { p: Program }) {
         !rec?.done && prog ? (
           <Prog done={prog.done} all={prog.all}>
             <span className="sn">
-              {prog.text}
-              {prog.end && <span className="k-long">{prog.end}</span>}
+              <Ja text={prog.text} />
             </span>
           </Prog>
         ) : null

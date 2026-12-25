@@ -252,9 +252,9 @@ describe('1件を指すアドレス', () => {
     it('#find/制度 のまま、メニューで #find：前にえらんだ一覧を、別のページとして出す（位置は App.tsx が決める）', () => {
       const { store } = chosen();
       store.show('#find/kunren');
-      const n = store.getState().findN;
+      const n = store.getState().bareN;
       store.show('#find');
-      expect(store.getState()).toMatchObject({ ...OWN, arg: '', findN: n + 1 });
+      expect(store.getState()).toMatchObject({ ...OWN, arg: '', bareN: n + 1 });
     });
 
     it('ほかの画面を経たとき・画面の中のボタンで来たときは、数えない', () => {
@@ -263,7 +263,27 @@ describe('1件を指すアドレス', () => {
       store.show('#find');
       store.showProgram('kunren');
       store.setFindMode('match');
-      expect(store.getState().findN).toBe(0);
+      expect(store.getState().bareN).toBe(0);
+    });
+
+    it('ほかの画面も同じ：1件や条件を指すアドレスのまま、メニューでその画面を押したら、別のページ。条件を画面の中で外したときは、同じページ', () => {
+      for (const [from, to] of [['updates/u3', 'updates'], ['updates/t=law', 'updates'], ['watch/m:hosei', 'watch'], ['me/staff', 'me'], ['projects/m=m24', 'projects'], ['search/省エネ', 'search'], ['about/about-rules', 'about']] as const) {
+        const { store } = setup(from);
+        const n = store.getState().bareN;
+        store.show(`#${to}`);
+        expect([store.getState().view, store.getState().arg, store.getState().bareN], from).toEqual([to, '', n + 1]);
+        // もう一度押しても、同じアドレスなので何も変わらない
+        store.show(`#${to}`);
+        expect(store.getState().bareN, from).toBe(n + 1);
+      }
+      const { store, env } = setup('updates/t=law');
+      store.clearUpConds();
+      expect([env.hash, store.getState().bareN]).toEqual(['updates', 0]);
+      // 条件から条件・1件から別の1件は、同じページ（位置を動かさない）
+      store.show('#updates/t=tax');
+      store.show('#updates/u3');
+      store.show('#updates/u4');
+      expect(store.getState().bareN).toBe(0);
     });
 
     it.each(['match', 'jgrants', 'all'] as const)('#find/制度 で一覧（%s）を押すと、アドレスから制度を外し、履歴に積む。「戻る」で制度へもどる', mode => {

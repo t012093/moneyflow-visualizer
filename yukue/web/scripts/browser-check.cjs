@@ -189,7 +189,7 @@ const REST = [
   'updates.numbers', 'updates.hidden', 'updates.sameStep', 'updates.marks', 'updates.matters', 'updates.fit',
   'updates.address', 'updates.firstScreen', 'updates.pointed', 'updates.place', 'updates.wheel', 'find.reveal', 'find.lists', 'updates.reveal', 'watch.reveal',
   'find.acts', 'find.facts', 'find.sizes', 'me.undo', 'me.wipe', 'me.states', 'me.stay', 'apply.order', 'apply.sent',
-  'across.newTab', 'across.names', 'across.rows', 'across.phrases', 'across.rests', 'print.paper', 'forced.words', 'forced.colours', 'forced.notRed', 'forced.forced', 'forced.press', 'states.loading'
+  'across.newTab', 'across.names', 'across.menus', 'across.rows', 'across.phrases', 'across.squeezed', 'across.rests', 'print.paper', 'forced.words', 'forced.colours', 'forced.notRed', 'forced.forced', 'forced.press', 'states.loading'
 ];
 
 /** 'watch.draft' → その関数 */

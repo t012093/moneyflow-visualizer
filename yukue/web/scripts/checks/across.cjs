@@ -620,6 +620,97 @@ async function phrases(R) {
 }
 
 /*
+ * ---------- せまい所に押しこまれた文：字が前の字に重ならない・進みぐあいの文と帯の答えが、語の途中で折れない ----------
+ * 1行めを左に出した一覧（申請の準備の、くわしい条件）では、長いまとまり（<ja-b>）がその字下げを引きついで、頭の字が前の字に重なっていた。
+ * 書類の多い制度（7つ）では、進みぐあいの線が場所を取って、となりの文が1字ずつの列になっていた
+ */
+/** 前の字に3pxより多く重なっている字（同じ行の、となりどうし） */
+const lettersOver = sel =>
+  [...document.querySelectorAll(sel)].flatMap(li => {
+    const g = document.createRange();
+    const walk = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
+    const bad = [];
+    let was = null;
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      if (t.parentElement.closest('.sr') || !t.parentElement.getClientRects().length) continue;
+      for (let i = 0; i < t.length; i++) {
+        if (/\s/.test(t.data[i])) continue;
+        g.setStart(t, i);
+        g.setEnd(t, i + 1);
+        const r = g.getBoundingClientRect();
+        if (was && Math.abs(was.r.top - r.top) < 3 && r.left < was.r.right - 3) bad.push(`${was.c}${t.data[i]}：${li.textContent.trim().slice(0, 24)}`);
+        was = { r, c: t.data[i] };
+      }
+    }
+    return bad;
+  });
+/** 文の行の数と、語の途中で折れた所（<wbr> で分けた1つが、2行にまたがる） */
+const linesOf = sel =>
+  [...document.querySelectorAll(sel)].filter(e => e.getClientRects().length).map(e => {
+    const g = document.createRange();
+    const tops = new Set();
+    const cut = [];
+    const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      if (t.parentElement.closest('.sr') || !t.data.trim()) continue;
+      const own = new Set();
+      for (let i = 0; i < t.length; i++) {
+        g.setStart(t, i);
+        g.setEnd(t, i + 1);
+        const r = g.getBoundingClientRect();
+        // 大きな数と、となりの字は、同じ行でも上の位置がちがうので、下の位置で見る
+        if (r.width) own.add(Math.round(r.bottom / 12));
+      }
+      own.forEach(x => tops.add(x));
+      if (Math.max(...own) - Math.min(...own) > 1) cut.push(t.data);
+    }
+    return { text: e.textContent.trim(), rows: Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)), cut };
+  });
+async function squeezed(R) {
+  const { data } = R;
+  const long = data.programs.filter(p => p.criteria && p.criteria.length);
+  const needs = data.programs.filter(p => p.apply && p.apply.needs.length > 1);
+  const half = p => Object.fromEntries(p.apply.needs.slice(0, Math.ceil(p.apply.needs.length / 2)).map(n => [n.id, true]));
+  const saved = { 'yukue.profile': SAVED.biz, 'yukue.apps': Object.fromEntries(needs.map(p => [p.id, { step: 1, checks: half(p), q1: '', q2: '', draft: {}, done: '' }])) };
+  for (const width of widths(320, 390, COL.rows, 768, COL.side, COL.amount, 1280, COL.widest)) {
+    const where = `せまい所の文/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { page, go, done } = await openSaved(R, where, { width, saved });
+    await go('me');
+    await calm(page);
+    await fontsSettled(page);
+    const prog = await page.evaluate(linesOf, '#v-me .k-prog > :not(.k-seg)');
+    check(where, 'マイページ：進みぐあいの文は、3行までで、語の途中で折れない', prog.length > 0 && prog.every(x => x.rows <= 3 && x.cut.length === 0), prog.filter(x => x.rows > 3 || x.cut.length).slice(0, 4));
+    if (![320, 390, 768, COL.widest].includes(width)) {
+      await done();
+      continue;
+    }
+    const over = [];
+    let n = 0;
+    for (const p of long) {
+      await go(`apply/${encodeURIComponent(p.id)}/check`);
+      const open = page.locator('#v-apply details:not([open]) > summary, #v-apply [aria-expanded="false"]', { hasText: 'くわしい条件' });
+      if (await open.count()) await open.first().click();
+      await fontsSettled(page);
+      n += await page.locator('#v-apply .ap-list li').count();
+      over.push(...(await page.evaluate(lettersOver, '#v-apply .ap-list li')).map(t => `${p.id} ${t}`));
+    }
+    check(where, '申請の準備：くわしい条件の字が、前の字に重ならない', n >= long.length && over.length === 0, { n, over: over.slice(0, 5), all: over.length });
+    await done();
+  }
+  // はじめて来た人の、帯の答え。いちばんせまい電話でも、語の途中で折れない
+  const where = 'せまい所の文/はじめての人/320';
+  const { page, go, done } = await openSaved(R, where, { width: 320 });
+  for (const view of ['watch', 'me', 'find', 'apply', 'updates', 'projects', 'search']) {
+    await go(view);
+    await fontsSettled(page);
+    const ans = await page.evaluate(linesOf, `#v-${view} .k-ans`);
+    check(where, `${view}：帯の答えは、語の途中で折れない`, ans.every(x => x.cut.length === 0), ans);
+  }
+  await done();
+}
+
+/*
  * ---------- 一覧ののこりを出すボタン（「次の8件も見る」「もっと見る」など）は、使うページと順位の一覧のどこでも、同じ形（docs/design.md のボタン） ----------
  * ふちのボタンを、最後の行の線から 24px の所に。1列の幅では、列の幅いっぱい（420px まで）、広い幅では、ことばの幅。
  * 前は、ウォッチの1つの画面だけで、丸いボタンが2つの幅と、下線のことばの、3つの形があった
@@ -676,4 +767,66 @@ async function rests(R) {
   }
 }
 
-module.exports = { grantCounts, newTab, hour, names, rows, phrases, rests };
+/**
+ * 1件や条件を指すアドレスを開いて下まで読んだあと、メニューで同じ画面を押したとき：どの画面も、いちばん上（見出し）から。
+ * 「戻る」と、離れたときの所。制度をさがすは find.lists が、くわしく見る。お金の流れは、項目ごとに別のページ
+ */
+async function menus(R) {
+  const { data } = R;
+  const move = data.updates.items.filter(u => !u.noise)[12];
+  const item = data.matters.items.find(m => m.updateIds.length > 1) || data.matters.items[0];
+  const OPEN = [
+    ['政策の動き', 'updates', `updates/${encodeURIComponent(move.id)}`],
+    ['政策の動き（しぼり込み）', 'updates', 'updates/type=law'],
+    ['ウォッチ', 'watch', `watch/${encodeURIComponent(item.id)}`],
+    ['マイページ', 'me', 'me/staff'],
+    ['事業と支出先', 'projects', 'projects/m=m24'],
+    ['制度をさがす', 'find', `find/${encodeURIComponent(data.programs[data.programs.length - 1].id)}`],
+    ['お金の流れ', 'flow', 'flow/social']
+  ];
+  const saved = savedOf(R);
+  for (const [width, phone] of [[390, true], [1440, false]]) {
+    const where = `メニューで同じ画面へ/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { page, go, done } = await openSaved(R, where, { width, height: phone ? 844 : 900, phone, saved });
+    /** ページが止まってからの、いまのようす */
+    const now = async () => {
+      await page.evaluate(() => {
+        window.ykSame = 0;
+        window.ykLast = null;
+      });
+      await page.waitForFunction(() => {
+        const w = window;
+        w.ykSame = w.ykLast === scrollY ? (w.ykSame || 0) + 1 : 0;
+        w.ykLast = scrollY;
+        return w.ykSame > 20;
+      });
+      return page.evaluate(() => ({ hash: decodeURIComponent(location.hash.slice(1)), y: Math.round(scrollY), focus: document.activeElement ? document.activeElement.tagName : '', h1: document.querySelector('#main h1')?.getBoundingClientRect().top > 0 }));
+    };
+    let pressed = 0;
+    for (const [name, view, hash] of OPEN) {
+      await go(hash);
+      await now();
+      await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+      const left = await now();
+      const link = page.locator(`:is(.hdr, .tabbar) a[href="#${view}"]:visible`);
+      // 電話の幅のメニューに無い画面は、「メニュー」の中のリンクや、ほかの画面から来る
+      if (!(await link.count())) await page.evaluate(v => (location.hash = v), view);
+      else {
+        pressed++;
+        await link.first().click();
+      }
+      await page.waitForFunction(v => location.hash === `#${v}`, view);
+      const top = await now();
+      check(where, `${name}：下まで読んだあとメニューで押すと、いちばん上から。フォーカスは見出し`, left.y > 200 && top.y === 0 && top.focus === 'H1' && top.h1, { left, top });
+      await page.goBack();
+      await page.waitForFunction(h => decodeURIComponent(location.hash.slice(1)) === decodeURIComponent(h), hash);
+      const back = await now();
+      check(where, `${name}：そこで「戻る」と、離れたときの所`, Math.abs(back.y - left.y) <= 2, { left, back });
+    }
+    check(where, '確かめの前提：メニューから押せた画面がある', pressed >= 4, pressed);
+    await done();
+  }
+}
+
+module.exports = { grantCounts, newTab, hour, names, rows, phrases, rests, menus, squeezed };

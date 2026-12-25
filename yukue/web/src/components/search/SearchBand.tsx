@@ -126,7 +126,8 @@ function Ask({ words, onSubmit }: { words: SearchWords; onSubmit: Props['onSubmi
         enterKeyHint="search"
         autoComplete="off"
         spellCheck={false}
-        placeholder="ことば、法人番号、予算事業ID"
+        // 320px でも終わりまで入る長さ（来たときにフォーカスがある欄では、入りきらない見本の文に「…」が付かず、字の途中で切れる）
+        placeholder="ことばや法人番号"
         // ことばが空で来たときだけ、欄にすぐ打てるようにする
         autoFocus={!words.arg.q}
         value={words.field}

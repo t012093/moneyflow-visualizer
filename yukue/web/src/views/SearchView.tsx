@@ -12,7 +12,7 @@ import { SearchResults } from '../components/search/SearchResults.tsx';
 import { useMoreRows } from '../components/search/useMoreRows.ts';
 import { useSearchData } from '../components/search/useSearchData.ts';
 import { useSearchWords } from '../components/search/useSearchWords.ts';
-import { focusAdded } from '../components/viewFocus.ts';
+import { focusAdded, focusQuietly } from '../components/viewFocus.ts';
 import { officeSay, QUERY_MAX, quoteText, searchAll, type SearchResults as Results } from '../lib/search/engine.ts';
 import type { SearchKind } from '../lib/search/types.ts';
 import { announce, hiddenOf, nextRows, shortSay, tallies } from '../lib/search/view.ts';
@@ -75,6 +75,14 @@ export function SearchView() {
   const said = useSaid(found ? announce({ ...found.query, text: quoteText(found.query.text) }, counts, arg.kind, hidden) + offices + short + note : '');
 
   const markAdded = useAddedRows(results);
+  // 「ことばを1つ減らす」の札と「ためしに」の例は、押すと消える。行き場を失ったフォーカスは、出た結果の最初の見出しへ（つぎの Tab で、1件めに着く）
+  const linked = useRef(false);
+  useEffect(() => {
+    if (!linked.current || !found) return;
+    linked.current = false;
+    const head = document.activeElement === document.body ? document.querySelector<HTMLElement>('#v-search .k-sec h2') : null;
+    if (head) focusQuietly(head);
+  }, [found]);
   // 押したら、打ったことばをすぐアドレスに書く（行数を、そのことばの履歴の項目に書くため）
   const showMore = (kind: SearchKind, shown: number, total: number, e: MouseEvent<HTMLButtonElement>): void => {
     words.write(tidyText(text), false);
@@ -94,7 +102,14 @@ export function SearchView() {
   };
 
   return (
-    <section className="view" id="v-search" data-view="search">
+    <section
+      className="view"
+      id="v-search"
+      data-view="search"
+      onClick={e => {
+        linked.current = !!(e.target as Element).closest('a[href^="#search/"]');
+      }}
+    >
       <SearchBand words={words} data={data} found={found} counts={counts} hidden={hidden} note={note} offices={offices} short={short} onSubmit={onSubmit} onClear={clear} />
       <p className="sr" role="status" aria-live="polite">
         {found ? said : ''}

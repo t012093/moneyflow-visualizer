@@ -279,6 +279,14 @@ const answered = (page, q) =>
 const waitLoaded = page =>
   page.waitForFunction(() => !document.querySelector('#v-search .sx-list>.is-loading, #v-search .sx-wait.is-loading') && ![...document.querySelectorAll('#v-search .sx-kinds .n')].some(n => n.textContent.startsWith('…')), null, { timeout: 20000 });
 
+/** 押したものが消えたあとの、フォーカスのある所：出た結果の、最初の見出しか */
+const atHead = page =>
+  page.evaluate(() => {
+    const at = document.activeElement;
+    const head = document.querySelector('#v-search .k-sec h2');
+    return { ok: !!head && at === head && scrollY === 0, at: at ? `${at.tagName} ${at.textContent.slice(0, 20)}` : '', head: head ? head.textContent.slice(0, 20) : '', y: scrollY };
+  });
+
 /** 帯の種類の切りかえ：id・名前・数の字（読み上げのことば sr を除く）・押された状態か */
 const kindsOf = page =>
   page.$$eval('#v-search .sx-kinds button', bs =>
@@ -432,6 +440,7 @@ async function run() {
       const histLen = () => page.evaluate(() => history.length);
       const inputValue = () => page.inputValue('#sxQ');
       const focusedId = () => page.evaluate(() => document.activeElement && document.activeElement.id);
+      const atNow = () => atHead(page);
       const groups = () => page.$$eval('#v-search .sx-g:not(.sx-wait) .sx-gh', els => els.map(e => e.textContent.trim()));
 
       /* ---------- 何も打っていないとき ---------- */
@@ -688,6 +697,7 @@ async function run() {
       await page.waitForSelector('#v-search .sx-g');
       const went = { q: await page.inputValue('#sxQ'), n: Number(String((await kindsOf(page))[0].n).replace(/,/g, '')) };
       check(where, '札を押すと、残りのことばで開き、「すべて」の件数は札のとおり', went.q === three[0].text && went.n === three[0].n, { went, three });
+      check(where, '札は消えるので、フォーカスは、出た結果の最初の見出しへ（ページは上から）', (await atNow()).ok, await atNow());
       // 短いカタカナのことば：長いことばの一部に当たっただけのものは、あとに。そう言う1文（ひらがなで書いてあるものもあれば「カタカナの…」「ほとんどは」）。
       // どのことばに1文が出るかは、データの日でちがう
       const tills = [];
@@ -1498,6 +1508,7 @@ async function run() {
       // もう一度押さなくても、届いたところで結果が出る
       await waitLoaded(page);
       const after = await kindsOf(page);
+      check(where, '押した例は消えるので、フォーカスは、出た結果の最初の見出しへ', (await atHead(page)).ok, await atHead(page));
       check(where, '届いたら、もう一度押さなくても、事業の件数まで出る', (await page.locator('#v-search .sx-wait').count()) === 0 && /\d/.test(after.find(k => k.id === 'projects').n), after);
       check(where, '大きなデータは、どれも1回だけ読む', ['rs/index.json', 'rs/payees.json', 'catalog/datasets.json'].every(k => reads[k] === 1), reads);
       check(where, 'コンソールにエラーがない', errors.length === 0, errors.slice(0, 5));
