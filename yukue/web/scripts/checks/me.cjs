@@ -180,12 +180,15 @@ async function walk(v) {
      */
     for (const [id, typed, keep, note] of [
       ['years', '1.5', '1', '小数点から先は読みませんでした。1 を保存しました。'],
-      ['staff', '-3', '', 'マイナスの数は入れられません。数字（例：12）で入れてください。'],
+      ['staff', '-3', '', 'マイナスの数は入れられません。従業員の数は、いまは空です。数字（例：12）で入れてください。'],
+      ['staff', 'abc', '', '「abc」は数字ではないので、読めませんでした。従業員の数は、いまは空です。数字（例：12）で入れてください。'],
       ['staff', '1,200', '1200', '']
     ]) {
       const one = () =>
-        page.evaluate(id => ({ shown: document.getElementById('pf-' + id).value, stored: JSON.parse(localStorage.getItem('yukue.profile') || '{}')[id], note: (document.getElementById('n-' + id) || { textContent: '' }).textContent.trim() }), id);
-      await page.fill(`#pf-${id}`, '');
+        page.evaluate(id => ({ shown: document.getElementById('pf-' + id).value, stored: JSON.parse(localStorage.getItem('yukue.profile') || '{}')[id], note: (document.getElementById('n-' + id) || { textContent: '' }).textContent.trim(), saved: document.querySelector('#me-form .k-fields > .k-msg[role="status"]').textContent, bad: document.getElementById('pf-' + id).getAttribute('aria-invalid') }), id);
+      // 前の数がある所から打つ（読めない字なら、前の数は残らない）
+      await page.fill(`#pf-${id}`, '3');
+      await page.locator(`#pf-${id}`).selectText();
       await page.locator(`#pf-${id}`).pressSequentially(typed);
       const typing = await one();
       await page.locator(`#pf-${id}`).blur();
@@ -195,6 +198,12 @@ async function walk(v) {
         where,
         `マイページ：数の欄（${id === 'years' ? '年数' : '従業員の数'}）に「${typed}」と打つと、打ったまま見せて${keep ? ` ${keep} を保存` : '何も保存せず'}、離れたら${note ? `「${note}」と言う` : '何も言わない'}`,
         typing.shown === typed && typing.stored === keep && typing.note === '' && left.shown === keep && left.stored === keep && left.note === note,
+        { typing, left }
+      );
+      check(
+        where,
+        `マイページ：数の欄に「${typed}」と打つと、${keep ? '保存したと言い、まちがいの印は無い' : '「保存しました」とは言わず、欄に、まちがいの印を付ける'}`,
+        keep ? left.saved === 'このブラウザーに保存しました。' && left.bad === null : typing.saved === '' && left.saved === '' && left.bad === 'true',
         { typing, left }
       );
     }
