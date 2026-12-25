@@ -151,7 +151,7 @@ export default defineConfig(({ mode }) => {
     server: {
       host: '127.0.0.1',
       // 画面のフォルダーの外では、コネクターの道具の一覧（サーバーが書き出した JSON）と、府省や団体の略した名前の表だけを読ませる
-      fs: { allow: [here, resolve(here, '../server/connector-tools.json'), resolve(here, '../shared/offices.ts')] }
+      fs: { allow: [here, resolve(here, '../server/connector-tools.json'), resolve(here, '../shared/offices.ts'), resolve(here, '../shared/spellings.ts')] }
     },
     preview: { host: '127.0.0.1' },
     test: {

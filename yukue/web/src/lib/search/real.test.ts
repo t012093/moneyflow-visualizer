@@ -331,6 +331,22 @@ describe('実際のデータ：並び', () => {
     expect(filterProjects(rows, { q: parseQuery('厚労省'), m: '', c: '' }).length).toBe(filterProjects(rows, { q: parseQuery('厚生労働省'), m: '', c: '' }).length);
     expect(filterCorps(corpRows(payees.items), parseQuery('JICA')).map(r => r.c.n)).toEqual(['独立行政法人国際協力機構']);
   });
+  it('同じことばの、ほかの書き方（「子供」「こども」「子ども」、「手当て」、呼び名の中の「の」）でも、同じものが当たる。一覧（事業・支出先）も同じ', () => {
+    const found = (q: string) => {
+      const r = searchAll(corpora, q, { noise: true, limits: Object.fromEntries(SEARCH_KINDS.map(k => [k, 400])) });
+      return SEARCH_KINDS.map(k => [k, r.kinds[k]!.total, r.kinds[k]!.hits.map(h => h.id).sort()]);
+    };
+    for (const same of [['子ども', 'こども', '子供'], ['子ども手当', '子供手当', 'こどもの手当', '子どもの手当て'], ['児童手当', '児童手当て'], ['高校無償化', '高校の無償化'], ['大学無償化', '大学の無償化'], ['IT導入補助金', 'IT導入の補助金'], ['ひとり親手当', 'ひとり親の手当']]) {
+      const [first, ...rest] = same;
+      const want = found(first!);
+      expect(want.some(([k, n]) => k === 'programs' && Number(n) > 0), first).toBe(true);
+      for (const q of rest) expect(found(q), q).toEqual(want);
+    }
+    const rows = projectRows(index.projects, ministryNames(index));
+    const n = (q: string) => filterProjects(rows, { q: parseQuery(q), m: '', c: '' }).length;
+    expect(n('子供')).toBe(n('こども'));
+    expect(n('子供')).toBeGreaterThan(0);
+  });
   it('略した名前の表：団体の正式な名前は、事業か支出先のデータにあるとおり。正式な名前に入っている呼び方は、そのままで当たるので入れない', () => {
     const names = [corpora.projects, corpora.payees].flatMap(c => c!.docs.map(d => d.all)).join('\n');
     for (const [short, name] of Object.entries(SHORT_NAMES)) {

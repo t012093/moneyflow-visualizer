@@ -324,6 +324,10 @@ describe('find_programs', () => {
     assert.ok(r.notes.some((n: string) => n.includes('立場')));
   });
 
+  test('ふだんの呼び名（aka）でも、その制度が見つかる', () => {
+    for (const query of ['子ども手当', '子どもの手当']) assert.equal(call('find_programs', { query, source: 'curated' }).curated.items[0]?.id, 'jidou', query);
+  });
+
   test('Jグランツ：締切を過ぎたものは既定で外し、項目ごとに受付の状態を付ける', () => {
     const r = call('find_programs', { source: 'jgrants' });
     assert.equal(r.jgrants.total, 3);
@@ -331,11 +335,11 @@ describe('find_programs', () => {
     assert.ok(r.notes.some((n: string) => n.includes('締切を過ぎたもの')));
     const all = call('find_programs', { source: 'jgrants', includeClosed: true });
     assert.equal(all.jgrants.total, 4);
-    // 採択されたあとの手続き（procedure の印のあるもの）は、受付の期間の中でも、補助金として数えない・並べない。除いたことは伝える
+    // 新しく申し込めない窓口（procedure の印のあるもの）は、受付の期間の中でも、補助金として数えない・並べない。除いたことは伝える
     const PROC = 'a0WJ200000CDprocMAD';
     for (const x of [r, all]) {
       assert.ok(!x.jgrants.items.some((g: { id: string }) => g.id === PROC));
-      assert.ok(x.notes.includes('Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が1件載っています。新しい申請の受付ではないので、除いています。'));
+      assert.ok(x.notes.includes('Jグランツには、このほかに、新しく申し込めない窓口が1件載っています。採択されたあとの手続き（交付申請・実績報告など）と、受付の終わった補助金と、練習用の窓口です。受付中の補助金には数えていません。'));
     }
     assert.ok(!JSON.stringify(call('find_programs', { query: '交付申請' }).jgrants.items).includes(PROC), 'ことばで探しても出さない');
     assert.ok(!JSON.stringify(call('search', { query: 'ゼロエミッション船 交付申請' })).includes(PROC), '横断の検索でも出さない');

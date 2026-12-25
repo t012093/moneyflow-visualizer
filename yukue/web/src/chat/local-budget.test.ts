@@ -103,7 +103,9 @@ describe('かんたん応答：実際の予算データのとおりに答える'
     expect(a.sources?.map(s => s.url)).toEqual([url('mof-gaisan'), url('mof-point'), url('mof-yosetsu')]);
     const one = localAnswer('消費税はいくら？', ctx());
     expect(one.text).toMatch(/^消費税は26\.7兆円で、国の予算の財源の21\.8%です。前年度の当初予算と比べると、1兆7,800億円の増（\+7\.1%）です。/);
-    expect(one.sources?.map(s => s.url)).toEqual([url('mof-point'), url('mof-yosetsu')]);
+    // 使いみちを決めた法律（データの rule）も言うので、その法律も出典に
+    expect(one.text).toContain(real!.src.find(s => s.id === 'consumption')!.rule!.text);
+    expect(one.sources?.map(s => s.url)).toEqual([url('mof-point'), url('mof-yosetsu'), url('egov-shouhizei')]);
   });
 
   it.skipIf(!real)('財源をひとつずつ：前年度からの増減は、資料に印刷された増減と同じ', () => {

@@ -2,6 +2,7 @@
  * 日本語の文字合わせと、金額・日付の書き方。どれも純粋な関数。
  */
 import { SHORT_NAMES } from '../../shared/offices.ts';
+import { otherSpellings } from '../../shared/spellings.ts';
 
 /**
  * 比べるための形にそろえる：全角・半角（NFKC）、大文字・小文字、カタカナ・ひらがな。
@@ -23,10 +24,10 @@ export function terms(query: string | undefined | null): string[] {
 /** 府省や団体の略した名前（「国交省」「JICA」）→ 正式な名前。どちらも norm() した形（表は画面と共通：yukue/shared/offices.ts） */
 const OFFICES: ReadonlyMap<string, string> = new Map(Object.entries(SHORT_NAMES).map(([short, name]) => [norm(short), norm(name)]));
 
-/** ことば（norm したもの）の、ほかの書き方：略した名前なら、正式な名前でも合うとみなす */
+/** ことば（norm したもの）の、読みかえ：略した名前なら正式な名前でも、ほかの書き方（「子供」「子ども」。yukue/shared/spellings.ts）でも、合うとみなす。はじめは、ことばそのもの */
 export const wordForms = (t: string): string[] => {
   const name = OFFICES.get(t);
-  return name ? [t, name] : [t];
+  return [t, ...(name ? [name] : []), ...otherSpellings(t)];
 };
 
 /**

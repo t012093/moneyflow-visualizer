@@ -391,7 +391,7 @@ test('reclassify --check：保存した一覧と補助金の印が、いまの�
   assert.equal(check.code, 1, check.out);
   assert.match(check.out, /1件の分類が変わりました（全2件）/);
   assert.match(check.out, /1件は、いまの規則では一覧に載せないので外します/);
-  assert.match(check.out, /採択のあとの手続きの印が1件変わります/);
+  assert.match(check.out, /新しく申し込めない窓口の印が1件変わります/);
   assert.deepEqual(JSON.parse(readFileSync(join(check.dir, 'updates/latest.json'), 'utf8')), stale, '--check では書き出さない');
   // 当て直したあとは、--check が通る
   const real = runCli(['reclassify'], undefined, {}, stale, grants);

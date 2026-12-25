@@ -28,6 +28,15 @@ test('合い方の点数：すべてのことばを含むときだけ点が付�
   assert.equal(score(fields, []), 1);
 });
 
+test('同じことばの、ほかの書き方（「子供」「こども」「子ども」、「手当て」、呼び名の中の「の」）でも合う', () => {
+  const at = (text: string, query: string) => score([field(text, 2)], terms(query));
+  for (const q of ['子供', 'こども', '子ども']) for (const t of ['子供の医療', 'こども家庭庁', '子ども・子育て']) assert.ok(at(t, q) > 0, `${q}：${t}`);
+  assert.equal(at('子ども手当、こども手当', '子供手当て'), at('子ども手当、こども手当', '子ども手当'));
+  assert.ok(at('高校無償化', '高校の無償化') > 0);
+  assert.equal(at('東京大学', '東京の大学'), 0);
+  assert.ok(looselyIncludes('こども家庭庁', '子ども家庭庁'));
+});
+
 test('府省や団体の略した名前（「国交省」「JICA」）は、正式な名前にも合う', () => {
   const at = (text: string, query: string) => score([field(text, 2)], terms(query));
   assert.equal(at('国土交通省', '国交省'), at('国土交通省', '国土交通省'));

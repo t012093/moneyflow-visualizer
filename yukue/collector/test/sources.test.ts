@@ -4,12 +4,13 @@ import { test } from 'node:test';
 import { classify } from '../src/classify.ts';
 import { parseFeed } from '../src/feeds.ts';
 import { decodeBody } from '../src/http.ts';
-import { areaLabel, formatYen, grantFromApi, grantToItem } from '../src/sources/jgrants.ts';
+import { areaLabel, formatYen, grantFromApi, grantToItem, rederiveGrantItem } from '../src/sources/jgrants.ts';
 import { cabinetItem, itemUrl, kakugiToItems, parseKakugiIndex, parseKakugiMeeting } from '../src/sources/kakugi.ts';
 import { pubcommentItems } from '../src/sources/pubcomment.ts';
 import { entriesToItems } from '../src/sources/rss.ts';
 import { billKey, billProgress, billToItem, oneRowPerBill, parseBillList, parseKeika, type BillRow } from '../src/sources/shugiin.ts';
 import { plainSentence } from '../src/sources/wording.ts';
+import type { JGrantsFile } from '../../shared/types.ts';
 
 const bytes = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
 const utf8 = (name: string) => bytes(name).toString('utf8');
@@ -308,7 +309,7 @@ test('Jグランツ：締切はいつも年つきで書く（何年も先の締�
   assert.equal(grantToItem({ ...g, end: null }, NOW).summary, 'Jグランツに掲載された補助金です。対象地域は全国です。');
 });
 
-test('Jグランツ：採択のあとの手続き（交付申請・実績報告・報告・届・請求）と練習用の窓口には印を付け、申し込みそのものには付けない', () => {
+test('Jグランツ：新しく申し込めない窓口（採択のあとの手続き・公募の終わった補助金・練習用）には印を付け、申し込みそのものには付けない', () => {
   // 題は、programs/jgrants.json に実際に載っているもの
   const procedures = [
     '［第十回］事業再構築補助金（交付申請等）',
@@ -321,18 +322,44 @@ test('Jグランツ：採択のあとの手続き（交付申請・実績報告�
     '設備投資支援事業_事業完了後申請（令和8年）',
     '中東情勢による原材料価格高騰に伴う経営基盤安定化緊急対策事業【変更承認申請/変更届/中止申請/実績報告】',
     'デジタル技術活用推進助成金に係る状況報告等について',
-    '申請練習用補助金【補助金の支払いはありません】'
+    '申請練習用補助金【補助金の支払いはありません】',
+    '女性活躍情報公開促進奨励金 中止届',
+    '【事前着手届出】令和8年度GX戦略地域制度におけるコンビナート等再生に向けた事業化促進事業（二次公募 コンビナート等再生Pre-FEED補助金）',
+    '令和8年度【2年目申請用】ES（社員満足度）向上による若手人材確保・定着事業助成金',
+    '令和8年度【３年目申請用】ES（社員満足度）向上による若手人材確保・定着事業助成金',
+    '【経済産業省】ものづくり・商業・サービス生産性向上促進補助金（２３次締切）',
+    '事業再構築補助金（共同申請_リース会社）',
+    '［第六回以降］事業再構築補助金（共同申請者）'
   ];
   const calls = [
     '女性活躍情報公開促進奨励金 支給申請',
     '令和8年度【1年目申請用】ES（社員満足度）向上による若手人材確保・定着事業助成金',
     '【令和8年度】INPIT外国出願補助金（中間手続補助）',
-    '事業再構築補助金（共同申請_リース会社）',
     '東京都民間事業者に係る低公害・低燃費車導入促進補助金（補助金申請）',
-    '令和6年度補正予算 商用車等の電動化促進事業'
+    '令和6年度補正予算 商用車等の電動化促進事業',
+    '岡崎ものづくり支援補助金（共同研究事業）',
+    '令和8年度第2回ふくいの逸品創造ファンド事業',
+    '建築GX・DX推進事業（令和8年度）【代表事業者及び事業者の登録】',
+    '令和8年度「GX戦略地域制度におけるコンビナート等再生に向けた 事業化促進事業」に係る間接補助事業者の公募（二次公募 コンビナート等再生Pre-FEED補助金）'
   ];
   for (const t of procedures) assert.equal(grantFromApi({ id: 'a0W1', title: t })?.procedure, true, t);
   for (const t of calls) assert.equal('procedure' in grantFromApi({ id: 'a0W1', title: t })!, false, t);
+});
+
+test('Jグランツ：題からは分からず、説明文に、新しい申し込みは終わったと書いてあるものは、確かめた表のIDで印を付ける。前に出した「動き」からも外す', () => {
+  const title = '令和8年度【1年目申請用】ES（社員満足度）向上による若手人材確保・定着事業助成金';
+  assert.equal(grantFromApi({ id: 'a0WJ200000CDYkAMAX', title })?.procedure, true);
+  assert.equal('procedure' in grantFromApi({ id: 'a0WJ200000CDYkZZZZ', title })!, false, '同じ題の、別の回');
+  const item = grantToItem({ id: 'a0WJ200000CDYkAMAX', title, area: '全国', maxAmount: null, start: '2026-05-12', end: '2030-11-15', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYkAMAX' }, NOW);
+  assert.equal(rederiveGrantItem(item), null);
+  assert.ok(rederiveGrantItem({ ...item, id: 'jgrants:a0WJ200000CDYkZZZZ' }));
+});
+
+test('Jグランツ：保存した一覧（programs/jgrants.json）の、新しく申し込めない窓口。公募の終わった、ものづくり補助金と事業再構築補助金は、どれも受付中として数えない', () => {
+  const { items } = JSON.parse(readFileSync(new URL('../../data/programs/jgrants.json', import.meta.url), 'utf8')) as JGrantsFile;
+  for (const g of items.filter(x => /ものづくり・商業・サービス生産性向上促進補助金|事業再構築補助金|[2-9]年目申請/.test(x.title))) assert.equal(g.procedure, true, g.title);
+  // いま申し込めるもの（新事業進出・ものづくり商業サービス補助金は、Jグランツではなく、専用のシステムで受け付ける）は、そのまま
+  assert.ok(items.filter(g => !g.procedure).length > items.length / 2);
 });
 
 test('Jグランツ：対象地域は、全国ならひとことに、多いときは数にまとめる', () => {

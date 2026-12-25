@@ -285,7 +285,7 @@ export function agendaRest(hidden: readonly HomeAgendaRow[], upById: ReadonlyMap
 /**
  * 受付中の補助金（Jグランツ）の数（open）と、そのうち受付の始まる前のもの（soon）、締切まで days 日以内（きょうと、ちょうど days 日後を含む）のもの（closing）の数。
  * open は「制度をさがす」の一覧・このサイトについて・さがすの数と同じ数え方（lib/jgrants.ts の isListedGrant。
- * 採択のあとの手続き・練習用の窓口は数えない。AIのサーバーと同じ）。日数は、ウォッチの「締切まで14日以内」と同じ（lib/watch.ts の NEAR_DAYS）
+ * 新しく申し込めない窓口（procedure）は数えない。AIのサーバーと同じ）。日数は、ウォッチの「締切まで14日以内」と同じ（lib/watch.ts の NEAR_DAYS）
  */
 export function grantCounts(items: readonly JGrant[], today: string, days = NEAR_DAYS): { open: number; soon: number; closing: number } {
   let open = 0;

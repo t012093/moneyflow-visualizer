@@ -830,7 +830,7 @@ function programLite(p: Prog, clock: Clock) {
 const jgrantNotClosed = (g: JGrant, today: string): boolean => !g.end || g.end >= today;
 
 /**
- * 新しく申し込む公募か。採択のあとの手続き（交付申請・実績報告など）と練習用の窓口（JGrant.procedure）は、
+ * 新しく申し込む公募か。採択のあとの手続き（交付申請・実績報告など）・受付の終わった補助金・練習用の窓口（JGrant.procedure）は、
  * Jグランツには「受付中」として載っているが、公募ではないので、補助金として数えない・並べない
  */
 const jgrantIsCall = (g: JGrant): boolean => !g.procedure;
@@ -1061,7 +1061,7 @@ const findPrograms = tool({
   description:
     '個人・家庭・事業者などが使える制度と補助金をさがします。2種類を分けて返します：人が公式ページをもとに整えた主な制度（curated）と、Jグランツ（国の補助金の電子申請サイト）に載っている補助金（jgrants）。' +
     'Jグランツの補助金は、締切を過ぎたものを除いて返します（includeClosed で含められます）。受付前のものも含むので、項目ごとの status（受付中・受付前・締切済み）と openNow を伝えてください。' +
-    '採択されたあとの手続き（交付申請・実績報告など）と練習用の窓口は、新しい申請の受付ではないので返しません。' +
+    '新しく申し込めない窓口（採択されたあとの手続き・受付の終わった補助金・練習用）は返しません。' +
     '立場・地域・ことば・いま受付中か・締切が何日以内か、で絞り込めます。「子育て世帯が使える制度は？」「東京都の中小企業向けの補助金」「締切が近い補助金」などを聞かれたら使います。' +
     'Jグランツの補助金には立場の情報がないので、立場では絞り込みません。対象になるかの判断はせず、条件は公式ページで確かめるよう伝えてください。' +
     '主な制度に cutoffs（締切より前に済ませる手順の期限）があるときは、締切までの日数（daysLeft）より先に、その期限と残りの日数を伝えてください。passed が true の期限を過ぎた制度は、その手順を済ませた人だけが申請できます（status のとおりに伝え、「受付中」とは言わないでください）。',
@@ -1122,7 +1122,7 @@ const findPrograms = tool({
         if (q.audience) notes.push('Jグランツの補助金には立場の情報がないため、立場では絞り込んでいません。');
         if (!q.includeClosed) notes.push('Jグランツの補助金は、締切を過ぎたものを除いています。');
         const procedures = jg.list.filter(x => !jgrantIsCall(x.item) && jgrantNotClosed(x.item, today)).length;
-        if (procedures) notes.push(`Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が${procedures}件載っています。新しい申請の受付ではないので、除いています。`);
+        if (procedures) notes.push(`Jグランツには、このほかに、新しく申し込めない窓口が${procedures}件載っています。採択されたあとの手続き（交付申請・実績報告など）と、受付の終わった補助金と、練習用の窓口です。受付中の補助金には数えていません。`);
       }
     }
     if (notes.length) out.notes = notes;
@@ -1170,7 +1170,7 @@ const search = tool({
     }
     const jg = data.jgrants();
     if (jg) {
-      // 締切を過ぎた補助金と、公募でないもの（採択のあとの手続きなど）は出さない
+      // 締切を過ぎた補助金と、新しく申し込めない窓口は出さない
       const hits = rank(jg.list, ts, () => 0, g => jgrantIsCall(g) && jgrantNotClosed(g, today));
       programTotal += hits.length;
       programs.push(...hits.slice(0, Math.max(0, n - programs.length)).map(g => ({ from: 'Jグランツ', ...jgrantLite(data, g, clock) })));

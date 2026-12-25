@@ -27,8 +27,8 @@ export type ViewAction =
   | { kind: 'programs'; aud: string; matched?: boolean }
   /** 制度を1つ、「制度をさがす」の一覧の中で開く（#find/制度）。手元の答えだけが使う（サーバーからは届かない） */
   | { kind: 'program'; id: string }
-  /** 画面を切り替えるだけ */
-  | { kind: 'view'; view: ViewId }
+  /** 画面を切り替えるだけ。arg は、その画面の中の節（#about/about-privacy）。手元の答えだけが使う */
+  | { kind: 'view'; view: ViewId; arg?: string }
   /** 申請の準備の画面を開く（申請の記録は作らない） */
   | { kind: 'apply'; id: string }
   /**
@@ -36,6 +36,8 @@ export type ViewAction =
    * target はウォッチの画面の中の要素の id（待ち受け「ws-…」、締切「wd-…」、欄「w-stand」など）。
    */
   | { kind: 'watch'; id?: string; target?: string }
+  /** 「事業と支出先」の、その府省の事業の一覧を開く（行政事業レビューの府省の id、m24 など）。手元の答えだけが使う */
+  | { kind: 'projects'; ministry: string }
   /** 行政事業レビューの事業を1件開く（予算事業ID、6桁） */
   | { kind: 'project'; id: string }
   /** 支出先の法人を1つ開く（法人番号、13桁） */

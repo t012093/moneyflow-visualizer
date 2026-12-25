@@ -17,11 +17,13 @@
  *   ・カタカナだけのことばは、物の名前（「レジ」「パソコン」）のことが多いので、制度の「確かめること」（FieldSpec.kana の欄）も見る
  *   ・府省や公的な団体の略した名前（「国交省」「JICA」。yukue/shared/offices.ts）は、データに書いてある正式な名前でもさがす。どちらかがあれば当たり。
  *     正式な名前でもさがしたことは、画面で伝える（officeSay）
+ *   ・同じことばの、ほかの書き方（「子供」「こども」「子ども」、「手当て」、「高校の無償化」と「高校無償化」。yukue/shared/spellings.ts）でも当たる
  *   ・13桁の法人番号（空白やハイフンが入っていてもよい）は、その支出先に直接当てる。6桁の事業IDも同じ
  *   ・ことばは QUERY_MAX 文字まで。それより長いことばは、はじめの QUERY_MAX 文字でさがし、切ったことを Query.clipped で伝える
  * 種類ごとの並べ方とは別に、種類（まとまり）の並べ方は orderKinds に書く。
  */
 import { SHORT_NAMES } from '../../../../shared/offices.ts';
+import { otherSpellings } from '../../../../shared/spellings.ts';
 import { foldText, foldWidth, markTerms, queryTerms, toHiragana, type TextPart } from '../text.ts';
 import { BONUS, SEARCH_KINDS, type Corpus, type Doc, type FieldSpec, type KindResult, type SearchHit, type SearchKind, type SearchOptions, type ShortFound, type Strength } from './types.ts';
 
@@ -75,14 +77,16 @@ export interface Query {
   cut: ReadonlySet<string>;
   /** terms のうち、府省や団体の略した名前と、その正式な名前。どちらの名前でも当てる（hasWord） */
   offices: ReadonlyMap<string, Office>;
+  /** terms のうち、ほかの書き方もあるもの（「子供手当」→「子ども手当」「こども手当」）と、その書き方。どれでも当てる（hasWord） */
+  spelled: ReadonlyMap<string, readonly string[]>;
   /** terms のうち、カタカナだけで打ったもの */
   kana: ReadonlySet<string>;
   /** terms のうち、SHORT_KANA 文字までのカタカナで打ったものと、打ったままのことば（全角にそろえたもの） */
   short: ReadonlyMap<string, string>;
   /** そろえたことばを、1つの空白でつないだもの（名前とくらべる） */
   whole: string;
-  /** whole の、略した名前を正式な名前にしたもの（略した名前が無ければ、whole と同じ） */
-  named: string;
+  /** whole の、読みかえ：略した名前を正式な名前にしたもの、ほかの書き方にしたもの。はじめは whole そのもの */
+  readings: readonly string[];
   /** 13桁の法人番号として読めるとき、その数字 */
   corp: string | null;
   /** 6桁の事業IDとして読めるとき、その数字 */
@@ -175,12 +179,15 @@ export interface Office {
 /** 略した名前（そろえた形）から */
 const OFFICES: ReadonlyMap<string, string> = new Map(Object.entries(SHORT_NAMES).map(([short, name]) => [foldText(short), name]));
 
-/** text（そろえた文）に、さがすことば term があるか。略した名前なら、正式な名前で書いてあってもよい */
-export function hasWord(text: string, term: string, q: MarkQuery): boolean {
-  if (hasTerm(text, term, q.cut.has(term))) return true;
+/** さがすことば term の、読みかえ：略した名前の正式な名前と、ほかの書き方 */
+const formsOf = (term: string, q: MarkQuery): readonly string[] => {
   const office = q.offices?.get(term);
-  return office !== undefined && text.includes(office.folded);
-}
+  const spelled = q.spelled?.get(term) ?? [];
+  return office ? [office.folded, ...spelled] : spelled;
+};
+
+/** text（そろえた文）に、さがすことば term があるか。略した名前なら正式な名前で、ほかの書き方があることばならその書き方で、書いてあってもよい */
+export const hasWord = (text: string, term: string, q: MarkQuery): boolean => hasTerm(text, term, q.cut.has(term)) || formsOf(term, q).some(f => text.includes(f));
 
 /** 府省や団体の略した名前（「国交省」「JICA」）でさがしたとき、正式な名前でもさがしていること。無ければ '' */
 export const officeSay = (q: Pick<Query, 'offices'>): string => [...q.offices.values()].map(o => `「${o.typed}」は、「${o.name}」でもさがしています。`).join('');
@@ -248,6 +255,10 @@ export function parseQuery(input: string): Query {
     kana.add(term);
     if (w.length <= SHORT_KANA && !short.has(term)) short.set(term, w);
   }
+  const spelled = new Map(terms.map(t => [t, otherSpellings(t)] as const).filter(([, other]) => other.length));
+  // 読みかえ：打ったままと、どのことばも同じ番目の書き方にしたもの（「子供 医療」→「子ども 医療」「こども 医療」）
+  const forms = Math.max(1, ...[...spelled.values()].map(other => other.length));
+  const readings = Array.from({ length: forms }, (_, i) => terms.map(t => offices.get(t)?.folded ?? spelled.get(t)?.[i] ?? t).join(' '));
   const folded = foldText(text);
   // 全角の数字やハイフンは foldText（NFKC）で半角になる。区切りを取って、数字だけかを見る
   const compact = folded.replace(NUMBER_SEPARATORS, '');
@@ -256,10 +267,11 @@ export function parseQuery(input: string): Query {
     terms,
     cut,
     offices,
+    spelled,
     kana,
     short,
     whole: terms.join(' '),
-    named: terms.map(t => offices.get(t)?.folded ?? t).join(' '),
+    readings: [...new Set([terms.join(' '), ...readings])],
     corp: /^\d{13}$/.test(compact) ? compact : null,
     projectId: /^\d{6}$/.test(folded) ? folded : null,
     clipped
@@ -335,10 +347,13 @@ export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scor
   for (let k = 0; k < fields.length; k++) {
     const spec = fields[k];
     const v = doc.f[k] ?? '';
-    if (spec?.org && !org && v && (v === q.whole || v === q.named)) org = true;
-    if (!spec?.name || named === 2) continue;
-    const m = q.offices.size ? Math.max(nameMatch(v, q.whole, cutEnd), nameMatch(v, q.named, cutEnd)) : nameMatch(v, q.whole, cutEnd);
-    if (m > named) named = m as 0 | 1 | 2;
+    if (spec?.org && !org && v && q.readings.includes(v)) org = true;
+    if (!spec?.name) continue;
+    for (const w of q.readings) {
+      if (named === 2) break;
+      const m = nameMatch(v, w, cutEnd);
+      if (m > named) named = m;
+    }
   }
   if (named === 2) score += BONUS.exact;
   // 府省・機関の名前でさがしたときは、その府省・機関のものをみな同じ点数にする（題の書き出しで差をつけない）
@@ -357,18 +372,16 @@ export interface MarkQuery {
   terms: readonly string[];
   cut: ReadonlySet<string>;
   offices?: ReadonlyMap<string, Office>;
+  spelled?: ReadonlyMap<string, readonly string[]>;
 }
 
 /**
  * さがしたことばに当たった所に、印を付けるための区切り（lib/text.ts の markTerms）。当たり方は hasTerm と同じ：終わりの長音を外したことばは、
  * 別のことばの途中で切れている所には付けず、長音が続いていれば、そこまで付ける（「コンピューター」とさがして、最後の「ー」だけを残さない）。
- * 略した名前でさがしたときは、正式な名前にも付ける
+ * 略した名前でさがしたときの正式な名前と、ほかの書き方にも付ける
  */
 export function markQuery(text: string, q: MarkQuery): TextPart[] {
-  const terms = q.terms.flatMap(t => {
-    const office = q.offices?.get(t);
-    return office ? [t, office.folded] : [t];
-  });
+  const terms = q.terms.flatMap(t => [t, ...formsOf(t, q)]);
   return markTerms(text, terms, (folded, at, term) => {
     let end = at + term.length;
     if (!q.cut.has(term)) return end;
@@ -405,7 +418,7 @@ function aroundTerms(text: string, q: MarkQuery): string {
  * 同じ欄のほかの所・ほかの欄からも抜き出す（「 ／ 」でつなぐ）。
  * FieldSpec.kana の欄は、カタカナのことば（Query.kana）だけを見る
  */
-export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly string[], q: Pick<Query, 'terms' | 'cut' | 'offices' | 'kana'>): string | undefined {
+export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly string[], q: Pick<Query, 'terms' | 'cut' | 'offices' | 'spelled' | 'kana'>): string | undefined {
   const title = doc.f[0] ?? '';
   let missing = q.terms.filter(t => !hasWord(title, t, q));
   const out: string[] = [];

@@ -6,6 +6,7 @@ import { anyMatch, excerptOf, hasAllWords, hasTerm, makeDoc, markQuery, officeSa
 import { BONUS, W, type Corpus, type FieldSpec, type SearchKind } from './types.ts';
 import { rowsMaxYen } from './view.ts';
 import type { RsIndexFile } from '../../types.ts';
+import { otherSpellings } from '../../../../shared/spellings.ts';
 import { foldText } from '../text.ts';
 
 const FIELDS: readonly FieldSpec[] = [
@@ -68,8 +69,9 @@ describe('文字のそろえ方（さがす側）', () => {
     expect(titles(c, 'gx')).toEqual(['ＧＸ推進']);
   });
 
-  it('かなと漢字のちがいまでは、そろえない', () => {
-    expect(titles(c, '子供')).toEqual([]);
+  it('かなと漢字のちがいまでは、そろえない（「子供」「こども」「子ども」だけは、同じことば。下の「ほかの書き方」）', () => {
+    expect(titles(c, 'れんけい')).toEqual([]);
+    expect(titles(c, '子供')).toEqual(['こども家庭庁の予算']);
   });
 
   it('かなの終わりの長音（ー）は、あってもなくても同じ（コンピューター ⇔ コンピュータ、データー ⇔ データ）', () => {
@@ -633,6 +635,35 @@ describe('府省や団体の略した名前（yukue/shared/offices.ts）', () =>
     expect(officeSay(parseQuery('ｊｉｃａ 拠出'))).toBe('「jica」は、「国際協力機構」でもさがしています。');
     expect(officeSay(parseQuery('国交省 農水省'))).toBe('「国交省」は、「国土交通省」でもさがしています。「農水省」は、「農林水産省」でもさがしています。');
     for (const q of ['国土交通省', '国交省の予算', '道路', '']) expect(officeSay(parseQuery(q)), q).toBe('');
+  });
+});
+
+describe('同じことばの、ほかの書き方（yukue/shared/spellings.ts）', () => {
+  const c = plain([{ t: '児童手当の支給', desc: 'こども手当とも呼ばれた' }, { t: 'こども家庭庁の事業' }, { t: '子ども・子育ての支援' }, { t: '子供の事故を防ぐ' }, { t: '高校無償化の動き' }, { t: '東京大学の研究' }]);
+
+  it('「子供」「こども」「子ども」、「手当て」、呼び名の中の「の」は、どれで書いても同じ', () => {
+    expect(otherSpellings('子供手当').sort()).toEqual(['こども手当', '子ども手当'].sort());
+    expect(otherSpellings('児童手当て')).toEqual(['児童手当']);
+    expect(otherSpellings('もの補助')).toEqual(['ものづくり補助金']);
+    expect(otherSpellings('高校の無償化')).toEqual(['高校無償化']);
+    expect(otherSpellings('子どもの手当て')).toEqual(expect.arrayContaining(['子どもの手当', '子ども手当', 'こども手当', '子供手当']));
+    for (const w of ['it導入の補助金', '大学の授業料の減免']) expect(otherSpellings(w), w).toContain(w.replaceAll('の', ''));
+    // 制度の種類のことばで終わらなければ、「の」は除かない（「東京の大学」は「東京大学」ではない）。1字のあとの「の」も
+    for (const w of ['東京の大学', '日本の銀行', '国の補助金', 'ものづくり', '手当', '補助金', '児童手当']) expect(otherSpellings(w), w).toEqual([]);
+  });
+  it('どの書き方でさがしても、同じものが当たる。題にそのまま書いてあるものが先', () => {
+    for (const q of ['子供', 'こども', '子ども']) expect([...titles(c, q)].sort(), q).toEqual(['児童手当の支給', 'こども家庭庁の事業', '子ども・子育ての支援', '子供の事故を防ぐ'].sort());
+    for (const q of ['子供手当', '子どもの手当', 'こども手当て']) expect(titles(c, q), q).toEqual(['児童手当の支給']);
+    expect(titles(c, '高校の無償化')).toEqual(['高校無償化の動き']);
+    expect(titles(c, '東京の大学')).toEqual([]);
+    expect(titles(c, '子供 家庭庁')).toEqual(['こども家庭庁の事業']);
+  });
+  it('強さ・印・抜き出しも、書いてあるほうの書き方で', () => {
+    expect(searchCorpus(c, parseQuery('高校の無償化の動き'), 20).hits).toEqual([]);
+    expect(searchCorpus(c, parseQuery('子供家庭庁'), 20).strength).toBe(searchCorpus(c, parseQuery('こども家庭庁'), 20).strength);
+    const q = parseQuery('子供');
+    expect(markQuery('子ども・こども・子供', q).filter(p => p.hit).map(p => p.text)).toEqual(['子ども', 'こども', '子供']);
+    expect(searchCorpus(c, parseQuery('子供手当'), 20).hits[0]?.excerpt).toContain('こども手当');
   });
 });
 
