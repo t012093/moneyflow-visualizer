@@ -62,6 +62,21 @@ const bigLeft = (today, date) => {
   return n === 0 ? 'きょう' : n === 1 ? 'あした' : n > 99 ? forms.dayText(date, today) : `あと${n}日`;
 };
 
+/** sel のボタンの、読み上げの名前（Chromium の読み上げの木から。見えない文と aria-hidden も入れた、ほんとうに聞こえる名前） */
+async function axNames(page, sel) {
+  const cdp = await page.context().newCDPSession(page);
+  const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
+  const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: sel });
+  const out = [];
+  for (const nodeId of nodeIds) {
+    const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+    const b = nodes.find(x => !x.ignored && x.role && x.role.value === 'button');
+    if (b) out.push(b.name.value);
+  }
+  await cdp.detach();
+  return out;
+}
+
 /**
  * 「前回からの動き」の数が、出ているところのどれでも同じか：上のメニューの数、帯の1文の数（動きが無いとき・新しい情報がまだ無いときは、数を書かない）、
  * 行の数（はじめは3件まで見せて、残りは「ほかのN件も見る」）。同じ数を、見えない文でもう一度は言わない（変わるたびに読まれる所）。帯のメニューの数（締切・案件・待ち受け・分野）も、
@@ -405,7 +420,12 @@ async function walk(v) {
   check(where, 'ウォッチ：帯の数と、いつからかは、読み上げでも1回ずつ（見えない文で、もう一度言わない）', heard.startsWith(`前回から、${n}件の動きがあります。`) && (heard.match(/件の(?:動き|変化)/g) || []).length === 1 && heard.split(`${fromM}月${fromD}日`).length === 2, heard);
   check(where, 'ウォッチ：変化の数は、ナビ（電話の幅では、メニューの外の「ウォッチ」）と同じ', (await headerCount()) === n, { header: await headerCount(), n });
   const seenDay = jst(back).ymd;
-  if (mfile && mfile.events.some(e => e.date > seenDay)) check(where, 'ウォッチ：前回からの出来事に「新」の印', (await page.locator(`${card} .w-new:visible`).count()) >= 1, undefined);
+  if (mfile && mfile.events.some(e => e.date > seenDay)) {
+    check(where, 'ウォッチ：前回からの出来事に「新」の印', (await page.locator(`${card} .w-new:visible`).count()) >= 1, undefined);
+    // 見えない「しい」を続けて書くと、「12.14新 しい 、」と2つに分かれ、日付にくっついて読まれる
+    const dates = await axNames(page, '#w-m .tk-b:has(.w-new)');
+    check(where, 'ウォッチ：段階の日付の「新」は、読み上げの名前では「12.14、新しい、…」と、ひとこと', dates.length >= 1 && dates.every(t => /^(?:最新 ?)?[\d.]+ ?、新しい ?、(?:「.+」の段階に進んだ日|いちばん新しい動き)（/.test(t)), dates);
+  }
   await noOverflow('watch（変化あり）');
   await shot('watch-changes');
   const movedTexts = await page.locator('#w-moved .w-mv h3 .k-go').evaluateAll(readPlain);

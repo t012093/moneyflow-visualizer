@@ -7,11 +7,15 @@ import type { AppStore } from '../../state/store.ts';
 import { UndoLine, type Undo } from '../Undo.tsx';
 import type { GrantsUnsure } from './types.ts';
 
-/** 前回から新しく出たものの印（朱の1字。読み上げでは「新しい」） */
+/**
+ * 前回から新しく出たものの印（朱の1字）。読み上げでは「、新しい」：見えない字を1字に続けると、「新」と「しい」に分かれて読まれるので、
+ * ことばごと別に置く。前の日付とくっつかないように、読点から
+ */
 export function NewMark() {
   return (
     <span className="w-new">
-      新<span className="sr">しい</span>
+      <span aria-hidden="true">新</span>
+      <span className="sr">、新しい</span>
     </span>
   );
 }
