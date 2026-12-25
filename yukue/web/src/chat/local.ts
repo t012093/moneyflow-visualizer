@@ -39,7 +39,7 @@ import { budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts'
 import { absentIn, needsIn, whichAsk, withoutNeeds, type Absent } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
 import { kindsAsk, sidesAsk } from './sides.ts';
-import { besideLine, besideTax, taxFirst } from './taxes.ts';
+import { besideLine, besideTax, taxFirst, taxLawAsk } from './taxes.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
 import { nameSaid, nameScorer, watchAnswer } from './watch.ts';
 
@@ -425,9 +425,15 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   const { model, state } = ctx;
   const self = ansSelf(q);
   if (self) return self;
+  // 「消費税の改正は？」：税率を変える、成立した法律が一覧にあれば、その説明（いつから・何が変わる）。法案の進み具合（下の billAnswer）より先に見る
+  const taxed = taxLawAsk(q);
+  const taxLaw = taxed && rateLawOf(model.budget.src.find(s => s.name === taxed)?.id ?? '', ctx);
+  if (taxLaw) return ansUpdate(taxLaw, ctx);
   // 締切と予定（「きょうが締切の補助金は？」「今月の締切は？」「今後の予定は？」「税制改正大綱はいつ？」：chat/dues.ts）と、
   // 段階で聞かれた国会の法案（「審議中の法案は？」「否決された法案は？」：chat/bills.ts）。どちらもせまく読むので、ウォッチの規則より先に見る
-  const due = dueAnswer(q, ctx) ?? billAnswer(q, ctx, () => ansUpdates(undefined, true, ctx));
+  // （「防衛の法律は？」は、その分野の、成立した法律の並び：下の theme の規則）
+  const field = /^(.+?)の法律(?!案)/.exec(q)?.[1];
+  const due = dueAnswer(q, ctx) ?? (field && themeWord(field) === field ? null : billAnswer(q, ctx, () => ansUpdates(undefined, true, ctx), hits));
   if (due) return due;
   // 2つ以上の制度を、名前でならべて（「児童手当と児童扶養手当のちがいは？」「持続化補助金とIT導入補助金、どっちがいい？」：chat/sides.ts）。
   // 1つの名前をさがす規則（下の quotedTitle・calledProgram・ansNeed・namedPrograms）は、片方しか答えないので、先に見る
@@ -562,7 +568,9 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
     if (beside || (taxTalk && !TAX_TOPIC_RE.test(taxTalk))) return handOff(topic || beside?.said || taxTalk!, ansUpdates(undefined, lawsOnly, ctx, 'tax'), hits, 'tax', ctx);
     // 「税に関係する最近の動きは？」：ほかの話題がなければ、種類が「税」の動き（「消費税」のような名前は、さがすボタンのほう）
     if (!names.length && !theme && TAX_ALONE_RE.test(rest) && (!topic || TAX_TOPIC_RE.test(topic))) return ansUpdates(undefined, lawsOnly, ctx, 'tax');
-    const list = ansUpdates(theme, lawsOnly, ctx);
+    // 「医療の法案は？」：その分野の、法律と法案だけ（府省の発表を並べない）。「いつ成立する？」は、成立したものだけにしない
+    const bills = !!theme && /法案/.test(rest);
+    const list = ansUpdates(theme, lawsOnly && (!bills || /成立した|公布された/.test(rest)), ctx, bills ? 'law' : undefined);
     // 閣議の案件だけを並べる一覧は無いので、一般の動きを答えにせず、「閣議決定」ということばでさがす
     const cabinet = /閣議(?:決定)?/.exec(rest)?.[0];
     if (!theme && !topic && cabinet) return handOff(cabinet, list, hits, 'updates', ctx);
@@ -1458,7 +1466,11 @@ function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatCont
   if (!list.length) return { text: NOT_IN_DATA };
   // 並べた動きが、開いた一覧にすべてあるように：成立した税の法律（type が tax）も並ぶときは、種類を絞らない
   const type = only ? only : lawsOnly && list.every(u => u.type === 'law') ? 'law' : 'all';
-  const head = taxOnly ? (lawsOnly ? '最近、成立・公布された、税の法律です。' : '税の動きです。') : lawsOnly ? '最近、成立・公布された法律です。' : only ? '法律と法案の動きです。' : `${theme ? model.themeName(theme) + 'に関係する' : '最近の'}動きです。`;
+  // 分野で絞ったときは、どの分野かも言う（「年金の法律は？」に並ぶのは、社会保障の法律）
+  const of = theme ? `${model.themeName(theme)}に関係する` : '';
+  const head = taxOnly
+    ? (lawsOnly ? '最近、成立・公布された、税の法律です。' : '税の動きです。')
+    : lawsOnly ? `最近、成立・公布された${of && `、${of}`}法律です。` : only ? `${of && `${of}、`}法律と法案の動きです。` : `${of || '最近の'}動きです。`;
   return {
     text: `${head}\n${list.map(u => updateRow(u, ctx)).join('\n')}`,
     action: { label: '政策の動きを表示', run: { kind: 'updates', type, theme: theme ?? 'all' } },
