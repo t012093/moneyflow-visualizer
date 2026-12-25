@@ -42,11 +42,14 @@ function Credit({ name, children }: { name: string; children: ReactNode }) {
   );
 }
 
-/** たたんでおく、くわしいこと。節へのリンクで来たときは開く（data-deep） */
-function More({ label, children }: { label: string; children: ReactNode }) {
+/** たたんでおく、くわしいこと。節へのリンクで来たときは開く（data-deep）。of は、同じことばが並ぶときの、何のものか（読み上げで言う） */
+function More({ label, of, children }: { label: string; of?: string; children: ReactNode }) {
   return (
     <details className="k-det ab-more" data-deep="true">
-      <summary>{label}</summary>
+      <summary>
+        {label}
+        {of && <span className="sr">：{of}</span>}
+      </summary>
       {children}
     </details>
   );
@@ -64,7 +67,7 @@ export function Credits() {
             <p>
               <CreditLine c={c} />
             </p>
-            <More label="使う条件と、加工">
+            <More label="使う条件と、加工" of={c.name}>
               <P>{`使う条件：${c.license}`}</P>
               <P>{`ゆくえでは、${c.processed}。`}</P>
             </More>

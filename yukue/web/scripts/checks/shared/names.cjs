@@ -1,5 +1,5 @@
 /*
- * 読み上げの名前：ボタンからボタンへ移って聞く人・声で押す人が、ボタンどうしを聞き分けられるか。
+ * 読み上げの名前：ボタンからボタンへ移って聞く人・声で押す人が、ボタンどうし（押すと開く <summary> も）を聞き分けられるか。
  * across.names が、どの画面でも使う。ほかの部分からも、開いた画面に sameNames を使える
  */
 const { check } = require('../../lib/kit.cjs');
@@ -9,6 +9,9 @@ const { check } = require('../../lib/kit.cjs');
  * 上のメニューと本文の「AIに聞く」、帯と一覧から同じ申請へ行く「準備を続ける：…」、設定の欄の上と下の「設定をとじる」、画面の中で何度も出ることばの説明（.pj-term）
  */
 const SAME_DEED = /^(?:AIに聞く|設定をとじる|準備を続ける：.+)$/;
+
+/** 押すもの：ボタンと、たたんだ中身を開く <summary>（Chromium では DisclosureTriangle） */
+const PRESSED = new Set(['button', 'DisclosureTriangle']);
 
 /**
  * いまの画面の読み上げの木（Chromium）に、まとまりの名前も、名前も、説明も同じボタンが2つ以上ないか。見えていないもの（折りたたまれた中身・ほかの幅だけの絵）は木に無い。
@@ -25,7 +28,7 @@ async function sameNames(page, where, hash) {
     for (let p = byId.get(x.parentId); p; p = byId.get(p.parentId)) if (!p.ignored && p.role && p.role.value === 'group' && flat(p.name)) return `${flat(p.name)}、`;
     return '';
   };
-  const buttons = nodes.filter(x => !x.ignored && x.role && x.role.value === 'button' && !SAME_DEED.test(flat(x.name)));
+  const buttons = nodes.filter(x => !x.ignored && x.role && PRESSED.has(x.role.value) && !SAME_DEED.test(flat(x.name)));
   for (const x of buttons) {
     const key = `${groupOf(x)}${flat(x.name)}｜${flat(x.description)}`;
     groups.set(key, [...(groups.get(key) || []), x.backendDOMNodeId]);
