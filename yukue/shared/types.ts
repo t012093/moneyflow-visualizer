@@ -265,9 +265,20 @@ export interface ProgramCutoff {
 }
 
 /** 人が整えた制度。設定に合うかどうかは、rules を web 側（src/lib/match.ts）が読んで決める。出典は yukue/docs/programs-sources.md */
+/** 制度の前の名前（名前が変わったあとも、前の名前で聞かれ、さがされる） */
+export interface ProgramAka {
+  name: string;
+  /** いまの名前（年度や枠を付けない、公式のページの言い方） */
+  now: string;
+  /** 名前が変わったことを書いている公式のページ */
+  src: SourceLink;
+}
+
 export interface Program {
   id: string;
   name: string;
+  /** 前の名前。公式のページが「旧：…」のように書いているものだけ */
+  aka?: ProgramAka[];
   kind: string;
   aud: Audience[];
   theme: ThemeId;

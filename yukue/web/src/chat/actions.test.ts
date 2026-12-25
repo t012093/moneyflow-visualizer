@@ -23,6 +23,7 @@ describe('答えに付いた操作で、画面を動かす（すべての種類�
     [{ kind: 'updates', type: 'law', theme: 'social' }, 'updates/type=law&theme=social', { view: 'updates', upType: 'law', upTheme: 'social', arg: 'type=law&theme=social' }],
     [{ kind: 'update', id: 'curated:a' }, 'updates/curated%3Aa', { view: 'updates', openUp: 'curated:a' }],
     [{ kind: 'programs', aud: 'biz', matched: true }, 'find', { view: 'find', aud: 'biz', findMode: 'match' }],
+    [{ kind: 'programs', aud: 'jgrants', query: '省エネ', area: '大阪府' }, 'find', { view: 'find', findMode: 'jgrants', jgQuery: '省エネ', jgArea: '大阪府' }],
     [{ kind: 'view', view: 'projects' }, 'projects', { view: 'projects', arg: '' }],
     [{ kind: 'apply', id: 'jidou' }, 'apply/jidou', { view: 'apply', applyId: 'jidou' }],
     [{ kind: 'watch', id: 'm:a' }, 'watch/m%3Aa', { view: 'watch', reveal: { kind: 'watch', id: 'wa-m:a' } }],

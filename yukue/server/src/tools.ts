@@ -654,6 +654,8 @@ function programLite(p: Prog, today: string) {
   return {
     id: p.id,
     name: p.name,
+    // 前の名前で聞かれたとき、名前が変わったことを出典といっしょに伝えられるように
+    ...(p.aka?.length ? { formerNames: p.aka.map(a => ({ name: a.name, now: a.now, source: a.src })) } : {}),
     kind: p.kind,
     audience: p.aud.map(a => AUD_NAMES[a] ?? a),
     who: p.who,

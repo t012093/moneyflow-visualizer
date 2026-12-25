@@ -23,8 +23,11 @@ export type ViewAction =
   | { kind: 'updates'; type: string; theme: string }
   /** 1件の動きを開く */
   | { kind: 'update'; id: string }
-  /** 制度をさがす を、立場で絞り込む。matched なら「あなたに合う制度」 */
-  | { kind: 'programs'; aud: string; matched?: boolean }
+  /**
+   * 制度をさがす を、立場で絞り込む。matched なら「あなたに合う制度」。aud が 'jgrants' なら、受付中の補助金（Jグランツ）の一覧で、
+   * query（ことば）と area（地域）があれば、それで絞って開く（かんたん応答だけが付ける。サーバーからは届かない）
+   */
+  | { kind: 'programs'; aud: string; matched?: boolean; query?: string; area?: string }
   /** 画面を切り替えるだけ */
   | { kind: 'view'; view: ViewId }
   /** 申請の準備を始める */

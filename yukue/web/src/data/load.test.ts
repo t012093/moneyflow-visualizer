@@ -90,6 +90,13 @@ describe('読み込んだデータの形を確かめる', () => {
     expect(programs?.[0]?.apply?.draft?.parts).toEqual([{ id: 'x', name: '概要' }]);
     expect(programs?.[1]).toMatchObject({ aud: [], theme: 'other', status: 'always', link: { name: '', url: '' }, apply: undefined });
     expect(cleanPrograms({})).toBeNull();
+    // 前の名前：名前・いまの名前・https の公式のページがそろったものだけ。無ければ欄ごと無し
+    const src = { name: '事務局', url: 'https://example.go.jp/' };
+    const aka = cleanPrograms([
+      { id: 'a', name: '新しい名前2026', aka: [{ name: ' 前の名前 ', now: '新しい名前', src }, { name: '出典なし', now: '新しい名前' }, { name: 'http', now: '新しい名前', src: { ...src, url: 'http://example.go.jp/' } }, { name: '', now: '新しい名前', src }, '名前だけ'] },
+      { id: 'b', name: '読めない', aka: 'IT' }
+    ]);
+    expect(aka?.map(p => p.aka)).toEqual([[{ name: '前の名前', now: '新しい名前', src }], undefined]);
 
     const grants = cleanJGrants({ generatedAt: 't', items: [{ id: 'g', title: '補助金', area: '全国', maxAmount: 2000000, start: '2026-11-01', end: '2026-12-14', employees: '20名以下', url: 'https://www.jgrants-portal.go.jp/subsidy/g' }, { id: 'h', title: '最小' }, { title: 'IDなし' }] });
     expect(grants?.items).toEqual([

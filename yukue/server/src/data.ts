@@ -160,9 +160,13 @@ const Day = Ymd.refine(v => {
 });
 /** 締切より前に済ませる手順の期限（shared/types.ts の ProgramCutoff）。読めないものは捨てずに、制度ごと外す（画面の load.ts と同じ） */
 const CutoffS = z.object({ date: Day, what: z.string().trim().min(1) });
+/** 制度の前の名前（公式のページが「旧：…」と書いているもの） */
+const AkaS = z.object({ name: z.string().min(1), now: z.string().min(1), src: Link });
+
 const ProgramS = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
+  aka: z.array(AkaS).optional().catch(undefined),
   kind: z.string().catch(''),
   aud: z.array(z.enum(AUDIENCES)).catch([]),
   theme: ThemeS,
@@ -467,7 +471,7 @@ const parseCurated: Parser<Indexed<Prog>[]> = (raw, log) => {
   if (!Array.isArray(arr)) return null;
   return each(arr, ProgramS, 'programs/curated.json', log).map(p => ({
     item: p,
-    fields: [field(p.name, 3), field(p.kind, 1.5), field(p.who, 1.5), field(p.by, 1.2), field(p.amt + ' ' + p.amtNote, 1), field((p.criteria ?? []).join('\n'), 1), field(p.statusText, 0.5)]
+    fields: [field([p.name, ...(p.aka ?? []).map(a => a.name)].join('\n'), 3), field(p.kind, 1.5), field(p.who, 1.5), field(p.by, 1.2), field(p.amt + ' ' + p.amtNote, 1), field((p.criteria ?? []).join('\n'), 1), field(p.statusText, 0.5)]
   }));
 };
 

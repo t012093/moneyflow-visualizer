@@ -117,8 +117,16 @@ describe('実際の制度データ（programs/curated.json）', () => {
       expect(p.link.url, p.id).toMatch(/^https:\/\//);
       expect(p.aud.length, p.id).toBeGreaterThan(0);
       if (p.apply) expect(p.apply.url, p.id).toMatch(/^https:\/\//);
+      // 前の名前：いまの名前（now）は、制度の名前に入っている。ほかの制度の名前とは重ならない（まちがった制度で答えない）
+      for (const a of p.aka ?? []) {
+        expect(p.name, p.id).toContain(a.now);
+        expect(programs.filter(x => x.name.includes(a.name)).map(x => x.id), a.name).toEqual([]);
+      }
     }
     expect(text).not.toContain('サンプル');
+    // 画面が読んだ前の名前の数は、ファイルにある数と同じ（書き方のまちがいで落ちたものが無い）
+    const raw = JSON.parse(text) as { aka?: unknown[] }[];
+    expect(programs.flatMap(p => p.aka ?? []).length).toBe(raw.flatMap(p => p.aka ?? []).length);
   });
 
   it('条件は、対象の立場の設定にある項目と、画面の選択肢の値で書かれている', () => {

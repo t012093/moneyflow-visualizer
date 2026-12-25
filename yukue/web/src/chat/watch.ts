@@ -399,7 +399,7 @@ function processOnly(p: string, ctx: ChatContext): boolean {
 /** 名前の中のかっこ書き（「（老齢）」「(第4回)」）。全角・半角どちらも */
 const BRACKET = /[（(][^（）()]*[）)]/g;
 /** 名前をくらべる形（全角・半角と大文字・小文字をそろえ、空白を除く） */
-const nameKey = (s: string): string => s.normalize('NFKC').toUpperCase().replace(/\s/g, '');
+export const nameKey = (s: string): string => s.normalize('NFKC').toUpperCase().replace(/\s/g, '');
 
 /**
  * 名前から決めた案件 m と、かっこ書きを除いた題が同じ、ほかの案件・段階の付いた動き（pickMatter がさがす先と同じ：ウォッチ中の案件、

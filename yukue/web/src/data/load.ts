@@ -26,6 +26,7 @@ import type {
   MattersFile,
   OpenPoint,
   Program,
+  ProgramAka,
   ProgramApply,
   ProgramCutoff,
   ProgramRule,
@@ -542,6 +543,17 @@ function cleanCutoffs(v: unknown, deadline: string | undefined): ProgramCutoff[]
   return out;
 }
 
+/** 制度の前の名前。名前・いまの名前・公式のページ（https）がそろっているものだけを残し、1つもなければ undefined */
+function cleanAka(v: unknown): ProgramAka[] | undefined {
+  const out: ProgramAka[] = [];
+  for (const a of Array.isArray(v) ? v : []) {
+    if (!isObj(a) || !isStr(a.name) || !a.name.trim() || !isStr(a.now) || !a.now.trim()) continue;
+    const [src] = cleanLinks([a.src]).filter(l => isHttpsUrl(l.url));
+    if (src) out.push({ name: a.name.trim(), now: a.now.trim(), src });
+  }
+  return out.length ? out : undefined;
+}
+
 function cleanProgram(v: unknown): Program | null {
   if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.name)) return null;
   const aud: Audience[] = [];
@@ -565,6 +577,7 @@ function cleanProgram(v: unknown): Program | null {
   return {
     id: v.id,
     name: v.name,
+    aka: cleanAka(v.aka),
     kind: strOr(v.kind, ''),
     aud,
     theme: isStr(v.theme) && isThemeId(v.theme) ? v.theme : 'other',

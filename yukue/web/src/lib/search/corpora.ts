@@ -255,6 +255,7 @@ export function mattersCorpus(
 const PROGRAM_FIELDS: readonly FieldSpec[] = [
   { key: 'name', w: W.title, name: true },
   { key: 'alias', w: W.name, name: true, ex: true, label: 'Jグランツでの名前' },
+  { key: 'aka', w: W.name, name: true, ex: true, label: '前の名前' },
   { key: 'kind', w: W.meta },
   { key: 'by', w: W.meta, org: true, ex: true, label: '担当' },
   { key: 'area', w: W.meta },
@@ -323,8 +324,8 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
     items,
     x =>
       'p' in x
-        ? [x.p.name, x.g && x.g.title !== x.p.name ? x.g.title : null, x.p.kind, x.p.by, '', x.p.who, x.p.amt, x.p.amtNote]
-        : [x.g.title, null, '補助金', '', x.g.area, x.g.employees, capText(x.g), ''],
+        ? [x.p.name, x.g && x.g.title !== x.p.name ? x.g.title : null, x.p.aka?.map(a => a.name) ?? null, x.p.kind, x.p.by, '', x.p.who, x.p.amt, x.p.amtNote]
+        : [x.g.title, null, null, '補助金', '', x.g.area, x.g.employees, capText(x.g), ''],
     (x, v) => makeDoc(v, 'p' in x ? PROGRAM_RANK : x.g.end ? PROGRAM_RANK / 2 - ymdNumber(x.g.end) : 0),
     x => {
       if ('p' in x) {

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { matter, program, update } from '../test/fixtures.ts';
 import type { CalendarEntry, JGrant, Matter, Program, UpdateItem } from '../types.ts';
 import { callProgram, grantProgram } from './callProgram.ts';
-import { areaLabel, areaParts, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus, toldText } from './jgrants.ts';
+import { areaLabel, areaNames, areaParts, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus, toldText } from './jgrants.ts';
 import {
   AI_MARK_TEXT,
   aiWritten,
@@ -254,6 +254,21 @@ describe('Jグランツの受付中の補助金', () => {
     expect(areaParts('全国')).toEqual(['全国']);
     expect(areaParts('')).toEqual([]);
     expect(areaParts(null)).toEqual([]);
+  });
+
+  it('都道府県が並んだ記録（収集システムが縮めたものも）は、名前のあるものを1つずつに分ける。地域で絞ると、そのどれでも出る', () => {
+    expect(areaNames('東京都・神奈川県')).toEqual(['東京都', '神奈川県']);
+    expect(areaNames('北海道・宮城県・茨城県など15地域')).toEqual(['北海道', '宮城県', '茨城県']);
+    expect(areaNames('東京都')).toEqual(['東京都']);
+    // 「・」の入った1つの名前は、分けない
+    expect(areaNames('関東・甲信越地方')).toEqual(['関東・甲信越地方']);
+    expect(areaNames('指定なし')).toEqual(['指定なし']);
+    expect(areaNames(null)).toEqual([]);
+    const wide = [...list, g({ id: 'many', title: '15の地域の補助金', area: '北海道・宮城県・茨城県など15地域', end: '2026-12-25' })];
+    expect(ids(filterJGrants(wide, { query: '', area: '宮城県' }, '2026-11-24'))).toEqual(['many']);
+    expect(ids(filterJGrants(wide, { query: '', area: '北海道' }, '2026-11-24'))).toEqual(['many', 'two']);
+    expect(ids(filterJGrants(wide, { query: '', area: '埼玉県' }, '2026-11-24'))).toEqual([]);
+    expect(jgrantAreas(wide)).toEqual(['全国', '北海道', '青森県', '宮城県', '茨城県', '東京都', '大阪府', 'その他の地域']);
   });
 
   it('対象地域を短く書く（たくさん並ぶときは「ほかN地域」）', () => {

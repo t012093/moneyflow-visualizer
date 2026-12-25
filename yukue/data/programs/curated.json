@@ -1848,6 +1848,16 @@
   {
     "id": "it-dx",
     "name": "デジタル化・AI導入補助金2026（通常枠）",
+    "aka": [
+      {
+        "name": "IT導入補助金",
+        "now": "デジタル化・AI導入補助金",
+        "src": {
+          "name": "デジタル化・AI導入補助金（事務局）",
+          "url": "https://it-shien.smrj.go.jp/"
+        }
+      }
+    ],
     "kind": "補助金",
     "aud": [
       "biz",

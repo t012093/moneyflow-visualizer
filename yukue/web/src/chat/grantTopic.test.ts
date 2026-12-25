@@ -1,0 +1,530 @@
+import { describe, expect, it, vi } from 'vitest';
+import { DATA_FILES, type AppData } from '../data/load.ts';
+import { filterJGrants } from '../lib/jgrants.ts';
+import { AppStore, type Env } from '../state/store.ts';
+import { jgrant, makeModel, program } from '../test/fixtures.ts';
+import type { JGrant, Program } from '../types.ts';
+import { runViewAction } from './actions.ts';
+import { readGrantTopic } from './grantTopic.ts';
+import { createLocalProvider, localAnswer, topicRun } from './local.ts';
+import { screenLabel } from './screen.ts';
+import type { ChatContext, ChatReply } from './types.ts';
+
+const TODAY = '2026-12-05';
+const env = (): Env => {
+  let hash = 'home';
+  return { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date(`${TODAY}T03:00:00Z`) };
+};
+const link = (id: string) => ({ name: `${id}の公式のページ`, url: `https://example.go.jp/${id}` });
+/** 締切の決まった補助金（事業者向け） */
+const call = (over: Partial<Program> & { id: string }): Program =>
+  program({ kind: '補助金', aud: ['biz'], theme: 'industry', status: 'open', statusText: '受付中', amt: '上限 100万円', deadline: '2026-12-25', link: link(over.id), ...over });
+
+const PROGRAMS: Program[] = [
+  call({ id: 'dx', name: 'デジタル化・AI導入補助金（テスト）', who: 'ソフトウェアを入れる中小企業', aka: [{ name: 'IT導入補助金', now: 'デジタル化・AI導入補助金', src: link('dx-top') }] }),
+  call({ id: 'mono', name: 'ものづくり商業サービス補助金（テスト）', who: '設備投資をする中小企業', deadline: '2026-12-20' }),
+  call({ id: 'jizoku', name: '小規模事業者持続化補助金（創業型・テスト）', who: '創業して1年以内の小規模事業者', status: 'closed', deadline: '2026-12-01', amt: '上限 200万円' }),
+  call({ id: 'gyomu', name: '業務改善助成金（テスト）', kind: '助成金', who: '最も低い時給を引き上げる中小企業', status: 'closed', deadline: '2026-11-30' }),
+  program({ id: 'loan', name: '新規開業資金（テスト）', kind: '融資', aud: ['biz'], who: 'これから開業する人', link: link('loan') }),
+  program({ id: 'kid', name: '子育て手当（テスト）', kind: '手当', aud: ['family'], who: '子どもを育てている人', link: link('kid') })
+];
+const GRANTS: JGrant[] = [
+  jgrant({ id: 'g-shoene-b', title: '小樽市省エネルギー診断補助金', area: '北海道', end: '2027-02-26', maxAmount: 50000 }),
+  jgrant({ id: 'g-shoene-a', title: '【和泉市】再エネ・省エネ機器設置補助金', area: '大阪府', end: '2027-02-01' }),
+  jgrant({ id: 'g-shoene-old', title: '省エネ設備補助金（終わった回）', area: '全国', end: '2026-12-04' }),
+  jgrant({ id: 'g-shoene-desk', title: '省エネ設備補助金の実績報告', area: '全国', end: '2027-03-31', procedure: true }),
+  jgrant({ id: 'g-ev', title: '電気自動車等普及促進対策補助金', area: '埼玉県', start: '2026-12-20', end: '2027-03-19' }),
+  jgrant({ id: 'g-kurume', title: '久留米市デジタル化支援補助金', area: '福岡県', end: '2026-12-28', maxAmount: 200000 }),
+  jgrant({ id: 'g-park', title: '駐車場整備補助金', area: '東京都', end: '2027-01-15' }),
+  jgrant({ id: 'g-truck', title: '商用車の電動化促進事業', area: '全国', end: '2027-01-29' }),
+  jgrant({ id: 'g-kaigo', title: '介護ロボット導入支援事業', area: '東京都', end: '2027-02-15' }),
+  jgrant({ id: 'g-kyoto', title: '京都市企業立地促進制度補助金', area: '全国', end: '2027-03-31' }),
+  jgrant({ id: 'g-many', title: '既存住宅流通活性化事業', area: '北海道・宮城県・茨城県など15地域', end: '2026-12-25' }),
+  jgrant({ id: 'g-akiya', title: '空家等除却補助金', area: '長野県', end: '2027-03-31' })
+];
+
+function setup(over: Partial<AppData> = {}) {
+  const model = makeModel({ programs: PROGRAMS, jgrants: { generatedAt: '2026-12-04T22:00:00.000Z', items: GRANTS }, ...over });
+  const store = new AppStore(model, env());
+  const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY });
+  return { model, store, ctx, ask: (q: string, hits: (w: string) => boolean = () => false) => localAnswer(q, ctx(), hits) };
+}
+const rows = (a: ChatReply): string[] => a.text.split('\n').filter(l => l.startsWith('・'));
+const list = (query: string, area = ''): { kind: 'programs'; aud: string; query?: string; area?: string } => ({ kind: 'programs', aud: 'jgrants', ...(query ? { query } : {}), ...(area ? { area } : {}) });
+
+describe('話題で補助金を聞く質問を読む（readGrantTopic）', () => {
+  const read = (q: string) => readGrantTopic(q, { isTopic: topicRun, today: TODAY });
+  /** 読んだ話題を「半導体」「空き家 解体」「AI｜半導体」「大阪府＋省エネ」の形で */
+  const say = (q: string): string | null => {
+    const t = read(q);
+    return t && [t.pref, t.topics.map(ws => ws.join(' ')).join('｜')].filter(Boolean).join('＋');
+  };
+
+  it('「<話題>の補助金」の形なら、話題を読む（たずねる言い方・補助金の言い方・前置きがちがっても）', () => {
+    for (const [q, topic] of [
+      ['省エネの補助金は？', '省エネ'],
+      ['省エネの補助金ってありますか？', '省エネ'],
+      ['省エネの助成金を教えて', '省エネ'],
+      ['省エネに使える補助金はどれ？', '省エネ'],
+      ['省エネ補助金の締切はいつ？', '省エネ'],
+      ['省エネの補助金はいくらまで出る？', '省エネ'],
+      ['いま募集中の省エネの補助金は？', '省エネ'],
+      ['えっと、省エネの補助金や助成金は？', '省エネ'],
+      ['省エネに関する補助金制度について知りたいです', '省エネ'],
+      ['令和8年度の省エネの補助金は？', '省エネ'],
+      ['「省エネ」の補助金', '省エネ'],
+      ['「省エネ」と「空き家」の補助金は？', '省エネ｜空き家'],
+      ['車の補助金は？', '車'],
+      ['家を買うときの補助金は？', '家'],
+      ['空き家の解体の補助金は？', '空き家 解体'],
+      ['働き方改革の助成金は？', '働き方改革'],
+      ['障がい者雇用の助成金はありますか', '障がい者雇用'],
+      ['子ども食堂の補助金は？', '子ども食堂'],
+      ['ものづくりの補助金は？', 'ものづくり'],
+      ['がん検診の補助金は？', 'がん検診'],
+      ['中小企業が使える半導体の補助金は？', '半導体'],
+      ['太陽光パネルの設置の補助金は？', '太陽光パネル'],
+      ['設備の導入の補助金は？', '設備 導入'],
+      ['Go Toの補助金は？', 'GoTo'],
+      ['AIと半導体の補助金は？', 'AI｜半導体'],
+      ['AI、半導体の補助金は？', 'AI｜半導体'],
+      ['省エネの補助金と空き家の補助金は？', '省エネ｜空き家'],
+      ['大阪府の補助金は？', '大阪府'],
+      ['大阪の省エネの補助金は？', '大阪府＋省エネ'],
+      ['都内で使える創業の補助金は？', '東京都＋創業'],
+      ['大阪府のものづくり補助金は？', '大阪府＋ものづくり'],
+      ['新潟のお米の補助金は？', '新潟県＋お米'],
+      ['賃上げとものづくりの補助金は？', '賃上げ｜ものづくり'],
+      ['大阪府堺市の補助金は？', '堺市'],
+      ['岡崎市内の補助金は？', '岡崎市'],
+      // 英字のあとに空白を打っても同じ。略語が2つ並んだものは、2つの語
+      ['IT の補助金は？', 'IT'],
+      ['AI と 半導体 の補助金は？', 'AI｜半導体'],
+      ['IT AIの補助金は？', 'IT AI'],
+      ['Jグランツの省エネの補助金は？', '省エネ'],
+      ['EV V2Hの補助金は？', 'EV V2H'],
+      // 同じことばでさがす語と話題は、1つに
+      ['創業や起業の補助金は？', '創業'],
+      ['IT DXの補助金は？', 'IT'],
+      // 事業を始める、の言い方
+      ['事業を始めたい人の補助金は？', '創業'],
+      ['大阪で会社を作るときに使える補助金は？', '大阪府＋創業'],
+      ['新しい事業を始めるための補助金は？', '創業'],
+      // することの語は、ほかの語があれば外す
+      ['省エネの設備投資の補助金は？', '省エネ'],
+      ['設備投資の補助金は？', '設備投資']
+    ] as const)
+      expect(say(q), q).toBe(topic);
+  });
+
+  it('話題といっしょに、ほかの種類のお金の制度（融資・減税など）も聞かれたら、覚えておく。それだけなら読まない', () => {
+    for (const [q, kinds] of [
+      ['創業の融資と補助金は？', ['融資']],
+      ['創業の補助金や融資は？', ['融資']],
+      ['省エネの減税と補助金は？', ['減税']],
+      ['省エネの補助金は？', undefined]
+    ] as const)
+      expect(read(q)?.kinds, q).toEqual(kinds);
+    for (const q of ['融資と補助金は？', '補助金や融資は？', '東京の融資と補助金は？']) expect(read(q), q).toBeNull();
+  });
+
+  it('話題も地域も言わず、Jグランツの補助金を聞いたら、その全部のこと', () => {
+    for (const q of ['Jグランツの補助金は？', 'Jグランツで受付中の補助金は？', 'jGrantsの補助金を教えて']) expect(read(q), q).toEqual({ topics: [], pref: '', name: '', all: true });
+  });
+
+  it('外して答えると、聞かれたこととちがう答えになる語があれば、読まない（これまでの答えのまま）', () => {
+    for (const q of [
+      // 時・金額・数・ようす
+      '今月締切の補助金は？ 来月の省エネの補助金は？ 100万円以上の補助金は？ 高額の補助金は？ 新しい補助金は？ 新しい家の省エネの補助金は？ 年明けの補助金は？ 年度初めの補助金は？ 狙い目の補助金は？ 人気の補助金は？',
+      // 人の立場と暮らしのこと（Jグランツの補助金は、人がもらうお金ではない）
+      '子育ての補助金は？ 高齢者の補助金は？ 学生が使える補助金は？ 引っ越しの補助金は？ 個人が使える補助金は？ 家賃の補助は？',
+      // どこか分からない地域、いくつもの県、府省の名前
+      '地元の補助金は？ 県内の補助金は？ 九州の補助金は？ 経済産業省の補助金は？ 県庁の補助金は？ 東京と大阪の補助金は？ 東京のAIと半導体の補助金は？',
+      // 外したもの、決まりのないあたり
+      '大阪以外の補助金は？ 東京近郊の補助金は？ 駅周辺の補助金は？',
+      // 補助金ではないお金の制度、お金ではない公募、どの補助金のことも言う語
+      '融資の補助金は？ 給付金の補助金は？ 意見の公募は？ 委員の公募はある？ 事業の補助金は？ 補助事業の公募は？',
+      // 立場のことばに「支援」「対策」の付いたもの
+      '子育て支援の補助金は？ 高齢者対策の補助金は？',
+      // 決まった言い回しの1字、記号とつながった語
+      '緑の基金の補助金は？ R&Dの補助金は？ e-ラーニングの補助金は？ 2分の1の補助金は？',
+      // 補助金のほかのこと、いくつもの文
+      '省エネの補助金はどうなった？ 省エネの補助金の予算は？ 省エネの補助金と手当の違いは？ 省エネの補助金は増えた？ 半導体の支援は？ 物価高対策の給付金は？ 省エネの制度は？ 省エネは何？補助金は？',
+      // 話題が無い
+      '補助金は？ いま受付中の補助金は？ 中小企業が使える補助金は？ 補助金の一覧は？ 補助金の締切は？ どんな補助金がある？'
+    ]
+      .join(' ')
+      .split(' '))
+      expect(say(q), q).toBeNull();
+  });
+
+  it('続けて打った、名前のような言い方を、覚えておく（名前で聞かれた制度と見分ける）', () => {
+    for (const [q, name] of [
+      ['ものづくり補助金の締切は？', 'ものづくり補助金'],
+      ['いま、IT導入補助金は？', 'IT導入補助金'],
+      ['中小企業の持続化補助金は？', '持続化補助金'],
+      ['省エネ補助金制度は？', '省エネ補助金'],
+      ['ものづくりの補助金は？', ''],
+      ['省エネに使える補助金は？', '']
+    ] as const)
+      expect(read(q)?.name, q).toBe(name);
+  });
+});
+
+describe('話題で補助金を聞かれたときの答え', () => {
+  it('題にそのことばの入った受付中の補助金を、件数と名前で、締切の近い順に。終わったもの・手続きの窓口は数えない。一覧も、同じものだけに絞って開く', () => {
+    const { ask, store, model } = setup();
+    const a = ask('省エネの補助金は？');
+    expect(a.text.split('\n')).toEqual([
+      '題や対象に「省エネ」が入っている補助金・助成金は2件です（どれも受付中。締切の近い順）。',
+      '・【和泉市】再エネ・省エネ機器設置補助金（大阪府）：受付中・2027年2月1日（月）まで（あと58日）',
+      '・小樽市省エネルギー診断補助金（北海道）：上限 5万円（受付中・2027年2月26日（金）まで（あと83日））',
+      '対象や条件・申請のしかたは、それぞれの公式のページで確かめてください。'
+    ]);
+    expect(a.action).toEqual({ label: '受付中の補助金を、「省エネ」で絞って表示', run: list('省エネ') });
+    expect(a.sources?.map(s => s.name)).toEqual(['【和泉市】再エネ・省エネ機器設置補助金', '小樽市省エネルギー診断補助金']);
+    // 届いたときに開く一覧に並ぶのは、答えが数えたもの
+    runViewAction(store, a.action!.run);
+    const st = store.getState();
+    expect([st.view, st.jgQuery, st.jgArea]).toEqual(['find', '省エネ', '']);
+    expect(filterJGrants(model.data.jgrants.items, { query: st.jgQuery, area: st.jgArea }, TODAY).map(g => g.title)).toEqual(a.sources?.map(s => s.name));
+  });
+
+  it('ほかの書き方・近いことばでも当て、何で当てたかを言う（空き家＝空家、EV＝電気自動車、太陽光パネル→太陽光、賃上げ→時給）', () => {
+    const { ask } = setup();
+    expect(ask('空き家の補助金は？').text).toMatch(/^題や対象に「空き家」に近い「空家」が入っている補助金・助成金は1件です（受付中）。\n・空家等除却補助金（長野県）：/);
+    // 受付の始まる前のものは、いつからかも
+    expect(ask('EVの補助金は？').text.split('\n').slice(0, 2)).toEqual([
+      '題や対象に「EV」に近い「電気自動車」が入っている補助金・助成金は1件です（受付前）。',
+      '・電気自動車等普及促進対策補助金（埼玉県）：受付前・12月20日（日）から・2027年3月19日（金）まで（あと104日）'
+    ]);
+    expect(ask('賃上げの助成金は？').text).toMatch(/^題や対象に「賃上げ」に近い「時給」が入っている補助金・助成金は1件です（受付終了）。\n・業務改善助成金（テスト）：/);
+    // ほかの字とつながった語も、書きかえて見る
+    expect(ask('省エネ診断の補助金は？').text).toMatch(/^題や対象に「省エネ診断」に近い「省エネルギー診断」が入っている補助金・助成金は1件です/);
+    // 英字の語は、ほかの英語の途中では当てない（「IT」は「SITE」に当たらない）
+    const en = setup({ programs: [], jgrants: { generatedAt: '', items: [jgrant({ id: 'e1', title: 'NEW SITE 整備補助金' }), jgrant({ id: 'e2', title: '中小企業 IT 化補助金' })] } });
+    expect(rows(en.ask('ITの補助金は？'))).toEqual([expect.stringContaining('中小企業 IT 化補助金')]);
+    expect(en.ask('ITの補助金は？').text).not.toContain('語の途中に');
+    // 「IT」で絞った一覧には「SITE」も並ぶので、届いたときには開かない（押したときだけ）
+    expect(en.ask('ITの補助金は？').action).toBeUndefined();
+    // 右のことばから左へは広げない（「太陽光」のことを聞かれて「家」のものは出さない、「住宅」で「家」も同じ）
+    expect(rows(ask('住宅の補助金は？'))).toHaveLength(1);
+  });
+
+  it('語の途中に同じ字が入っているだけのものは、数えず、その数と例を言う（「久留米」の「米」、「駐車場」の「車」）', () => {
+    const { ask } = setup();
+    const rice = ask('お米の補助金は？');
+    expect(rice.text).toContain('題や対象に「お米」に近い「米」か「コメ」か「水田」が入っている補助金・助成金は、このサイトのデータにありません');
+    expect(rice.text).toContain('「久留米」のように、語の途中に同じ字が入っているだけのもの1件は、数えていません。');
+    const car = ask('車の補助金は？');
+    expect(rows(car).map(r => r.slice(1, r.indexOf('（')))).toEqual(['商用車の電動化促進事業', '電気自動車等普及促進対策補助金']);
+    expect(car.text).toContain('「駐車場」のように、語の途中に同じ字が入っているだけのもの1件は、数えていません。');
+    // 並ばない理由を答えで言っているので、「車」の一覧（駐車場も並ぶ）を開く
+    expect(car.action?.run).toEqual(list('車'));
+  });
+
+  it('「職場環境」の「環境」、「農林水産」の「水産」、「セキュリティトークン」の「セキュリティ」も、途中に入っているだけ', () => {
+    const items = ['職場環境改善補助金', '環境配慮型設備補助金', '農林水産物輸出補助金', 'セキュリティトークン発行支援事業', '歯科医師確保事業'].map((title, i) => jgrant({ id: `w${i}`, title }));
+    const { ask } = setup({ programs: [], jgrants: { generatedAt: '', items } });
+    expect(rows(ask('環境の補助金は？')).map(r => r.slice(1, 9))).toEqual(['環境配慮型設備補']);
+    expect(ask('環境の補助金は？').text).toContain('「職場環境」のように、語の途中に同じ字が入っているだけのもの1件は、数えていません。');
+    for (const w of ['水産', 'セキュリティ', '医師']) expect(ask(`${w}の補助金は？`).text, w).toMatch(/このサイトのデータにありません[^\n]+\n「[^」]+」のように、語の途中に同じ字が入っているだけのもの1件は、/);
+  });
+
+  it('市区町村の名前は、題のはじめの「市」のない書き方でも当てる（「岡崎市」と「岡崎ものづくり支援補助金」）。題の途中・都道府県と同じ名前は、当てない', () => {
+    const titles = ['岡崎市工場等建設奨励金', '岡崎ものづくり支援補助金', '【愛知県】岡崎にぎわい補助金', '令和8年度岡崎商店街補助金'];
+    const others = ['株式会社岡崎製作所の補助金', '広島空港利用促進補助金', '東広島市創業補助金', '成田空港の若者の補助金', '国立研究開発法人の委託'];
+    const items = [...titles.map((title, i) => jgrant({ id: `t${i}`, title, area: '愛知県' })), ...others.map((title, i) => jgrant({ id: `u${i}`, title }))];
+    const { ask } = setup({ programs: [], jgrants: { generatedAt: '', items } });
+    const a = ask('岡崎市の補助金は？');
+    expect(a.text.split('\n')[0]).toBe('題や対象に「岡崎」が入っている補助金・助成金は4件です（どれも受付中。締切の近い順）。');
+    expect(rows(a).map(r => r.slice(1, r.indexOf('（')))).toEqual(titles);
+    // 題の途中にあるだけのもの・対象の地域がちがうものは、数えずに、題を言う。言ったので、「岡崎」の一覧（それも並ぶ）を開く
+    expect(a.text).toContain('\n「岡崎市」ではなく「岡崎」とある題のものは、ほかに1件あります（「株式会社岡崎製作所の補助金」）。\n');
+    expect(a.action?.run).toEqual(list('岡崎'));
+    expect(ask('広島市の補助金は？').text).toContain('題や対象に「広島市」が入っている補助金・助成金は、このサイトのデータにありません');
+    // その名前のままの題が1つも無ければ、その市のものとは数えない
+    const b = ask('成田市の補助金は？');
+    expect(b.text.split('\n').slice(0, 2)).toEqual([
+      expect.stringMatching(/^題や対象に「成田市」が入っている補助金・助成金は、このサイトのデータにありません（/),
+      '「成田市」ではなく「成田」とある題のものは、1件あります（「成田空港の若者の補助金」）。'
+    ]);
+    expect([b.action, b.actions?.[0]?.run]).toEqual([undefined, list('成田')]);
+    // 数字の入った名前（「東京23区」）と1字の名前（「堺市」）は、「市」「区」を外さない
+    expect(ask('東京23区の補助金は？').text).toMatch(/^題や対象に「東京23区」が入っている補助金・助成金は、このサイトのデータにありません（[^\n]+\nこのサイトに無い制度/);
+  });
+
+  it('Jグランツの補助金を聞かれたら、受付中の補助金の全部の数と、締切の近いもの。一覧も全部を開く', () => {
+    const { ask } = setup();
+    for (const q of ['Jグランツの補助金は？', 'Jグランツの受付中の補助金を教えて']) {
+      const a = ask(q);
+      expect(a.text.split('\n')[0], q).toBe('受付中の補助金（Jグランツ）は10件です（受付中 9件・受付前 1件。締切の近い順）。');
+      expect(rows(a)[0], q).toMatch(/^・既存住宅流通活性化事業（/);
+      expect(a.text, q).toContain('\nほかに5件あります。\n');
+      expect(a.action, q).toEqual({ label: '受付中の補助金を表示', run: list('') });
+    }
+  });
+
+  it('このサイトで確かめた補助金・助成金も、一緒に数える（名前と対象を見る）。ほかの種類（融資・手当）は、別に名前だけ', () => {
+    const { ask } = setup();
+    const a = ask('開業の補助金は？');
+    expect(a.text.split('\n')).toEqual([
+      '題や対象に「創業」が入っている補助金・助成金は1件です（受付終了）。'.replace('に「創業」', 'に「開業」に近い「創業」'),
+      '・小規模事業者持続化補助金（創業型・テスト）：上限 200万円（受付終了）',
+      '補助金・助成金のほかでは、「新規開業資金（テスト）」（融資・通年）があります。',
+      '対象や条件・申請のしかたは、それぞれの公式のページで確かめてください。'
+    ]);
+    // Jグランツに当たるものが無ければ、制度の画面へのボタンだけ。画面は動かさない
+    expect(a.action).toBeUndefined();
+    expect(a.actions?.map(x => x.run)).toEqual([{ kind: 'programs', aud: 'all' }]);
+    const b = ask('設備投資の補助金は？');
+    expect(rows(b)).toEqual(['・ものづくり商業サービス補助金（テスト）：上限 100万円（受付中・12月20日（日）まで（あと15日））']);
+  });
+
+  it('同じ公募がJグランツにもあれば、確かめた制度のほうだけを1件に数える', () => {
+    const page = 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000099TwinAA';
+    const twin = jgrant({ id: 'a0WfQ0000099TwinAA', title: '令和8年度 水素ステーション整備補助金', end: '2027-01-20', url: page });
+    const { ask } = setup({
+      programs: [call({ id: 'h2', name: '水素ステーション補助金（テスト）', deadline: '2027-01-20', link: { name: 'Jグランツ', url: page } })],
+      jgrants: { generatedAt: '', items: [twin, jgrant({ id: 'g-h2-other', title: '水素自動車の導入補助金', end: '2027-02-10' })] }
+    });
+    const a = ask('水素の補助金は？');
+    expect(a.text.split('\n')[0]).toBe('題や対象に「水素」が入っている補助金・助成金は2件です（どれも受付中。締切の近い順）。');
+    expect(rows(a)).toEqual([
+      '・水素ステーション補助金（テスト）：上限 100万円（受付中・2027年1月20日（水）まで（あと46日））',
+      '・水素自動車の導入補助金（全国）：受付中・2027年2月10日（水）まで（あと67日）'
+    ]);
+    // 一覧には並ばない、確かめた制度の数も言う
+    expect(a.text).toContain('\nこのうち1件は受付中の補助金（Jグランツ）、1件はこのサイトで確かめた制度です。\n');
+    // 「水素」の一覧には、数えなかったほう（同じ公募）も並ぶが、答えの制度と同じものなので、開く
+    expect(a.action?.run).toEqual(list('水素'));
+  });
+
+  it('5件より多ければ、はじめの5件と、残りの数', () => {
+    const many = Array.from({ length: 8 }, (_, i) => jgrant({ id: `m${i}`, title: `水素の補助金 その${i}`, end: `2027-01-${String(20 - i).padStart(2, '0')}` }));
+    const a = setup({ jgrants: { generatedAt: '', items: many } }).ask('水素の補助金は？');
+    expect(a.text.split('\n')[0]).toContain('8件です');
+    expect(rows(a).map(r => r.slice(1, r.indexOf('（')))).toEqual([7, 6, 5, 4, 3].map(i => `水素の補助金 その${i}`));
+    expect(a.text).toContain('\nほかに3件あります。\n');
+    expect(a.sources).toHaveLength(5);
+  });
+
+  it('1件も無ければ、無いと言い、いくつの中を見たかを言う。画面は動かさない。サイトのほかの所に当たるときだけ、さがすボタンを先に', () => {
+    const { ask, model } = setup();
+    const n = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, TODAY).length;
+    const a = ask('半導体の補助金は？');
+    expect(a.text.split('\n')).toEqual([
+      `題や対象に「半導体」が入っている補助金・助成金は、このサイトのデータにありません（受付中の補助金（Jグランツ）${n}件と、このサイトで確かめた補助金・助成金4件の中）。`,
+      'このサイトに無い制度もあるので、担当省庁や市区町村のページで確かめてください。'
+    ]);
+    expect(a.action).toBeUndefined();
+    expect(a.actions?.map(x => x.run)).toEqual([{ kind: 'programs', aud: 'all' }]);
+    const b = ask('半導体の補助金は？', w => w === '半導体');
+    expect(b.text).toContain('\n「半導体」の出てくるものは、下のボタンで、サイトの中をさがせます。\n');
+    expect(b.actions?.map(x => x.run)).toEqual([
+      { kind: 'search', query: '半導体' },
+      { kind: 'programs', aud: 'all' }
+    ]);
+  });
+
+  it('そのままでは無いとき、一部の語や、終わりの「購入」「対策」を外したことばで当たれば、そう分けて言う。一覧は押したときだけ開く', () => {
+    const { ask } = setup();
+    const a = ask('EV購入の補助金は？');
+    expect(a.text.split('\n').slice(0, 2)).toEqual([expect.stringContaining('「EV購入」か「電気自動車購入」が入っている補助金・助成金は、このサイトのデータにありません'), '「電気自動車」なら、1件です（受付前）。']);
+    expect(a.action).toBeUndefined();
+    expect(a.actions?.[0]?.run).toEqual(list('電気自動車'));
+    const b = ask('空き家の改修の補助金は？');
+    expect(b.text).toContain('「空き家」か「空家」と、「改修」か「リフォーム」の両方が入っている補助金・助成金は、このサイトのデータにありません');
+    expect(b.text).toContain('\n「空家」だけなら、1件です（受付中）。\n');
+    // 語が2つなら、終わりの語（聞かれたもの）から
+    const { ask: at } = setup({ programs: [], jgrants: { generatedAt: '', items: [jgrant({ id: 'x1', title: '商店街にぎわい補助金' }), jgrant({ id: 'x2', title: '空き店舗改修補助金' })] } });
+    const c = at('商店街の空き店舗の補助金は？');
+    expect(c.text.split('\n')[1]).toBe('「空き店舗」だけなら、1件です（受付中）。');
+    // ほかの語は、件数とボタンだけ
+    expect(c.text).toContain('\n「商店街」だけなら、1件です（受付中）。\n対象や条件');
+    expect(c.actions?.map(x => x.run)).toEqual([list('空き店舗'), list('商店街')]);
+    // 市区町村の名前があれば、それを先に
+    expect(ask('和泉市の半導体の補助金は？').text.split('\n')[1]).toBe('「和泉市」だけなら、1件です（受付中）。');
+    expect(at('空き店舗化の補助金は？').text.split('\n')[1]).toBe('「空き店舗」なら、1件です（受付中）。');
+  });
+
+  it('前の名前（IT導入補助金）で当たった制度は、いまの名前の行に、前の名前も書く', () => {
+    const { ask } = setup();
+    const row = '・デジタル化・AI導入補助金（テスト）（前の名前は「IT導入補助金」）：上限 100万円（受付中・12月25日（金）まで（あと20日））';
+    expect(rows(ask('東京都のIT導入の補助金は？'))).toEqual([row]);
+    expect(rows(ask('IT導入と半導体の補助金は？'))).toEqual([row]);
+    // いまの名前にも入っていることば（「AI」「導入」）なら、書かない
+    expect(rows(ask('東京都のAI導入の補助金は？'))).toEqual([row.replace('（前の名前は「IT導入補助金」）', '')]);
+    // ほかに当たるものが無ければ、その制度の答え
+    expect(ask('IT導入に使える補助金は？').text).toMatch(/^デジタル化・AI導入補助金（テスト）は、/);
+  });
+
+  it('いっしょに聞かれた融資・減税も答える：確かめた制度にあれば、その名前。無ければ、無いと言う', () => {
+    const { ask } = setup();
+    expect(ask('開業の融資と補助金は？').text).toContain('\n補助金・助成金のほかでは、「新規開業資金（テスト）」（融資・通年）があります。\n');
+    expect(ask('省エネの減税と補助金は？').text).toContain('\nいっしょに聞かれた「減税」で、「省エネ」が名前や対象に入っているものは、このサイトで確かめた制度の中にありません。\n');
+  });
+
+  it('立場や業種を言って聞かれて、題にそのことばが無ければ、その立場の制度の一覧も続ける', () => {
+    // 業種の名前（漁師・薬局・工務店など）は、立場のことばの一覧（中小企業・事業者など）に無くても、事業者
+    for (const q of ['漁師が使える補助金は？', '薬局の補助金は？', '工務店が使える補助金は？']) expect(setup().ask(q).text, q).toMatch(/このサイトのデータにありません[^]+\n話題を限らなければ、事業者・中小企業が対象の制度は/);
+    expect(setup().ask('半導体の補助金は？').text).not.toContain('話題を限らなければ');
+    const a = setup().ask('飲食店が使える補助金は？');
+    expect(a.text).toContain('題や対象に「飲食店」に近い「飲食」が入っている補助金・助成金は、このサイトのデータにありません');
+    expect(a.text).toContain('\n話題を限らなければ、事業者・中小企業が対象の制度は5件です');
+    expect(a.actions?.map(x => x.run)).toEqual([
+      { kind: 'programs', aud: 'biz' },
+      { kind: 'programs', aud: 'jgrants' }
+    ]);
+    expect(a.action).toBeUndefined();
+  });
+
+  it('いくつかの話題を言えば、話題ごとに答える。一覧は、押したときだけ開く', () => {
+    const a = setup().ask('介護と半導体の補助金は？');
+    expect(a.text.split('\n').filter(l => l.startsWith('題や対象に')).map(l => l.slice(0, 32))).toEqual(['題や対象に「介護」が入っている補助金・助成金は1件です（受付中）', '題や対象に「半導体」が入っている補助金・助成金は、このサイトのデ']);
+    expect(a.action).toBeUndefined();
+    expect(a.actions?.map(x => x.run)).toEqual([list('介護')]);
+  });
+
+  describe('地域を言って聞かれたとき', () => {
+    it('その地域のものを数え、全国が対象のものの数と、地域の記録が一部しか無いものは、分けて言う', () => {
+      const { ask } = setup();
+      const a = ask('大阪の補助金は？');
+      expect(a.text.split('\n')).toEqual([
+        '受付中の補助金（Jグランツ）のうち、大阪府が対象のものは1件です（受付中）。',
+        '・【和泉市】再エネ・省エネ機器設置補助金（大阪府）：受付中・2027年2月1日（月）まで（あと58日）',
+        'このほか、全国が対象のものが2件あります。',
+        '対象の地域が「北海道・宮城県・茨城県など15地域」のように一部しか記録に無いもの1件は、大阪府が対象か分からないので、数えていません。',
+        '対象や条件・申請のしかたは、それぞれの公式のページで確かめてください。'
+      ]);
+      expect(a.action).toEqual({ label: '受付中の補助金を、大阪府で絞って表示', run: list('', '大阪府') });
+      expect(a.actions?.map(x => x.run)).toEqual([list('', '全国')]);
+    });
+
+    it('地域の並びの中に名前があれば数え、一覧も同じ地域で絞る（「北海道・宮城県・茨城県など15地域」）', () => {
+      const a = setup().ask('茨城県の補助金は？');
+      expect(rows(a).map(r => r.slice(1, r.indexOf('（')))).toEqual(['既存住宅流通活性化事業']);
+      expect(a.action?.run).toEqual(list('', '茨城県'));
+      expect(filterJGrants(GRANTS, { query: '', area: '茨城県' }, TODAY).map(g => g.title)).toEqual(['既存住宅流通活性化事業']);
+    });
+
+    it('題にその名前があるだけのもの（対象の地域の記録は「全国」）は、数に入れずに分けて言う。「東京都」の「京都」は数えない', () => {
+      const { ask } = setup();
+      const kyoto = ask('京都の補助金は？');
+      // 記録が京都府のものは無い：そう言ってから、題にあるものを並べる
+      expect(kyoto.text.split('\n')[0]).toBe('受付中の補助金（Jグランツ）に、対象の地域の記録が京都府のものはありませんが、題に「京都」が入っているものは1件です（受付中）。');
+      expect(rows(kyoto).map(r => r.slice(1, r.indexOf('（')))).toEqual(['京都市企業立地促進制度補助金']);
+      // 「京都府」で絞った一覧には並ばない：開かない
+      expect(kyoto.action).toBeUndefined();
+      expect(kyoto.text).toContain('このほか、全国が対象のものが1件あります。');
+      // 記録が東京都のものがある：数えるのはそれだけ。題に「東京」があるものは、別の行で
+      const tokyo = setup({ jgrants: { generatedAt: '', items: [...GRANTS, jgrant({ id: 'g-port', title: '東京港物流効率化事業', area: '全国', end: '2027-03-30' })] } }).ask('東京の補助金は？');
+      expect(tokyo.text.split('\n')).toEqual([
+        '受付中の補助金（Jグランツ）のうち、東京都が対象のものは2件です（どれも受付中。締切の近い順）。',
+        '・駐車場整備補助金（東京都）：受付中・2027年1月15日（金）まで（あと41日）',
+        '・介護ロボット導入支援事業（東京都）：受付中・2027年2月15日（月）まで（あと72日）',
+        '題に「東京」が入っていて、対象の地域の記録が「全国」のものも、1件あります（「東京港物流効率化事業」）。',
+        'このほか、全国が対象のものが2件あります。',
+        '対象の地域が「北海道・宮城県・茨城県など15地域」のように一部しか記録に無いもの1件は、東京都が対象か分からないので、数えていません。',
+        '対象や条件・申請のしかたは、それぞれの公式のページで確かめてください。'
+      ]);
+      expect(tokyo.action?.run).toEqual(list('', '東京都'));
+    });
+
+    it('話題も言えば、その地域のものと、全国が対象のもの（確かめた制度も）を分けて言う。どちらも無ければ、そう言う', () => {
+      const { ask } = setup();
+      const a = ask('東京の創業の補助金は？');
+      expect(a.text.split('\n').slice(0, 3)).toEqual([
+        expect.stringMatching(/^題や対象に「創業」か「起業」か「開業」が入っている補助金・助成金で、東京都が対象のものは、このサイトのデータにありません（/),
+        '全国が対象のものは、1件です（受付終了）。',
+        '・小規模事業者持続化補助金（創業型・テスト）：上限 200万円（受付終了）'
+      ]);
+      const b = ask('大阪の省エネの補助金は？');
+      expect(b.text.split('\n')[0]).toBe('題や対象に「省エネ」が入っている補助金・助成金で、大阪府が対象のものは1件です（受付中）。');
+      expect(b.action?.run).toEqual(list('省エネ', '大阪府'));
+      expect(ask('沖縄の空き家の補助金は？').text).toContain('沖縄県が対象のものも、全国が対象のものも、このサイトのデータにありません');
+      // そのままでは無いとき、言いかえたことばで、その地域と全国のもの。一覧は、押したときだけ開く
+      const c = ask('大阪の省エネ対策の補助金は？');
+      expect(c.text.split('\n').slice(0, 3)).toEqual([
+        expect.stringMatching(/^題や対象に「省エネ対策」か「省エネルギー対策」が入っている補助金・助成金で、大阪府が対象のものも、全国が対象のものも、このサイトのデータにありません（/),
+        '「省エネ」なら、大阪府が対象のものは、1件です（受付中）。',
+        expect.stringMatching(/^・【和泉市】再エネ・省エネ機器設置補助金（大阪府）：/)
+      ]);
+      expect([c.action, c.actions?.[0]?.run]).toEqual([undefined, list('省エネ', '大阪府')]);
+      expect(ask('高知県の補助金は？').text).toMatch(/^受付中の補助金（Jグランツ）\d+件の中に、高知県が対象のものはありません。\nこのほか、全国が対象のものが2件あります。/);
+    });
+  });
+
+  describe('名前で聞かれた制度', () => {
+    it('打った名前が制度の名前にあれば、その制度の答え。話題の聞き方なら、ほかに当たるものがあるときだけ、数えて答える', () => {
+      const { ask } = setup();
+      expect(ask('ものづくり補助金の締切は？').text).toMatch(/^・ものづくり商業サービス補助金（テスト）：/);
+      expect(ask('持続化補助金は？').text).toMatch(/^小規模事業者持続化補助金（創業型・テスト）は、/);
+      // 地域を言えば、その地域のことを先に答える
+      expect(ask('大阪府のものづくり補助金は？').text).toMatch(/大阪府が対象のものは、このサイトのデータにありません（.+）。\n全国が対象のものは、1件です（受付中）。\n・ものづくり商業サービス補助金（テスト）：/);
+      // 「AIの補助金」に当たるのは、この制度だけ：その制度の答え
+      expect(ask('AIの補助金は？').text).toMatch(/^デジタル化・AI導入補助金（テスト）は、/);
+      // 話題（ほかにも当たるものがある）なら、数えて答える
+      expect(ask('デジタル化の補助金は？').text).toMatch(/^題や対象に「デジタル化」に近い「デジタル」が入っている補助金・助成金は2件です/);
+    });
+
+    it('前の名前（IT導入補助金）で聞かれたら、いまの名前を先に言い、そのことを書いた公式のページも出典に', () => {
+      const { ask } = setup();
+      for (const q of ['IT導入補助金は？', 'ＩＴ導入補助金はまだ申し込める？', 'IT導入補助金の締切は？', '旧IT導入補助金は？']) {
+        const a = ask(q);
+        expect(a.text, q).toMatch(/^「IT導入補助金」は、いまは「デジタル化・AI導入補助金」という名前です。\n(?:・)?デジタル化・AI導入補助金（テスト）/);
+        expect(a.sources?.map(s => s.url), q).toEqual([link('dx').url, link('dx-top').url]);
+      }
+      // いまの名前で聞かれたら、言わない
+      expect(ask('デジタル化・AI導入補助金は？').text).not.toContain('という名前です');
+      // 「の」を入れて打っても同じ
+      expect(ask('IT導入の補助金は？').text).toMatch(/^「IT導入補助金」は、いまは「デジタル化・AI導入補助金」という名前です。\n/);
+    });
+
+    it('同じことばの入った補助金がほかにもあれば、制度の答えに、その数とボタンを添える。受付が終わったあとも、同じ制度のことを先に答える', () => {
+      const okazaki = [jgrant({ id: 'o1', title: '岡崎ものづくり支援補助金（依頼試験事業）' }), jgrant({ id: 'o2', title: '岡崎ものづくり支援補助金（共同研究事業）' })];
+      for (const status of ['open', 'closed'] as const) {
+        const { ask } = setup({
+          programs: PROGRAMS.map(p => (p.id === 'mono' ? { ...p, status, deadline: status === 'open' ? '2026-12-20' : '2026-12-01' } : p)),
+          jgrants: { generatedAt: '', items: okazaki }
+        });
+        const a = ask('ものづくり補助金は？');
+        expect(a.text.split('\n')[0], status).toMatch(/^ものづくり商業サービス補助金（テスト）は、/);
+        expect(a.text.split('\n').at(-1), status).toBe('題や対象に「ものづくり」が入っている補助金・助成金は、ほかに2件あります（どれも受付中）。');
+        expect(a.actions?.map(x => x.run), status).toContainEqual(list('ものづくり'));
+        // 「の」を入れて打てば、話題：数えて答える
+        expect(ask('ものづくりの補助金は？').text, status).toMatch(/^題や対象に「ものづくり」が入っている補助金・助成金は3件です/);
+        // 打った名前がそのまま制度の名前にあれば、添えない
+        expect(ask('ものづくり商業サービス補助金は？').text, status).not.toContain('ほかに');
+      }
+    });
+
+    it('中点の入った長い名前も、はじめの2つの語がつづけて名前にあれば、その制度。ばらばらの話題（「省エネ・省力化補助金」）は、話題ごと', () => {
+      const { ask } = setup();
+      for (const q of ['ものづくり・商業・サービス生産性向上促進補助金は？', 'ものづくり・商業・サービス補助金は？']) expect(ask(q).text, q).toMatch(/^ものづくり商業サービス補助金（テスト）は、/);
+      expect(ask('省エネ・半導体補助金は？').text.split('\n').filter(l => l.startsWith('題や対象に'))).toHaveLength(2);
+    });
+  });
+
+  describe('受付中の補助金（Jグランツ）のファイルが、まだ・読めなかったとき', () => {
+    it('見ていないことを言う（無いとは言わない）。読めなかったら、もう一度読み込むボタンも', () => {
+      const none = { generatedAt: '', items: [] };
+      const waiting = setup({ jgrants: none, waiting: [DATA_FILES.jgrants] }).ask('省エネの補助金は？');
+      expect(waiting.text).toContain('（このサイトで確かめた補助金・助成金4件の中）');
+      expect(waiting.text).toContain('受付中の補助金（Jグランツ）は、まだ読み込んでいるところなので、見ていません');
+      const failed = setup({ jgrants: none, missing: [{ path: DATA_FILES.jgrants, kind: 'failed', reason: '読めませんでした' }] }).ask('省エネの補助金は？');
+      expect(failed.text).toContain('受付中の補助金（Jグランツ）は、読み込めなかったので、見ていません。');
+      expect(failed.actions?.some(x => x.run.kind === 'retry')).toBe(true);
+    });
+  });
+
+  it('見つかった答えは、大きなファイル（事業・支出先・目録）を待たずに、すぐ答える。見つからなければ、読んでさがしてから', async () => {
+    const { ctx } = setup();
+    const load = vi.fn(async () => Promise.reject<never>(new Error('読めません')));
+    const p = createLocalProvider([load]);
+    expect((await p.ask('省エネの補助金は？', ctx())).text).toContain('2件です');
+    expect(load).not.toHaveBeenCalled();
+    expect((await p.ask('半導体の補助金は？', ctx())).text).toContain('このサイトのデータにありません');
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+});

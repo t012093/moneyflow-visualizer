@@ -27,8 +27,9 @@ import { deadlinePhrase, deadlineTile, programKey } from '../lib/watch.ts';
 import { applyProgramOf } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
+import { grantTopicAnswer } from './grantTopic.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
-import { nameScorer, watchAnswer } from './watch.ts';
+import { nameKey, nameScorer, watchAnswer } from './watch.ts';
 
 /**
  * 質問のことばから分野を当てる（上から順に見る）。予算の名前（分野・内訳・財源）が出てこない質問に使う。
@@ -83,6 +84,9 @@ export function budgetNamesIn(q: string, budget: BudgetFile): BudgetName[] {
 
 /** 「いちばん大きい」「多い順」などのことば */
 const BIGGEST_RE = /一番|いちばん|最大|大きい|多い|順/;
+
+/** 業種や店の種類を言って補助金を聞いているか（「農家が使える補助金は？」「美容室の補助金は？」）。立場は、事業者・中小企業 */
+const matchTrade = (q: string): boolean => /(?:農家|漁師|業|業者|屋|店|工場|旅館|ホテル|民宿|病院|医院|クリニック|薬局|サロン|美容室|カフェ|レストラン|工務店|生産者|組合|商店街)(?:の|が|で|に|向け)/.test(q);
 
 const matchAud = (q: string): AudId =>
   /子育て|こども|子ども|家庭|出産/.test(q)
@@ -198,11 +202,26 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
   // 制度の名前（「持続化補助金はまだ申し込める？」の「持続化補助金」）。予算の名前が出てくる質問は、予算として答える
   const named = names.length ? [] : namedPrograms(q, ctx);
   const callQ = OPEN_RE.test(rest);
+  const ofNamed = (): ChatReply => withAka(callQ || named.length > 1 ? ansProgramStates(named, ctx) : ansProgram(named[0]!, ctx.today), q, named);
+  // 話題か地域を言って補助金を聞かれたとき（「省エネの補助金は？」「空き家の補助金はある？」「大阪府の補助金は？」）：
+  // 題や対象にそのことばが入っている補助金・助成金を、件数と名前で答える（grantTopic.ts。読めない質問は null で、下の決まりへ）
+  const about = grantTopicAnswer(q, ctx, {
+    isTopic: topicRun,
+    named,
+    hits,
+    one: ofNamed,
+    amtState: p => amtState(p, ctx),
+    list: () => {
+      const aud = matchTrade(q) ? 'biz' : matchAud(q);
+      return { reply: ansPrograms(aud, ctx), stance: aud !== 'all' };
+    }
+  });
+  if (about) return about;
   // 制度・動きを聞くことばのほかに、規則の知らない話題のことば（「半導体の補助金は？」の「半導体」）があり、
   // そのことばでサイトの中をさがして当たるものがあれば、話題を外した一覧を答えにせず、さがすボタンを先に、一覧を開くボタンを2つめに出す
   // （画面は動かさない）。そうでなければ、いつもの答え（handOff）
   if (named.length) {
-    const one = callQ || named.length > 1 ? ansProgramStates(named, ctx) : ansProgram(named[0]!, ctx.today);
+    const one = ofNamed();
     // 制度に使っている国のお金を聞かれたとき（「児童手当の予算は？」「生活保護にいくら使っている？」）は、制度の説明では答えにならない。
     // 予算のデータは制度ごとではないので、制度の名前でさがすボタンを先に、制度の一覧を2つめに。もらえる額の質問（「いくら出る？」）は、制度の答え
     // さがすことばは、制度の名前そのもの（「持続化補助金（創業型）」。かっこや「の」が入っていても、そのまま）か、打ったままのまとまりだけ。
@@ -465,7 +484,7 @@ export function wholeRuns(q: string): string[] {
 }
 
 /** 話題になりうるまとまり：2字以上で、数字だけではなく（「12」「2026」）、話題にしない語と数・時の言い方だけでできていないもの */
-const topicRun = (r: string): boolean => [...r].length >= 2 && !/^[0-9０-９]+$/.test(r) && !onlyNotTopic(r);
+export const topicRun = (r: string): boolean => [...r].length >= 2 && !/^[0-9０-９]+$/.test(r) && !onlyNotTopic(r);
 
 /** 制度・動きを聞く名詞（L：この最後のものより前に始まるまとまりだけが、話題になりうる） */
 const ASK_NOUN_RE = /補助金|助成金|助成|給付金|給付|交付金|支援金|支援|手当|制度|申請|公募|動き|ニュース|法律|法案/g;
@@ -976,22 +995,34 @@ const NAME_TAIL = /(?:は|って|とは|の|に|を|が)?(?:まだ|いま|今|�
 /**
  * 質問が名前で指している制度（「持続化補助金はまだ申し込める？」→ 名前に「持続化補助金」のある制度）。
  * 似ているかは、ウォッチの案件の名前と同じ見方（chat/watch.ts の nameScorer：種類・対象のことばだけの重なりは数えない）で、3字以上。
- * いちばん似ているものを、同じ度合いのものはすべて（一般型と創業型など）
+ * いちばん似ているものを、同じ度合いのものはすべて（一般型と創業型など）。前の名前（Program.aka）でも当たる（「IT導入補助金」）
  */
 function namedPrograms(q: string, ctx: ChatContext): Program[] {
-  const body = q.replace(/[?？!！。\s]+$/, '').replace(NAME_TAIL, '');
+  const body = q
+    .replace(/[?？!！。\s]+$/, '')
+    .replace(NAME_TAIL, '')
+    // 「旧IT導入補助金」も「IT導入補助金」（前の名前：Program.aka）
+    .replace(/^旧(?=.+(?:補助金|助成金))/, '');
   if (body.length < 2) return [];
   const scoreOf = nameScorer(body);
   let best = 2;
   let out: Program[] = [];
   for (const p of ctx.model.programs) {
-    const n = scoreOf(p.name);
+    const n = Math.max(...[p.name, ...(p.aka ?? []).map(a => a.name)].map(scoreOf));
     if (n > best) {
       best = n;
       out = [p];
     } else if (n === best && out.length) out.push(p);
   }
   return out;
+}
+
+/** 前の名前で聞かれた制度（「IT導入補助金は？」）なら、いまの名前を先に言い、そのことを書いた公式のページを出典に足す */
+function withAka(r: ChatReply, q: string, named: readonly Program[]): ChatReply {
+  // 「IT導入の補助金」も「IT導入補助金」
+  const asked = nameKey(q.replace(/の(?=補助金|助成金)/g, ''));
+  const a = named.flatMap(p => p.aka ?? []).find(x => asked.includes(nameKey(x.name)));
+  return a ? { ...r, text: `「${a.name}」は、いまは「${a.now}」という名前です。\n${r.text}`, sources: [...(r.sources ?? []), a.src] } : r;
 }
 
 /** 名前で聞かれた制度の、きょうの受付の状態（「制度をさがす」のカードの「受付」と同じ statusLine の文）。公式のページを出典に */

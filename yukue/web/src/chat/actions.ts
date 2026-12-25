@@ -23,8 +23,9 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
       break;
     case 'programs':
       // 立場のかわりに 'jgrants' なら、受付中の補助金（Jグランツ）の一覧（かんたん応答の「受付中の補助金（Jグランツ）を表示」）。
-      // どちらも、一覧の上の絞りこみ（Jグランツのことばと地域、合う制度の段階）を外して開く（答えの数と、開いた一覧の数が同じになるように）
-      if (action.aud === 'jgrants') store.showJGrantList();
+      // どちらも、一覧の上の絞りこみ（Jグランツのことばと地域、合う制度の段階）を外して開く（答えの数と、開いた一覧の数が同じになるように）。
+      // 話題や地域で聞かれた答え（chat/grantTopic.ts）のボタンは、そのことばと地域で絞って開く
+      if (action.aud === 'jgrants') store.showJGrantList(action.query, action.area);
       else store.showPrograms(action.aud, !!action.matched);
       break;
     case 'view':
