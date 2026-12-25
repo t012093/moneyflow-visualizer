@@ -118,7 +118,32 @@ describe('ふだんの呼び名の制度', () => {
         expect(a.text.startsWith(`「${w}」にあたる国の制度は、${p.name}です。`), `${w}：${a.text}`).toBe(true);
         expect(a.action?.run, w).toEqual({ kind: 'program', id: p.id });
       }
-    for (const [w, id] of [['子どもの手当', 'jidou'], ['失業保険', 'kihon'], ['高校無償化', 'shugaku']] as const) expect(seen.get(w), w).toBe(id);
+    for (const [w, id] of [['子ども手当', 'jidou'], ['失業保険', 'kihon'], ['高校無償化', 'shugaku']] as const) expect(seen.get(w), w).toBe(id);
+  });
+  it('書き方のゆれ（子供・こども・手当て）と、字の間の「の」があっても、同じ呼び名', () => {
+    for (const [said, id] of [
+      ['子供手当', 'jidou'],
+      ['こどもの手当', 'jidou'],
+      ['子ども手当て', 'jidou'],
+      ['高校の無償化', 'shugaku'],
+      ['高校の授業料の無償化', 'shugaku'],
+      ['大学の無償化', 'koutou-shugaku'],
+      ['it導入補助金', 'it-dx']
+    ] as const)
+      for (const q of [`${said}は？`, `国の${said}はいくら？`]) {
+        expect(ask(q).text, q).toMatch(new RegExp(`^「${said}」にあたる国の制度は、${prog(id).name.replace(/[（）]/g, '.')}です。`));
+        expect(ask(q).action?.run, q).toEqual({ kind: 'program', id });
+      }
+    // 年のついた名前も
+    expect(ask('IT導入補助金2025の締切は？').action?.run).toEqual({ kind: 'program', id: 'it-dx' });
+  });
+  it('名前の変わった制度・まちがえやすい制度は、その名前で聞かれたときに、名前のことも言う', () => {
+    expect(ask('IT導入補助金は？').text).toContain(prog('it-dx').nameNote!);
+    for (const q of ['ものづくり補助金は？', '新事業進出補助金の締切は？', '中小企業新事業進出補助金は？', 'もの補助はまだ間に合う？']) {
+      expect(ask(q).text.startsWith(`載せているのは、名前の似た、${prog('shinmono').name}です。${prog('shinmono').nameNote!}\n`), `${q}：${ask(q).text}`).toBe(true);
+    }
+    // 「…とも呼ばれます」の1文は、はじめの文と同じことなので言わない。ほかの名前で聞かれたときも
+    for (const q of ['失業保険は？', '高校無償化は？', 'デジタル化補助金の締切は？']) expect(ask(q).text, q).not.toMatch(/とも呼ばれ|呼ばれることが|別の補助金/);
   });
   it('ウォッチでも、さがすでも、ふだんの呼び名でその制度', () => {
     expect(ask('子ども手当をウォッチして').text).toContain(`「${prog('jidou').name}」`);
@@ -135,8 +160,16 @@ describe('ふだんの呼び名の制度', () => {
     expect(townIn('世田谷区の子ども手当はいくら？')).toBe('世田谷区');
     expect(townIn('子ども手当はいくら？')).toBe('');
   });
-  it('お金の使い方・動きを聞いているとき、長い語の一部のときは、制度の答えにしない', () => {
-    for (const q of ['子ども手当の予算は？', '子ども手当の法案は？', '失業保険料はいくら？', '国の子ども手当は？']) expect(ask(q).text, q).not.toContain('にあたる国の制度は');
+  it('お金の使い方・動きを聞いているときは、どの制度のことかを言って、その名前でさがすボタン（画面は動かさない）。長い語の一部のときは、制度の答えにしない', () => {
+    for (const [q, id, w] of [['子ども手当の予算は？', 'jidou', '児童手当'], ['国の子ども手当の法案は？', 'jidou', '児童手当'], ['失業保険にいくら使っている？', 'kihon', '雇用保険の基本手当']] as const) {
+      const a = ask(q);
+      expect(a.text, q).toMatch(/^「[^」]+」にあたる国の制度は、.+です。制度の予算や動きは、決まった規則では答えられません。/);
+      expect(a.action, q).toBeUndefined();
+      expect(acts(a).map(x => x.run), q).toEqual([{ kind: 'search', query: w }, { kind: 'program', id }]);
+    }
+    expect(ask('失業保険料はいくら？').text).not.toContain('にあたる国の制度は');
+    // 「の」のある言い方は、分野の言い方でもあるので、予算を聞いていれば、予算の内訳
+    expect(ask('子どもの手当にいくら使ってる？').action?.run).toMatchObject({ kind: 'flow', id: 's-child' });
   });
   it('書類を聞いていれば、そろえるもの（制度の名前で聞いても）', () => {
     for (const q of ['子ども手当に必要な書類は？', '児童手当の書類は？']) {

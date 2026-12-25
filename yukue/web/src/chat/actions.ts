@@ -5,6 +5,7 @@
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../../shared/chat.ts';
 import type { FileStatus, OptionalKey } from '../data/load.ts';
 import { DATA_NAMES } from '../lib/about.ts';
+import { projectsArg } from '../lib/projects.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
 import { textArg } from '../state/route.ts';
 import type { AppStore } from '../state/store.ts';
@@ -51,6 +52,9 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
       // 案件のIDだけなら、#watch/案件 で開く（ウォッチ中ならその行、まだなら上に出る中身まで動かす）
       if (action.id && !action.target) store.showMatter(action.id);
       else store.showWatch(action.target ?? (action.id ? 'wm-' + action.id : undefined));
+      break;
+    case 'projects':
+      store.go('projects', { arg: projectsArg({ m: action.ministry }) });
       break;
     case 'project':
       store.go('project', { arg: textArg(action.id) });
@@ -200,6 +204,7 @@ const DEFAULT_LABEL: Record<ViewAction['kind'], string> = {
   view: '画面を開く',
   apply: '申請の準備を開く',
   watch: 'ウォッチを開く',
+  projects: '「事業と支出先」を開く',
   project: 'この事業を開く',
   payee: 'この支出先を開く',
   search: '「さがす」で開く',
