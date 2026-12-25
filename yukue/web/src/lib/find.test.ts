@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { program, programs } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
-import { askFields, cardChecks, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fitAnswer, fitList, groupAll, groupPrograms, isCutPast, isOpenNow, isOver, namesDate, orderMatches, programsFor, reasonsOf, sourcesOf, statusLine, statusWord } from './find.ts';
+import { askFields, byActDay, cardChecks, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fitAnswer, fitList, groupAll, groupPrograms, isCutPast, isOpenNow, isOver, namesDate, orderMatches, programsFor, reasonsOf, sourcesOf, statusLine, statusWord, type Stay } from './find.ts';
 import { matchPrograms, type Match, type ProgramMatch } from './match.ts';
 import { PF0, type Profile } from './profile.ts';
 import { dayText } from './dates.ts';
@@ -413,6 +413,50 @@ describe('すべての制度を、受付のようすで分ける（groupAll）',
     // 「通年・これから」の説明（ProgramLists.tsx の ALL_NOTES）は「決まった締切日が無い制度と、これから受付が始まる制度」
     expect(groupAll(programs, 'all', TODAY).always.filter(p => p.deadline && p.status !== 'soon').map(p => p.id)).toEqual([]);
     expect(groupAll([], 'all', TODAY)).toEqual({ dated: [], always: [], held: [], over: [] });
+  });
+});
+
+describe('読んでいる行は、時刻が変わっても動かさない（Stay）', () => {
+  const D = '2026-12-25';
+  const open = (id: string, deadline: string, over: Partial<Program> = {}): Program => program({ id, status: 'open', deadline, ...over });
+  /** 15時に締め切られるもの（b・c）と、その前後 */
+  const at = (up: boolean): Program[] => [open('a', '2026-12-25'), open('b', D, up ? { timeUp: true } : {}), open('c', D, up ? { timeUp: true } : {}), open('d', '2027-01-07'), program({ id: 'e' }), program({ id: 'f', status: 'closed' })];
+  const all = (ps: Program[], today: string, stay?: Stay): Record<string, string[]> => Object.fromEntries(Object.entries(groupAll(ps, 'all', today, stay)).map(([k, v]) => [k, v.map(p => p.id)]));
+  const before: Stay = new Map([['b', { today: D, timeUp: false }]]);
+
+  it('すべての制度：締切の時刻を過ぎても、開いている行は、同じ節の同じ所。ほかの行は、受付が終わった節へ', () => {
+    expect(all(at(false), D)).toEqual({ dated: ['a', 'b', 'c', 'd'], always: ['e'], held: [], over: ['f'] });
+    expect(all(at(true), D)).toEqual({ dated: ['a', 'd'], always: ['e'], held: [], over: ['b', 'c', 'f'] });
+    expect(all(at(true), D, before)).toEqual({ dated: ['a', 'b', 'd'], always: ['e'], held: [], over: ['c', 'f'] });
+    // 時刻が変わる前は、何も変わらない
+    expect(all(at(false), D, before)).toEqual(all(at(false), D));
+    // 過ぎてから開いた行は、受付が終わった節のまま
+    expect(all(at(true), D, new Map([['b', { today: D, timeUp: true }]]))).toEqual(all(at(true), D));
+  });
+
+  it('日付が変わったときも同じ（時刻の無い締切・先に済ませる手順の期限）。動かない行は、日付が2回変わっても、もとの所', () => {
+    const list = [open('a', D), open('cut', '2027-01-29', { cutoffs: [{ what: '計画書の発行依頼', date: '2026-12-24' }] }), open('d', '2027-01-07')];
+    const day = '2026-12-24';
+    expect(all(list, day)).toEqual({ dated: ['cut', 'a', 'd'], always: [], held: [], over: [] });
+    expect(all(list, '2026-12-26')).toEqual({ dated: ['d'], always: [], held: ['cut'], over: ['a'] });
+    const stay: Stay = new Map(['a', 'cut'].map(id => [id, { today: day, timeUp: false }]));
+    for (const today of [D, '2026-12-26']) expect(all(list, today, stay)).toEqual({ dated: ['cut', 'a', 'd'], always: [], held: [], over: [] });
+  });
+
+  it('あなたに合う制度：開いている行は、その組に残る。設定が変われば、新しい組へ', () => {
+    const list = (up: boolean, lv: Match['lv'] = 'high'): ProgramMatch[] => at(up).map(p => ({ p, m: mt(p.id === 'b' ? lv : 'high') }));
+    const of = (l: ProgramMatch[], stay?: Stay): Record<string, string[]> => Object.fromEntries(Object.entries(groupPrograms(l, D, stay)).map(([k, v]) => [k, ids(v)]));
+    expect(of(list(true))).toEqual({ now: ['a', 'd', 'e'], cond: [], when: [], over: ['b', 'c', 'f'], no: [] });
+    expect(of(list(true), before)).toEqual({ now: ['a', 'b', 'd', 'e'], cond: [], when: [], over: ['c', 'f'], no: [] });
+    expect(of(list(true, 'maybe'), before)).toMatchObject({ now: ['a', 'd', 'e'], cond: ['b'] });
+    expect(of(list(true, 'no'), before)).toMatchObject({ now: ['a', 'd', 'e'], no: ['b'] });
+  });
+
+  it('準備している申請の順（byActDay）も同じ', () => {
+    const order = (up: boolean, stay?: Stay): string[] => byActDay(at(up), D, p => p, stay).map(p => p.id);
+    expect(order(false)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(order(true)).toEqual(['a', 'd', 'e', 'b', 'c', 'f']);
+    expect(order(true, before)).toEqual(['a', 'b', 'd', 'e', 'c', 'f']);
   });
 });
 

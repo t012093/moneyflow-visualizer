@@ -13,6 +13,7 @@ import { CutChip, CutPast } from '../CutLine.tsx';
 import { DoneWhen } from '../DoneWhen.tsx';
 import { dueRow, Fold, P, Prog, Row, Rows, Section, When } from '../Kit.tsx';
 import { ProgramAct } from '../ProgramAct.tsx';
+import { useStay, useStayRow } from '../stayRow.ts';
 import { UndoLine, useUndo } from '../Undo.tsx';
 import { StaleLine, useStale } from '../Unsaved.tsx';
 
@@ -52,9 +53,11 @@ function Cut({ p }: Pick<AppEntry, 'p'>) {
 
 function LiveRow({ p, rec, onDrop }: AppEntry & { onDrop: () => void }) {
   const { today } = useUi();
+  const stay = useStayRow(p, today);
   return (
     <Row
       {...dueRow(programDue(p, today))}
+      {...stay}
       data-app={p.id}
       name={shortName(p)}
       sub={rowWho(p)}
@@ -94,7 +97,7 @@ export function LiveApps() {
   const undo = useUndo();
   const stale = useStale();
   const goneOf = (id: string): Removed | undefined => undo.gone.find(r => r.kind === 'app' && r.id === id);
-  const list = myApps(model.programs, appsWith(st.apps, undo.gone), st.today);
+  const list = myApps(model.programs, appsWith(st.apps, undo.gone), st.today, useStay());
   const shown = list.live.filter(x => !goneOf(x.p.id));
   const now = shown.length;
   const lines = shown.some(x => programDue(x.p, st.today).line !== undefined);

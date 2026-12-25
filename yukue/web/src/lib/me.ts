@@ -8,7 +8,7 @@ import type { Program } from '../types.ts';
 import { byDoneDay, type AppRecord, type AppRecords } from './apply.ts';
 import { dayText, daysBetween } from './dates.ts';
 import { COUNT_DAYS } from './due.ts';
-import { byActDay, cutoffOf, deadlineTime, isOver, type FitAnswer } from './find.ts';
+import { byActDay, cutoffOf, deadlineTime, isOver, type FitAnswer, type Stay } from './find.ts';
 import type { KindId } from './profile.ts';
 import type { DeadlineTile } from './watch.ts';
 
@@ -27,12 +27,12 @@ export interface MyApps {
 }
 
 /** 申請の記録を、準備している・提出した・いまの一覧に無い、に分ける */
-export function myApps(programs: readonly Program[], apps: AppRecords, today: string): MyApps {
+export function myApps(programs: readonly Program[], apps: AppRecords, today: string, stay?: Stay): MyApps {
   const has = (id: string): boolean => Object.prototype.hasOwnProperty.call(apps, id);
   const all = programs.filter(p => has(p.id)).map(p => ({ p, rec: apps[p.id]! }));
   const ids = new Set(programs.map(p => p.id));
   return {
-    live: byActDay(all.filter(x => !x.rec.done), today, x => x.p),
+    live: byActDay(all.filter(x => !x.rec.done), today, x => x.p, stay),
     done: all.filter(x => x.rec.done).sort((a, b) => byDoneDay(a.rec, b.rec)),
     lost: Object.keys(apps).filter(id => !ids.has(id))
   };

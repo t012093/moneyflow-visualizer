@@ -240,11 +240,21 @@ async function hour(R) {
   await at.search.fill('#v-search .k-ask .inp', `${cases.MARK.replace('：', '')} ${HOUR}`);
   const more = at.find.locator(`[id="prog-${item.id}"] .k-more-b`);
   await more.click();
+  /** 制度をさがすの、その制度の行がある節の名前と、画面の上での高さ */
+  const rowAt = id => at.find.evaluate(i => ({ sec: document.getElementById(i)?.closest('.k-sec')?.querySelector('h2')?.textContent ?? '', top: Math.round(document.getElementById(i)?.getBoundingClientRect().top ?? NaN) }), `prog-${id}`);
+  /** 帯が言う、その節（組）の数：「条件を確かめれば使える制度は、ほかに6件です。」 */
+  const bandCount = async sec => Number((await flat(at.find, '#v-find .k-band')).match(new RegExp(`${sec.slice(0, 8)}[^0-9。]*制度は、(?:ほかに)?(\\d+)件`))?.[1]);
+  await at.find.evaluate(() => {
+    window.ykSaid = [];
+    new MutationObserver(() => window.ykSaid.push(document.getElementById('ykSay').textContent.trim())).observe(document.getElementById('ykSay'), { childList: true, characterData: true, subtree: true });
+  });
 
   await context.clock.pauseAt(jst(D, `${HOUR - 1}:59:50`));
   const before = await readAll(at);
   const standBefore = await flat(at.watch, '[id="ws-syn"] .k-txt, [id="ws-syn"]');
   const top = await placeOf(at.apply);
+  const row0 = { open: await rowAt(item.id), shut: await rowAt(joined.id) };
+  row0.n = await bandCount(row0.open.sec);
   const b = texts(before);
   check(where, `${HOUR}時の前：制度も公募も、どの画面にもある（ホーム・制度をさがす・ウォッチ・マイページ・政策の動き・さがす・お金の流れ）`, ['home', 'find', 'watch', 'me', 'updates', 'search', 'flow'].every(k => before[k].prog.length + before[k].call.length > 0) && before.home.prog.length >= 3 && before.home.call.length >= 2 && before.watch.prog.length && before.watch.call.length && before.search.prog.length && before.search.call.length, Object.fromEntries(Object.entries(before).map(([k, v]) => [k, v.prog ? [v.prog.length, v.call.length] : v])));
   check(where, `${HOUR}時の前：どの行も、締切を「${day}」の「${HOUR}時」と、時刻まで言う`, b.every(r => r.t.includes(`${day}${HOUR}時`)), b.filter(r => !r.t.includes(`${day}${HOUR}時`)));
@@ -259,7 +269,12 @@ async function hour(R) {
   check(where, `${HOUR}時を過ぎると、読み込み直さなくても、「きょう」「${HOUR}時まで（あと…）」と言う行が、どの画面にも無い`, a.every(r => !/きょうまで|^きょう|あと\d+日/.test(r.t) && !r.t.includes('公募中')), a.filter(r => /きょうまで|^きょう|あと\d+日|公募中/.test(r.t)));
   check(where, 'ホーム：これからの締切・使える制度・ウォッチ中の締切から、無くなる', after.home.prog.length === 0 && after.home.call.length === 0 && names.every(n => !after.pond.includes(n)), { rows: after.home, pond: after.pond });
   check(where, `ホームの、締切の日の列：その回の「締切は、きょう${HOUR}時まで」。過ぎると、過ぎたことを言い、ウォッチのボタンは出さない`, before.column.includes(`締切は、きょう${HOUR}時まで`) && before.column.includes('締切をウォッチ') && after.column.includes(`締切の${HOUR}時を過ぎました`) && !after.column.includes('ウォッチ'), { before: before.column, after: after.column });
-  check(where, '制度をさがす：受付が終わった節へ移り、「締切を過ぎました」と言う', after.group === '受付が終わった' && said('find').length === 1 && said('find')[0].startsWith('締切を過ぎました'), { group: after.group, rows: said('find') });
+  const row1 = { open: await rowAt(item.id), shut: await rowAt(joined.id), n: await bandCount(row0.open.sec) };
+  const OVER = '受付が終わった';
+  check(where, '制度をさがす：開いている行は、「締切を過ぎました」になっても、同じ節の、画面の同じ高さにある', row0.open.sec !== OVER && row1.open.sec === row0.open.sec && Math.abs(row1.open.top - row0.open.top) <= 1 && said('find').length === 1 && said('find')[0].startsWith('締切を過ぎました'), { before: row0.open, after: row1.open, rows: said('find') });
+  check(where, '制度をさがす：閉じている行は、受付が終わった節へ移る。帯の数は、どちらも、もう数えない', row0.shut.sec === row0.open.sec && row1.shut.sec === OVER && row1.n === row0.n - 2, { before: row0, after: row1 });
+  const told = await at.find.evaluate(() => window.ykSaid);
+  check(where, '制度をさがす：開いている行の受付が終わったことを、1回だけ読み上げる', JSON.stringify(told) === JSON.stringify(['この制度の受付は、終わりました。']), told);
   check(where, 'ウォッチ：制度も公募も「締切を過ぎました」', [after, before].every(o => tiles(o).length === 2) && tiles(after).every(r => r.t.includes('締切を過ぎました')), { after: after.watch, before: before.watch });
   check(where, `ウォッチ：待ち受けに合う制度と公募も、${HOUR}時まで（時刻も言う）。過ぎると、もう合わない`, hits(before).length === 2 && standBefore.includes(`${until}ほか1件`) && hits(before).every(r => r.t.includes(`${day}${HOUR}時`)) && hits(after).length === 0, { row: standBefore, before: hits(before), after: hits(after) });
   check(where, `申請の準備の帯は、受付が終わったことと「締切の${day}${HOUR}時を過ぎました。」、「次の回を待つ」`, after.band.includes('この回の受付は、終わりました。') && after.band.includes(`締切の${day}${HOUR}時を過ぎました。`) && after.band.includes('次の回を待つ'), after.band);
@@ -278,9 +293,26 @@ async function hour(R) {
   check(where, '制度をさがす：開いた「くわしく」は、開いたまま', (await more.getAttribute('aria-expanded')) === 'true' && (await at.find.locator(`[id="prog-${item.id}"] .fd-dl`).count()) === 1, undefined);
   check(where, 'さがす：打っていることばは、そのまま', (await at.search.inputValue('#v-search .k-ask .inp')) === `${cases.MARK.replace('：', '')} ${HOUR}`, await at.search.inputValue('#v-search .k-ask .inp'));
 
+  /* ---- 読み終えた行は、とじて、フォーカスも離れたら、いまの場所へ ---- */
+  await more.click();
+  await context.clock.runFor(500);
+  check(where, '制度をさがす：とじても、フォーカスがあるあいだは、行は動かない', JSON.stringify(await rowAt(item.id)) === JSON.stringify(row1.open), await rowAt(item.id));
+  // ほかの行のボタンを、ゆっくり押す（フォーカスは押しはじめに離れる。押しているあいだに行が動いて、押した所がずれないこと）
+  const other = at.find.locator('#v-find .fd-row:not([id^="prog-syn"]) .k-more-b').first();
+  await other.scrollIntoViewIfNeeded();
+  const box = await other.boundingBox();
+  await at.find.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await at.find.mouse.down();
+  await context.clock.runFor(600);
+  const pressing = await rowAt(item.id);
+  await at.find.mouse.up();
+  await context.clock.runFor(600);
+  const moved = { row: await rowAt(item.id), open: await other.getAttribute('aria-expanded'), was: Math.round(box.y), now: Math.round((await other.boundingBox()).y) };
+  check(where, '制度をさがす：フォーカスが離れたら、受付が終わった節へ移る。押したボタンは動かず、押したことになる', pressing.sec === row0.open.sec && moved.row.sec === OVER && moved.open === 'true' && Math.abs(moved.now - moved.was) <= 1, { pressing, ...moved });
+  await other.click();
+
   /* ---- 読み込み直しても、同じことば ---- */
   await at.search.fill('#v-search .k-ask .inp', cases.MARK.replace('：', ''));
-  await more.click();
   const live = await readAll(at);
   for (const page of Object.values(at)) await page.reload({ waitUntil: 'networkidle' });
   const again = await readAll(at);

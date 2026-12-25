@@ -10,6 +10,7 @@ import { DoneWhen } from '../DoneWhen.tsx';
 import { Band, dueRow, Local, P, Prog, Row, Rows, Section, type LocalItem } from '../Kit.tsx';
 import { ProgramAct } from '../ProgramAct.tsx';
 import { StaleLine } from '../StaleLine.tsx';
+import { useStay, useStayRow } from '../stayRow.ts';
 import { notHereSaid } from '../States.tsx';
 import { say } from '../viewFocus.ts';
 
@@ -46,10 +47,12 @@ function StartedRow({ p }: { p: Program }) {
   const st = useUi();
   const rec = st.apps[p.id];
   const prog = prepProgress(prepOf(p, st.pf, rec, st.today));
+  const stay = useStayRow(p, st.today);
   const due = rec?.done ? { when: <DoneWhen done={rec.done} /> } : dueRow(programDue(p, st.today));
   return (
     <Row
       {...due}
+      {...(rec?.done ? null : stay)}
       nameId={`ap-m-${p.id}`}
       name={shortName(p)}
       sub={rowWho(p)}
@@ -85,7 +88,7 @@ export function ApplyNone({ asked }: { asked: string }) {
     const t = said ? window.setTimeout(() => say(said), 0) : 0;
     return () => window.clearTimeout(t);
   }, [said]);
-  const mine = startedPrograms(model.programs, st.apps, st.today);
+  const mine = startedPrograms(model.programs, st.apps, st.today, useStay());
   return (
     <section className="view ap" id="v-apply" data-view="apply">
       <Band

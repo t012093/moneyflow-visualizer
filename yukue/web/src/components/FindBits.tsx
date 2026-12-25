@@ -17,6 +17,7 @@ import { CutChip, CutPast } from './CutLine.tsx';
 import { dueRow, Ja, MoreArea, MoreButton, P, Row, Rows } from './Kit.tsx';
 import { ProgramAct } from './ProgramAct.tsx';
 import { ProgramDetail } from './ProgramDetail.tsx';
+import { useStayRow } from './stayRow.ts';
 import { focusAdded } from './viewFocus.ts';
 import { DeadlineButton } from './WatchBits.tsx';
 
@@ -71,6 +72,7 @@ function useDetail(id: string): [boolean, () => void] {
  */
 export function ProgramRow({ p, m, today, why, onSetting }: { p: Program; m: Match | null; today: string; why?: string; onSetting: (f: ProfileField) => void }) {
   const [open, toggle] = useDetail(p.id);
+  const stay = useStayRow(p, today, open);
   const uid = useId();
   const nameId = `${uid}-n`;
   const more = `${uid}-m`;
@@ -78,6 +80,7 @@ export function ProgramRow({ p, m, today, why, onSetting }: { p: Program; m: Mat
   return (
     <Row
       {...dueRow(programDue(p, today))}
+      {...stay}
       id={`prog-${p.id}`}
       className="fd-row"
       tabIndex={-1}

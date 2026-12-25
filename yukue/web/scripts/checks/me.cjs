@@ -3,9 +3,10 @@
  */
 const fs = require('fs');
 const cases = require('../lib/cases.cjs');
-const { check, skip, progRules } = require('../lib/kit.cjs');
+const { BASE, check, skip, progRules } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { FIT, openAllRows, sectionCounts } = require('./shared/programs.cjs');
+const { storageOf } = require('./shared/pages.cjs');
 const { RECORD, focusIs, openSaved, people, shortOf, sureYes, wipeAll } = require('./shared/records.cjs');
 /** 「記録の保存」の節の、したことを言う1行 */
 const MSG = '#me-keep .me-msg';
@@ -414,4 +415,41 @@ async function states(R) {
   }
 }
 
-module.exports = { walk, undo, wipe, states };
+/**
+ * 読んでいる行は、時刻が変わっても動かさない（src/state/stayRows.ts）。「準備している申請」で、フォーカスのある行は、締切の時刻を過ぎても
+ * もとの所に残り、フォーカスが離れたら、うしろへ移る。同じ時刻に締め切られる、ほかの行は、すぐに移る。制度をさがすの行は across.hour が見る
+ */
+async function stay(R) {
+  const { browser, data, today, NOW_MS } = R;
+  const where = '締切の時刻と、準備している申請の行';
+  console.log(`\n== ${where} ==`);
+  const HOUR = 15;
+  const jst = (ymd, hms) => new Date(Date.parse(`${ymd}T${hms}+09:00`));
+  const D = NOW_MS < jst(today, `${HOUR - 1}:50:00`).getTime() ? today : cases.addDays(today, 1);
+  const { item } = cases.timedProgram(data, D, HOUR);
+  const twin = { ...item, id: `${item.id}-2`, name: `${item.name}（2）` };
+  const always = data.programs.find(p => p.apply && p.status === 'always');
+  const files = { 'programs/curated.json': [item, twin, ...data.programs] };
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP', storageState: storageOf({ 'yukue.profile': SAVED.biz, 'yukue.apps': Object.fromEntries([item, twin, always].map(p => [p.id, RECORD])) }) });
+  await context.route('**/*', cases.serve(BASE, files));
+  await context.clock.install({ time: jst(D, `${HOUR - 1}:59:00`) });
+  const page = await context.newPage();
+  await page.goto(BASE + '#me');
+  await page.waitForSelector(`#me-apps [data-app="${item.id}"]`);
+  await page.waitForLoadState('networkidle');
+  await page.locator(`#me-apps [data-app="${item.id}"] .k-act .btn`).focus();
+  await context.clock.pauseAt(jst(D, `${HOUR - 1}:59:50`));
+  const look = () => page.evaluate(() => ({ order: [...document.querySelectorAll('#me-apps [data-app]')].map(li => li.dataset.app).join(), at: document.activeElement.closest('[data-app]')?.dataset.app ?? '', act: document.activeElement.textContent, said: document.getElementById('ykSay').textContent.trim() }));
+  const a = await look();
+  await context.clock.fastForward('00:15');
+  const b = await look();
+  await page.keyboard.press('Shift+Tab');
+  await context.clock.runFor(600);
+  const c = await look();
+  check(where, `${HOUR}時の前は、締切の近い順`, a.order === [item.id, twin.id, always.id].join() && a.at === item.id && a.said === '', a);
+  check(where, `${HOUR}時を過ぎても、フォーカスのある行は、もとの所。フォーカスは、その行のボタンに残り、受付が終わったことを読み上げる。ほかの行は、うしろへ`, b.order === [item.id, always.id, twin.id].join() && b.at === item.id && b.act.startsWith('記録を見る') && b.said === 'この制度の受付は、終わりました。', b);
+  check(where, 'フォーカスが離れたら、その行も、うしろへ移る', c.order === [always.id, item.id, twin.id].join() && c.at !== item.id, c);
+  await context.close();
+}
+
+module.exports = { walk, undo, wipe, states, stay };

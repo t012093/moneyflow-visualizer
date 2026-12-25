@@ -174,6 +174,26 @@ export function statusWord(p: Dated, today: string): string {
 
 /* ---------- 並べ方 ---------- */
 
+/** 行の場所を決めた時点：その日と、締切の時刻を過ぎていたか（lib/timeUp.ts の印） */
+export interface PlacedAt {
+  today: string;
+  timeUp: boolean;
+}
+
+/**
+ * 場所を動かさない行（制度の id → その時点）。読んでいる行は、締切の時刻を過ぎても・日付が変わっても、その時点の並べ方のまま置く
+ * （どの行か、いつまでかは state/stayRows.ts）。ここに無い制度は、いまの時点で並べる
+ */
+export type Stay = ReadonlyMap<string, PlacedAt>;
+
+type Placeable = Dated & Pick<Program, 'id'>;
+
+/** 並べるときに見る、その制度の受付のようすと「きょう」 */
+function placedAs<P extends Placeable>(p: P, today: string, stay: Stay | undefined): [P, string] {
+  const at = stay?.get(p.id);
+  return at ? [{ ...p, timeUp: at.timeUp || undefined }, at.today] : [p, today];
+}
+
 /**
  * 同じ段階のなかの順：締切のあるもの（近い順）→ 締切のないもの → 先に済ませる手順の期限を過ぎたもの → 受付が終わったもの。
  * 期限を過ぎたものは、まだ申請できる人もいるが、受付中のものと同じ並びには入れない
@@ -186,19 +206,18 @@ const actBy = (p: Dated, today: string): string => cutoffOf(p, today).next?.date
 /**
  * 制度の並べ方の決まり（ここだけ）：group の順（合う制度の一覧では段階。すべての制度の一覧では、どれも同じ）、
  * 同じ group のなかでは締切の近い順（受付が終わったもの・締切を過ぎたものは、そのいちばん後ろ。dueRank）、そのあとはデータの順。
- * 同じものどうしは、渡した順のまま
+ * 同じものどうしは、渡した順のまま。stay は、場所を動かさない行
  */
-function byDue<T>(list: readonly T[], today: string, prog: (x: T) => Program, group: (x: T) => number): T[] {
+function byDue<T>(list: readonly T[], today: string, prog: (x: T) => Program, group: (x: T) => number, stay?: Stay): T[] {
   return list
-    .map((x, i) => ({ x, i, g: group(x), r: dueRank(prog(x), today) }))
+    .map((x, i) => {
+      const [p, day] = placedAs(prog(x), today, stay);
+      return { x, i, g: group(x), r: dueRank(p, day), by: actBy(p, day) };
+    })
     .sort((a, b) => {
       if (a.g !== b.g) return a.g - b.g;
       if (a.r !== b.r) return a.r - b.r;
-      if (a.r === 0) {
-        const da = actBy(prog(a.x), today);
-        const db = actBy(prog(b.x), today);
-        if (da !== db) return da < db ? -1 : 1;
-      }
+      if (a.r === 0 && a.by !== b.by) return a.by < b.by ? -1 : 1;
       return a.i - b.i;
     })
     .map(y => y.x);
@@ -206,13 +225,14 @@ function byDue<T>(list: readonly T[], today: string, prog: (x: T) => Program, gr
 
 /**
  * 準備を始めた申請の並べ方（マイページの一覧と、申請の準備のメニュー）：動くべき日の近い順 → 日の決まっていないもの → 受付が終わったもの。
- * 先に済ませる手順の期限を過ぎた制度も、うしろへ回さない：依頼を済ませた人には、その締切が次に来る。同じ日のものは、渡した順のまま
+ * 先に済ませる手順の期限を過ぎた制度も、うしろへ回さない：依頼を済ませた人には、その締切が次に来る。同じ日のものは、渡した順のまま。
+ * stay は、場所を動かさない行
  */
-export function byActDay<T>(list: readonly T[], today: string, prog: (x: T) => Dated): T[] {
+export function byActDay<T>(list: readonly T[], today: string, prog: (x: T) => Placeable, stay?: Stay): T[] {
   // 日付（YYYY-MM-DD）より後ろに並ぶ印：日が無い '~'、受付が終わった '~~'
-  const key = (p: Dated): string => (isOver(p, today) ? '~~' : dueOf(p, today) || cutoffOf(p, today).next ? actBy(p, today) : '~');
+  const key = (p: Dated, day: string): string => (isOver(p, day) ? '~~' : dueOf(p, day) || cutoffOf(p, day).next ? actBy(p, day) : '~');
   return list
-    .map(x => ({ x, k: key(prog(x)) }))
+    .map(x => ({ x, k: key(...placedAs(prog(x), today, stay)) }))
     .sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0))
     .map(y => y.x);
 }
@@ -231,14 +251,15 @@ export function orderMatches(list: readonly ProgramMatch[], today: string): Prog
  * 立場でえらんだ「すべての制度」の一覧（'all' はすべて）。並べ方は、合う制度の一覧の1つの段階のなかと同じ
  * （締切の近い順 → 締切のないもの → 先の手順の期限を過ぎたもの → 受付が終わったもの。そのあとはデータの順）。
  * 「制度をさがす」の一覧と、チャットの「〜が使える制度は？」の答え（chat/local.ts）は、どちらもこれを使う
- * （答えの件数とはじめの5件が、答えのボタンで開く一覧と同じになるように）
+ * （答えの件数とはじめの5件が、答えのボタンで開く一覧と同じになるように）。stay は、画面の一覧で、場所を動かさない行
  */
-export function programsFor<P extends Program>(programs: readonly P[], aud: AudId, today: string): P[] {
+export function programsFor<P extends Program>(programs: readonly P[], aud: AudId, today: string, stay?: Stay): P[] {
   return byDue(
     programs.filter(p => aud === 'all' || p.aud.includes(aud)),
     today,
     p => p,
-    () => 0
+    () => 0,
+    stay
   );
 }
 
@@ -271,12 +292,16 @@ function groupOf(x: ProgramMatch, today: string): GroupId {
  * 設定とくらべた制度を、することで5つに分ける。どの制度も、どれか1つに入る（数の合計は、制度の数）。
  * 組のなかは、段階の順（条件を確かめれば使える・必要なとき／これから、の2つだけ：rankIn）→ 締切の近い順 → データの順（byDue）。
  * 受付が終わった組は、渡した順のまま（matchPrograms の、合いそうな順）。
- * 制度をさがす・マイページ・チャットの「私に合う制度は？」は、どれもこれを使う（同じ数になるように）
+ * 制度をさがす・マイページ・チャットの「私に合う制度は？」は、どれもこれを使う（同じ数になるように）。
+ * stay は、画面の一覧で、場所を動かさない行（数を言うときは渡さない）
  */
-export function groupPrograms(list: readonly ProgramMatch[], today: string): ProgramGroups {
+export function groupPrograms(list: readonly ProgramMatch[], today: string, stay?: Stay): ProgramGroups {
   const out: ProgramGroups = { now: [], cond: [], when: [], over: [], no: [] };
-  for (const x of list) out[groupOf(x, today)].push(x);
-  const sort = (xs: readonly ProgramMatch[], by: (x: ProgramMatch) => number = () => 0): ProgramMatch[] => byDue(xs, today, x => x.p, by);
+  for (const x of list) {
+    const [p, day] = placedAs(x.p, today, stay);
+    out[groupOf({ p, m: x.m }, day)].push(x);
+  }
+  const sort = (xs: readonly ProgramMatch[], by: (x: ProgramMatch) => number = () => 0): ProgramMatch[] => byDue(xs, today, x => x.p, by, stay);
   return { now: sort(out.now), cond: sort(out.cond, rankIn), when: sort(out.when, rankIn), over: sort(out.over), no: sort(out.no) };
 }
 
@@ -290,9 +315,9 @@ export const ALL_GROUPS = [
 export type AllGroupId = (typeof ALL_GROUPS)[number]['id'];
 
 /** 立場でえらんだすべての制度を、受付のようすで分ける。つなげると programsFor と同じ並び（チャットの答えのはじめの5件が、画面と同じになるように） */
-export function groupAll<P extends Program>(programs: readonly P[], aud: AudId, today: string): Record<AllGroupId, P[]> {
+export function groupAll<P extends Program>(programs: readonly P[], aud: AudId, today: string, stay?: Stay): Record<AllGroupId, P[]> {
   const out: Record<AllGroupId, P[]> = { dated: [], always: [], held: [], over: [] };
-  for (const p of programsFor(programs, aud, today)) out[ALL_GROUPS[dueRank(p, today)]!.id].push(p);
+  for (const p of programsFor(programs, aud, today, stay)) out[ALL_GROUPS[dueRank(...placedAs(p, today, stay))]!.id].push(p);
   return out;
 }
 

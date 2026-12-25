@@ -7,7 +7,7 @@ import type { Program } from '../types.ts';
 import { byDoneDay, doneAnswer, type AppRecord, type AppRecords } from './apply.ts';
 import { dayText } from './dates.ts';
 import { COUNT_DAYS, programDue, rowAmt } from './due.ts';
-import { byActDay, cutoffOf, dueOf, isOver, statusLine, type Dated } from './find.ts';
+import { byActDay, cutoffOf, dueOf, isOver, statusLine, type Dated, type Stay } from './find.ts';
 import { prepNextText, tsu, type Prep, type PrepItem } from './prep.ts';
 import type { Profile } from './profile.ts';
 import { NEAR_DAYS } from './watch.ts';
@@ -126,8 +126,8 @@ const MENU_MAX = 4;
 type Started = Dated & Pick<Program, 'id' | 'apply'>;
 
 /** 始めた申請（申請の準備ができる制度だけ）を、マイページと同じ順に（find.ts の byActDay）。提出したものは、そのあと（これも同じ順：apply.ts の byDoneDay） */
-export function startedPrograms<P extends Started>(programs: readonly P[], apps: AppRecords, today: string): P[] {
-  const mine = byActDay(programs.filter(p => p.apply && apps[p.id]), today, p => p);
+export function startedPrograms<P extends Started>(programs: readonly P[], apps: AppRecords, today: string, stay?: Stay): P[] {
+  const mine = byActDay(programs.filter(p => p.apply && apps[p.id]), today, p => p, stay);
   return [...mine.filter(p => !apps[p.id]?.done), ...mine.filter(p => apps[p.id]?.done).sort((a, b) => byDoneDay(apps[a.id]!, apps[b.id]!))];
 }
 

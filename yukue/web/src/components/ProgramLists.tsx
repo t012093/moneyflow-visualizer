@@ -17,6 +17,7 @@ import { Chip } from './Bits.tsx';
 import { Either, PagedRows, ProgramRow, useKept } from './FindBits.tsx';
 import { P, Row, Rows, Section } from './Kit.tsx';
 import { sideRow } from './sideRow.ts';
+import { useStay } from './stayRow.ts';
 import { NoResults } from './States.tsx';
 
 /** 目安であることと、だれが決めるか（設定とくらべた一覧の終わりに、1回だけ） */
@@ -161,7 +162,7 @@ export function AudPick() {
 export function AllList({ byId, today, onSetting }: ListProps & { byId: ReadonlyMap<string, Match> }) {
   const { store, model } = useApp();
   const st = useUi();
-  const groups = groupAll(model.programs, st.aud, today);
+  const groups = groupAll(model.programs, st.aud, today, useStay());
   const shown = ALL_GROUPS.filter(g => groups[g.id].length);
   const must = st.reveal?.kind === 'prog' ? st.reveal.id : undefined;
   const row = (p: Program): ReactNode => <ProgramRow key={p.id} p={p} m={byId.get(p.id) ?? null} today={today} onSetting={onSetting} />;

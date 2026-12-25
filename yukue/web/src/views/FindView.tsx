@@ -14,6 +14,7 @@ import { AllList, AudPick, FitList } from '../components/ProgramLists.tsx';
 import { focusSetting } from '../components/ProfileForm.tsx';
 import { StaleLine } from '../components/StaleLine.tsx';
 import { NotHereLine } from '../components/States.tsx';
+import { useStay } from '../components/stayRow.ts';
 import { SaveNote } from '../components/Unsaved.tsx';
 import { AUD } from '../content.ts';
 import { fitAnswer, groupPrograms, programsFor, type FitAnswer } from '../lib/find.ts';
@@ -176,6 +177,9 @@ export function FindView() {
   const matches = useMemo(() => matchPrograms(model.programs, pf), [model.programs, pf]);
   const byId = useMemo(() => new Map(matches.map(x => [x.p.id, x.m])), [matches]);
   const groups = useMemo(() => groupPrograms(matches, today), [matches, today]);
+  /** 一覧に並べる組。読んでいる行は、締切の時刻を過ぎても動かさない（数は、上の groups で言う） */
+  const stay = useStay();
+  const placed = useMemo(() => groupPrograms(matches, today, stay), [matches, today, stay]);
   const total = model.programs.length;
 
   // 設定の欄。開いたら見出しへ（1つの項目を答えるために開いたら、その項目へ）、とじたら帯のボタンへ、フォーカスを移す
@@ -269,7 +273,7 @@ export function FindView() {
       {mode === 'jgrants' && <GrantList state={grants.state} />}
       {mode === 'all' && total > 0 && <AudPick />}
       {mode === 'all' && total > 0 && <AllList byId={byId} today={today} onSetting={onSetting} />}
-      {mode === 'match' && <FitList groups={groups} matches={matches} today={today} onSetting={onSetting} />}
+      {mode === 'match' && <FitList groups={placed} matches={matches} today={today} onSetting={onSetting} />}
     </section>
   );
 }
