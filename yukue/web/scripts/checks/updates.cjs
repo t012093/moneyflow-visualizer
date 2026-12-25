@@ -1598,6 +1598,11 @@ async function hidden(R) {
     const b2 = await bandOf(page);
     const nr = (await page.locator('#v-updates .nr').innerText()).replace(/\s+/g, '');
     check(where, '条件に合うのが人事などの発表だけのとき：0件（大きな数にしない）と、入れていない3件と、並べる方法を言う', b2.line === '条件に合う動きは、0件です。' && b2.big === 0 && b2.left === said(3) && nr.includes(`「${TITLE}」に合う動きは、ありません。`) && nr.includes('定例の発表（人事・入札・会見など）は、「定例の発表も出す」で並べます。'), { b2, nr });
+    // 出していない発表にも合わないことば：役に立たない切りかえを、すすめない
+    await upFill(page, `${TITLE}（どこにもない）`);
+    await page.waitForFunction(() => document.querySelector('#v-updates .nr')?.textContent.includes('どこにもない'));
+    const none = (await page.locator('#v-updates .nr').innerText()).replace(/\s+/g, '');
+    check(where, '人事などの発表にも合わないことばでは、「定例の発表も出す」をすすめない', !none.includes('定例の発表'), none);
     await s.done();
 
     // 実データのまま：人事などの発表が無ければ、何も言わない。条件は、欄をたたんでいても、4つとも帯の札で言う。札は1つずつ外せる
