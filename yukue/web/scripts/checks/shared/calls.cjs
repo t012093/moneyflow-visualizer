@@ -223,7 +223,7 @@ async function openCalls(R, size) {
   /** 「いま見ている画面」の1行（札の数と、札の前までの文）と、質問の例 */
   const ctxNow = () =>
     page.evaluate(() => {
-      const b = document.querySelector('.dock .ctx b');
+      const b = document.querySelector('.dock .ctx');
       const tag = b.querySelector('.up-ai');
       const g = document.createRange();
       g.setStart(b, 0);

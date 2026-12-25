@@ -276,7 +276,7 @@ async function calls(R) {
     const lone = await loneMarks();
     check(where, '札：リンクやボタンの外にある札は、どれも札の説明（#about/about-rules）へのリンク（政策の動きを開き、AIに聞くを開いたところ）', lone.length === 0, lone);
     // その札をキーボードで押すと、「このサイトについて」の札の説明の節へ移り、フォーカスもそこ（本文にかぶせて開いていた「AIに聞く」は閉じる）
-    const dockMark = page.locator('.dock .ctx b a.up-ai');
+    const dockMark = page.locator('.dock .ctx a.up-ai');
     if (await dockMark.count()) {
       await dockMark.focus();
       await page.keyboard.press('Enter');
@@ -641,7 +641,7 @@ if (lateMatter) {
  * 質問すると、その質問が会話の欄のいちばん上に来て、答えをはじめの文から読める。続けて、読む人が動かした所を動かさない
  */
 async function panel(R) {
-  const { browser } = R;
+  const { browser, data } = R;
   const shape = page =>
     page.evaluate(() => {
       const dock = document.getElementById('dock');
@@ -824,6 +824,63 @@ async function panel(R) {
       check(where, '上へ戻して読んでいるあいだは、動かさない', (await pane()).top === 0, await pane());
     }
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `panel-answer-${width}x${height}.png`) });
+    await context.close();
+  }
+
+  // 電話の幅で、とても長い題の案件：画面の1行も、質問の例も2行まで（字は全部あって、読み上げでは全部読める。何を聞く例かは、いつも見える）。
+  // はじめの1問のあとは、質問の例は答えの終わりに続き、答えに場所をゆずる
+  const longest = (data.matters ? data.matters.items : []).reduce((a, m) => (a && a.title.length >= m.title.length ? a : m), null);
+  if (!longest) skip('AIに聞く：電話の幅', '長い題の案件', '案件が、データに無い');
+  for (const width of longest ? [390, 320] : []) {
+    const at = `AIに聞く：電話の幅/${width}×844`;
+    const watched = { matters: [{ id: longest.id, cur: longest.cur, title: longest.title }], conds: [], deadlines: [], follow: [], seen: new Date(R.NOW_MS).toISOString() };
+    const { context, page, errors, settled, answered, top } = await askPage(browser, { width, height: 844, scale: 2, hash: `watch/${encodeURIComponent(longest.id)}`, saved: { 'yukue.watch': watched } });
+    await page.click(top);
+    await settled(true);
+    const shape = () =>
+      page.evaluate(() => {
+        const dock = document.getElementById('dock');
+        const lines = el => {
+          const g = document.createRange();
+          g.selectNodeContents(el);
+          const tops = [];
+          const cut = el.getBoundingClientRect();
+          for (const r of [...g.getClientRects()].sort((a, b) => a.top - b.top)) if (r.width > 1 && r.height < 40 && r.top < cut.bottom - 4 && (!tops.length || r.top > tops[tops.length - 1] + 8)) tops.push(r.top);
+          return tops.length;
+        };
+        const msgs = dock.querySelector('.msgs');
+        const m = msgs.getBoundingClientRect();
+        const box = dock.querySelector('.sugg');
+        return {
+          place: { lines: lines(dock.querySelector('.ctx-t') || dock.querySelector('.ctx')), words: dock.querySelector('.ctx').textContent }, room: Math.round(m.height), pinned: !!box && !msgs.contains(box), live: box ? box.getAttribute('aria-live') : null,
+          list: [...dock.querySelectorAll('.sugg button')].map(b => {
+            const r = b.getBoundingClientRect();
+            const rest = (b.lastElementChild || b).getBoundingClientRect();
+            return { q: b.textContent, lines: lines(b), h: Math.round(r.height), whole: rest.left >= r.left && rest.right <= r.right && rest.bottom <= r.bottom, seen: r.top >= m.top - 1 && r.bottom <= m.bottom + 1 && r.left >= 0 && r.right <= innerWidth };
+          })
+        };
+      });
+    const s0 = await shape();
+    check(at, `${longest.title.length}字の題の案件を見ているとき、画面の1行は2行まで。題は、読み上げに全部ある`, s0.place.lines <= 2 && s0.place.words.includes(longest.title), s0.place);
+    check(at, '質問の例は、どれも2行まで。何を聞くのかは見えていて、聞く文は全部ある', s0.list.length > 0 && s0.list.every(x => x.lines <= 2 && x.h <= 62 && x.whole) && s0.list[0].q.includes(longest.title), s0);
+    const n = await page.locator('.dock .msg.ai').count();
+    await page.locator('.dock .sugg button').first().click();
+    await answered(n);
+    check(at, '長い題の例を押すと、題の全部で聞く', (await page.locator('.dock .msg.user .bub').last().textContent()) === s0.list[0].q, s0.list[0].q);
+    const s1 = await shape();
+    check(at, 'はじめの1問のあとは、質問の例が、答えと欄のあいだに残らない。会話の欄が広くなる', !s1.pinned && s1.room > s0.room + 40 && s1.room >= 560, { before: s0.room, after: s1.room });
+    await page.evaluate(() => {
+      const m = document.querySelector('.dock .msgs');
+      m.scrollTop = m.scrollHeight;
+    });
+    const s2 = await shape();
+    check(at, '答えの終わりまで送ると、質問の例がある（2行まで、全部見える。答えの読み上げには混ぜない）', s2.list.length > 0 && s2.list.every(x => x.seen && x.lines <= 2 && x.whole) && s2.live === 'off', s2);
+    const k = await page.locator('.dock .msg.ai').count();
+    await page.locator('.dock .sugg button').last().click();
+    await answered(k);
+    check(at, '答えの終わりの例を押しても、聞ける', (await page.locator('.dock .msg.user .bub').last().textContent()) === s2.list[s2.list.length - 1].q, s2.list);
+    check(at, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `panel-long-${width}.png`) });
     await context.close();
   }
 }

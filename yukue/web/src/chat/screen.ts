@@ -80,6 +80,18 @@ function watchSuggestions(model: Model, st: UiState, today: string): string[] {
  */
 export const BRIEF_QUESTION = '最近の大きな動きをまとめて教えて';
 
+/** 質問の例の、名前のあとに続く聞き方（下の suggestions と、上の watchSuggestions の文の終わり） */
+const AFTER_NAME = /(?:その後どうなった？|申請で気をつけることは？|関係する最近の動きは？|何に使われているの？|全体のどれくらい？|決まったら教えて|出たら教えて)$/;
+
+/**
+ * 質問の例を、名前（「は、」「の」などまで）と、聞き方に分ける。名前が無ければ、名前は空。
+ * 法案の題のような長い名前は、電話の幅では縮めて出す（components/Dock.tsx）。何を聞くのかは、いつも全部見せる
+ */
+export function exampleParts(q: string): [name: string, rest: string] {
+  const at = q.search(AFTER_NAME);
+  return at > 0 ? [q.slice(0, at), q.slice(at)] : ['', q];
+}
+
 /** 入力欄の上に出す質問の例。today（日本時間）は、ウォッチの例を選ぶのに使う */
 export function suggestions(model: Model, st: UiState, today: string = todayJst()): string[] {
   if (st.view === 'flow') {
