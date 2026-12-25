@@ -424,4 +424,61 @@ async function phrases(R) {
   }
 }
 
-module.exports = { grantCounts, newTab, hour, names, phrases };
+/*
+ * ---------- 一覧ののこりを出すボタン（「次の8件も見る」「もっと見る」など）は、使うページと順位の一覧のどこでも、同じ形（docs/design.md のボタン） ----------
+ * ふちのボタンを、最後の行の線から 24px の所に。1列の幅では、列の幅いっぱい（420px まで）、広い幅では、ことばの幅。
+ * 前は、ウォッチの1つの画面だけで、丸いボタンが2つの幅と、下線のことばの、3つの形があった
+ */
+async function rests(R) {
+  const { browser, data, NOW_MS } = R;
+  const saved = savedOf(R);
+  const [sent] = Object.values(saved['yukue.apps']).filter(a => a.done);
+  const done = data.programs.filter(p => p.apply).slice(0, 7);
+  saved['yukue.apps'] = Object.fromEntries(done.map(p => [p.id, { step: 3, checks: {}, q1: '', q2: '', draft: {}, done: '2026-01-05', ...sent }]));
+  saved['yukue.watch'] = {
+    ...saved['yukue.watch'],
+    conds: [{ id: 'yk-all', q: '補助金', kind: ['補助金・助成金'], words: [], aud: [], theme: [], area: [] }],
+    seen: new Date(NOW_MS - 60 * 86400000).toISOString()
+  };
+  const pages = Object.fromEntries(pagesOf(R).filter(p => p.who === 'used').map(p => [p.name, p]));
+  // [どの一覧か, 画面, 先に押すもの, ボタンの入れもの]
+  const LISTS = [
+    ['ウォッチの、前回からの動き', 'ウォッチ', null, '#w-moved .k-rest'],
+    ['ウォッチの、ほかに動いている案件', 'ウォッチ', null, '#w-m .w-others'],
+    ['ウォッチの、開いた、ほかに動いている案件', 'ウォッチ', '.w-others > .btn', '#w-others > .k-rest'],
+    ['ウォッチの、待ち受けに合うもの', 'ウォッチ', '#w-stand .ws .k-act .btn', '.w-hits + .k-rest'],
+    ['制度をさがすの、制度', 'すべての制度', null, '#v-find .k-sec .k-rest:not(.fd-more)'],
+    ['制度をさがすの、受付中の補助金', '受付中の補助金', null, '#v-find .fd-more'],
+    ['マイページの、提出した申請', 'マイページ', null, '#me-done .k-rest'],
+    ['事業と支出先の、府省ごと', '事業と支出先', null, '#pjRankMS .k-rest'],
+    ['事業と支出先の、主要経費ごと', '事業と支出先', null, '#pjRankCS .k-rest']
+  ];
+  for (const width of [1440, 768, 390, 320]) {
+    const where = `一覧ののこりを出すボタン/${width}`;
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: width < 700, locale: 'ja-JP', reducedMotion: 'reduce', storageState: storageOf(saved) });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    const got = [];
+    for (const [name, on, press, sel] of LISTS) {
+      await toPage(page, pages[on]);
+      if (press) await page.locator(press).first().click();
+      await fontsSettled(page);
+      const x = await page.evaluate(s => {
+        const box = [...document.querySelectorAll(s)].find(e => e.getClientRects().length);
+        const btn = box && box.querySelector(':scope > button');
+        if (!btn) return null;
+        const [b, line, col, cs] = [btn.getBoundingClientRect(), box.previousElementSibling.getBoundingClientRect(), box.getBoundingClientRect(), getComputedStyle(btn)];
+        return { t: btn.innerText.trim(), gap: Math.round((b.top - line.bottom) * 10) / 10, w: Math.round(b.width), col: Math.round(col.width), one: document.querySelector('#main').clientWidth < 720, look: [cs.borderTopWidth, cs.borderTopStyle, cs.borderTopColor, cs.backgroundColor, cs.color, cs.fontSize, cs.fontWeight, cs.textDecorationLine, cs.borderTopLeftRadius].join(' '), h: Math.round(b.height) };
+      }, sel);
+      if (x) got.push({ name, ...x });
+      else skip(where, `${name}：のこりを出すボタン`, 'のこりが無い（はじめに出す数で全部）');
+    }
+    await context.close();
+    check(where, '同じ形（ふち・地・字・丸み）で、44px より低くない', got.length > 6 && new Set(got.map(x => x.look)).size === 1 && /^2px solid .* none 2[56]px$/.test(got[0].look) && got.every(x => x.h >= 44), got.map(x => [x.name, x.h, x.look]));
+    check(where, '最後の行の線から 24px', got.length > 6 && got.every(x => Math.abs(x.gap - 24) <= 1), got.map(x => [x.name, x.gap]));
+    check(where, '1列の幅では、列の幅いっぱい（420px まで）。広い幅では、ことばの幅', got.length > 6 && got.every(x => (x.one ? Math.abs(x.w - Math.min(420, x.col)) <= 1 : x.w < x.col - 100)), got.map(x => [x.name, x.w, x.col]));
+  }
+}
+
+module.exports = { grantCounts, newTab, hour, names, phrases, rests };

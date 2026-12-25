@@ -775,15 +775,17 @@ async function stages(R) {
  * 政策の動きの段階の線と行の段階の点も、審議が止まった法案は、ウォッチの案件の段階の線と同じ止まった形（320px・1440px、ライト・ダーク）。
  * 見る法案は、上の止まった法案と同じ決まり（recordedStops）で選んだ法案の動き（案件と同じIDの動き）。#updates/<id> で開き、
  *   ・開いた中の段階の線（.up-life）：止まった段階がいまの段階（.now。進めているところの .go は無い）。その先の段階は .stp で、前の段階とつなぐ線が無く、
- *     点は着いていない段階と同じ、ふつうの輪（点線にしない）。読み上げは、ウォッチの案件の段階の線と同じ「（審議が止まり、この段階には進んでいません）」
- *   ・行の段階の点（.sg-d）：止まった段階より先の点は .stp で、前の点とつなぐ線が無く、輪は着いていない点と同じ
+ *     点は着いていない段階よりうすい輪（点線にしない）。線の下に、ウォッチの案件の段階の線と同じ1文「審議が止まり、この先の段階には進んでいません。」が1回だけ
+ *   ・行の段階の点（.sg-d）：止まった段階より先の点は .stp で、前の点とつなぐ線が無く、輪は着いていない点よりうすい
  * 動いている法案（止まっていない国会の議案の動きで、いまの段階より先の段階のあるもの。案件の並びの順で最初のもの）は、これまでどおり、
- * 先の段階も線でつなぎ、止まった形も、止まったことの読み上げも使わない
+ * 先の段階も線でつなぎ、止まった形も、止まったことの1文も使わない
  */
 async function stopped(R) {
   const { browser } = R;
   const { upById, staged, stopped } = stageFacts(R);
-  const STOP_SR = '（審議が止まり、この段階には進んでいません）';
+  const STOP_TEXT = '審議が止まり、この先の段階には進んでいません。';
+  /** 止まった形の輪：形と太さはふつうの輪と同じで、色だけうすい（ringOf の「形 太さ 色 中の色」） */
+  const faint = x => x.ring.startsWith('solid ') && x.ring !== x.plain && x.ring.split(' ').slice(0, 2).join() === x.plain.split(' ').slice(0, 2).join();
   const stopUp = stopped ? upById.get(stopped.id) : null;
   const stopAt = stopUp && stopUp.stage && Array.isArray(stopUp.stage.steps) && STOPPED.test(stopUp.stage.label || '') ? stopUp.stage.index : null;
   const movingUp = staged
@@ -850,6 +852,8 @@ async function stopped(R) {
           })),
           dots: [...a.querySelectorAll('.sg-d i')].map(i => ({ cls: i.className, line: getComputedStyle(i, '::before').display, ring: ringOf(i, null), plain: plainOf(i, null) })),
           cur: lis.findIndex(li => li.getAttribute('aria-current') === 'step'),
+          said: [...a.querySelectorAll('.life-stop')].map(x => (x.previousElementSibling === a.querySelector('.up-life') ? x.innerText.replace(/\s+/g, '') : '線の下ではない')),
+          part: (a.querySelector('.up-lifew') || a).textContent,
           wide: document.documentElement.scrollWidth <= document.documentElement.clientWidth
         };
       });
@@ -870,15 +874,17 @@ async function stopped(R) {
       );
       check(
         where,
-        `止まった法案の動き（#updates/${stopUp.id}）：止まった段階より先の段階（${steps.slice(stopAt + 1).join('・') || 'なし'}）は、ウォッチの案件の段階の線と同じ止まった形（.stp：前の段階とつなぐ線が無く、点は着いていない段階と同じ、ふつうの輪。読み上げは「${STOP_SR}」）`,
-        later.length === 0 || later.every(x => /\bstp\b/.test(x.cls) && x.line === 'none' && x.on === 'none' && x.ring.startsWith('solid ') && x.ring === x.plain && x.sr.includes(STOP_SR)),
-        later
+        `止まった法案の動き（#updates/${stopUp.id}）：止まった段階より先の段階（${steps.slice(stopAt + 1).join('・') || 'なし'}）は、ウォッチの案件の段階の線と同じ止まった形（.stp：前の段階とつなぐ線が無く、点は着いていない段階よりうすい輪）。線の下の1文「${STOP_TEXT}」は、見える所に1回だけ`,
+        later.length === 0
+          ? g.said.length === 0
+          : later.every(x => /\bstp\b/.test(x.cls) && x.line === 'none' && x.on === 'none' && faint(x) && !x.sr) && g.said.join() === STOP_TEXT && g.part.split('審議が止まり').length === 2,
+        { later, said: g.said }
       );
       check(
         where,
-        `止まった法案の動き（#updates/${stopUp.id}）：行の段階の点も、止まった段階より先の点は止まった形（.stp：前の点とつなぐ線が無く、輪は着いていない点と同じ）`,
+        `止まった法案の動き（#updates/${stopUp.id}）：行の段階の点も、止まった段階より先の点は止まった形（.stp：前の点とつなぐ線が無く、輪は着いていない点よりうすい）`,
         g.dots.length === steps.length &&
-          g.dots.every((x, i) => (i > stopAt ? /\bstp\b/.test(x.cls) && x.line === 'none' && x.ring === x.plain : !/\bstp\b/.test(x.cls))),
+          g.dots.every((x, i) => (i > stopAt ? /\bstp\b/.test(x.cls) && x.line === 'none' && faint(x) : !/\bstp\b/.test(x.cls))),
         g.dots
       );
       check(where, '止まった法案の動きの行：横にはみ出さない', g.wide, undefined);
@@ -888,11 +894,12 @@ async function stopped(R) {
       const g = await shapeOf(movingUp.id);
       check(
         where,
-        `動いている法案の動き（#updates/${movingUp.id}）：段階の線は、これまでどおり、先の段階も前の段階と線でつなぎ（点はふつうの輪）、止まった形（.stp）も、止まったことの読み上げも使わない`,
+        `動いている法案の動き（#updates/${movingUp.id}）：段階の線は、これまでどおり、先の段階も前の段階と線でつなぎ（点はふつうの輪）、止まった形（.stp）も、止まったことの1文も使わない`,
         g.track.length === movingUp.stage.steps.length &&
           g.cur >= 0 &&
           g.cur < g.track.length - 1 &&
-          g.track.every(x => !/\bstp\b/.test(x.cls) && !x.sr.includes(STOP_SR)) &&
+          g.track.every(x => !/\bstp\b/.test(x.cls)) &&
+          g.said.length === 0 &&
           g.track.slice(1).every(x => x.line !== 'none') &&
           g.track.slice(g.cur + 1).every(x => x.ring === x.plain),
         g.track

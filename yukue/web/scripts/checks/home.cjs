@@ -599,7 +599,7 @@ async function calls(R) {
       nextRows.some(r => r.t === AI_T && r.ai) && nextRows.some(r => r.s.includes(AI_T) && r.ai) && nextRows.every(r => r.ai === (r.t.includes(AI_T) || r.s.includes(AI_T))),
       nextRows
     );
-    check(where, 'ホーム：これからの締切と節目の行の札は、AIが書いた題のすぐあと（「追っている案件 ・」の横ではない）', afterTitle(nextRows), nextRows);
+    check(where, 'ホーム：これからの締切と節目の行の札は、AIが書いた題のすぐあと（時期のことばの横ではない）', afterTitle(nextRows), nextRows);
     await vanish();
     await go('home');
     const goneRows = await tagRows('#homeWatchRows li');
@@ -1223,6 +1223,12 @@ async function pond(R) {
   const now = new Date(NOW_MS).toISOString();
   const long = '2026-10-01T03:00:00.000Z';
   const moving = ((data.matters && data.matters.items) || []).filter(m => m.events.length >= 2 && m.cur > 0 && !stopOf(m)).slice(0, 2);
+  // 案件の名前：人が書いた短い題（いちばん新しい動きの題）があれば、それ（ウォッチの行の、題の下の文と同じ）。無ければ、正式な名前
+  const nameOf = m => {
+    const own = data.updates.items.filter(u => m.origin === 'bill' && u.enriched === 'curated' && (u.id === m.id || m.updateIds.includes(u.id)));
+    const u = own.reduce((a, x) => (a && a.date >= x.date ? a : x), null);
+    return (u && u.title) || m.title;
+  };
   const dl = listedGrants(data, today).filter(g => g.end).sort((a, b) => (a.end < b.end ? -1 : 1)).slice(0, 7);
   const dead = dl.map(g => ({ key: `jg:${g.id}`, title: g.title, date: g.end }));
   const none = { matters: [], conds: [], deadlines: [], follow: [], seen: now };
@@ -1268,6 +1274,12 @@ async function pond(R) {
             lead: p.querySelector('.hm-p') ? p.querySelector('.hm-p').textContent.replace(/\s+/g, '') : '',
             link: [...p.querySelectorAll('.hm-links a')].map(a => [a.getAttribute('href'), a.textContent.replace(/\s+/g, '')]),
             rows: [...p.querySelectorAll('#homeWatchRows li')].map(li => li.textContent.replace(/\s+/g, '')),
+            // 押すと動く行（変化と、これからの節目）：2行目と、それが「…」で切れているか、ボタンの読み上げに足した名前
+            go: [...p.querySelectorAll('#homeWatchRows .hm-pr.is-go')].map(r => {
+              const s = r.querySelector('h3+p');
+              const t = e => e.textContent.replace(/[\s\u200b]+/g, '');
+              return { when: t(r.querySelector('.hm-pd')), sub: t(s), cut: s.scrollHeight > s.clientHeight + 1, said: t(r.querySelector('button .sr')) };
+            }),
             nav: [...document.querySelectorAll('.hdr a[href="#watch"] .nav-n, .tabbar a[href="#watch"] .nav-n')].filter(vis).map(num)
           };
         });
@@ -1297,8 +1309,13 @@ async function pond(R) {
       if (c.want.kind === 'changes') {
         check(where, 'ウォッチ中の変化の数は、ホームの池・上のナビ・ウォッチの画面で同じ', p0.h.startsWith('ウォッチ中の変化は') && p0.n > 0 && p0.nav.length > 0 && p0.nav.every(n => n === p0.n) && w.band === p0.n, { p0, w });
         check(where, 'ホーム：池のはじめの1文は、締切の行があるときだけ、締切のことを言う', p0.lead === ((c.watch.deadlines || []).length ? '前回から変わったことと、近い締切です。' : '前回から変わったことです。'), p0.lead);
-        const changes = p0.rows.filter(t => /追っている案件/.test(t) && !/これから/.test(t)).length;
+        const changes = p0.go.filter(r => r.when !== 'これから').length;
         check(where, 'ホーム：池の変化の行は3件までで、残りの数を言う', changes === Math.min(3, p0.n) && (p0.n > 3 ? new RegExp(`^ほか\\d+件も、ウォッチで見る$`).test(p0.link[0][1]) : true), p0);
+        // 池の行は、どれもウォッチしているもの。「追っている案件」と言うと、そのぶん名前の終わりが切れる
+        const names = moving.map(m => ({ name: flat(nameOf(m)), short: nameOf(m) !== m.title }));
+        const named = p0.go.map(r => ({ ...r, is: names.find(x => r.said.endsWith(x.name) && (r.when === 'これから' ? r.sub.includes(x.name) : r.sub.startsWith(x.name))) }));
+        check(where, 'ホーム：池の案件の行は、種類を言わず、名前を言う（人が書いた短い題があれば、それ。読み上げの名前も同じ）', named.length > 0 && named.every(r => r.is) && !p0.rows.some(t => t.includes('追っている案件')), { names, named });
+        check(where, 'ホーム：池の変化の行の短い題は、最後まで見える', named.filter(r => r.is && r.is.short && r.when !== 'これから').every(r => !r.cut), named);
       } else if (c.want.kind === 'deadlines') {
         check(where, 'ウォッチ中の締切の数は、ウォッチの画面の締切の数と同じで、変化があるとは言わない（ナビにも数を出さない）', p0.h === `ウォッチ中の締切は${c.want.n}件。` && w.dl === c.want.n && w.band === 0 && p0.nav.length === 0, { p0, w });
         const near = [...c.watch.deadlines].sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, c.want.rows || c.want.n);

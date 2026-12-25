@@ -66,7 +66,6 @@ function Support({ sum, state, unsure, notes, saidBelow }: Pick<Props, 'sum' | '
     );
   return (
     <>
-      {state === 'moved' && <p className="sr">{`${from}からあとに、${sum.changes.length}件の変化があります`}</p>}
       {unsure ? <Why notes={notes} saidBelow={saidBelow} /> : state === 'moved' && <P className="k-sup">{changesByKind(sum.changes)}</P>}
       {seen}
     </>

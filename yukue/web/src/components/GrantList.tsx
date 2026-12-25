@@ -293,7 +293,7 @@ function Found({ file }: { file: JGrantsFile }) {
           />
         )}
         {list.length > shown.length && (
-          <div className="k-after fd-more">
+          <div className="k-rest fd-more">
             <button className="btn btn-ghost" type="button" onClick={e => more(e.detail === 0)}>
               もっと見る
             </button>

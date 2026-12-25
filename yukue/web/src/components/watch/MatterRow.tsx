@@ -6,8 +6,9 @@ import { useState, type ReactNode } from 'react';
 import { AI_MARK_TEXT } from '../../lib/aiMark.ts';
 import { callProgram } from '../../lib/callProgram.ts';
 import { dayText, eventDateLabel, leftText } from '../../lib/dates.ts';
+import { useStacked } from '../../lib/hooks.ts';
 import { hasStages, nextSentence, plainTitle } from '../../lib/matters.ts';
-import { lastRecorded, matterAiTitle, matterCall, matterStageWord, type CallState } from '../../lib/updates.ts';
+import { lastRecorded, matterAiTitle, matterCall, matterStage, matterStageWord, type CallState } from '../../lib/updates.ts';
 import { freshEvents, matterMoved, NEAR_DAYS, type MatterView } from '../../lib/watch.ts';
 import { typeInfo } from '../../content.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -15,13 +16,16 @@ import type { Matter } from '../../types.ts';
 import { LoadFailed } from '../FileNote.tsx';
 import { KeepDates } from '../KeepDates.tsx';
 import { DayInColumn, Ja, MoreArea, Row, When } from '../Kit.tsx';
-import { AiTag, CallCut, Phrases } from '../UpdateBits.tsx';
+import { AiTag, CallCut, Phrases, stoppedAhead } from '../UpdateBits.tsx';
 import { DropButton } from './bits.tsx';
 import { MatterMore } from './MatterMore.tsx';
 import { StageTrack } from './StageTrack.tsx';
 import type { WatchPart } from './types.ts';
 
-/** 行のいちばん左：公募・意見募集なら、きょうの状態と締切。ほかは、いまの段階（段階の無い発表は種類）と、いちばん新しい動きの日 */
+/**
+ * 行のいちばん左：公募・意見募集なら、きょうの状態と締切。ほかは、いまの段階（段階の無い発表は種類）と、いちばん新しい動きの日。
+ * 朱は、締切まで14日以内の公募・意見募集（状態と「あと○日」）と、「前回から動きました」のことばだけ。動いただけの案件の、段階のことばは墨のまま
+ */
 function MatterWhen({ m, call, moved }: { m: Matter; call: CallState | null; moved: boolean }) {
   const { model } = useApp();
   const { today } = useUi();
@@ -70,6 +74,9 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
   const cutProg = call?.cut ? model.programs.find(p => p.id === call.cut?.prog) : undefined;
   const ai = matterAiTitle(m, model.upById);
   const plain = plainTitle(m, model.upById);
+  // 審議が止まった案件の、この先のことは、段階の線の下の1文が言う（StoppedLine）。題の下では、くり返さない
+  const st = matterStage(m, model.upById);
+  const next = st && stoppedAhead(st) ? null : nextSentence(m, today, model.upById);
   const moved = !preview && matterMoved(v, model.watchIndex, seen);
   const fresh = freshEvents(v, model.watchIndex, seen);
   const logId = `wlog-${m.id}`;
@@ -78,6 +85,10 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
     setOpen(true);
     focusLater(id);
   };
+  // 段階の線は、1列に積む幅ではボタンの上に、広い幅では（名前の横にある）ボタンの下に見える。Tab で進む順・読み上げの順も見える順と同じになるように、
+  // 文書でも、幅に合わせてボタンの前かあとに置く（見える場所は、どちらに置いても styles が決める）
+  const stacked = useStacked();
+  const track = hasStages(m) && <StageTrack m={m} fresh={fresh} today={today} onEvent={i => showIn(`wev-${m.id}-${i}`)} onOpen={() => showIn(`wo-${m.id}`)} />;
   const quoted = `${ai ? AI_MARK_TEXT : ''}「${m.title}」`;
   const watchActs = preview && (
     <>
@@ -93,7 +104,6 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
     <Row
       wide
       className="wm"
-      soon={moved}
       id={`${preview ? 'wa' : 'wm'}-${m.id}`}
       tabIndex={-1}
       nameId={`wmt-${m.id}`}
@@ -105,17 +115,24 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
         </>
       }
       sub={
+        (plain || m.amount || next) && (
+          <>
+            {plain && (
+              <span className="w-plain">
+                <Ja text={plain} title />
+              </span>
+            )}
+            {m.amount && <b className="w-amt">{m.amount}</b>}
+            {next && <KeepDates text={next} />}
+          </>
+        )
+      }
+      mid={
         <>
-          {plain && (
-            <span className="w-plain">
-              <Ja text={plain} title />
-            </span>
-          )}
-          {m.amount && <b className="w-amt">{m.amount}</b>}
-          <KeepDates text={nextSentence(m, today, model.upById)} />
+          {cutProg && <CallCut p={cutProg} today={today} />}
+          {stacked && track}
         </>
       }
-      mid={cutProg && <CallCut p={cutProg} today={today} />}
       act={
         watchActs || (
           <>
@@ -129,7 +146,7 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
       }
       more={
         <>
-          {hasStages(m) && <StageTrack m={m} fresh={fresh} today={today} onEvent={i => showIn(`wev-${m.id}-${i}`)} onOpen={() => showIn(`wo-${m.id}`)} />}
+          {!stacked && track}
           <MoreArea id={logId} open={open}>
             <MatterMore m={m} fresh={fresh} />
             {watchActs && <div className="k-acts">{watchActs}</div>}

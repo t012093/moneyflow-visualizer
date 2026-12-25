@@ -19,7 +19,7 @@ import { WordMissRows } from './WordMissRows.tsx';
 /** 開いた中に、1度に出す数 */
 const PAGE = 20;
 
-/** 行の左：数と、うち前回から出たもの。まだ無ければ、そのことば。補助金のファイルが読めていないのに0件のときは、何も言い切らない */
+/** 行の左：数と、うち前回から出たもの（朱は、そのことばだけ。数は、いま合うもの全部なので墨のまま）。まだ無ければ、そのことば。補助金のファイルが読めていないのに0件のときは、何も言い切らない */
 function StandWhen({ cv, grants }: { cv: CondView; grants: GrantsUnsure }) {
   const n = cv.hits.length;
   if (!n) return grants ? <div className="k-when" /> : <When word={<>まだ<wbr />出ていません</>} />;
@@ -52,17 +52,19 @@ function Hits({ cv, page, more }: { cv: CondView; page: number; more: () => void
         ))}
       </ul>
       {rest > 0 && (
-        <button
-          className="lnk"
-          type="button"
-          onClick={e => {
-            const byKey = e.detail === 0;
-            more();
-            requestAnimationFrame(() => focusAdded(box.current?.children[page], Math.min(rest, PAGE), byKey));
-          }}
-        >
-          {rest > PAGE ? `次の${PAGE}件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`}
-        </button>
+        <p className="k-rest">
+          <button
+            className="btn btn-ghost"
+            type="button"
+            onClick={e => {
+              const byKey = e.detail === 0;
+              more();
+              requestAnimationFrame(() => focusAdded(box.current?.children[page], Math.min(rest, PAGE), byKey));
+            }}
+          >
+            {rest > PAGE ? `次の${PAGE}件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`}
+          </button>
+        </p>
       )}
     </>
   );
@@ -113,7 +115,6 @@ export function StandRow({ cv, grants, undo, focusLater }: { cv: CondView; grant
     <Row
       wide
       className="ws"
-      soon={fresh.size > 0}
       id={`ws-${cond.id}`}
       tabIndex={-1}
       nameId={`wst-${cond.id}`}

@@ -10,7 +10,7 @@ import { eventAi, matterAiTitle, matterStage, stepLabel } from '../../lib/update
 import { BASIS } from '../../lib/watch.ts';
 import { useApp } from '../../state/context.ts';
 import type { Matter, MatterNext } from '../../types.ts';
-import { AiTag, LINE_CLASS, lineClass, lineVars, Phrases, stepForm, stoppedStep, UNRECORDED_MARK } from '../UpdateBits.tsx';
+import { AiTag, LINE_CLASS, lineClass, lineVars, Phrases, stepForm, StoppedLine, UNRECORDED_MARK } from '../UpdateBits.tsx';
 import { NewMark } from './bits.tsx';
 
 /**
@@ -43,8 +43,8 @@ const reachLabel = (step: string, day: string): string => `「${step}」の段�
  * 次の節目の段階には分かる時期、まだ決まっていないことは、それが決まる段階の下に小さな札で出す
  * （下線が実線＝発表で「未定」とされている、点線＝発表に書かれていない）。
  * 審議が止まった案件（matterStage の stopped）は、止まった段階より先の段階を、これから進む道としては描かない
- * （前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。読み上げでは、その段階に進んでいないことを言う。
- * 政策の動きの段階の線・行の段階の点と同じ形：components/UpdateBits.tsx の stoppedStep）。
+ * （前の段階とつなぐ線を引かず、点は、着いていない段階よりうすい輪。線の下に、この先へ進んでいないことを1文で言う。
+ * 政策の動きの段階の線と同じ形：components/UpdateBits.tsx の stoppedStep・StoppedLine）。
  */
 export function StageTrack(props: { m: Matter; fresh: ReadonlySet<number>; today: string; onEvent: (i: number) => void; onOpen: () => void }) {
   const { m, fresh, today } = props;
@@ -78,82 +78,81 @@ export function StageTrack(props: { m: Matter; fresh: ReadonlySet<number>; today
   // まだ決まっていないことが付く線は、段階が少なくても、せまい画面では縦に（横の列には、名前と札が入らない）
   const cls = lineClass(open.length ? Math.max(st.n, 5) : st.n, 'wn');
   return (
-    <ol className={cls} style={lineVars(st.n)} aria-label="この案件の段階">
-      {m.steps.map((x, i) => {
-        const qs = open.filter(o => o.at === i);
-        const here = i === st.at;
-        const going = here && st.toward != null;
-        // いま立っている段階の名前は、いまの段階のことば（ことばを分けて出すときは、段階の名前）。ほかは、状態を言わない呼び名（「公募中」→「公募」）
-        const step = stepLabel(x);
-        const name = here && !st.apart ? st.word : step;
-        const reached = st.reachedOn[i];
-        // 審議が止まった案件の、止まった段階より先の段階：これから進む道としては描かない（前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。
-        // 政策の動きの段階の線・行の段階の点と同じ形：components/UpdateBits.tsx の stoppedStep。styles.css の .life）
-        const past = stoppedStep(st, i);
-        // 段階の形（済み・記録なし・いまの段階・進めている段階・止まった先）は、政策の動きの段階の線・行の段階の点と同じ決まり（components/UpdateBits.tsx の stepForm）。
-        // いまの段階より前でも、日付のある記録（その段階に置いた出来事）の無い段階は、済みの形にせず、記録なしの形と「記録なし」のことば
-        const form = stepForm(st, i);
-        return (
-          <li key={i} className={LINE_CLASS[form]} aria-current={here ? 'step' : undefined}>
-            {/* 受付の、きょうの状態は、案件の上の印。折れるのは句の切れ目だけ（Phrases）。読み上げの一言は、名前の外に置く（名前の折れ方に入れない） */}
-            <span className="tk-l">
-              <Phrases text={name} />
-            </span>
-            {going && <span className="sr">（まだ着いていません。進めているところです）</span>}
-            {past && <span className="sr">{past.sr}</span>}
-            {/* 進んだ日は、段階そのものの名前で言う（いまの段階のことばの日ではない） */}
-            {reached && dateButton(reached.idx, step, false)}
-            {form === 'nr' && <span className="tk-d tk-unrec">{UNRECORDED_MARK}</span>}
-            {here && st.apart && (
-              <>
-                {/* 審議が止まった案件のことばは、止まったことを記録した出来事（「衆議院で否決」）。この段階で起きたこととして読む */}
-                <span className="sr">{st.stopped ? 'この段階で' : 'いまは'}</span>
-                <span className="tk-w">
-                  <Phrases text={st.word} />
+    <div className="w-life">
+      <ol className={cls} style={lineVars(st.n)} aria-label="この案件の段階">
+        {m.steps.map((x, i) => {
+          const qs = open.filter(o => o.at === i);
+          const here = i === st.at;
+          const going = here && st.toward != null;
+          // いま立っている段階の名前は、いまの段階のことば（ことばを分けて出すときは、段階の名前）。ほかは、状態を言わない呼び名（「公募中」→「公募」）
+          const step = stepLabel(x);
+          const name = here && !st.apart ? st.word : step;
+          const reached = st.reachedOn[i];
+          // 段階の形（済み・記録なし・いまの段階・進めている段階・止まった先）は、政策の動きの段階の線・行の段階の点と同じ決まり（components/UpdateBits.tsx の stepForm）。
+          // いまの段階より前でも、日付のある記録（その段階に置いた出来事）の無い段階は、済みの形にせず、記録なしの形と「記録なし」のことば
+          const form = stepForm(st, i);
+          return (
+            <li key={i} className={LINE_CLASS[form]} aria-current={here ? 'step' : undefined}>
+              {/* 受付の、きょうの状態は、案件の上の印。折れるのは句の切れ目だけ（Phrases）。読み上げの一言は、名前の外に置く（名前の折れ方に入れない） */}
+              <span className="tk-l">
+                <Phrases text={name} />
+              </span>
+              {going && <span className="sr">（まだ着いていません。進めているところです）</span>}
+              {/* 進んだ日は、段階そのものの名前で言う（いまの段階のことばの日ではない） */}
+              {reached && dateButton(reached.idx, step, false)}
+              {form === 'nr' && <span className="tk-d tk-unrec">{UNRECORDED_MARK}</span>}
+              {here && st.apart && (
+                <>
+                  {/* 審議が止まった案件のことばは、止まったことを記録した出来事（「衆議院で否決」）。この段階で起きたこととして読む */}
+                  <span className="sr">{st.stopped ? 'この段階で' : 'いまは'}</span>
+                  <span className="tk-w">
+                    <Phrases text={st.word} />
+                  </span>
+                </>
+              )}
+              {here && st.latest && dateButton(st.latest.idx, step, true)}
+              {here && !reached && !st.latest && <span className="tk-d">いまここ</span>}
+              {i === nextAt && m.next && (
+                <span className="tk-x" title={late ? `${m.next.when}。${NEXT_PAST}。` : m.next.when}>
+                  <Phrases text={nextMark(m.next, x, late)} />
                 </span>
-              </>
-            )}
-            {here && st.latest && dateButton(st.latest.idx, step, true)}
-            {here && !reached && !st.latest && <span className="tk-d">いまここ</span>}
-            {i === nextAt && m.next && (
-              <span className="tk-x" title={late ? `${m.next.when}。${NEXT_PAST}。` : m.next.when}>
-                <Phrases text={nextMark(m.next, x, late)} />
-              </span>
-            )}
-            {qs.length > 0 && (
-              <span className="tk-q">
-                <small>未定</small>
-                {/*
-                 * AIが整理した点（by が 'ai'）は、札のすぐあとに、一覧と同じ「AIが整理」の札。押す前に出る文と読み上げの名前にも、チャットの行と同じく添える。
-                 * 札と「AIが整理」の札は1つに包む（並びが折り返しても、「AIが整理」だけが次の行に離れない）
-                 */}
-                {qs.map((o, k) => {
-                  const ai = o.by === 'ai';
-                  const chip = (
-                    <button
-                      className={`qchip ${o.basis}`}
-                      type="button"
-                      title={`${o.q}：${BASIS[o.basis]}${ai ? AI_ARRANGED_TEXT : ''}`}
-                      aria-label={`まだ決まっていないこと：${o.q}（${BASIS[o.basis]}）${ai ? AI_ARRANGED_TEXT : ''}：${title}`}
-                      onClick={props.onOpen}
-                    >
-                      {o.s || o.q}
-                    </button>
-                  );
-                  return ai ? (
-                    <span key={k} className="tk-qa">
-                      {chip}
-                      <AiTag arranged link />
-                    </span>
-                  ) : (
-                    <Fragment key={k}>{chip}</Fragment>
-                  );
-                })}
-              </span>
-            )}
-          </li>
-        );
-      })}
-    </ol>
+              )}
+              {qs.length > 0 && (
+                <span className="tk-q">
+                  <small>未定</small>
+                  {/*
+                   * AIが整理した点（by が 'ai'）は、札のすぐあとに、一覧と同じ「AIが整理」の札。押す前に出る文と読み上げの名前にも、チャットの行と同じく添える。
+                   * 札と「AIが整理」の札は1つに包む（並びが折り返しても、「AIが整理」だけが次の行に離れない）
+                   */}
+                  {qs.map((o, k) => {
+                    const ai = o.by === 'ai';
+                    const chip = (
+                      <button
+                        className={`qchip ${o.basis}`}
+                        type="button"
+                        title={`${o.q}：${BASIS[o.basis]}${ai ? AI_ARRANGED_TEXT : ''}`}
+                        aria-label={`まだ決まっていないこと：${o.q}（${BASIS[o.basis]}）${ai ? AI_ARRANGED_TEXT : ''}：${title}`}
+                        onClick={props.onOpen}
+                      >
+                        {o.s || o.q}
+                      </button>
+                    );
+                    return ai ? (
+                      <span key={k} className="tk-qa">
+                        {chip}
+                        <AiTag arranged link />
+                      </span>
+                    ) : (
+                      <Fragment key={k}>{chip}</Fragment>
+                    );
+                  })}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <StoppedLine st={st} />
+    </div>
   );
 }

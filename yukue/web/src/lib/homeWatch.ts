@@ -1,5 +1,7 @@
 /** ホームの「ウォッチ」の池に並べるもの：前回からの変化、近い締切、日の決まっていない節目 */
-import type { ChangeKind, DeadlineTile, WatchSummary } from './watch.ts';
+import type { Matter, UpdateItem } from '../types.ts';
+import { plainTitle } from './matters.ts';
+import { changeMeta, type ChangeKind, type DeadlineTile, type UpcomingRow, type WatchChange, type WatchSummary } from './watch.ts';
 
 export const POND_CHANGES = 3;
 export const POND_DEADLINES = 5;
@@ -26,6 +28,19 @@ const isDeadline = (kind: ChangeKind): boolean => kind === 'deadline';
 export function pondDeadlines(shown: readonly DeadlineTile[], whole: readonly DeadlineTile[], gone: ReadonlySet<string>): DeadlineTile[] {
   const keys = new Set(shown.map(d => d.key));
   return whole.filter(d => keys.has(d.key) || gone.has(d.key));
+}
+
+/**
+ * 池の、押すと動く行の2行目（text）と、その行が何のことか（name。ボタンの読み上げに足す）。
+ * 案件の行は、種類を言わない（池の行は、どれもウォッチしているもの。言うと、名前の終わりが「…」で切れる）。待ち受け・締切の行は言う（changeMeta）。
+ * 案件の名前は、人が書いた短い題があれば、それ（ウォッチの行の、題の下の文と同じ：lib/matters.ts の plainTitle）。
+ * 時期のことば（「日付は未記録」）と名前は、短いほうを先に：行が切れるのは、いつも長いほう（たいていは、法律の正式な名前）の終わり
+ */
+export function pondMeta(r: Pick<WatchChange | UpcomingRow, 'kind' | 'of'> & Pick<UpcomingRow, 'note'>, m: Matter | null, upById: ReadonlyMap<string, UpdateItem>): { name: string; text: string } {
+  if (r.kind !== 'matter') return { name: r.of, text: changeMeta(r.kind, r.of) };
+  const name = (m && plainTitle(m, upById)) ?? r.of;
+  if (!r.note) return { name, text: name };
+  return { name, text: ([...name].length < [...r.note].length ? [name, r.note] : [r.note, name]).join(' ・ ') };
 }
 
 export function homeWatch(sum: Pick<WatchSummary, 'changes' | 'upcoming' | 'deadlines'>): HomeWatch {

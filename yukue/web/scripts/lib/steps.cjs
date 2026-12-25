@@ -33,7 +33,7 @@ const STEP = {
  * これも「この幅から、広いほうの形になる」数（styles/kit.css のはじめの説明）
  */
 const COL = {
-  /** 行を1列に積むのをやめる（styles/kit.css：@container main の max-width:719.98px） */
+  /** 行を1列に積むのをやめる（styles/kit.css：@container main の max-width:719.98px。lib/hooks.ts の useStacked） */
   rows: 720,
   /** 見出しを、行の左の列に置く（max-width:1023.98px） */
   side: 1024,

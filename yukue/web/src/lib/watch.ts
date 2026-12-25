@@ -1780,7 +1780,7 @@ export interface WatchChange {
 
 export const CHANGE_LABEL: Record<ChangeKind, string> = { matter: '追っている案件', cond: '待ち受け', deadline: '締切' };
 
-/** ホームの行の2行目（「締切 ・ 〜」）。of がすでに種類の名前で始まっていれば（「待ち受け「〜」」）、くり返さない */
+/** ホームの行の2行目（「締切 ・ 〜」。案件の行は種類を言わない：lib/homeWatch.ts の pondMeta）。of がすでに種類の名前で始まっていれば（「待ち受け「〜」」）、くり返さない */
 export const changeMeta = (kind: ChangeKind, of: string): string => (of.startsWith(CHANGE_LABEL[kind]) ? of : `${CHANGE_LABEL[kind]} ・ ${of}`);
 
 /**
@@ -1856,6 +1856,8 @@ export interface UpcomingRow {
   date: string | null;
   text: string;
   of: string;
+  /** 案件の節目の、時期について言えること（「日程は未公表」「日付は未記録」。案件の行だけ）。名前との並べ方は、出す側（lib/homeWatch.ts の pondMeta） */
+  note?: string;
   kind: ChangeKind;
   target: string;
   /** AIが書いた文（動きの題・案件の題）の場所（WatchChange の ai と同じ） */
@@ -2020,10 +2022,10 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       // 次の節目・次の段階の言い方は、ウォッチの案件を開いた中の「次の節目」の欄・かんたん応答と同じ（lib/matters.ts の nextWord）
       const nw = nextWord(m, today, index.upById);
       if (!nw) return [];
-      if (nw.kind === 'next') return [{ date: null, text: nw.what, of: `${m.title} ・ ${nw.when}${nw.past ? ` ・ ${NEXT_PAST_SHORT}` : ''}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
+      const row = { date: null, of: m.title, kind: 'matter' as const, target: 'wm-' + m.id, ...ai };
+      if (nw.kind === 'next') return [{ ...row, text: nw.what, note: `${nw.when}${nw.past ? ` ・ ${NEXT_PAST_SHORT}` : ''}` }];
       // 次の段階の時期は、行の短い言い方（文にしない。くわしい文は、案件を開いた中の「次の節目」の欄：lib/matters.ts の nextWord）
-      // 先の日の文は、案件の名前より先に：法律の正式な名前は長く、ホームの行では、後ろが「…」で切れる
-      return [{ date: null, text: `次は「${nw.what}」`, of: nw.dated ? `${nw.short} ・ ${m.title}` : `${m.title} ・ ${nw.short}`, kind: 'matter', target: 'wm-' + m.id, ...ai }];
+      return [{ ...row, text: `次は「${nw.what}」`, note: nw.short }];
     })
   ];
 

@@ -39,7 +39,7 @@
 .w-plain{display:block}
 /* 締切の行の前の、お知らせは届かないという文 */
 .w-alone{margin-bottom:22px}
-.wm>.life{grid-column:var(--nc)/-1}
+.w-life{grid-column:var(--nc)/-1}
 /* 左の列が高いとき（締切・残りの日数・動いたこと）も、段階の線は題のすぐ下に */
 @container main (min-width:720px){
   .wm{grid-template-rows:auto 1fr}
@@ -70,7 +70,6 @@ button.qchip:hover{text-decoration-thickness:3px}
 .w-ev .srcs{margin-top:2px}
 
 /* ほかに動いている案件 */
-.w-others>.btn{max-width:100%}
 #w-others{margin-top:26px}
 
 /* ---------- 待ち受け ---------- */
@@ -88,7 +87,6 @@ button.qchip:hover{text-decoration-thickness:3px}
 .w-facts .w-new{margin:0}
 .w-hit .tog{order:0}
 .w-facts{display:flex;flex-wrap:wrap;gap:0 20px;font-size:17px;line-height:1.7}
-.w-hits+.lnk{margin-top:12px}
 /* 何にも合わないわけになっていることば */
 .w-miss{margin-top:10px}
 .w-miss li{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;font-size:16px;line-height:1.7}
@@ -105,7 +103,7 @@ button.qchip:hover{text-decoration-thickness:3px}
 /* 金額を名前の下へ置く幅（kit.css）：手順・公式のページは、だれのためかのあとに。「出ていません」は、せまい列でも1行に */
 /* 段階の線は、左の列の下まで使って行いっぱいに（6つの段階の名前と、まだ決まっていないことの札が、自分の列に入るように） */
 @container main (min-width:719.99px) and (max-width:1240px){
-  .wm>.life{grid-column:1/-1}
+  .w-life{grid-column:1/-1}
   .k-row .w-mid{order:3;grid-column:var(--nc)}
   .ws .k-days.is-word{font-size:25px}
 }
@@ -117,7 +115,7 @@ button.qchip:hover{text-decoration-thickness:3px}
   .w-mv .k-date,.w-cand .k-date{font-size:16px}
   .k-row.w-cand .tog{grid-column:1/-1;justify-self:start;margin-top:4px;padding:4px 0}
   .k-row .w-mid,.k-row .up-cut{order:3;grid-column:1/-1}
-  .k-row.wm>.life{grid-column:1/-1}
+  .w-life{order:3;grid-column:1/-1}
   .wm>.k-more,.ws>.k-more{margin-top:18px}
   /* ボタンの無い行（外すだけ）は、下のあきを詰める */
   .k-row:not(:has(.btn)) .k-act>.lnk{margin-top:0}
@@ -131,7 +129,6 @@ button.qchip:hover{text-decoration-thickness:3px}
   /* 押せる高さは 44px のまま、行の高さは広げない（点と名前の高さをそろえる） */
   .life.is-many .tk-b{margin-block:-7px}
   .life.is-many .tk-q{margin-top:8px}
-  .w-others>.btn{width:100%}
 }
 
 /* 指で押すもの：せまい画面と、指で操作する端末では、44px 四方に。短い名前の札（「規模」）は、見えない余白を左右に重ねて広げる
@@ -141,14 +138,14 @@ button.qchip:hover{text-decoration-thickness:3px}
   .tk-b{min-width:44px;white-space:nowrap}
   .tk-q .qchip{position:relative}
   .tk-q .qchip::after{content:"";position:absolute;inset:0 auto 0 50%;width:max(100%,44px);transform:translateX(-50%)}
-  .w-miss .lnk,.w-hits+.lnk{min-height:44px}
+  .w-miss .lnk{min-height:44px}
 }
 @media (pointer:coarse){
   .tk-b,.tk-q .qchip{display:inline-flex;flex-wrap:wrap;column-gap:.3em;align-items:center;min-height:44px}
   .tk-b{min-width:44px;white-space:nowrap}
   .tk-q .qchip{position:relative}
   .tk-q .qchip::after{content:"";position:absolute;inset:0 auto 0 50%;width:max(100%,44px);transform:translateX(-50%)}
-  .w-miss .lnk,.w-hits+.lnk{min-height:44px}
+  .w-miss .lnk{min-height:44px}
 }
 
 /* 印刷：足すためのもの（欄・候補・例）と、行のボタンは刷らない */

@@ -163,7 +163,7 @@ export function DoneApps({ list }: { list: readonly AppEntry[] }) {
     <Section id="me-done" title="提出した申請" n={list.length}>
       {rows(list.slice(0, DONE_SHOWN))}
       {rest.length > 0 && (
-        <Fold label={`前に提出したもの（${rest.length}件）`} className="k-after">
+        <Fold label={`前に提出したもの（${rest.length}件）`} rest>
           {rows(rest)}
         </Fold>
       )}

@@ -8,7 +8,7 @@
      1241〜1439px   … 列のあいだだけ 36px に
      1024〜1240px   … 左の列を 200px に。金額は名前の下へ
      720〜1023px    … 見出しを行の上に。行の形は同じ
-     719px まで     … 1列。ボタンは左から大きく、ことばのボタンはその右どなり */
+     719px まで     … 1列。ボタンは左から大きく、ことばのボタンはその右どなり（lib/hooks.ts の useStacked も同じ数） */
 
 /* ---------- 2列の入れ物 ---------- */
 .k-g{--b:208px;display:grid;grid-template-columns:248px minmax(0,1fr);column-gap:52px;max-width:1440px;margin:0 auto;padding:0 var(--m)}
@@ -139,6 +139,10 @@
 .k-empty{font-size:19px;font-weight:700;line-height:1.7}
 .k-empty .lnk{margin-left:1em;font-size:inherit}
 .k-after{padding-top:26px}
+/* 一覧ののこりを出すボタン（「次の8件も見る」「もっと見る」など）：どの一覧でも、ふちのボタンを、最後の行の線から 24px の所に。
+   電話の幅では、1つだけのボタンと同じに、列の幅いっぱい（420px まで） */
+.k-rest{padding-top:24px}
+.k-rest>.btn{max-width:100%}
 
 /* 名前の下の、太い字の1行（合うかどうかの段階・依頼済みの人だけ、など） */
 .k-state{margin-top:6px;font-size:17px;font-weight:700;line-height:1.6}
@@ -160,9 +164,11 @@
 /* 押すと開く、くわしい中身（components/Kit.tsx の Fold） */
 .k-fold-t{display:inline-flex;align-items:center;gap:9px;padding:8px 0;font-size:17px;font-weight:700;line-height:1.5;text-align:start;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
 .k-fold-t:hover{text-decoration-thickness:3px}
+.k-fold-t.btn{padding:6px 22px;text-align:center;text-decoration:none}
 .k-fold-t .ic{width:13px;height:13px;stroke-width:3;transform:rotate(90deg);transition:transform .15s}
 .k-fold-t[aria-expanded="true"] .ic{transform:rotate(-90deg)}
 .k-fold-b{display:grid;gap:10px;padding:8px 0 4px;font-size:17px;line-height:1.75}
+.k-rest>.k-fold-b{padding-top:26px}
 
 /* まだ決まっていないこと（components/WatchBits.tsx の OpenPoints）：点の名前、根拠と発表のことば、分かる時期 */
 .wo li{padding:12px 0;border-bottom:1px solid var(--rule-3)}
@@ -216,8 +222,10 @@
 /* 進めている段階（まだ着いていない）：そこまでの線は点線、丸は半分の塗り */
 .life li:has(+ .go)::before{top:5px;height:4px;background:repeating-linear-gradient(90deg,var(--bar) 0 6px,transparent 6px 11px)}
 .life li.now.go::after{background:linear-gradient(90deg,var(--ink) 50%,var(--ground) 50%)}
-/* 審議が止まった案件の、止まった段階より先：線を引かない（これから進む道としては描かない） */
+/* 審議が止まった案件の、止まった段階より先：線を引かず、輪もうすく（これから進む道としては描かない）。線の下に、そのことを1文で（StoppedLine） */
 .life li:has(+ .stp)::before,.life li.stp::before,.sg-d i.stp::before{display:none}
+.life li.stp::after,.sg-d i.stp{border-color:var(--rule-2)}
+.life-stop{margin-top:12px;color:var(--quiet);font-size:16px;line-height:1.7}
 .tk-l{display:block}
 .tk-nb{white-space:nowrap}
 .tk-d{display:block}
@@ -427,7 +435,7 @@
   .k-row .k-prog,.k-row .k-state{order:3;font-size:16px}
   .k-row :is(.fd-cut,.fd-cutpast){grid-column:1/-1;font-size:16px}
   .k-seg i{width:26px}
-  .k-row .life{order:3;grid-column:1/-1;margin:14px 0 6px}
+  .k-row .life{margin:14px 0 6px}
   .k-row .k-amt{order:4;grid-column:1;margin-top:6px;font-size:19px}
   .k-row .k-amt.is-none{font-size:16px}
   .k-row .k-amt:empty{display:none}
@@ -468,6 +476,7 @@
   .k-nums .n{font-size:48px}
   .k-nums li{font-size:16px}
   .k-acts .btn{width:100%;max-width:420px}
+  .k-rest>.btn{width:100%;max-width:420px;margin-top:0;padding-inline:12px}
   .k-filter{padding-bottom:20px}
   .tbl{font-size:16px}
 }
@@ -487,6 +496,8 @@
   .k-line,.k-seg i,.life li::before,.sg-d i{forced-color-adjust:none;outline:1px solid CanvasText}
   .life li::after,.k-o{forced-color-adjust:none}
   .sg-d i.unrec,.life li.unrec::after{border-color:CanvasText}
+  /* 止まった段階より先：うすい輪は、地の色によっては見えないので、ふつうの輪の色で（進んでいないことは、線の下の1文が言う） */
+  .life li.stp::after,.sg-d i.stp{border-color:var(--dot-line)}
   .k-band{border-bottom:1px solid CanvasText}
   .k-rim{display:none}
   .k-local [aria-pressed="true"],.k-local [aria-current]{text-decoration:underline;text-decoration-thickness:3px}
@@ -508,6 +519,8 @@
   .k-row h3{break-after:auto}
   /* 行・節のボタンの列の、サイトの中へのリンク（ボタンそのものは styles.css が消す） */
   .k-act a:not([target]),.k-two-b a:not([target]),.k-more-b{display:none}
+  /* のこりを出すボタンだけの段落は、あきも残さない（横に件数の文があるものは <div> で、文を刷る） */
+  p.k-rest{display:none}
   /* 閉じたままの「くわしく」の名前だけを刷っても、紙では開けない（申請の準備は、開いて刷る。apply.css） */
   .k-fold:not(.ap *)>[aria-expanded="false"],.k-det:not([open],.ab-log,.ab-more)>summary{display:none}
   .tbl-wrap{overflow:visible}

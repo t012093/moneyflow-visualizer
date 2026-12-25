@@ -120,10 +120,12 @@ function Rank(props: { id: string; title: ReactNode; what: string; note: string;
         ))}
       </ol>
       {items.length > RANK_TOP && (
-        <button className="lnk pj-all" type="button" aria-expanded={all} aria-controls={id} onClick={() => setAll(!all)}>
-          {all ? '上位だけにする' : `すべて見る（${count(items.length)}）`}
-          <span className="sr">：{props.what}</span>
-        </button>
+        <p className="k-rest">
+          <button className="btn btn-ghost pj-all" type="button" aria-expanded={all} aria-controls={id} onClick={() => setAll(!all)}>
+            {all ? '上位だけにする' : `すべて見る（${count(items.length)}）`}
+            <span className="sr">：{props.what}</span>
+          </button>
+        </p>
       )}
     </Section>
   );

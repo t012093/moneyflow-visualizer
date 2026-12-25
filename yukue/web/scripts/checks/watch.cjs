@@ -3,6 +3,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { chromium } = require('playwright');
 /** 日付の書き方の決まり（docs/dates.md）を、確かめの側で別に書いたもの */
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
@@ -62,9 +63,24 @@ const bigLeft = (today, date) => {
   return n === 0 ? 'きょう' : n === 1 ? 'あした' : n > 99 ? forms.dayText(date, today) : `あと${n}日`;
 };
 
+/** sel のボタンの、読み上げの名前（Chromium の読み上げの木から。見えない文と aria-hidden も入れた、ほんとうに聞こえる名前） */
+async function axNames(page, sel) {
+  const cdp = await page.context().newCDPSession(page);
+  const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
+  const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: sel });
+  const out = [];
+  for (const nodeId of nodeIds) {
+    const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+    const b = nodes.find(x => !x.ignored && x.role && x.role.value === 'button');
+    if (b) out.push(b.name.value);
+  }
+  await cdp.detach();
+  return out;
+}
+
 /**
  * 「前回からの動き」の数が、出ているところのどれでも同じか：上のメニューの数、帯の1文の数（動きが無いとき・新しい情報がまだ無いときは、数を書かない）、
- * 読み上げの文、行の数（はじめは3件まで見せて、残りは「ほかのN件も見る」）。帯のメニューの数（締切・案件・待ち受け・分野）も、
+ * 行の数（はじめは3件まで見せて、残りは「ほかのN件も見る」）。同じ数を、見えない文でもう一度は言わない（変わるたびに読まれる所）。帯のメニューの数（締切・案件・待ち受け・分野）も、
  * 節の数と、外した行を除いた行の数と同じ。返すのは、読んだもの全部（ok のほかは、失敗したときに見る）
  */
 async function sameCount(page) {
@@ -73,17 +89,17 @@ async function sameCount(page) {
     const num = el => (el ? Number(el.textContent.replace(/[^0-9]/g, '')) : 0);
     const heads = [...document.querySelectorAll('.hdr a[href="#watch"] .nav-n')].filter(vis);
     const band = num(document.querySelector('#w-digest .k-ans .n'));
-    const said = document.querySelector('#w-digest p.sr');
+    const again = [...document.querySelectorAll('#w-digest .sr')].map(e => e.textContent).filter(t => /\d件/.test(t));
     const rows = [...document.querySelectorAll('#w-moved .w-mv')];
     const shown = rows.filter(vis).length;
-    const more = [...document.querySelectorAll('#w-moved .k-after button')].filter(vis).map(b => b.textContent)[0] ?? '';
+    const more = [...document.querySelectorAll('#w-moved .k-rest button')].filter(vis).map(b => b.textContent)[0] ?? '';
     const parts = ['w-dl', 'w-m', 'w-stand', 'w-follow'].map((id, i) => {
       const item = document.querySelectorAll('#v-watch .k-local li')[i];
       return { id, menu: num([...(item?.querySelectorAll('.n') ?? [])].filter(vis)[0]), side: num(document.querySelector(`#${id} .k-cnt .n`)), rows: id === 'w-follow' ? document.querySelectorAll('#w-follow [aria-pressed="true"]').length : document.querySelectorAll(`#${id} .wd, #${id} .wm, #${id} .ws`).length };
     });
-    const out = { header: heads.length > 1 ? -1 : num(heads[0]), band, said: said ? num({ textContent: (/、(\d+)件/.exec(said.textContent) ?? ['', '0'])[1] }) : 0, rows: rows.length, shown, more, parts, answer: document.querySelector('#v-watch .k-ans')?.textContent ?? '' };
+    const out = { header: heads.length > 1 ? -1 : num(heads[0]), band, again, rows: rows.length, shown, more, parts, answer: document.querySelector('#v-watch .k-ans')?.textContent ?? '' };
     const rest = Number((/^ほかの(\d+)件も見る$/.exec(more) ?? [0, 0])[1]);
-    out.ok = out.header === band && band === rows.length && out.said === band && shown + rest === rows.length &&
+    out.ok = out.header === band && band === rows.length && again.length === 0 && shown + rest === rows.length &&
       (band > 0 || !document.querySelector('#w-moved')) && parts.every(p => p.menu === p.side && p.side === p.rows);
     return out;
   });
@@ -393,17 +409,24 @@ async function walk(v) {
   const same = await sameCount(page);
   const n = same.band;
   check(where, 'ウォッチ：前回からの変化を数える', n >= 1, n);
-  check(where, 'ウォッチ：帯の数・上のメニューの数・「前回からの動き」の行の数・読み上げの数・節ごとの数が、みな同じ', same.ok, same);
+  check(where, 'ウォッチ：帯の数・上のメニューの数・「前回からの動き」の行の数・節ごとの数が、みな同じ', same.ok, same);
   const parts = await page.evaluate(() => [...document.querySelectorAll('#w-digest .k-ans, #v-watch .k-band-b .btn, #v-watch .k-band-b .lnk, #w-moved .k-rows')].map(e => (e.matches('.k-rows') ? '一覧' : e.matches('.k-ans') ? '数' : e.textContent)));
   check(where, 'ウォッチ：数 → 動いたものを見る・確認ずみにする → 動きの一覧の順', JSON.stringify(parts) === JSON.stringify(['数', '動いたものを見る', '確認ずみにする', '一覧']) && (await count('#w-moved .w-mv')) === n, parts);
-  check(where, 'ウォッチ：数は読み上げでも伝わる', (await text('#w-digest p.sr')).includes(`${n}件の変化があります`), undefined);
   // 数えはじめる日は「確認ずみにする」を押した日。この画面を見た日ではないので、「見ました」とは言わない
   const [, fromM, fromD] = jst(back).ymd.split('-').map(Number);
   const fromText = await text('#w-digest');
   check(where, 'ウォッチ：いつからあとの動きを数えているかを、日付で言う（見た日とは言わない）', fromText.includes(`${fromM}月${fromD}日`) && fromText.includes('からあとの動きを、数えています。') && !fromText.includes('見ました'), fromText);
+  // 帯の文は、変わるたびに全部が読まれる（aria-live）。数と日は、見えている文で1回ずつ
+  const heard = fromText.replace(/[\s\u200b]+/g, '');
+  check(where, 'ウォッチ：帯の数と、いつからかは、読み上げでも1回ずつ（見えない文で、もう一度言わない）', heard.startsWith(`前回から、${n}件の動きがあります。`) && (heard.match(/件の(?:動き|変化)/g) || []).length === 1 && heard.split(`${fromM}月${fromD}日`).length === 2, heard);
   check(where, 'ウォッチ：変化の数は、ナビ（電話の幅では、メニューの外の「ウォッチ」）と同じ', (await headerCount()) === n, { header: await headerCount(), n });
   const seenDay = jst(back).ymd;
-  if (mfile && mfile.events.some(e => e.date > seenDay)) check(where, 'ウォッチ：前回からの出来事に「新」の印', (await page.locator(`${card} .w-new:visible`).count()) >= 1, undefined);
+  if (mfile && mfile.events.some(e => e.date > seenDay)) {
+    check(where, 'ウォッチ：前回からの出来事に「新」の印', (await page.locator(`${card} .w-new:visible`).count()) >= 1, undefined);
+    // 見えない「しい」を続けて書くと、「12.14新 しい 、」と2つに分かれ、日付にくっついて読まれる
+    const dates = await axNames(page, '#w-m .tk-b:has(.w-new)');
+    check(where, 'ウォッチ：段階の日付の「新」は、読み上げの名前では「12.14、新しい、…」と、ひとこと', dates.length >= 1 && dates.every(t => /^(?:最新 ?)?[\d.]+ ?、新しい ?、(?:「.+」の段階に進んだ日|いちばん新しい動き)（/.test(t)), dates);
+  }
   await noOverflow('watch（変化あり）');
   await shot('watch-changes');
   const movedTexts = await page.locator('#w-moved .w-mv h3 .k-go').evaluateAll(readPlain);
@@ -2648,7 +2671,7 @@ async function stages(R) {
  * 止まった法案は、どの案件も動いている扱いにしない（次の節目の欄の代わりに「審議の状況」の欄で記録だけを形で出し、要約の文はくり返さない・
  * 次の段階の名前も次の節目の印も出さない・未定の点が無ければ「まだ決まっていないこと」の欄も出さない・段階のことばは止まったことを
  * 記録した出来事で、その先を進めているところとしても、これから進む道としても描かない（止まった段階より先の段階は .stp：前の段階とつなぐ線が無く、
- * 点は着いていない段階と同じ、ふつうの輪（点線にしない）、読み上げは「この段階には進んでいません」）・ウォッチに足す候補にも、ホームの「次は…」にも出さない）。
+ * 点は着いていない段階よりうすい輪（点線にしない）、線の下に「審議が止まり、この先の段階には進んでいません。」を1回だけ）・ウォッチに足す候補にも、ホームの「次は…」にも出さない）。
  * 候補に出さないことを確かめるため、この確かめの中だけ、止まった法案にだけ top を付けた案件のファイルを渡す（前の決まりでは、それが候補の1件めになる）。
  * 見る案件は、決まった番号ではなく、そのときのデータから決まりで選ぶ（止まった法案は止まった印 stop のあるものを先に。議員の法案は動いているものを先に。
  * 進んだ日の読み上げは、進んだ日のいちばん多い案件）。320px・ライトでは、止まったことを記録したどの法案も「審議の状況」の欄を見て、
@@ -2759,7 +2782,7 @@ async function stopped(R) {
             ring: getComputedStyle(x, '::after').borderTopStyle,
             sr: [...x.querySelectorAll('.sr')].map(y => y.textContent).join('')
           })),
-          // 着いていない段階の、ふつうの輪の形（同じ行の、止まった形でない段階の輪を、class を外して測る。止まった段階より先の段階の輪は、これと同じ）
+          // 着いていない段階の、ふつうの輪の形（同じ行の段階の輪を、class を外して測る。止まった段階より先の段階の輪は、形と太さがこれと同じで、色がうすい）
           plain: (() => {
             const li = lis[at + 1];
             if (!li) return null;
@@ -2774,6 +2797,8 @@ async function stopped(R) {
             const cs = getComputedStyle(x, '::after');
             return [cs.borderTopStyle, cs.borderTopWidth, cs.borderTopColor, cs.backgroundColor].join(' ');
           }),
+          said: [...a.querySelectorAll('.life-stop')].map(x => (x.previousElementSibling === a.querySelector('ol.life') ? x.innerText.replace(/\s+/g, '') : '線の下ではない')),
+          told: a.textContent.split('審議が止まり').length - 1,
           all: a.innerText
         };
       }, sw.at);
@@ -2793,13 +2818,15 @@ async function stopped(R) {
       );
       check(
         where,
-        `止まった法案：止まった段階より先の段階（${later.join('・') || 'なし'}）は、これから進む道としては描かない（.stp：前の段階とつなぐ線が無く、点は着いていない段階と同じ、ふつうの輪で点線にしない。読み上げは「（審議が止まり、この段階には進んでいません）」）`,
+        `止まった法案：止まった段階より先の段階（${later.join('・') || 'なし'}）は、これから進む道としては描かない（.stp：前の段階とつなぐ線が無く、点は着いていない段階よりうすい輪で点線にしない）。線の下の1文「審議が止まり、この先の段階には進んでいません。」は、見える所に1回だけ`,
         later.length === 0 ||
           (g.after.length === later.length &&
             g.cls.slice(sw.at + 1).every(c => /\bstp\b/.test(c)) &&
-            g.after.every(x => x.line === 'none' && x.on === 'none' && x.ring === 'solid' && x.sr.includes('（審議が止まり、この段階には進んでいません）')) &&
-            g.rings.every(r => r === g.plain)),
-        { cls: g.cls, after: g.after, rings: g.rings, plain: g.plain }
+            g.after.every(x => x.line === 'none' && x.on === 'none' && x.ring === 'solid' && !x.sr) &&
+            g.rings.every(r => r !== g.plain && r.split(' ').slice(0, 2).join() === g.plain.split(' ').slice(0, 2).join()) &&
+            g.said.join() === '審議が止まり、この先の段階には進んでいません。' &&
+            g.told === 1),
+        { cls: g.cls, after: g.after, rings: g.rings, plain: g.plain, said: g.said, told: g.told }
       );
       check(
         where,
@@ -3314,7 +3341,7 @@ async function moved(R) {
     const { where, page, fits, done } = await openPromise(R, '数と並び', frame, watch, files);
     const agree = async (label, n) => {
       const c = await sameCount(page);
-      check(where, `数がそろう（${label}）：上のメニュー・帯・読み上げ・一覧の行・節ごとの数`, c.ok && (n === undefined || c.band === n), n === undefined ? c : { want: n, ...c });
+      check(where, `数がそろう（${label}）：上のメニュー・帯・一覧の行・節ごとの数`, c.ok && (n === undefined || c.band === n), n === undefined ? c : { want: n, ...c });
       return c.band;
     };
     const n0 = await agree('開いたとき');
@@ -3348,7 +3375,7 @@ async function moved(R) {
     }
 
     // 動きを押すと、その行へ動く。数は変わらない
-    await page.locator('#w-moved .k-after button').click();
+    await page.locator('#w-moved .k-rest button').click();
     await drawn(page);
     await agree('全部開いたあと', n0);
     for (const i of [0, rows.findIndex(r => r.kind === '待ち受け'), rows.length - 1]) {
@@ -3577,7 +3604,7 @@ async function matches(R) {
     const bad = [];
     for (;;) {
       const n = await page.locator(list).count();
-      const more = page.locator('[id="wsl-yk-many"] > .lnk, [id="wsl-yk-many"] .w-hits + .lnk');
+      const more = page.locator('[id="wsl-yk-many"] .w-hits + .k-rest .btn');
       const word = (await more.count()) ? (await more.innerText()).trim() : '';
       const rest = first.n - shown;
       const want = rest <= 0 ? '' : rest > 20 ? `次の20件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`;
@@ -3702,6 +3729,78 @@ async function laws(R) {
 }
 
 /**
+ * 追っている案件の行（と、アドレスが指した案件の行）：Tab で進む順が、見える順（上から下、同じ高さなら左から右）と同じ。
+ * 前は、電話の幅で、段階の線の下のボタンへ先に進み、そのあと、上の日付へもどっていた。広い幅では、ボタンは名前の横で、線はその下。
+ * 行にフォーカスを置いて Tab を押していき、行を出るまでに通った所と、その箱を書きとめる。1つめの行は、くわしい中身も開いておく
+ */
+async function tabOrder(R) {
+  const { data, NOW_MS } = R;
+  const items = (data.matters && data.matters.items) || [];
+  const dated = m => m.steps.length > 1 && new Set(m.events.filter(e => e.at >= 0).map(e => e.at)).size > 0;
+  const pick = [items.find(m => m.origin === 'bill' && !stopOf(m) && dated(m)), items.find(m => m.origin !== 'bill' && dated(m) && m.open && m.open.length)].filter(Boolean);
+  const other = items.find(m => m.origin === 'bill' && dated(m) && !pick.includes(m));
+  if (!pick.length || !other) return skip('ウォッチの約束：Tab の順', '見える順と同じ', '段階の線に日付のある案件が、データに足りない');
+  const watch = { matters: pick.map(m => ({ id: m.id, cur: Math.max(0, m.cur - 1), title: m.title })), seen: new Date(NOW_MS - 60 * 86400000).toISOString() };
+  for (const frame of [320, 390, COL.rows, COL.side, STEP.dock, 1440].map(width => (width < 700 ? { width, height: 844, hasTouch: true } : { width, height: 900 }))) {
+    const { where, page, done } = await openPromise(R, 'Tab の順', frame, watch);
+    const walk = async sel => {
+      const row = page.locator(sel);
+      await row.evaluate(e => e.focus({ preventScroll: true }));
+      const stops = [];
+      for (let i = 0; i < 80; i++) {
+        await page.keyboard.press('Tab');
+        const at = await row.evaluate(li => {
+          const e = document.activeElement;
+          if (!li.contains(e) || e === li) return null;
+          const [name, box] = [['段階の線', '.w-life'], ['くわしい中身', '.k-more'], ['ボタン', '.k-act .btn'], ['小さなボタン', '.k-act .lnk']].map(([n, s]) => [n, e.closest(s)]).find(x => x[1]) || ['名前', e];
+          const b = box.getBoundingClientRect();
+          return { name, top: Math.round(b.top + scrollY), bottom: Math.round(b.bottom + scrollY), left: Math.round(b.left) };
+        });
+        if (!at) break;
+        if (!stops.length || stops.at(-1).name !== at.name) stops.push(at);
+      }
+      return stops;
+    };
+    await page.locator(`[id="wm-${pick[0].id}"] .k-act .btn`).click();
+    const got = [];
+    for (const m of pick) got.push([m.title.slice(0, 12), await walk(`[id="wm-${m.id}"]`)]);
+    await page.evaluate(h => (location.hash = h), `watch/${encodeURIComponent(other.id)}`);
+    await page.waitForSelector(`[id="wa-${other.id}"] ol.life`);
+    got.push([`${other.title.slice(0, 12)}（指した案件）`, await walk(`[id="wa-${other.id}"]`)]);
+    /** b が、a より下か、同じ高さの右 */
+    const after = (a, b) => b.top >= a.bottom - 1 || (b.top < a.bottom && a.top < b.bottom && b.left > a.left);
+    const bad = got.filter(([, s]) => !s.some(x => x.name === '段階の線') || !s.some(x => x.name === 'ボタン') || new Set(s.map(x => x.name)).size !== s.length || s.some((x, i) => i > 0 && !after(s[i - 1], x)));
+    check(where, '追っている案件：Tab で進む順は、見える順と同じ（段階の線・ボタン・開いた中身。1つの所へ、2回は行かない）', got.length === pick.length + 1 && bad.length === 0, got);
+    await done();
+  }
+
+  // 縦のスクロールバーが場所を取る窓（いつもの確かめのブラウザーは、消している）：窓が720px でも、本文はそれよりせまく、行は1列に積まれる
+  const bars = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+  try {
+    const page = await bars.newPage({ viewport: { width: COL.rows, height: 900 }, locale: 'ja-JP' });
+    await page.addInitScript(w => localStorage.setItem('yukue.watch', w), JSON.stringify({ conds: [], deadlines: [], follow: [], ...watch }));
+    await page.goto(BASE + '#watch');
+    await page.waitForSelector(`[id="wm-${pick[0].id}"] ol.life`);
+    for (const width of [COL.rows, COL.rows + 40]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(300);
+      const g = await page.evaluate(id => {
+        const row = document.getElementById(id);
+        const [life, btn] = [row.querySelector('.w-life'), row.querySelector('.k-act .btn')];
+        return {
+          main: document.querySelector('#main').clientWidth,
+          above: life.getBoundingClientRect().bottom <= btn.getBoundingClientRect().top + 1,
+          before: !!(life.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING)
+        };
+      }, `wm-${pick[0].id}`);
+      check(`ウォッチの約束：Tab の順/${width}（スクロールバーのある窓）`, '段階の線がボタンの上に見えるときは、文書でもボタンの前', g.main < width && g.above === (g.main < COL.rows) && g.before === g.above, g);
+    }
+  } finally {
+    await bars.close();
+  }
+}
+
+/**
  * 足せる案件の行は、見えている「ウォッチする」のことばの真ん中を、ほんとうの座標で押しても足せる（1440 はマウス、390 は指）：
  * はじめにの6行と、ほかに動いている案件のはじめの8行の、どれも。押すと、保存され、「追っている案件」に並ぶ
  */
@@ -3769,7 +3868,7 @@ async function others(R) {
     let steps = 0;
     for (;;) {
       const at = await page.locator(rows).count();
-      const more = page.locator('#w-others > .lnk');
+      const more = page.locator('#w-others > .k-rest .btn');
       const word = (await more.count()) ? (await more.innerText()).trim() : '';
       const rest = n - shown;
       const want = rest <= 0 ? '' : rest > 8 ? `次の8件も見る（のこり${rest}件）` : `ほかの${rest}件も見る`;
@@ -3841,7 +3940,7 @@ async function news(R) {
     const { where, page, fits, done } = await openPromise(R, '見せていなかったもの', frame, { follow: ['social'], seen }, files);
     const agree = async (label, n) => {
       const c = await sameCount(page);
-      check(where, `${label}：動きは${n}件（上のメニュー・帯・読み上げ・行）`, c.ok && c.band === n, c);
+      check(where, `${label}：動きは${n}件（上のメニュー・帯・行）`, c.ok && c.band === n, c);
     };
     const reload = async () => {
       await page.reload();
@@ -4005,4 +4104,4 @@ async function wait(R) {
   }
 }
 
-module.exports = { walk, sizes, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, unread, laws, pressWords, others, news, wait };
+module.exports = { walk, sizes, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, unread, laws, tabOrder, pressWords, others, news, wait };
