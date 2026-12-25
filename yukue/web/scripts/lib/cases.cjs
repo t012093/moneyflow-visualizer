@@ -36,7 +36,7 @@ const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * DAY_MS
 const md = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
 const copy = x => JSON.parse(JSON.stringify(x));
 const isSyn = item => !!item && typeof item.id === 'string' && /^syn/.test(item.id);
-/** 「2027年1月17日」（画面の lib/find.ts の fullDate と同じ形） */
+/** 「2027年1月17日」（データの statusText の書き方。人が書いた制度の文と同じで、年から書き、曜日は付けない） */
 const fullJa = ymd => `${Number(ymd.slice(0, 4))}年${md(ymd)}`;
 
 /**
@@ -283,7 +283,7 @@ function routineSource(data, jstDay) {
 }
 
 /**
- * 受付中の補助金（Jグランツ）。実際の補助金（採択のあとの手続きでないもの。pick に合うものがあれば、そのうちから。k があれば、そのうち k 番め）を写し、受付の始まりをデータの日の20日前、
+ * 受付中の補助金（Jグランツ）。実際の補助金（新しい申請を受け付けていない窓口でないもの。pick に合うものがあれば、そのうちから。k があれば、そのうち k 番め）を写し、受付の始まりをデータの日の20日前、
  * 締切を30日あと（から、ほかの締切と重ならない日）にする。id は英数字だけ（Jグランツの番号の形）
  */
 function openGrant(data, today, k = 0, pick = () => true) {
@@ -394,7 +394,36 @@ function applyProgram(data, today, { draft = true, needs = true, tag = 'apply', 
 }
 
 /**
- * 採択のあとの手続き（交付申請・実績報告など）か練習用の窓口の印（procedure）のある補助金（制度をさがすが、除いた数を言う）。
+ * 締切の日と時刻（D の hour 時）のある制度（item）と、その公募の動き（call）。締切の時刻をまたぐ確かめ（checks/across.cjs の hour）が使う。
+ * 制度は、下書きのある実際の補助金を写して作る（先に済ませる手順の期限・短い言い方・対象の決まりは外し、ホームの「使える制度をさがす」にも並べる）。
+ * 時刻は、実際のデータと同じく、受付のようすの文に書く。動きは、同じ公式のページで同じ締切なので、その制度の公募として結ばれる
+ */
+function timedProgram(data, D, hour) {
+  const src = data.programs.find(p => !isSyn(p) && p.kind === '補助金' && p.apply && p.apply.draft) || BARE_DRAFT_PROGRAM;
+  const url = 'https://www.example.go.jp/syn-hour';
+  const item = { ...copy(src), id: SYN + 'hour', name: `${MARK}${hour}時までの補助金`, aud: ['biz', 'npo'], status: 'open', deadline: D, statusText: `受付中 ・ ${fullJa(D)} ${hour}時まで`, link: { name: '公式ページ', url }, home: { g: 'biz', o: 0 } };
+  for (const k of ['cutoffs', 'short', 'sources', 'rules', 'whenNote']) delete item[k];
+  const call = {
+    id: SYN + 'hour-call',
+    date: addDays(D, -7),
+    type: 'grant',
+    theme: item.theme,
+    title: `${MARK}${hour}時までの公募`,
+    summary: '',
+    ministry: '経済産業省',
+    stage: { steps: ['公募中', '採択'], index: 0, label: '公募中' },
+    deadline: D,
+    links: [{ name: '公募のページ', url }],
+    sourceId: 'syn',
+    firstSeen: `${addDays(D, -7)}T00:00:00.000Z`,
+    importance: 80,
+    enriched: 'curated'
+  };
+  return { item, call, from: src.id, files: { 'programs/curated.json': [item, ...data.programs], 'updates/latest.json': { ...data.updates, items: [call, ...data.updates.items] } } };
+}
+
+/**
+ * 新しい申請を受け付けていない窓口の印（procedure）のある補助金（制度をさがすが、除いた数を言う）。
  * 実際の補助金を写し、その印を付けて、締切をデータの日の30日あと（から、ほかの締切と重ならない日）にする。印は、収集システムが付ける形を写す
  * （印のある実際の補助金があれば、その印。無ければ「交付申請」）
  */
@@ -554,7 +583,7 @@ function houseToCouncillors(data, today, ok = () => true) {
 
 /**
  * 受付の始まりと締切を決めた、Jグランツの補助金（ウォッチの締切の札の並び：制度の手順の期限と締切のあいだに締切のある補助金）。
- * 実際の補助金（採択のあとの手続き・練習用の窓口でないもの）を写し、受付の始まりを start、締切を end にする
+ * 実際の補助金（新しい申請を受け付けていない窓口でないもの）を写し、受付の始まりを start、締切を end にする
  */
 function grantBetween(data, start, end) {
   const src = data.jgrants.items.find(g => !g.procedure && !isSyn(g)) || { id: 'grant', title: '補助金', area: '全国', maxAmount: null, start: null, end: null, employees: null, url: '' };
@@ -569,7 +598,7 @@ const JG_PAGE = /^https:\/\/(?:(?:www\.)?jgrants-portal\.go\.jp\/subsidy|api\.jg
 
 /**
  * 制度と同じ公募の、Jグランツの補助金（制度をさがすで時計を動かす確かめの、Jグランツのカード。公募の回が終わると、Jグランツの一覧から外れる）。
- * 実際の補助金（採択のあとの手続きでないもの）を写し、題を制度の名前に、受付の始まりを start、締切を制度の締切と同じ日にする
+ * 実際の補助金（新しい申請を受け付けていない窓口でないもの）を写し、題を制度の名前に、受付の始まりを start、締切を制度の締切と同じ日にする
  * （画面の lib/callProgram.ts の grantProgram が結ぶ形：同じ補助金のページを制度が書いていて、同じ回）。制度も写し、それが書いている
  * Jグランツのページを、作った補助金のページにする（公式のページがJグランツならそれを、でなければ、もとにしたページのうちJグランツのものを
  * 外して足す）。item は補助金、program は写した制度。files は、補助金を足したJグランツのファイルと、制度を写したものに差しかえた制度のファイル
@@ -660,4 +689,4 @@ function report() {
   }
 }
 
-module.exports = { FORCE, real, reals, SYN, MARK, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, fileOf, serve, open, ran, report };
+module.exports = { FORCE, real, reals, SYN, MARK, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, timedProgram, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, fileOf, serve, open, ran, report };

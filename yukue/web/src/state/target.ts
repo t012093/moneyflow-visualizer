@@ -124,8 +124,8 @@ export function applyStepTarget(model: Pick<Model, 'programs'>, arg: string): Ad
   return {
     kind: 'missing',
     title: `「${bad}」という段階は、申請の準備にありません。`,
-    text: '前に開いていた段階（はじめてなら「対象の確認」）を出しています。',
-    ways: [{ href: routeHref('apply', applyArg(id, 0)), label: '「対象の確認」から始める' }]
+    text: '前に進めた段階（はじめてなら「対象を確かめる」）を出しています。',
+    ways: [{ href: routeHref('apply', applyArg(id, 0)), label: '「対象を確かめる」から始める' }]
   };
 }
 

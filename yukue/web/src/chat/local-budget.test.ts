@@ -166,7 +166,7 @@ describe('かんたん応答：実際の予算データのとおりに答える'
     expect(localAnswer('税金が一番使われているのは？', ctx()).text).toMatch(/^使いみちでいちばん大きいのは社会保障の39\.1兆円で/);
   });
 
-  it.skipIf(!real)('画面の質問の例：どの分野も（その他も）、えらんだときと内訳を開いたときの最初の例に、その分野の正式な名前で答える', () => {
+  it.skipIf(!real)('画面の質問の例：どの分野も（その他も）、使いみちのページと、その内訳のページの最初の例に、その分野の正式な名前で答える', () => {
     const model = makeModel({ budget: real! });
     let hash = 'home';
     const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
@@ -176,11 +176,11 @@ describe('かんたん応答：実際の予算データのとおりに答える'
       return localAnswer(q, { model, state: st, screen: screenLabel(model, st), today: '2026-12-03' });
     };
     for (const u of real!.use) {
-      for (const drill of [false, true]) {
-        store.selectFlow(u.id, { drill });
+      for (const id of [u.id, ...(u.drill?.items ?? []).slice(0, 1).map(i => i.id)]) {
+        store.selectFlow(id);
         const qs = suggestions(model, store.getState());
-        const where = `${u.id}${drill ? '（内訳）' : ''}`;
-        // 内訳を開いて内訳の項目をえらんでいても、例は開いている分野について
+        const where = id;
+        // 内訳のページでも、例は、その分野について
         expect(qs.slice(0, 2), where).toEqual([`${u.name}は何に使われているの？`, `${u.name}に関係する最近の動きは？`]);
         const a = ask(qs[0]!);
         expect(a.text.startsWith(`${u.long}は`), where).toBe(true);
@@ -207,6 +207,10 @@ describe('かんたん応答：実際の予算データのとおりに答える'
         if (it.name === u.name) {
           // 分野と同じ名前の内訳（地方交付税）は、分野で答える。開く内訳の図では、いちばん大きいその内訳をえらぶ
           expect(a.action?.run, it.id).toEqual({ kind: 'flow', id: u.id, drill: true });
+          // その内訳のページで聞いたときは、その内訳で答える（使いみちの金額と取りちがえず、ページも動かない）
+          const on = localAnswer(`${it.name}について教えて`, { ...c, state: { ...c.state, view: 'flow', arg: it.id } });
+          expect(on.text, it.id).toContain(`${u.long}の中の`);
+          expect(on.action?.run, it.id).toEqual({ kind: 'flow', id: it.id, drill: false });
           continue;
         }
         expect(a.text.startsWith(`${it.name}は`), it.id).toBe(true);

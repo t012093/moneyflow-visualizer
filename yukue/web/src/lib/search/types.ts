@@ -2,7 +2,7 @@
  * 「さがす」で使う型。どの種類のものも、同じ形の結果（SearchHit）にそろえて返す。
  * 画面は、この形だけを見ればよい（種類ごとの中身を知らなくてよい）。
  */
-import type { IconName } from '../../components/Icons.tsx';
+import type { DueView } from '../due.ts';
 import type { Stage } from '../../types.ts';
 import type { CallProgram, RowStage } from '../updates.ts';
 
@@ -23,11 +23,10 @@ export const KIND_NAMES: Record<SearchKind, string> = {
   datasets: '国のデータ・資料'
 };
 
-/** 行の左に出す小さな印（動きの種類、制度の受付の状態など） */
+/** 題の下の、はじめのことば（動きの種類、制度の受付の状態など） */
 export interface HitBadge {
   text: string;
-  icon?: IconName;
-  /** 受付の状態の色（open：受付中／soon：これから／closed：終わった）。なければ色を付けない */
+  /** 受付の状態（open：受付中／soon：これから／closed：終わった）。あれば太い字で出す */
   tone?: 'open' | 'soon' | 'closed';
 }
 
@@ -57,8 +56,10 @@ export interface SearchHit {
    * last：記録のいちばん新しい出来事の日（いまの段階の日付が記録に無いとき。その段階の日として出さない：lib/updates.ts の undated）
    */
   dateRole?: 'event' | 'deadline' | 'updated' | 'last';
-  /** date が、Jグランツの補助金の記載の締切か（遠い仮の締切は、制度をさがすのカードと同じ「定めなし（…）」で出す：lib/jgrants.ts の grantUntil） */
-  grantEnd?: boolean;
+  /** 制度と補助金の、いつまで（lib/due.ts。締切の時刻・通年・受付終了も）。締切も受付のことばも無い補助金には無い */
+  due?: DueView;
+  /** 制度と補助金の、金額の言い方（「月1万〜3万円」「上限 100万円」。くらべる金額ではないので、線は付けない）。無いものは '' */
+  amt?: string;
   /** 行の印（なければ出さない） */
   badge?: HitBadge;
   /**
@@ -73,8 +74,10 @@ export interface SearchHit {
    * prog は、政策の動きの公募と同じ公募の、人が確かめた制度（lib/callProgram.ts。締切より前の手順の期限を、日付で言い足す）
    */
   call?: { stage: Stage; deadline?: string; prog?: CallProgram };
-  /** 題・要約をAIが書いた政策の動き、またはその動きから題と文を写した追える案件（行に「AI要約」の札を付ける） */
+  /** 題をAIが書いた政策の動き、またはその動きから題を写した追える案件（題に「AI要約」の札を付ける） */
   ai?: boolean;
+  /** 題は発表元のままで、要約と「何が変わる」などだけをAIが書いたもの（題には付けず、その文を抜き出したときに、文のあとに札：view.ts の aiExcerpt） */
+  aiText?: boolean;
   /** 金額・日付・発表などのもとにした公式のページ（https のものだけ）。まとまりの下の「出典」に出す */
   source?: { name: string; url: string };
   href: string;

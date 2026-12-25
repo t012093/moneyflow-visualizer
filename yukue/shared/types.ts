@@ -69,7 +69,7 @@ export interface UpdateItem {
   /**
    * AIによる整形を試して、AIの文を使わなかった日時（ISO 8601）。AIの文に、日がたつと正しくなくなる言い方があったか、
    * です・ますで書かれていなかったとき（enriched は rules のまま）。入っていれば、この日時から3日のあいだ（collector の ENRICH_RETRY_DAYS）、
-   * AIによる整形をやり直さない。題か段階が変われば外す
+   * AIによる整形をやり直さない。題か段階が変われば外す（国会の議案は、日付が変わったときも外す）
    */
   enrichChecked?: string;
   /** 発表ページに付いていた資料（PDF・Excel など）。多いときは先頭から12件 */
@@ -274,6 +274,8 @@ export interface Program {
   amt: string;
   amtNote: string;
   who: string;
+  /** 一覧の行に出す短い言い方。無ければ、元の文（name・amt・who・statusText）をそのまま出す */
+  short?: ProgramShort;
   by: string;
   /**
    * 受付の状態。open：受付中／soon：これから（受付の前、または日程の発表待ち）／always：通年／
@@ -302,6 +304,30 @@ export interface Program {
   sources?: SourceLink[];
   /** 公式ページで中身を確かめた日（YYYY-MM-DD） */
   checkedAt?: string;
+  /** ホームの「使える制度をさがす」に出すとき：どの組か（g）と、組の中の順（o。小さいほど先）。組は web/src/lib/homePrograms.ts */
+  home?: ProgramHome;
+}
+
+export interface ProgramHome {
+  g: 'life' | 'work' | 'biz';
+  o: number;
+}
+
+/**
+ * 制度の、一覧の行（制度をさがす・マイページ・ウォッチ・ホーム）に出す短い言い方。1、2行で読めるように、元の文から選んで短くしたもの。
+ * 元の文に無いことは書かない（数は元の文にあるものだけ：web/src/lib/programs.real.test.ts が確かめる）。使えるかどうかを分ける条件は落とさない。
+ * くわしい所（行の「くわしく」・申請の準備）とチャットの答えは、いつも元の文を使う
+ */
+export interface ProgramShort {
+  /** 名前（「持続化補助金（一般型）」） */
+  name?: string;
+  /** 金額（「年45万7,200円まで」） */
+  amt?: string;
+  /** だれのためのものか（「高校などに通う生徒。金額は、私立の場合の上限」） */
+  who?: string;
+  /** 締切の日が無い制度の、いつ：ひとこと（「通年」「春と秋」）と、その説明（「生まれて15日以内」） */
+  when?: string;
+  whenText?: string;
 }
 
 /**
@@ -439,6 +465,8 @@ export interface MatterNext {
   at: number;
   /** 時期（「日程は未公表」「例年は12月下旬」） */
   when: string;
+  /** when が目安の時期（「例年は12月下旬」）のとき、その時期の終わりの日（2026-12-31）。過ぎたら、これからの予定としては出さない */
+  until?: string;
   /** 段階の線の上に出す短い言い方 */
   s?: string;
   /** 何が起きるか（「政府案の閣議決定」） */

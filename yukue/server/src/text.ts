@@ -188,6 +188,25 @@ export function calendarWhenText(date: string, when: string, today: string): str
   return !w || same ? (YMD_RE.test(date) ? dayText(date, today) : w) : w;
 }
 
+const WHEN_MONTH = /(?:(\d{4})年)?(\d{1,2})月(?:(上旬|初旬|中旬)|(\d{1,2})日(?!ごろ|頃|前後))?/g;
+
+/**
+ * 予定が、いつまで「これから」か（この日を過ぎたら、これからの予定ではない）。日の決まった予定は、その日。日の決まっていない予定は、
+ * ことばの時期の終わりまで（「12月下旬」なら12月31日）。画面の web/src/lib/dates.ts の calendarEnd と同じ（そろっていることは画面のテストで確かめる）
+ */
+export function calendarEndDate(date: string, when: string): string {
+  const w = when.trim();
+  if (!YMD_RE.test(date) || calendarWhenText(date, w, date) !== w) return date;
+  const [dy, dm] = [Number(date.slice(0, 4)), Number(date.slice(5, 7))];
+  const last = [...w.normalize('NFKC').matchAll(WHEN_MONTH)].at(-1);
+  const m = last ? Number(last[2]) : dm;
+  const y = last?.[1] ? Number(last[1]) : dy + (m - dm > 6 ? -1 : dm - m > 6 ? 1 : 0);
+  const part = last?.[3];
+  const day = part ? (part === '中旬' ? 20 : 10) : last?.[4] ? Number(last[4]) : new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const end = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return m >= 1 && m <= 12 && day >= 1 && day <= 31 && end > date ? end : date;
+}
+
 /** YYYY-MM-DD に日数を足す */
 export function addDays(ymd: string, days: number): string {
   const t = Date.parse(ymd + 'T00:00:00Z');

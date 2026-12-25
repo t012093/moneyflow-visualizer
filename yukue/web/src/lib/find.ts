@@ -1,15 +1,13 @@
 /**
- * 制度をさがす：合う制度とすべての制度の並べ方、段階ごとの数、「答えると分かること」、カードに出す条件の並べ方、締切。
+ * 制度をさがす：合う制度とすべての制度の並べ方、段階ごとの数、「答えると分かること」、開いた行に出す条件の並べ方、締切。
  * どれも純粋な関数（「きょう」は引数で受け取る）。判定そのものは match.ts（制度のデータの rules）が行う。
  */
-import { LV, type AudId, type MatchLevel } from '../content.ts';
-import type { Program } from '../types.ts';
+import { LV, type AudId, type GROUPS, type MatchLevel } from '../content.ts';
+import type { Program, SourceLink } from '../types.ts';
 import { dayText, daysBetween } from './dates.ts';
 import type { Match, ProgramMatch, RuleCheck } from './match.ts';
 import { PROFILE_FIELDS, type KindId, type ProfileField } from './profile.ts';
-
-/** 段階（合いそうな順） */
-export const LEVELS: readonly MatchLevel[] = (Object.keys(LV) as MatchLevel[]).sort((a, b) => LV[a].o - LV[b].o);
+import { isHttps } from './updates.ts';
 
 /** 設定の項目の名前（マイページの見出しと同じ言い方）。従業員の数は、NPO・団体では「職員の数」 */
 export const FIELD_LABEL: Record<ProfileField, string> = {
@@ -29,6 +27,9 @@ export const fieldLabel = (field: ProfileField, kind: KindId | ''): string => (f
 
 /* ---------- 締切と受付 ---------- */
 
+/** 受付の状態と締切を決めるのに要るところ */
+export type Dated = Pick<Program, 'status' | 'deadline' | 'cutoffs' | 'timeUp'>;
+
 export interface Due {
   /** 締切（YYYY-MM-DD） */
   date: string;
@@ -37,24 +38,37 @@ export interface Due {
   past: boolean;
 }
 
-/** 締切までの日数。締切のない制度・読めない日付は null */
-export function dueOf(p: Pick<Program, 'deadline'>, today: string): Due | null {
+/** 締切の日のうちに、締切の時刻を過ぎたか（印は lib/timeUp.ts が付ける。日付の無い締切・ほかの日には、印があっても見ない） */
+export const isTimeUp = (p: Pick<Program, 'deadline' | 'timeUp'>, today: string): boolean => p.timeUp === true && p.deadline === today;
+
+/**
+ * 締切を、ほかの所が言う日（end：ウォッチの控え、同じ補助金のJグランツの締切）にした制度。
+ * 時刻を過ぎた印は、この制度の締切の日の印なので、同じ日のときだけ引き継ぐ
+ */
+export const withDeadline = <T extends Dated>(p: T, end: string): T => ({ ...p, deadline: end, timeUp: p.deadline === end ? p.timeUp : undefined });
+
+/**
+ * 締切までの日数。締切のない制度・読めない日付は null。
+ * 締切は、時刻が書かれていればその時刻まで（isTimeUp）、書かれていなければその日の終わりまで
+ */
+export function dueOf(p: Pick<Program, 'deadline' | 'timeUp'>, today: string): Due | null {
   if (!p.deadline) return null;
   const n = daysBetween(today, p.deadline);
   if (n === null) return null;
-  return { date: p.deadline, left: n < 0 ? null : n, past: n < 0 };
+  const past = n < 0 || isTimeUp(p, today);
+  return { date: p.deadline, left: past ? null : n, past };
 }
 
 /** 受付が終わっている：この回の受付が終わった（closed）か、締切を過ぎた。受付中とは言わない */
-export function isOver(p: Pick<Program, 'status' | 'deadline'>, today: string): boolean {
+export function isOver(p: Pick<Program, 'status' | 'deadline' | 'timeUp'>, today: string): boolean {
   if (p.status === 'closed') return true;
   const d = dueOf(p, today);
   return !!d && d.past;
 }
 
 /** 締切の時刻（受付の文の「12月15日 17時まで」から「17時」）。書かれていなければ ''。日付のすぐあとに、間をあけずに置く（「12月15日（火）17時まで」） */
-export function deadlineTime(p: Pick<Program, 'statusText'>): string {
-  const m = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(p.statusText);
+export function deadlineTime(p: Partial<Pick<Program, 'statusText'>>): string {
+  const m = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(p.statusText ?? '');
   if (!m) return '';
   const h = Number(m[1]);
   if (h > 24) return '';
@@ -72,7 +86,7 @@ export interface CutoffState {
  * 締切より前に済ませる手順の期限（持続化補助金の「事業支援計画書（様式4）の発行依頼」など）。
  * 期限の日まで間に合う（その日のうちは next）。受付が終わった制度・締切を過ぎた制度は、どちらも null（締切のほうを伝える）
  */
-export function cutoffOf(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, today: string): CutoffState {
+export function cutoffOf(p: Dated, today: string): CutoffState {
   const none: CutoffState = { next: null, passed: null };
   if (!p.cutoffs?.length || isOver(p, today)) return none;
   const list = [...p.cutoffs].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -88,7 +102,7 @@ export function cutoffOf(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, to
 }
 
 /** 締切は過ぎていないが、先に済ませる手順の期限を過ぎた（その手順を済ませた人だけが申請できる）。「受付中」とは言わない */
-export const isCutPast = (p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, today: string): boolean => !!cutoffOf(p, today).passed;
+export const isCutPast = (p: Dated, today: string): boolean => !!cutoffOf(p, today).passed;
 
 /** 期限を過ぎたことの1行目（「事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました」。日付は lib/dates.ts の dayText） */
 export const cutPastText = (c: { what: string; date: string }, today: string): string => `${c.what}は${dayText(c.date, today)}で締め切られました`;
@@ -121,7 +135,7 @@ export function namesDate(text: string, ymd: string): boolean {
  * 受付の文。データの文（「受付中 ・ 2026年12月15日 17時まで…」）は、締切や先の手順の期限を過ぎたら使わない。
  * 受付が終わった制度（closed）は、データの文のまま（「2026年度の受付は終わりました…」）
  */
-export function statusLine(p: Pick<Program, 'status' | 'statusText' | 'deadline' | 'cutoffs'>, today: string): string {
+export function statusLine(p: Dated & Pick<Program, 'statusText'>, today: string): string {
   if (p.status === 'closed') return p.statusText;
   const due = dueOf(p, today);
   if (due?.past) {
@@ -137,7 +151,7 @@ export function statusLine(p: Pick<Program, 'status' | 'statusText' | 'deadline'
 }
 
 /** 受付の状態をひとことで（「受付中」「これから」「通年」「受付終了」「締切を過ぎました」「依頼済みの人だけ」） */
-export function statusWord(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, today: string): string {
+export function statusWord(p: Dated, today: string): string {
   if (p.status === 'closed') return '受付終了';
   if (dueOf(p, today)?.past) return '締切を過ぎました';
   if (isCutPast(p, today)) return '依頼済みの人だけ';
@@ -150,10 +164,10 @@ export function statusWord(p: Pick<Program, 'status' | 'deadline' | 'cutoffs'>, 
  * 同じ段階のなかの順：締切のあるもの（近い順）→ 締切のないもの → 先に済ませる手順の期限を過ぎたもの → 受付が終わったもの。
  * 期限を過ぎたものは、まだ申請できる人もいるが、受付中のものと同じ並びには入れない
  */
-const dueRank = (p: Program, today: string): number => (isOver(p, today) ? 3 : isCutPast(p, today) ? 2 : dueOf(p, today) ? 0 : 1);
+const dueRank = (p: Dated, today: string): number => (isOver(p, today) ? 3 : isCutPast(p, today) ? 2 : dueOf(p, today) ? 0 : 1);
 
 /** 近いほうの、動くべき日（まだの手順の期限か、締切） */
-const actBy = (p: Program, today: string): string => cutoffOf(p, today).next?.date ?? p.deadline ?? '';
+const actBy = (p: Dated, today: string): string => cutoffOf(p, today).next?.date ?? p.deadline ?? '';
 
 /**
  * 制度の並べ方の決まり（ここだけ）：group の順（合う制度の一覧では段階。すべての制度の一覧では、どれも同じ）、
@@ -177,8 +191,23 @@ function byDue<T>(list: readonly T[], today: string, prog: (x: T) => Program, gr
 }
 
 /**
+ * 準備を始めた申請の並べ方（マイページの一覧と、申請の準備のメニュー）：動くべき日の近い順 → 日の決まっていないもの → 受付が終わったもの。
+ * 先に済ませる手順の期限を過ぎた制度も、うしろへ回さない：依頼を済ませた人には、その締切がつぎに来る。同じ日のものは、渡した順のまま
+ */
+export function byActDay<T>(list: readonly T[], today: string, prog: (x: T) => Dated): T[] {
+  // 日付（YYYY-MM-DD）より後ろに並ぶ印：日が無い '~'、受付が終わった '~~'
+  const key = (p: Dated): string => (isOver(p, today) ? '~~' : dueOf(p, today) || cutoffOf(p, today).next ? actBy(p, today) : '~');
+  return list
+    .map(x => ({ x, k: key(prog(x)) }))
+    .sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0))
+    .map(y => y.x);
+}
+
+/**
  * 合う制度の並べ方：段階の順（対象の可能性が高い → … → 対象外の見込み）、
  * 同じ段階のなかでは締切の近い順（受付が終わったもの・締切を過ぎたものは、その段階のいちばん後ろ）、そのあとはデータの順。
+ * 画面とかんたん応答は、組に分けてから並べる（groupPrograms・fitList）。これは、その前の並べ方：同じ決まり byDue のテストと、
+ * 前の答えとくらべるテスト（chat/local.round1.ts）が使う
  */
 export function orderMatches(list: readonly ProgramMatch[], today: string): ProgramMatch[] {
   return byDue(list, today, x => x.p, x => LV[x.m.lv].o);
@@ -199,14 +228,93 @@ export function programsFor<P extends Program>(programs: readonly P[], aud: AudI
   );
 }
 
+/** 設定とくらべた制度の、5つの組（名前と見出しの下の文は content.ts の GROUPS） */
+export type GroupId = keyof typeof GROUPS;
+export type ProgramGroups = Record<GroupId, ProgramMatch[]>;
+
+/** 組のなかの段階の順：条件しだいより先に、対象の可能性が高いもの。必要なときに使えるもの → 受付を待つもの → これから対象になるもの */
+const IN_GROUP: Record<MatchLevel, number> = { when: 0, high: 1, maybe: 2, later: 3, no: 4 };
+
+/**
+ * どの組か：
+ *   対象外の見込み（no）→ 受付が終わった（over）→ 必要なとき・これから（when：必要になったときに使える・これから対象になる・受付がこれから）
+ *   → いま申請できそう（now：対象の可能性が高く、受付中か通年）→ 条件を確かめれば使える（cond：条件しだいと、依頼済みの人だけが申請できるもの）
+ */
+function groupOf(x: ProgramMatch, today: string): GroupId {
+  const { lv } = x.m;
+  if (lv === 'no') return 'no';
+  if (isOver(x.p, today)) return 'over';
+  if (lv === 'when' || lv === 'later' || x.p.status === 'soon') return 'when';
+  return lv === 'high' && !isCutPast(x.p, today) ? 'now' : 'cond';
+}
+
+/**
+ * 設定とくらべた制度を、することで5つに分ける。どの制度も、どれか1つに入る（数の合計は、制度の数）。
+ * 組のなかは、段階の順（条件を確かめれば使える・必要なとき／これから、の2つだけ：IN_GROUP）→ 締切の近い順 → データの順（byDue）。
+ * 受付が終わった組は、渡した順のまま（matchPrograms の、合いそうな順）。
+ * 制度をさがす・マイページ・チャットの「私に合う制度は？」は、どれもこれを使う（同じ数になるように）
+ */
+export function groupPrograms(list: readonly ProgramMatch[], today: string): ProgramGroups {
+  const out: ProgramGroups = { now: [], cond: [], when: [], over: [], no: [] };
+  for (const x of list) out[groupOf(x, today)].push(x);
+  const sort = (xs: readonly ProgramMatch[], by: (x: ProgramMatch) => number = () => 0): ProgramMatch[] => byDue(xs, today, x => x.p, by);
+  const lv = (x: ProgramMatch): number => IN_GROUP[x.m.lv];
+  return { now: sort(out.now), cond: sort(out.cond, lv), when: sort(out.when, lv), over: sort(out.over), no: sort(out.no) };
+}
+
+/** すべての制度の一覧の、4つの組（受付のようすで分ける。画面に並ぶ順） */
+export const ALL_GROUPS = [
+  { id: 'dated', name: '締切がある' },
+  { id: 'always', name: '通年・これから' },
+  { id: 'held', name: '依頼済みの人だけ' },
+  { id: 'over', name: '受付が終わった' }
+] as const;
+export type AllGroupId = (typeof ALL_GROUPS)[number]['id'];
+
+/** 立場でえらんだすべての制度を、受付のようすで分ける。つなげると programsFor と同じ並び（チャットの答えのはじめの5件が、画面と同じになるように） */
+export function groupAll<P extends Program>(programs: readonly P[], aud: AudId, today: string): Record<AllGroupId, P[]> {
+  const out: Record<AllGroupId, P[]> = { dated: [], always: [], held: [], over: [] };
+  for (const p of programsFor(programs, aud, today)) out[ALL_GROUPS[dueRank(p, today)]!.id].push(p);
+  return out;
+}
+
+/** 対象外の見込みを除いた制度を、画面に並ぶ順で */
+export const fitList = (g: ProgramGroups): ProgramMatch[] => [...g.now, ...g.cond, ...g.when, ...g.over];
+
 /** いま受付中として数えるもの（受付が終わった・締切を過ぎた・先の手順の期限を過ぎた、のどれでもない） */
 export const isOpenNow = (p: Program, today: string): boolean => !isOver(p, today) && !isCutPast(p, today);
 
-/** 段階ごとの数（どの段階も 0 から） */
-export function levelCounts(list: readonly ProgramMatch[]): Record<MatchLevel, number> {
-  const out = { high: 0, when: 0, later: 0, maybe: 0, no: 0 } satisfies Record<MatchLevel, number>;
-  for (const x of list) out[x.m.lv]++;
-  return out;
+/** 設定とくらべた結果の答え：ことばと、大きな数（0のときは無い）と、支える文 */
+export interface FitAnswer {
+  /** 「いま申請できそうな制度は、」。n が無いときは、これだけで1つの文 */
+  text: string;
+  n?: number;
+  /** ほかにもあること（「条件を確かめれば使える制度は、ほかに4件です。」）と、せまい幅での短い言い方 */
+  rest?: string;
+  restShort?: string;
+}
+
+/** 「必要なとき・これから」の組の言い方：必要なときに使えるものだけか、受付や対象がこれからのものだけか、両方か */
+function whenName(list: readonly ProgramMatch[]): string {
+  const need = list.filter(x => x.m.lv === 'when' && x.p.status !== 'soon').length;
+  return need === list.length ? '必要なときに使える制度は、' : need ? '必要なときや、これから使える制度は、' : 'これから受付や対象になる制度は、';
+}
+
+/**
+ * 帯の答え。いま申請できそうな制度の数。0件なら、つぎに言えること（条件を確かめれば使える → 必要なとき・これから → 受付が終わった → 無い）。
+ * 大きな数で「0件」とは言わない
+ */
+export function fitAnswer(g: ProgramGroups): FitAnswer {
+  const more = (list: readonly ProgramMatch[], lead: string, short: string): Pick<FitAnswer, 'rest' | 'restShort'> =>
+    list.length ? { rest: `${lead}ほかに${list.length}件です。`, restShort: `${short}、ほかに${list.length}件。` } : {};
+  if (g.now.length) {
+    const rest = g.cond.length ? more(g.cond, '条件を確かめれば使える制度は、', '条件を確かめれば') : more(g.when, whenName(g.when), '必要なとき・これから');
+    return { text: 'いま申請できそうな制度は、', n: g.now.length, ...rest };
+  }
+  if (g.cond.length) return { text: '条件を確かめれば使える制度は、', n: g.cond.length, ...more(g.when, whenName(g.when), '必要なとき・これから') };
+  if (g.when.length) return { text: whenName(g.when), n: g.when.length };
+  if (g.over.length) return { text: 'いまの設定で合いそうな制度は、どれも受付が終わりました。' };
+  return { text: 'いまの設定で合いそうな制度は、ありません。' };
 }
 
 /* ---------- 答えると分かること ---------- */
@@ -241,7 +349,7 @@ export function askFields(list: readonly ProgramMatch[], kind: KindId | ''): Ask
     .sort((a, b) => b.programs.length - a.programs.length || order.indexOf(a.field) - order.indexOf(b.field));
 }
 
-/* ---------- カードの条件 ---------- */
+/* ---------- 開いた行の条件 ---------- */
 
 export interface CardCheck {
   state: RuleCheck['state'];
@@ -252,11 +360,8 @@ export interface CardCheck {
   lv?: RuleCheck['lv'];
 }
 
-/** カードに最初から出す条件の数。残りは「理由をすべて見る」で開く */
-export const CARD_TICKS = 3;
-
 /**
- * カードに出す条件の並び。段階を決めた条件（合わない・設定では分からない）を先に、
+ * 開いた行に出す条件の並び。段階を決めた条件（合わない・設定では分からない）を先に、
  * そのあとにほかの合わない条件、設定で答える項目、合った条件。同じ組のなかはデータの順。
  * 条件の無い制度（立場だけで決まったもの）は、判定の理由（why）を出す。「必要なときに使える」の説明（whenNote）は別に出すので入れない。
  */
@@ -284,3 +389,30 @@ export const CHECK_WORD: Record<RuleCheck['state'], string> = {
   ask: '設定で答える',
   cap: '設定では分からない'
 };
+
+/** 設定とくらべた理由（行の「くわしく」）：合っている点・合わない点・条件（設定では決まらないこと）・設定に入れるとはっきりすること */
+export interface Reasons {
+  ok: string[];
+  no: string[];
+  cond: string[];
+  asks: { field: ProfileField; text: string }[];
+}
+
+export function reasonsOf(p: Pick<Program, 'whenNote'>, m: Match | null): Reasons {
+  const out: Reasons = { ok: [], no: [], cond: [], asks: [] };
+  // いつ使えるか（「出産したときに使えます」）は、設定がまだの人にも、条件として言う
+  if (p.whenNote && (!m || m.lv === 'when')) out.cond.push(p.whenNote);
+  if (!m) return out;
+  for (const c of cardChecks(m, p)) {
+    if (c.state === 'ok') out.ok.push(c.text);
+    else if (c.state === 'ask' && c.field) out.asks.push({ field: c.field, text: c.text });
+    else (c.state === 'ng' && !tickLevel(c) ? out.no : out.cond).push(c.text);
+  }
+  return out;
+}
+
+/** 公式ページのリンク：もとにしたページと、案内のページ。https だけ・同じページは1つ */
+export function sourcesOf(p: Pick<Program, 'sources' | 'link'>): SourceLink[] {
+  const seen = new Set<string>();
+  return [...(p.sources ?? []), p.link].filter(l => isHttps(l.url) && !seen.has(l.url) && !!seen.add(l.url));
+}

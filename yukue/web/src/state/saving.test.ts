@@ -117,7 +117,7 @@ describe('保存に届いたかを知っている', () => {
     // 保存できていないあいだも、このタブの中身をもとに変える（保存の古い中身にもどさない）
     store.setProfileField('pref', '大阪府');
     expect(st().pf).toMatchObject({ kind: 'biz', pref: '大阪府' });
-    expect(store.hasUnsaved()).toBe(true);
+    expect(store.getState().unsaved).not.toEqual([]);
   });
 
   it('保存を止める設定（読むことも書くこともできない）でも、止まらずに unsaved に入る', () => {
@@ -134,6 +134,32 @@ describe('保存に届いたかを知っている', () => {
     expect(st().unsaved).toEqual(['profile']);
     // @ts-expect-error テストのために置いたものを消す
     delete globalThis.localStorage;
+  });
+
+  it('もう一度保存する（saveAgain）：届かないあいだは unsaved のまま。届くようになれば、3つとも、いまの中身を書いて外す', () => {
+    const ls = fakeStorage();
+    vi.stubGlobal('localStorage', ls);
+    const { store, st } = tab();
+    const set = vi.spyOn(ls, 'setItem').mockImplementation(() => {
+      throw new Error('Quota exceeded');
+    });
+    store.usePreset('biz');
+    store.toggleMatter('gian:a');
+    store.setAnswer('dr', 'q1', '小さなパン屋');
+    expect(st().unsaved).toEqual(['profile', 'watch', 'apps']);
+    expect(store.saveAgain()).toBe(false);
+    expect(st().unsaved).toEqual(['profile', 'watch', 'apps']);
+    set.mockRestore();
+    expect(store.saveAgain()).toBe(true);
+    expect(st().unsaved).toEqual([]);
+    expect(JSON.parse(ls.getItem('yukue.profile') ?? 'null')).toMatchObject({ kind: 'biz' });
+    expect((JSON.parse(ls.getItem('yukue.watch') ?? 'null') as { matters: { id: string }[] }).matters.map(m => m.id)).toEqual(['gian:a']);
+    expect(JSON.parse(ls.getItem('yukue.apps') ?? 'null')).toMatchObject({ dr: { q1: '小さなパン屋' } });
+    // 開き直しても、同じ中身
+    const again = tab();
+    expect(again.st().pf).toEqual(st().pf);
+    expect(again.st().apps).toEqual(st().apps);
+    expect(again.st().watch.matters).toEqual(st().watch.matters);
   });
 
   it('もう一度書いて届けば、unsaved から外れる', () => {

@@ -6,7 +6,7 @@
  *   ・国のデータの目録               data/catalog/datasets.json
  *
  * 一度読んだものは覚えておく（同時に何度呼ばれても、通信は1回）。
- * まだ取り込まれていない（ファイルがない）ときと、通信に失敗したときは、理由を分けて返す。
+ * 通信に失敗した（ファイルが置かれていないときも）ときと、中身の形がちがうときは、わけを分けて返す。
  * どの読み込みも、決まった時間のうちに終わる（data/load.ts の fetchJsonWithin と LARGE_LIMITS。止まった通信は、失敗として返す）。
  * 形のおかしい項目は1件ずつ捨てて、画面が止まらないようにする（data/load.ts と同じ考え方）。
  *
@@ -16,7 +16,7 @@ import { useEffect, useState } from 'react';
 import type { CatalogFile, CatalogItem, RsCategory, RsCorp, RsDetailFile, RsIndexFile, RsMinistry, RsPayeesFile, RsProject, RsProjectLite } from '../types.ts';
 import { fetchJsonWithin, LARGE_LIMITS, LoadError, tracked, type LoadFailure } from './load.ts';
 
-/** なぜ読めなかったか。absent：まだ取り込まれていない／failed：通信の失敗か、時間内に届かなかった／shape：中身の形がちがう */
+/** なぜ読めなかったか。failed：通信の失敗か、時間内に届かなかった（置かれていないときも）／shape：中身の形がちがう */
 export type LazyFailure = LoadFailure;
 
 /** 読めなかったときのエラー（data/load.ts の LoadError と同じもの） */

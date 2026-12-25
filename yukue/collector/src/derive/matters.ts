@@ -5,7 +5,7 @@ import { plainStrings } from '../text.ts';
 import { DATA_DIR } from '../config.ts';
 import { billEventsFromSummary, billEventsOn, billStageAgain, billStepsAgain, billSummaryAgain, CABINET_BILL, CABINET_PROMULGATION, cabinetEvents, markPassed } from '../sources/shugiin.ts';
 import type { BillEvent, BillState } from '../sources/types.ts';
-import { readJson } from '../store.ts';
+import { billPageOf, readJson } from '../store.ts';
 
 /**
  * 案件（時間をかけて進むもの。ウォッチの単位）を組み立てる。通信はしない。
@@ -100,7 +100,9 @@ const byNewestMatter = (a: Matter, b: Matter) => b.updatedAt.localeCompare(a.upd
  * 「本院議了」（衆議院）・「参議院議了」（参議院）、「議決不要」。これに合う法案の案件には、審議状況のことばを止まった印（Matter.stop）として付ける。
  * 国会が閉じているあいだの「閉会中審査」は、審議が止まったことを表すことばではないので入れない。
  * 画面（web/src/lib/updates.ts の STOPPED）とAIのサーバー（server/src/tools.ts の STOPPED）も同じことばの並びを持ち（そろっていることは、
- * 画面とサーバーのテストで確かめる）、印の無い前の matters.json では、出来事の文から読む
+ * 画面とサーバーのテストで確かめる）、印の無い前の matters.json では、国会の議案の案件にかぎり、画面は、いちばん新しい出来事の文から、
+ * サーバーは、まず案件と同じIDの動きの段階の呼び名（一覧の審議状況）から、無ければ、いちばん新しい出来事の文から読む
+ * （人が定義した案件の出来事の文には、集めた発表の題も入るので読まない）
  */
 export const STOPPED = /撤回|未了|否決|廃案|本院議了|参議院議了|議決不要/;
 
@@ -278,11 +280,13 @@ export function buildMatters(input: BuildInput): BuildResult {
   const prevAi = (id: string) => (prevById.get(id)?.open ?? []).filter(o => o.by === 'ai');
   const out: Matter[] = [];
 
-  // 人が書いた動きのうち、最初のリンクが議案の経過のページを指しているもの（その法案の案件に加える）
+  // 人が書いた動きのうち、最初のリンクが議案の経過のページを指しているもの（その法案の案件に加える）。2つ目以降のリンクで法案に触れているだけの
+  // 動きは加えない（一覧の写しを法案に合わせる動きと同じ選び方：store.ts の billPageOf。触れているだけの動きを加えると、その動きが法案の案件の
+  // 動きになり、画面で、その動きから法案の案件を開く・ウォッチすることになる）
   const handsByUrl = new Map<string, UpdateItem[]>();
   for (const it of input.items) {
-    if (it.sourceId !== 'curated') continue;
-    for (const l of it.links) handsByUrl.set(l.url, [...(handsByUrl.get(l.url) ?? []), it]);
+    const url = it.sourceId === 'curated' ? billPageOf(it) : undefined;
+    if (url) handsByUrl.set(url, [...(handsByUrl.get(url) ?? []), it]);
   }
   const bills = [...input.items.filter(i => i.sourceId === 'shugiin'), ...input.hidden.filter(h => h.sourceId === 'shugiin')];
   const doneBills = new Set<string>();

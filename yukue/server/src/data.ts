@@ -130,7 +130,7 @@ const MatterS = z.object({
   qa: Qa.optional().catch(undefined),
   events: z.array(z.unknown()).catch([]).transform(v => v.flatMap(e => { const r = MatterEventS.safeParse(e); return r.success ? [r.data] : []; })),
   open: z.array(z.unknown()).optional().catch(undefined).transform(v => (v ? v.flatMap(p => { const r = OpenPointS.safeParse(p); return r.success ? [r.data] : []; }) : undefined)),
-  next: z.object({ at: z.number().int().min(0), when: z.string(), s: optStr, what: z.string(), note: optStr }).optional().catch(undefined),
+  next: z.object({ at: z.number().int().min(0), when: z.string(), until: optStr, s: optStr, what: z.string(), note: optStr }).optional().catch(undefined),
   links: Links,
   updateIds: z.array(z.string()).catch([]),
   origin: z.enum(['bill', 'curated']).catch('curated'),

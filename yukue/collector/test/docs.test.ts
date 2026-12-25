@@ -98,12 +98,32 @@ test('公開の手順：書いてあるワークフローの名前が、実際�
   }
 });
 
-test('画面の説明（web/README.md）：画面と確かめのどのファイルも（テストのほかは）、「中身」に名前がある', () => {
+/**
+ * web/README.md の「中身」の木で、まとめて説明しているフォルダー：下に行の無いフォルダーの行（「home/ money/ updates/ watch/  …の節ごとの部品」）。
+ * 下に行のあるフォルダー（lib/・components/ など）のファイルは、名前で書く
+ */
+function foldersToldWhole(doc: string): string[] {
+  const block = /^## 中身$[\s\S]*?^```$\n([\s\S]*?)^```$/m.exec(doc)?.[1] ?? '';
+  // 行は、字下げと名前（空白2つより前）。深い字下げは、前の行の説明の続き
+  const rows = [...block.matchAll(/^( {0,8})(\S.*?)(?: {2,}.*)?$/gm)].map(m => ({ depth: m[1].length, names: m[2].split(/,? +/) }));
+  const path: string[] = [];
+  return rows.flatMap((r, i) => {
+    path.length = r.depth / 2;
+    const whole = rows[i + 1]?.depth > r.depth ? [] : r.names.filter(n => n.endsWith('/')).map(n => path.join('') + n);
+    path.push(r.names[0]);
+    return whole;
+  });
+}
+
+test('画面の説明（web/README.md）：画面と確かめのどのファイルも（テストのほかは）、「中身」に名前があるか、まとめて説明しているフォルダーにある', () => {
   const doc = read(`${YUKUE}web/README.md`);
-  const files = ['src', 'scripts'].flatMap(dir => readdirSync(`${YUKUE}web/${dir}`, { recursive: true, encoding: 'utf8' }).filter(f => /\.(?:tsx?|[cm]?js|css|html)$/.test(f) && !/\.test\.tsx?$|^test\//.test(f)));
+  const files = ['src', 'scripts'].flatMap(dir => readdirSync(`${YUKUE}web/${dir}`, { recursive: true, encoding: 'utf8' }).map(f => `${dir}/${f}`).filter(f => /\.(?:tsx?|[cm]?js|css|html)$/.test(f) && !/\.test\.tsx?$/.test(f)));
   assert.ok(files.length > 100, `${files.length}件`);
+  const folders = foldersToldWhole(doc);
+  assert.ok(folders.includes('src/views/') && folders.includes('scripts/lib/') && !folders.includes('src/lib/'), folders.join(' '));
+  for (const f of folders) assert.ok(existsSync(`${YUKUE}web/${f}`), `${f} がある`);
   const name = (f: string): string => f.split('/').at(-1)!;
-  assert.deepEqual(files.filter(f => !new RegExp(`(?<![\\w.-])${name(f).replaceAll('.', '\\.')}(?![\\w-])`).test(doc)), []);
+  assert.deepEqual(files.filter(f => !folders.some(d => f.startsWith(d)) && !new RegExp(`(?<![\\w.-])${name(f).replaceAll('.', '\\.')}(?![\\w-])`).test(doc)), []);
 });
 
 test('設定の名前：プログラムとワークフローが読む設定（YUKUE_…・VITE_YUKUE_…）は、どれも、どれかの文書に書いてある', () => {

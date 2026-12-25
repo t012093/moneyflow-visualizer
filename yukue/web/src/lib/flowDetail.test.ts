@@ -16,7 +16,6 @@ import {
   firstParenTerm,
   flowRows,
   groupRefs,
-  groupScale,
   itemOf,
   lifeLine,
   lifeSources,
@@ -60,6 +59,7 @@ describe('文を分ける', () => {
     });
     expect(lifeLine('短い。短い。')).toEqual({ lead: '短い。', rest: '短い。' });
     expect(lifeLine('一文だけ。')).toEqual({ lead: '一文だけ。', rest: '' });
+    expect(lifeLine(undefined)).toEqual({ lead: '', rest: '' });
     expect(lifeLine('')).toEqual({ lead: '', rest: '' });
   });
 
@@ -197,10 +197,12 @@ describe('推移', () => {
       { year: '平成30年度', full: '平成30年度（2018年度）', value: '33.0兆円' },
       { year: '令和元年度', full: '令和元年度（2019年度）', value: '39.1兆円' }
     ]);
+    // 数が年度の数と合わないときは、いちばん新しい年度からそろえる（図と同じ）
     expect(trendPoints([1, 2], [2025], '兆円')).toEqual([
-      { year: '令和7年度', full: '令和7年度（2025年度）', value: '1.0兆円' },
-      { year: '', full: '', value: '2.0兆円' }
+      { year: '', full: '', value: '1.0兆円' },
+      { year: '令和7年度', full: '令和7年度（2025年度）', value: '2.0兆円' }
     ]);
+    expect(trendPoints([2.1, 2.2], [2023, 2024, 2025, 2026], '兆円').map(p => p.year)).toEqual(['令和7年度', '令和8年度']);
     expect(trendPoints([], [2025], '兆円')).toEqual([]);
   });
 });
@@ -271,16 +273,16 @@ describe('表', () => {
   });
 
   it('横棒：金額が0や負なら長さ0。項目がなければ空', () => {
-    const m: FlowModel = { key: 'x', cols: [{ title: 'A', nodes: [{ id: 'a', name: 'a', v: 0, kind: 'use' }, { id: 'b', name: 'b', v: -1, kind: 'use' }] }], links: [] };
+    const m: FlowModel = { key: 'x', cols: [{ title: 'A', nodes: [{ id: 'a', name: 'a', v: 0, words: { num: '0', unit: '億円' }, kind: 'use' }, { id: 'b', name: 'b', v: -1, words: { num: '−1.0', unit: '兆円' }, kind: 'use' }] }] };
     expect(flowRows(budget, m).map(r => r.bar)).toEqual([0, 0]);
-    expect(flowRows(budget, { key: 'x', cols: [], links: [] })).toEqual([]);
+    expect(flowRows(budget, { key: 'x', cols: [] })).toEqual([]);
   });
 
   it('表の下の資料は、はじめに出てきた順に番号をふる（人口の資料などは、そのあとに足す）', () => {
     const a = src('a', 'A');
     const b = src('b', 'B');
     const pop = src('pop', '人口推計');
-    const row = (id: string, ...ss: BudgetSource[]) => ({ node: { id, name: id, v: 1, kind: 'use' as const }, group: 'g', share: 0, inGroup: null, bar: 0, change: null, sources: ss.map(s => ({ source: s, where: null })) });
+    const row = (id: string, ...ss: BudgetSource[]) => ({ node: { id, name: id, v: 1, words: { num: '1.0', unit: '兆円' }, kind: 'use' as const }, group: 'g', share: 0, inGroup: null, bar: 0, change: null, sources: ss.map(s => ({ source: s, where: null })) });
     const { notes, numberOf } = sourceNotes([row('x', b), row('y', a, b), row('z')], [pop, a]);
     expect(notes.map(n => n.id)).toEqual(['b', 'a', 'pop']);
     expect(numberOf('b')).toBe(1);
@@ -289,8 +291,7 @@ describe('表', () => {
     expect(numberOf('none')).toBe(0);
   });
 
-  it('分野の大きさと、内訳のデータ', () => {
-    expect(groupScale(budget, { v: budget.fy.total / 4 })).toEqual({ share: 0.25, total: budget.fy.total });
+  it('内訳のデータ', () => {
     expect(itemOf(budget, 'f-equip')?.name).toBe('装備品の購入・開発');
     expect(itemOf(budget, 'social')).toBeNull();
   });

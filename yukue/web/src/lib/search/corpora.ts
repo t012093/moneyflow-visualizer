@@ -4,16 +4,19 @@
  * 大きなデータ（事業・支出先・国のデータ）は、同じファイルなら1回だけ作る（WeakMap で覚えておく）。
  */
 import { typeInfo } from '../../content.ts';
+import { fileUnsure } from '../../data/fileState.ts';
 import type { Lazy } from '../../data/lazy.ts';
 import type { Model } from '../../data/model.ts';
 import { CATALOG_SOURCE_ID, heldCount, RS_SOURCE_ID, type HeldKey } from '../../data/runs.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, RunReport, UpdateItem } from '../../types.ts';
 import { callProgram } from '../callProgram.ts';
-import { cutNextText, cutoffOf, statusWord } from '../find.ts';
+import { farDeadline } from '../dates.ts';
+import { farDue, grantDue, programDue, rowAmt } from '../due.ts';
+import { cutNextText, cutoffOf, statusWord, withDeadline } from '../find.ts';
 import { amountParts, choOf, fmtYen } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
-import { aiWritten, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
+import { aiTitle, aiWritten, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterAiTitle, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
 import { makeDoc, rawField, type Corpora } from './engine.ts';
 import { W, type Corpus, type Doc, type FieldSpec, type HitBadge } from './types.ts';
@@ -80,12 +83,6 @@ function withYen(out: HitBase, yen: number | null | undefined, none: string): Hi
   return out;
 }
 
-/** 補助の上限額（「上限 279.8万円」）。額は、制度をさがすのカードと同じ書き方（lib/format.ts の fmtYen：切り上げない）。記載がなければ '' */
-const capText = (g: Pick<JGrant, 'maxAmount'>): string => {
-  const cap = fmtYen(g.maxAmount);
-  return cap ? `上限 ${cap}` : '';
-};
-
 /** 日付を結果に入れる（形がちがうものは入れない） */
 function withDate(out: HitBase, date: string | null | undefined, role: NonNullable<HitBase['dateRole']>): HitBase {
   const d = ymdOrUndefined(date);
@@ -93,13 +90,6 @@ function withDate(out: HitBase, date: string | null | undefined, role: NonNullab
     out.date = d;
     out.dateRole = role;
   }
-  return out;
-}
-
-/** Jグランツの記載の締切を結果に入れる（書き方は、画面が描くときに、きょうの日付で決める：lib/search/view.ts の rowDate） */
-function withGrantEnd(out: HitBase, end: string | null | undefined): HitBase {
-  withDate(out, end, 'deadline');
-  if (out.dateRole === 'deadline') out.grantEnd = true;
   return out;
 }
 
@@ -119,16 +109,18 @@ const UPDATE_FIELDS: readonly FieldSpec[] = [
  * 段階は、説明の文には書かず stage に入れる（行の印。ことばは政策の動きの行と同じ updateStage の word）。
  * 公募・意見募集の段階にあるものは、段階と締切を call に入れる（きょうの状態は、画面が日付で決める）。
  * 公募と同じ公募の、人が確かめた制度（progOf。lib/callProgram.ts の callProgram）も call に入れる（締切より前の手順の期限を言うため）。
- * AIが書いた題・要約には ai の印。ownerOf は、動きが属する案件（段階の印を、案件の段階の線と同じ形にする：lib/updates.ts の updateStage）。
+ * AIが書いた題には ai、要約だけをAIが書いたものには aiText の印。ownerOf は、動きが属する案件（段階の印を、案件の段階の線と同じ形にする：lib/updates.ts の updateStage）。
  * いまの段階の日付が記録に無い動き（stage の undated。一覧では「成立」なのに、成立させた議決の日が記録に無い法案）の日付は、その段階の日ではないので、
  * 記録のいちばん新しい出来事の日を「最後の記録」（dateRole の last）として出す。
- * 段階と締切は、同じ件の知らせと読み合わせたもの（lib/updates.ts の twinSeen。upById は動きの一覧：政策の動きのカードと同じ状態・締切・ことば）
+ * 段階と締切は、同じ件の知らせと読み合わせたもの（lib/updates.ts の twinSeen。upById は動きの一覧：政策の動きの行と同じ状態・締切・ことば）。
+ * unsure は、案件のファイルがまだ届いていないか、読めなかったこと（そのあいだは、前の段階を「記録なし」と言わない：updateStage）
  */
 export function updatesCorpus(
   items: readonly UpdateItem[],
   progOf: (u: UpdateItem) => Program | null = () => null,
   ownerOf: (u: UpdateItem) => Matter | null = () => null,
-  upById: ReadonlyMap<string, UpdateItem> = new Map()
+  upById: ReadonlyMap<string, UpdateItem> = new Map(),
+  unsure = false
 ): Corpus {
   return corpus(
     'updates',
@@ -142,18 +134,18 @@ export function updatesCorpus(
       const prog = seen.stage && callKind(seen) ? progOf(u) : null;
       const call = seen.stage && callKind(seen) ? { stage: seen.stage, ...(seen.deadline ? { deadline: seen.deadline } : {}), ...(prog ? { prog } : {}) } : null;
       const owner = ownerOf(u);
-      const stage = updateStage(seen, owner);
+      const stage = updateStage(seen, owner, unsure);
       const out: HitBase = {
         kind: 'updates',
         id: u.id,
         title: u.title,
         context: join([u.ministry]),
-        badge: { text: t.n, icon: t.i },
+        badge: { text: t.n },
         href: routeHref('updates', textArg(u.id)),
         external: false,
         ...(stage ? { stage } : {}),
         ...(call ? { call } : {}),
-        ...(aiWritten(u) ? { ai: true } : {})
+        ...(aiTitle(u) ? { ai: true } : aiWritten(u) ? { aiText: true } : {})
       };
       const last = stage?.undated && owner ? lastRecorded(owner.events) : null;
       return withSource(last ? withDate(out, last, 'last') : withDate(out, u.date, 'event'), safeLinks(u.links)[0]);
@@ -197,7 +189,7 @@ function matterDate(m: Matter, stage: RowStage | undefined): { date: string; rol
 }
 
 /**
- * 案件の行き先は、ウォッチの画面（#watch/<ID>）。ウォッチしていない案件も、そこで1枚のカードとして開き、
+ * 案件の行き先は、ウォッチの画面（#watch/<ID>）。ウォッチしていない案件も、そこの「この案件」に開き、
  * 段階・いちばん新しい出来事・公式のページ・「ウォッチする」が見える（views/WatchView.tsx）。
  */
 export function matterHref(m: Matter): { href: string; external: boolean } {
@@ -208,11 +200,11 @@ export function matterHref(m: Matter): { href: string; external: boolean } {
  * 追える案件。同じ点数なら、行の日付（matterDate）が新しい順。行き先は matterHref。
  * いまの段階は、説明の文には書かず stage に入れる（行の印。ことばは画面のどこでも同じ matterStage の word）。
  * いまの段階が公募・意見募集なら、その段階の動きの段階と締切を call に入れる
- * （ウォッチの案件の札と同じ lib/updates.ts の matterCall の決まり。きょうの状態は、画面が日付で決める）。
+ * （ウォッチの案件の行と同じ lib/updates.ts の matterCall の決まり。きょうの状態は、画面が日付で決める）。
  * その動きと同じ公募の、人が確かめた制度（progOf。lib/callProgram.ts の callProgram）も call に入れる
  * （政策の動きの行と同じく、締切より前の手順の期限を言うため）。
  * 締切の日付が分からなければ、段階の名前だけ（「意見募集」。いまの状態は言わない）。
- * 題・要約が、AIが書いた動きから写したものなら ai の印（lib/updates.ts の matterAi）。
+ * 題が、AIが書いた動きの題なら ai の印（lib/updates.ts の matterAiTitle）。
  * いまの段階の日付が記録に無い案件（stage の undated）の日付は、いちばん新しい出来事の日を「最後の記録」（dateRole の last）として出す。
  * ほかの案件の日付は、段階に進んだことの記録のうち、いちばん新しい出来事の日（閣議で公布を決めた日ではない：matterDate）
  */
@@ -238,10 +230,10 @@ export function mattersCorpus(
         id: m.id,
         title: m.title,
         context: join([m.amount]),
-        badge: { text: t.n, icon: t.i },
+        badge: { text: t.n },
         ...matterHref(m),
         ...(u?.stage ? { call: { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}), ...(prog ? { prog } : {}) } } : {}),
-        ...(matterAi(m, upById) ? { ai: true } : {})
+        ...(matterAiTitle(m, upById) ? { ai: true } : matterAi(m, upById) ? { aiText: true } : {})
       };
       if (stage) out.stage = stage;
       const day = matterDate(m, stage);
@@ -255,11 +247,11 @@ export function mattersCorpus(
 const PROGRAM_FIELDS: readonly FieldSpec[] = [
   { key: 'name', w: W.title, name: true },
   { key: 'alias', w: W.name, name: true, ex: true, label: 'Jグランツでの名前' },
-  { key: 'kind', w: W.meta },
+  { key: 'kind', w: W.meta, ex: true, label: '種類' },
   { key: 'by', w: W.meta, org: true, ex: true, label: '担当' },
   { key: 'area', w: W.meta },
-  { key: 'who', w: W.text },
-  { key: 'amount', w: W.text },
+  { key: 'who', w: W.text, ex: true, label: '対象' },
+  { key: 'amount', w: W.text, ex: true, label: '金額' },
   { key: 'note', w: W.text, ex: true, label: '金額の説明' }
 ];
 
@@ -273,7 +265,7 @@ const PROGRAM_STATUS: Record<Program['status'], HitBadge> = {
 
 /**
  * 制度の受付の札。きょうの日付が分かるときは、締切や、先に済ませる手順の期限を過ぎた制度を「受付中」と書かない
- * （lib/find.ts の statusWord。「制度をさがす」のカードと同じことば）
+ * （lib/find.ts の statusWord。「制度をさがす」の行と同じことば）
  */
 export function programBadge(p: Program, today: string): HitBadge {
   const base = PROGRAM_STATUS[p.status] ?? { text: p.statusText };
@@ -299,6 +291,12 @@ export interface ProgramsOptions {
    */
   grantOf?: (p: Program) => string | null;
 }
+
+/** 補助金の上限額（「上限 279.8万円」）。制度をさがすの行と同じ額（lib/format.ts の fmtYen。丸めない）を出し、出したとおりのことばで見つかるように、さがす字もこれ。無ければ '' */
+const capText = (g: Pick<JGrant, 'maxAmount'>): string => {
+  const max = fmtYen(g.maxAmount);
+  return max ? `上限 ${max}` : '';
+};
 
 /**
  * 制度（人が整えたもの）と、受付中の補助金（Jグランツ）。
@@ -328,31 +326,39 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
     (x, v) => makeDoc(v, 'p' in x ? PROGRAM_RANK : x.g.end ? PROGRAM_RANK / 2 - ymdNumber(x.g.end) : 0),
     x => {
       if ('p' in x) {
-        // 締切より前に済ませる手順の期限がまだなら、何がいつまでかを説明の先頭に（右の日付は締切のまま）。
-        // 「制度をさがす」のカードの札と同じことば（lib/find.ts の cutNextText）
+        // 締切より前に済ませる手順の期限がまだなら、何がいつまでかを説明の先頭に（行の左の日付は締切のまま）。
+        // 「制度をさがす」の行と同じことば（lib/find.ts の cutNextText）
         const next = today ? cutoffOf(x.p, today).next : null;
         const out: HitBase = {
           kind: 'programs',
           id: x.p.id,
           title: x.p.name,
-          context: join([next ? cutNextText(next, today) : '', shortWho(x.p.who), x.p.amt]),
+          context: join([next ? cutNextText(next, today) : '', x.p.short?.who ?? shortWho(x.p.who)]),
+          amt: rowAmt(x.p),
           badge: programBadge(x.p, today),
           href: routeHref('find', textArg(x.p.id)),
           external: false
         };
-        return withSource(x.p.deadline != null ? withDate(out, x.p.deadline, 'deadline') : withGrantEnd(out, x.g?.end), x.p.link);
+        const end = x.p.deadline ?? x.g?.end;
+        // 制度に締切が書かれていなくて、同じ公募のJグランツに遠い仮の日付だけがあるときは、補助金の行と同じ「締切の定めなし」
+        const far = !x.p.deadline && x.p.status !== 'closed' && !!end && farDeadline(end, today);
+        if (today) out.due = far ? farDue(end, today) : programDue(end ? withDeadline(x.p, end) : x.p, today);
+        return withSource(withDate(out, end, 'deadline'), x.p.link);
       }
       const g = x.g;
       const out: HitBase = {
         kind: 'programs',
         id: `jgrants:${g.id}`,
         title: g.title,
-        context: join(['Jグランツ', areaLabel(g.area), capText(g)]),
+        context: join(['Jグランツ', areaLabel(g.area)]),
+        amt: capText(g),
         badge: today && g.start && g.start > today ? { text: '受付前', tone: 'soon' } : { text: '受付中', tone: 'open' },
         href: routeHref('find', textArg(g.id)),
         external: false
       };
-      return withSource(withGrantEnd(out, g.end), { name: 'Jグランツ', url: g.url });
+      const due = today ? grantDue(g, today) : null;
+      if (due) out.due = due;
+      return withSource(withDate(out, g.end, 'deadline'), { name: 'Jグランツ', url: g.url });
     }
   );
 }
@@ -549,7 +555,7 @@ export function modelCorpora(
     return key.startsWith('jg:') ? key.slice(3) : null;
   };
   return {
-    updates: updatesCorpus(model.updates, u => callProgram(u, model), u => model.matterOf?.(u.id) ?? null, model.upById),
+    updates: updatesCorpus(model.updates, u => callProgram(u, model), u => model.matterOf?.(u.id) ?? null, model.upById, fileUnsure(model.data, 'matters') !== null),
     matters: mattersCorpus(model.matters, model.upById, u => callProgram(u, model)),
     programs: programsCorpus(model.programs, grants, { today, grantOf }),
     budget: budgetCorpus(model.budget)

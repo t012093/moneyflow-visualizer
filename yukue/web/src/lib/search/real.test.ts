@@ -6,6 +6,7 @@ import files from '../../data/files.json';
 import lazyFiles from '../../data/lazy-files.json';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../../data/load.ts';
 import { buildModel, type Model } from '../../data/model.ts';
+import { grantDue } from '../due.ts';
 import { filterJGrants } from '../jgrants.ts';
 import { foldText } from '../text.ts';
 import type { JGrant } from '../../types.ts';
@@ -14,7 +15,7 @@ import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from './co
 import { clipQuery, FIRST_LIMIT, orderKinds, parseQuery, QUERY_MAX, QUOTE_MAX, quoteText, searchAll, searchCorpus, type Corpora } from './engine.ts';
 import { candidateWords, exampleWords } from './examples.ts';
 import { SEARCH_KINDS, type Corpus, type Doc, type SearchKind } from './types.ts';
-import { ALL_READY, announce, noHitHead, noHitHelp, rowDate, rowsMaxYen, tallies } from './view.ts';
+import { ALL_READY, announce, bandSay, rowsMaxYen, tallies } from './view.ts';
 
 /**
  * 実際のデータ（yukue/data）で「さがす」を確かめる：大きなファイルを1回だけそろえること、
@@ -213,7 +214,7 @@ describe('実際のデータ：長すぎることば', () => {
     const quoted = { ...r.query, text: quoteText(r.query.text) };
     const short = 'あ'.repeat(QUOTE_MAX) + '…';
     expect(announce(quoted, tallies(r, ALL_READY))).toBe(`${short}：見つかりませんでした。`);
-    expect(noHitHead(quoted, noHitHelp(r.query, ALL_READY), ALL_READY)).toBe(`「${short}」に当たるものは、見つかりませんでした`);
+    expect(bandSay(r.query.text, tallies(r, ALL_READY))).toEqual({ lead: '合うものは、ありませんでした。', sup: [`「${short}」でさがしました。`] });
   });
 });
 
@@ -396,7 +397,7 @@ describe('実際のデータ：結果の形', () => {
     }
   });
 
-  it('Jグランツの補助金のどの行も：上限額は、読みもどすと記録の額ちょうど（切り上げない）。何年も先の仮の締切に「あとN日」を付けない', () => {
+  it('Jグランツの補助金のどの行も：上限額は、読みもどすと記録の額ちょうど（切り上げない）。いつまでかは、制度をさがすの行と同じ決まり', () => {
     /** 「22億1,284.9万円」「44万3,200円」「9,800円」を円に読みもどす */
     const yenOf = (s: string): number => {
       const m = /^(?:([\d,]+)億)?(?:([\d,.]+)万)?([\d,]+)?円$/.exec(s);
@@ -409,10 +410,11 @@ describe('実際のデータ：結果の形', () => {
       const g = open.get(h.id);
       if (!g) continue;
       seen++;
-      const cap = /上限 ([\d,.億万]+円)/.exec(h.context)?.[1];
-      expect(cap ? yenOf(cap) : null, `${g.id} ${h.context}`).toBe(g.maxAmount && g.maxAmount > 0 ? g.maxAmount : null);
-      const left = /あと(\d+)日/.exec(rowDate(h, TODAY)?.text ?? '')?.[1];
-      expect(Number(left ?? 0), `${g.id} ${g.end}`).toBeLessThanOrEqual(3653);
+      const cap = /^上限 ([\d,.億万]+円)$/.exec(h.amt ?? '')?.[1];
+      expect(cap ? yenOf(cap) : null, `${g.id} ${h.amt}`).toBe(g.maxAmount && g.maxAmount > 0 ? g.maxAmount : null);
+      // 受付の始まる前のものは、左に締切の日、印に「受付前」（同じ1つの決まり：lib/due.ts の grantDue）
+      expect(h.due, `${g.id} ${g.end}`).toEqual(grantDue(g, TODAY) ?? undefined);
+      expect(h.due?.n ?? 0).toBeLessThanOrEqual(99);
     }
     expect(seen).toBeGreaterThan(0);
   });

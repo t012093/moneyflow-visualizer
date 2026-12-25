@@ -22,7 +22,9 @@ import {
   listMarkStale,
   listWindow,
   ministryNames,
+  orderLine,
   parseProjectsArg,
+  projectWords,
   projectIdOf,
   projectMarks,
   projectRows,
@@ -205,10 +207,10 @@ describe('府省・主要経費の順位と横棒', () => {
     expect(rankCategories(cats).map(c => c.name)).toEqual(['b', 'a']);
   });
 
-  it('横棒の長さ：0〜100 に収め、小さくても見えるように残す。0 と最大0は描かない', () => {
+  it('線の長さ：0〜100 に収め、金額のとおり（いちばん短い長さを決めたときだけ、残す）。0 と最大0は描かない', () => {
     expect(barPct(50, 100)).toBe(50);
     expect(barPct(200, 100)).toBe(100);
-    expect(barPct(1, 1e6)).toBe(0.6);
+    expect(barPct(1, 1e6)).toBeCloseTo(0.0001, 10);
     expect(barPct(0, 100)).toBe(0);
     expect(barPct(10, 0)).toBe(0);
     expect(barPct(Number.NaN, 10)).toBe(0);
@@ -416,6 +418,26 @@ describe('年度・日付・増減の書き方', () => {
     expect(fmtYenChange(-0.4)).toBe('±0円');
     expect(fmtYenChange(null)).toBe('—');
     expect(fmtYenChange(Number.NaN)).toBe('—');
+  });
+});
+
+describe('一覧の行のことば', () => {
+  it('短いことば：特別会計だけ・低い執行率・大きい増え方。並べている数は、くり返さない', () => {
+    const p = lite('1', { g: 0, r: 20, q: 300 });
+    expect(projectWords(p, 'budget')).toEqual(['特別会計のみ', '執行率 20.0%', '要求 +200.0%']);
+    expect(projectWords(p, 'rate')).toEqual(['特別会計のみ', '要求 +200.0%']);
+    expect(projectWords(p, 'request')).toEqual(['特別会計のみ', '執行率 20.0%']);
+    expect(projectWords(lite('2'), 'budget')).toEqual([]);
+  });
+
+  it('並べている数の1行：予算の順では無し。100%を超える執行率は、数で出さない', () => {
+    expect(orderLine(lite('1'), 'budget')).toBeNull();
+    expect(orderLine(lite('1', { r: 92.3 }), 'rate')).toBe('前年度の執行率 92.3%');
+    expect(orderLine(lite('1', { r: null }), 'rate')).toBe('執行率の記載なし');
+    expect(orderLine(lite('1', { r: 900 }), 'rate')).toBe('前年度のシートの数字が合いません');
+    expect(orderLine(lite('1', { b: 1e8, q: 1.5e8 }), 'request')).toBe('今年度より +5,000万円（+50.0%）');
+    expect(orderLine(lite('1', { b: 0, g: 0, q: 1e8 }), 'request')).toMatch(/^今年度より \+.+（今年度は当初予算なし）$/);
+    expect(orderLine(lite('1', { q: null }), 'request')).toBe('来年度の要求の記載なし');
   });
 });
 

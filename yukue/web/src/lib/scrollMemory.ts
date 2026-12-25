@@ -8,7 +8,7 @@
  *     同じページの中の項目のあいだ（一覧で条件を選んだあとの「戻る」「進む」）でも、前の項目とちがう、位置を覚えている項目に来たら戻す
  *   ・同じ項目の中で条件だけが変わったとき（打っている間。履歴は積まず、state もそのまま）は、動かさない
  * 位置は、来たときと、スクロールしたときに覚える（来ただけでスクロールしなかった項目にも、戻る位置がある）。
- * 離れるとき（押した・「戻る」「進む」・ページを離れる）には、上の帯のすぐ下に見えている要素の目印とずれ（Anchor）も覚える。
+ * 離れるとき（押した・「戻る」「進む」・ページを離れる）には、上のメニューのすぐ下に見えている要素の目印とずれ（Anchor）も覚える。
  * 戻すときは、まず位置へ動かし、目印の要素があれば、それが同じずれに来るように合わせる（書体が届く前と後のように、
  * ページの中の高さが離れたときとちがっても、同じ行を上に見せる。そのあと書体が届いて高さが変わっても、ブラウザーが
  * 上に見えている行を保つ）。
@@ -35,7 +35,7 @@ export const PLACE_KEY = 'ykAt';
 /** メモリの中で覚えておく項目の数（新しいものから。古いものは捨てる。項目の state に書いたものは、その項目に残る） */
 export const SAVED_MAX = 200;
 
-/** 上の帯のすぐ下に見えている要素の目印（mark。リンクの行き先か id で、要素をさがす文字）と、帯の下からのずれ（px） */
+/** 上のメニューのすぐ下に見えている要素の目印（mark。リンクの行き先か id で、要素をさがす文字）と、帯の下からのずれ（px） */
 export interface Anchor {
   mark: string;
   off: number;
@@ -86,7 +86,7 @@ export interface ScrollEnv {
   maxScroll(): number;
   scrollTo(y: number): void;
   newKey(): string;
-  /** いま上の帯のすぐ下に見えている要素の目印（無い・測れないときは null） */
+  /** いま上のメニューのすぐ下に見えている要素の目印（無い・測れないときは null） */
   anchor?(): Anchor | null;
   /** 目印の要素を、覚えたずれに見せるスクロール位置（near に近い要素をえらぶ）。要素が無ければ null */
   toAnchor?(anchor: Anchor, near: number): number | null;
@@ -104,6 +104,9 @@ export class ScrollMemory {
   private targetAnchor: Anchor | null = null;
   /** いまの項目で、最後に合わせた・覚えた目印。読む人が動かすまで、覚え直さずに使い続ける（pin） */
   private held: Anchor | null = null;
+  /** 戻し終えたあと、中身と書体が落ち着くまで、held を同じ高さに保っている途中か（hold）。その前のコマの、保つためのスクロール位置 */
+  private holding = false;
+  private holdAt: number | null = null;
   /** いちばん新しい画面の切り替えで、覚えた位置（0より下）へ戻したか */
   restored = false;
   /** いちばん新しい画面の切り替えが、「戻る」「進む」で、前に来たことのある別の項目に来たものか */
@@ -205,8 +208,9 @@ export class ScrollMemory {
     try {
       // 前に合わせた目印と 1px しかちがわない所にいるなら、読む人は動かしていないので、前の目印のまま。書体が届いて高さが変わったとき、
       // ブラウザーは 1px 単位で位置を直すので、覚え直すと、読み込み直すたびに同じ向きへずれていく（0.01 は、ずれを小数第2位までで覚える分）
+      // 落ち着くまで保っている途中（hold）なら、何 px ずれていても、前の目印のまま（次のコマで合わせ直す）
       const to = this.held ? (this.env.toAnchor?.(this.held, y) ?? null) : null;
-      anchor = to != null && Math.abs(to - y) <= 1.01 ? this.held : (this.env.anchor?.() ?? null);
+      anchor = this.held && (this.holding || (to != null && Math.abs(to - y) <= 1.01)) ? this.held : (this.env.anchor?.() ?? null);
     } catch {
       anchor = null;
     }
@@ -256,6 +260,7 @@ export class ScrollMemory {
     this.target = null;
     this.targetAnchor = null;
     this.held = null;
+    this.letGo();
     const place = key != null && !fresh ? this.placeFor(key) : undefined;
     this.leftAt = place?.y ?? null;
     this.traversed = !fresh && key !== was && !!place;
@@ -308,6 +313,45 @@ export class ScrollMemory {
     this.target = null;
     this.targetAnchor = null;
     return true;
+  }
+
+  /**
+   * 戻し終えたあと（コマごと。あとから届く中身と書体が落ち着くまで）：合わせた目印が、同じ高さに見えるように合わせ直す。
+   * 読み込み直したときは、上の中身と書体が、戻し終えたあとに何回かに分けて届き、上の高さが変わる。ブラウザーが自分で直すのは 1px 単位で
+   * （届くたびに、読んでいた所が 1px ずつずれる）、直さないブラウザーもある。
+   * 目印の場所は変わらないのに、ページの位置だけが変わったら、読む人（スクロールバーなど）か、ほかの仕組みが動かした：取り合わずにやめる。
+   * 続けてよければ true
+   */
+  hold(): boolean {
+    if (!this.held || !this.current || this.target != null) return false;
+    this.holding = true;
+    const y = Math.max(0, this.env.scrollY());
+    let to: number | null = null;
+    try {
+      to = this.env.toAnchor?.(this.held, y) ?? null;
+    } catch {
+      to = null;
+    }
+    // 目印の要素が、いまは無い（中身が入れかわっている途中）：次のコマでもう一度
+    if (to == null || !Number.isFinite(to)) return true;
+    const at = Math.min(Math.max(0, to), Math.max(0, this.env.maxScroll()));
+    const same = this.holdAt != null && Math.abs(at - this.holdAt) < 1;
+    if (same && Math.abs(at - y) >= 1) {
+      this.letGo();
+      return false;
+    }
+    this.holdAt = at;
+    if (Math.abs(at - y) >= 0.5) {
+      this.env.scrollTo(at);
+      this.remember(this.current, at, this.held);
+    }
+    return true;
+  }
+
+  /** 保つのをやめる（落ち着いた・読む人が操作した） */
+  letGo(): void {
+    this.holding = false;
+    this.holdAt = null;
   }
 
   /** 戻すのをやめる（読む人が自分で動かした、時間切れ）。いまの位置を覚える */

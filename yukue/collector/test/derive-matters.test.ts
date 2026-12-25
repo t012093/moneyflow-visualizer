@@ -51,16 +51,26 @@ test('案件：国会の議案は、項目と同じIDで、段階・出来事・
   assert.equal(moving.events[1].text, '参議院の法務委員会に付託', '記録があれば、そちらを使う');
 });
 
-test('案件：人が書いた動きの陰の法案は、実際の経過から組み立て、人が書いた動きも関係する動きに入れる', () => {
-  const KEIKA = 'https://www.shugiin.go.jp/keika/gian:kaku-222-1.htm';
+test('案件：人が書いた動きの陰の法案は、実際の経過から組み立て、人が書いた動きも関係する動きに入れる（最初のリンクがその法案の経過のページの動きだけ）', () => {
+  // 経過のページは、実際のリンクの形（人が書いた動きが法案そのものを書いたものかは、最初のリンクがこの形かで見る：store.ts の billPageOf）
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm';
   const hand = item({ id: 'curated:vat', sourceId: 'curated', enriched: 'curated', type: 'tax', importance: 92, date: '2026-11-06', title: '人が書いた題', links: [{ name: '衆議院 議案経過', url: KEIKA }] });
-  const hidden = bill({ id: 'gian:kaku-222-1', type: 'tax', date: '2026-11-11', importance: 63, title: '消費税の法律案', stage: stageOf('tax', 3, '参議院で審議中'), summary: '内閣提出の法案。10月9日に提出、11月6日に衆議院で可決。いまは参議院で審議中。' });
-  const { matters } = buildMatters({ items: [hand], hidden: [hidden], defs: [], gian: {}, prev: [] });
+  const hidden = bill({ id: 'gian:kaku-222-1', type: 'tax', date: '2026-11-11', importance: 63, title: '消費税の法律案', stage: stageOf('tax', 3, '参議院で審議中'), summary: '内閣提出の法案。10月9日に提出、11月6日に衆議院で可決。いまは参議院で審議中。', links: [{ name: '衆議院 議案経過', url: KEIKA }] });
+  // 2つ目のリンクで法案に触れているだけの動き（補正予算の動きが、関連の法案として経過のページを挙げる）
+  const cites = item({ id: 'curated:hosei', sourceId: 'curated', enriched: 'curated', type: 'budget', importance: 99, date: '2026-11-24', title: '補正予算と、関連の法案', links: [{ name: '財務省', url: 'https://www.mof.go.jp/hosei.html' }, { name: '関連の法案', url: KEIKA }] });
+  const { matters } = buildMatters({ items: [cites, hand], hidden: [hidden], defs: [], gian: {}, prev: [] });
   assert.equal(matters.length, 1);
   const m = matters[0];
   assert.deepEqual([m.id, m.title, m.type, m.steps[m.cur], m.top], ['gian:kaku-222-1', '消費税の法律案', 'tax', '国会審議', true], '重要度は人が書いた動きのほうも見る');
-  assert.deepEqual(m.updateIds, ['gian:kaku-222-1', 'curated:vat']);
+  assert.deepEqual(m.updateIds, ['gian:kaku-222-1', 'curated:vat'], '触れているだけの動きは入れない（前は、どのリンクで触れていても入れ、画面ではその動きから法案の案件を開いた）');
   assert.deepEqual(m.events.map(e => [e.at, e.text]), [[3, '提出'], [3, '衆議院で可決']]);
+  // 触れているだけの動きの重要度は、案件の重要度に入れない（人が書いた動きが無ければ、法案の重要度だけで決める）
+  assert.equal(buildMatters({ items: [cites], hidden: [hidden], defs: [], gian: {}, prev: [] }).matters[0]?.top, undefined);
+  // 触れているだけの動きしか無ければ、収集（store.ts の mergeUpdates）は法案を陰にせず、一覧に出す（同じ法案の項目を、一覧の項目として渡す）。
+  // 案件の関係する動きは、一覧にある法案の行（画面は、この行から案件を開く）。ここで確かめるのは buildMatters の動きの選び方だけで、
+  // 法案を一覧に出すことは、derive-bills.test.ts の「重ね合わせと案件」が確かめる（前は法案を隠したので、updateIds には一覧に無い法案の id しか残らなかった）
+  const [listed] = buildMatters({ items: [cites, hidden], hidden: [], defs: [], gian: {}, prev: [] }).matters;
+  assert.deepEqual([listed?.id, listed?.updateIds, listed?.top], ['gian:kaku-222-1', ['gian:kaku-222-1'], undefined]);
 });
 
 test('案件：国会の議案の案件の説明は、議案の項目と同じいまの書き方にそろえ、その文から出来事を読み戻す（結果のことばが「可決」などでない法案、撤回した法案も）', () => {

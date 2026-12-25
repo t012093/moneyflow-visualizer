@@ -16,7 +16,7 @@
  *   ・ことばは QUERY_MAX 文字まで。それより長いことばは、はじめの QUERY_MAX 文字でさがし、切ったことを Query.clipped で伝える
  * 種類ごとの並べ方とは別に、種類（まとまり）の並べ方は orderKinds に書く。
  */
-import { foldText, markTerms, queryTerms } from '../text.ts';
+import { foldText, markTerms, queryTerms, type TextPart } from '../text.ts';
 import { BONUS, SEARCH_KINDS, type Corpus, type Doc, type FieldSpec, type KindResult, type SearchHit, type SearchKind, type SearchOptions, type Strength } from './types.ts';
 
 /** 1つの種類について、はじめに出す件数 */
@@ -244,30 +244,68 @@ const AFTER = 36;
 
 const NO_CUT: ReadonlySet<string> = new Set();
 
+/** 印を付けることば（Query のうち、くらべるのに使うもの） */
+export interface MarkQuery {
+  terms: readonly string[];
+  cut: ReadonlySet<string>;
+}
+
+/**
+ * さがしたことばに当たった所に、印を付けるための区切り（lib/text.ts の markTerms）。当たり方は hasTerm と同じ：終わりの長音を外したことばは、
+ * 別のことばの途中で切れている所には付けず、長音が続いていれば、そこまで付ける（「コンピューター」とさがして、最後の「ー」だけを残さない）
+ */
+export function markQuery(text: string, q: MarkQuery): TextPart[] {
+  return markTerms(text, q.terms, (folded, at, term) => {
+    let end = at + term.length;
+    if (!q.cut.has(term)) return end;
+    if (MID_WORD.test(folded[end] ?? '')) return -1;
+    while (folded[end] === 'ー') end++;
+    return end;
+  });
+}
+
+/** text の中の、ことば terms の前後。1か所に入りきらないことばは、そのことばの前後をあとに続ける */
+function aroundTerms(text: string, terms: readonly string[], cut: ReadonlySet<string>): string {
+  let out = '';
+  let left = terms;
+  while (left.length) {
+    const parts = markQuery(text, { terms: left, cut });
+    const at = parts.findIndex(p => p.hit);
+    if (at < 0) break;
+    const before = parts.slice(0, at).map(p => p.text).join('');
+    const after = parts.slice(at).map(p => p.text).join('');
+    const piece = (before.length > BEFORE ? '…' + before.slice(before.length - BEFORE) : before) + (after.length > AFTER ? after.slice(0, AFTER) + '…' : after);
+    out += out.endsWith('…') && piece.startsWith('…') ? piece.slice(1) : piece;
+    // はじめに当たったことばは、必ず入っている（入っていなくても、くり返さない）
+    const first = left.find(t => hasTerm(foldText(parts[at]?.text ?? ''), t, false));
+    const seen = foldText(piece);
+    left = left.filter(t => t !== first && !hasTerm(seen, t, cut.has(t)));
+  }
+  return out;
+}
+
 /**
  * 題にないことばが当たったとき、どこに当たったかを短く抜き出す（「説明：…年金・医療・介護…」）。
- * 抜き出してよい欄（FieldSpec.ex）だけを見る。題にすべてのことばがあれば undefined。
+ * 抜き出してよい欄（FieldSpec.ex）だけを見る。題にすべてのことばがあれば undefined。題に無いことばが2つ以上あれば、そのどれもが見えるまで、
+ * 同じ欄のほかの所・ほかの欄からも抜き出す（「 ／ 」でつなぐ）。
  * cut は Query.cut（長音を外したことばは、別のことばの途中で切れている所には当てない）
  */
 export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly string[], terms: readonly string[], cut: ReadonlySet<string> = NO_CUT): string | undefined {
   const title = doc.f[0] ?? '';
-  const missing = terms.filter(t => !hasTerm(title, t, cut.has(t)));
-  if (!missing.length) return undefined;
-  for (let k = 1; k < fields.length; k++) {
+  let missing = terms.filter(t => !hasTerm(title, t, cut.has(t)));
+  const out: string[] = [];
+  for (let k = 1; k < fields.length && missing.length; k++) {
     const spec = fields[k];
     const v = doc.f[k];
     const text = raw[k];
-    if (!spec?.ex || !v || !text || !missing.some(t => hasTerm(v, t, cut.has(t)))) continue;
-    const parts = markTerms(text.replace(/\s+/g, ' ').trim(), terms);
-    const at = parts.findIndex(p => p.hit);
-    if (at < 0) continue;
-    const before = parts.slice(0, at).map(p => p.text).join('');
-    const after = parts.slice(at).map(p => p.text).join('');
-    const head = before.length > BEFORE ? '…' + before.slice(before.length - BEFORE) : before;
-    const tail = after.length > AFTER ? after.slice(0, AFTER) + '…' : after;
-    return `${spec.label ? spec.label + '：' : ''}${head}${tail}`;
+    if (!spec?.ex || !v || !text) continue;
+    const here = missing.filter(t => hasTerm(v, t, cut.has(t)));
+    const piece = here.length ? aroundTerms(text.replace(/\s+/g, ' ').trim(), here, cut) : '';
+    if (!piece) continue;
+    out.push(`${spec.label ? spec.label + '：' : ''}${piece}`);
+    missing = missing.filter(t => !here.includes(t));
   }
-  return undefined;
+  return out.length ? out.join(' ／ ') : undefined;
 }
 
 /* ---------- 1つの種類をさがす ---------- */

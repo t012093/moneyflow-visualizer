@@ -1,0 +1,38 @@
+/** 予算のいま：どの段階まで来たか（線）と、いちばん新しい知らせ。のこりの文と出典は、1つのボタンでたたむ */
+import { citedSources, lifeLine, lifeSources } from '../../lib/flowDetail.ts';
+import { useApp } from '../../state/context.ts';
+import { Fold, P } from '../Kit.tsx';
+import { LINE_CLASS, lineClass, lineVars } from '../UpdateBits.tsx';
+import { Block } from './Block.tsx';
+import { Cite, DocList } from './Sources.tsx';
+
+export function BudgetNow() {
+  const { fy, budget } = useApp().model;
+  const steps = budget.life;
+  if (!steps.length) return null;
+  const { lead, rest } = lifeLine(fy.lifeNote), sources = lifeSources(budget), title = `${fy.label}予算のいま`;
+  const cited = sources.length > 0 || citedSources(fy.srcChip, budget.sources ?? []).length > 0;
+  return (
+    <Block id="fl-now" title={title} note={lead}>
+      <div className="mn-in">
+        <ol className={lineClass(steps.length, 'mn-life')} style={lineVars(steps.length)} aria-label={`${title}の段階`}>
+          {steps.map(s => (
+            <li key={s.k} className={s.s ? LINE_CLASS[s.s] : undefined} aria-current={s.s === 'now' ? 'step' : undefined}>
+              <span className="tk-l">{s.k}</span>
+              <span className="tk-d">{s.d}</span>
+            </li>
+          ))}
+        </ol>
+        {(rest || cited) && (
+          <Fold label={rest ? '続きと出典' : '出典'}>
+            {rest && <P>{rest}</P>}
+            <p>
+              出典：
+              {sources.length ? <DocList sources={sources} /> : <Cite text={fy.srcChip} />}
+            </p>
+          </Fold>
+        )}
+      </div>
+    </Block>
+  );
+}

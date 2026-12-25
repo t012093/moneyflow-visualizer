@@ -3,7 +3,7 @@ import { copyFileSync, cpSync, existsSync, readFileSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ACTION_LABEL_RULE, CABINET_PROMULGATION, CALL_UNKNOWN, inputJsonSchema, MCP_TOOLS, NOT_LOADED, RATE_UNRECONCILED, RS_CAVEATS, SCREEN_KINDS, SCREEN_VIEWS, searchLabel, STOPPED, TOOL_BY_NAME, TOOL_FAILED, TOOLS } from '../src/tools.ts';
+import { ACTION_LABEL_RULE, CABINET_PROMULGATION, CALL_UNKNOWN, inputJsonSchema, MCP_TOOLS, NEXT_PAST, NOT_LOADED, RATE_UNRECONCILED, RS_CAVEATS, SCREEN_KINDS, SCREEN_VIEWS, searchLabel, STOPPED, TOOL_BY_NAME, TOOL_FAILED, TOOLS } from '../src/tools.ts';
 import { ctx, store, tempData } from './helpers.ts';
 
 const data = store();
@@ -78,12 +78,12 @@ describe('show_flow', () => {
     assert.ok(r.dataNote, '数字の注意を渡す');
   });
 
-  test('使いみち：内訳と、内訳まで開く操作', () => {
+  test('使いみち：内訳と、使いみちのページを開く操作', () => {
     const r = call('show_flow', { id: 'defense' });
     assert.equal(r.kind, '使いみち（主要経費）');
     assert.equal(r.breakdown.length, 4);
     assert.deepEqual(r.screen.action, { kind: 'flow', id: 'defense', drill: true });
-    assert.deepEqual(call('show_flow', { id: 'defense', drill: false }).screen.action, { kind: 'flow', id: 'defense', drill: false });
+    assert.deepEqual(call('show_flow', { id: 'bond' }).screen.action, { kind: 'flow', id: 'bond', drill: false }, '財源には内訳が無い');
   });
 
   test('内訳：主要経費のひも付けから、関係する事業を返す', () => {
@@ -519,6 +519,20 @@ describe('公募・意見募集の、きょうの状態', () => {
     assert.equal('status' in call('get_update', { id: 'curated:vat' }), false);
   });
 
+  test('案件：次の節目の目安の時期（until）を過ぎたら、過ぎたことと、その後の記録が無いことを添える', () => {
+    const next = { at: 1, when: '例年は12月下旬', until: '2026-12-31', what: '政府案の閣議決定' };
+    const matter = { id: 'm:next', title: 'テスト用の予算の案件', type: 'budget', theme: 'whole', steps: ['概算要求', '政府案', '国会審議'], cur: 0, events: [{ date: '2026-09-04', at: 0, text: '概算要求' }], next, links: [], updateIds: [], origin: 'curated', top: true, updatedAt: '2026-12-04' };
+    withData(
+      file => file('matters.json', o => void o.items.push(matter)),
+      d => {
+        const nextOf = (today: string) => [(call('list_matters', {}, d, today).items as (Row & { next?: unknown })[]).find(m => m.id === 'm:next')!.next, call('get_matter', { id: 'm:next' }, d, today).next];
+        assert.deepEqual(nextOf('2026-12-31'), [{ what: next.what, when: next.when }, { what: next.what, when: next.when, stage: '政府案' }]);
+        const note = `${NEXT_PAST}。`;
+        assert.deepEqual(nextOf('2027-01-01'), [{ what: next.what, when: next.when, note }, { what: next.what, when: next.when, note, stage: '政府案' }]);
+      }
+    );
+  });
+
   test('案件：いまの段階が公募なら、ひも付いた動きの締切で状態を決める', () => {
     const matter = { id: 'm:call', title: 'テスト用の公募の案件', type: 'grant', theme: 'industry', steps: ['予告', '公募中', '審査', '採択'], cur: 1, events: [{ date: '2026-11-05', at: 1, text: '公募が始まった。' }], next: { at: 2, when: '未定', what: '審査' }, links: [{ name: 'Jグランツ', url: 'https://www.jgrants-portal.go.jp/subsidy/a0WfQ000003kEuHUAU' }], updateIds: ['nope', 'curated:jizoku'], origin: 'curated', updatedAt: '2026-11-05' };
     withData(
@@ -790,6 +804,48 @@ describe('公募・意見募集の、きょうの状態', () => {
     );
   });
 
+  test('案件：一覧で成立した法案は、いちばん新しい出来事が「参議院で否決」でも、止まったとは返さない（衆議院の再可決で成立し、その日がまだ記録に無い）', () => {
+    const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+    const events = [{ date: '2026-10-23', at: 2, text: '提出' }, { date: '2026-11-17', at: 2, text: '衆議院で可決' }, { date: '2026-12-03', at: 2, text: '参議院で否決' }];
+    withData(
+      file =>
+        file('matters.json', o => {
+          const base = o.items.find(x => x.id === 'm:vat')!;
+          const bill = { ...base, type: 'law', origin: 'bill', steps: LAW, open: [], next: undefined, updateIds: [], events };
+          o.items.push({ ...bill, id: 'gian:kaku-222-93', title: '再可決で成立した法律案', cur: 3 });
+          o.items.push({ ...bill, id: 'gian:kaku-222-94', title: '否決されたままの法律案', cur: 2 });
+        }),
+      d => {
+        const enacted = call('get_matter', { id: 'gian:kaku-222-93' }, d);
+        assert.deepEqual([enacted.stopped, enacted.stage], [undefined, { now: '成立', index: 3 }]);
+        const waiting = call('get_matter', { id: 'gian:kaku-222-94' }, d);
+        assert.deepEqual([waiting.stopped?.status, waiting.stage.now], ['否決', '参議院で否決']);
+      }
+    );
+  });
+
+  test('案件：人が定義した案件（origin が curated）は、出来事の文に「否決」があっても止まったとは読まず、次の節目を返す（出来事の文には、集めた発表の題も入る）', () => {
+    withData(
+      file =>
+        file('matters.json', o => {
+          // 予算の案件に、新しい発表「参院予算委、野党の組み替え動議を否決」が、いちばん新しい出来事として加わったとき（人が定義した案件には、止まった印は付かない）
+          const fy = o.items.find(x => x.id === 'm:fy27')!;
+          fy.events = [...(fy.events as unknown[]), { date: '2026-12-16', at: 1, text: '参院予算委、野党の組み替え動議を否決' }];
+          fy.updatedAt = '2026-12-16';
+        }),
+      d => {
+        const m = call('get_matter', { id: 'm:fy27' }, d);
+        assert.equal(m.origin, '人が定義し、動きを自動でひも付けた');
+        assert.equal(m.events.at(-1).text, '参院予算委、野党の組み替え動議を否決');
+        // いまの段階のことばも、発表の題ではなく、これまでどおり
+        assert.deepEqual([m.stopped, m.next?.what, m.stage], [undefined, '政府案の決定', { now: '政府案を編成中', index: 1 }]);
+        const row = (call('list_matters', {}, d).items as (Row & { stopped?: unknown; next?: { what: string } })[]).find(x => x.id === 'm:fy27')!;
+        assert.deepEqual([row.stopped, row.next?.what, row.stage], [undefined, '政府案の決定', '政府案を編成中']);
+        assert.equal(call('get_update', { id: 'curated:hosei2' }, d).matter.stage, '政府案を編成中');
+      }
+    );
+  });
+
   test('止まった法案の審議状況のことばの並びは、収集システムと画面と同じ', () => {
     const src = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
     const of = (text: string) => /\bSTOPPED = (\/.+\/);/.exec(text)?.[1];
@@ -953,6 +1009,11 @@ describe('get_calendar', () => {
     assert.deepEqual(r.sources.map((s: { name: string }) => s.name), ['Jグランツ', 'e-Gov パブリック・コメント']);
     assert.equal(call('get_calendar', { days: 13 }).total, 2);
     assert.equal(call('get_calendar', { limit: 1 }).items.length, 1);
+  });
+
+  test('日の決まっていない予定（「12月下旬」）は、その時期が終わるまで、これからの予定', () => {
+    for (const day of ['2026-12-26', '2026-12-31']) assert.deepEqual(call('get_calendar', {}, data, day).items.map((c: { when: string }) => c.when), ['12月下旬'], day);
+    assert.equal(call('get_calendar', {}, data, '2027-01-01').total, 0);
   });
 
   test('先に予定がないとき・予定のファイルがないとき', () => {

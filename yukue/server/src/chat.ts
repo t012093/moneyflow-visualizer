@@ -277,7 +277,8 @@ export interface ChatSummary {
 
 export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatEvent) => void, signal: AbortSignal): Promise<ChatSummary> {
   const { client, data, chat } = deps;
-  const today = todayJst((deps.now ?? (() => new Date()))());
+  const at = (deps.now ?? (() => new Date()))();
+  const today = todayJst(at);
   const messages = buildMessages(req, today);
   const usage: ChatUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, turns: 0 };
   const sources: SourceLink[] = [];
@@ -312,7 +313,7 @@ export async function runChat(req: ChatRequest, deps: ChatDeps, emit: (ev: ChatE
     if (resultRoom < 200) return full(u);
     const t = TOOL_BY_NAME.get(u.name);
     if (!t) return answer(u, `「${clip(u.name, 64)}」という道具はありません。`, true);
-    const r = t.run(u.input, { data, today });
+    const r = t.run(u.input, { data, today, now: at.getTime() });
     toolsUsed.push(t.name);
     // 入力が壊れていた・形が合わないときは、受け取った入力を添えて、やり直してもらう（長い入力は添えない）
     if (!r.ok) {

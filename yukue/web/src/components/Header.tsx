@@ -1,17 +1,17 @@
 /**
- * 上のナビと、スマホ（と、文字のナビが入りきらない幅）の下のタブ。
- * ナビの項目と名前は content.ts（NAV_*）、どこに「いまここ」の印を付けるかは lib/nav.ts。
- * さがす：広い幅ではヘッダーに入力欄、狭い幅では虫めがねのボタン（さがす画面を開き、欄にすぐ打てる）。
- * 自分のさがす欄を持つ画面（さがす・ホーム）では、ヘッダーに欄を重ねて出さず、その画面の欄へ移る虫めがねのボタンにする。「/」のキーでも欄へ移る。
- * 欄の中の案内は、ヘッダーもホームも同じ「ことばでさがす」。
+ * 上のメニューと、電話の幅の下のメニュー。どちらも、ことばで書く（印は虫めがねだけ）。
+ * 項目と名前は content.ts（NAV_*）、どこに「いまここ」の印を付けるかは lib/nav.ts、幅ごとの形は styles.css の .hdr と .tabbar：
+ *   900px から    … お金の流れ・政策の動き・制度をさがす・ウォッチ・マイページ・虫めがね・AIに聞く
+ *   680〜899px    … 同じ並びで、はじめの3つを短く（流れ・動き・制度。読み上げの名前は同じ）
+ *   679px まで    … 上は、虫めがね・ウォッチ・マイページだけ。ホーム・流れ・動き・制度・AIに聞くは、下のメニュー（TabBar）
+ * さがす：虫めがねで、さがす画面を開く（欄にすぐ打てる）。さがす画面では、その欄へ移る。「/」のキーも同じ。
  * いちばん最初に Tab で止まるのは「本文へ」のリンク（フォーカスしたときだけ見える）。押すと、画面の見出しへフォーカスを移す（アドレスは変えない）。
  */
-import { useEffect, type FormEvent, type MouseEvent } from 'react';
-import { NAV_ABOUT, NAV_MAIN, NAV_ME, NAV_PROJECTS, NAV_SEARCH, SITE_NAME, SITE_TAG, type NavItem, type ViewId } from '../content.ts';
-import { plainSearchArg } from '../lib/search/arg.ts';
+import { useEffect, useRef, type MouseEvent } from 'react';
+import { NAV_HOME, NAV_MAIN, NAV_SEARCH, SITE_NAME, type NavItem, type ViewId } from '../content.ts';
 import { countLabel, localBoxId, navCurrent, slashAction } from '../lib/nav.ts';
 import { routeHref } from '../state/route.ts';
-import { Ic, Seal } from './Icons.tsx';
+import { Ic, Mark, TabIcon } from './Icons.tsx';
 import { focusQuietly, inBand, mainTarget } from './viewFocus.ts';
 
 interface NavProps {
@@ -25,11 +25,6 @@ interface NavProps {
   onOpenDock?: () => void;
 }
 
-/** ヘッダーの入力欄の id */
-const HEADER_Q = 'hdrQ';
-/** さがす画面の欄の id */
-const SEARCH_Q = localBoxId('search') ?? 'sxQ';
-
 /** 画面のさがす欄へ移る（打ってあることばは選んでおき、すぐ打ち直せるようにする） */
 function focusBox(id: string): boolean {
   const el = document.getElementById(id);
@@ -39,75 +34,44 @@ function focusBox(id: string): boolean {
   return true;
 }
 
-/** さがす画面を開いた直後：画面が描かれるのを少し待ってから、欄へ移る */
-function focusSearchBoxSoon(tries = 40): void {
-  if (focusBox(SEARCH_Q) || tries <= 0) return;
-  requestAnimationFrame(() => focusSearchBoxSoon(tries - 1));
+/** 虫めがね：さがす画面を開くリンク。さがす画面では、その欄へ移るボタン */
+function SearchLink({ view }: { view: ViewId }) {
+  const box = localBoxId(view);
+  return box ? (
+    <button className="hdr-link hdr-mag" type="button" onClick={() => focusBox(box)} aria-label="この画面のさがす欄へ移る" aria-keyshortcuts="/" title="さがす欄へ（/）">
+      <Ic name="search" />
+    </button>
+  ) : (
+    <a className="hdr-link hdr-mag" href={routeHref(NAV_SEARCH.view)} aria-label={NAV_SEARCH.label} aria-keyshortcuts="/" title="さがす（/）">
+      <Ic name="search" />
+    </a>
+  );
 }
 
-/** 見えている要素か（幅によって CSS で隠しているものは false） */
-const shown = (el: HTMLElement | null): el is HTMLElement => !!el && el.getClientRects().length > 0;
-
-/** ヘッダーの「さがす」。広い幅は入力欄、狭い幅は虫めがね。自分の欄を持つ画面では、その欄へ移るボタン */
-function HeaderSearch({ view }: { view: ViewId }) {
-  const box = localBoxId(view);
-  if (box)
-    return (
-      <button className="hdr-sx hdr-sx-to" type="button" onClick={() => focusBox(box)} aria-label="この画面のさがす欄へ移る" aria-keyshortcuts="/" title="さがす欄へ（/）">
-        <Ic name="search" />
-      </button>
-    );
-
-  const onSubmit = (e: FormEvent<HTMLFormElement>): void => {
-    e.preventDefault();
-    const input = e.currentTarget.elements.namedItem('q');
-    const words = input instanceof HTMLInputElement ? input.value : '';
-    if (input instanceof HTMLInputElement) {
-      input.value = '';
-      input.blur();
-    }
-    window.location.hash = routeHref('search', plainSearchArg(words));
-    // 開いたさがす画面の欄へ（ことばがあれば、結果の上の欄。続けて打ち直せる）
-    focusSearchBoxSoon();
-  };
-
+/** メニューのことば。せまい幅では、long の部分だけを隠す（読み上げには残る） */
+function Words({ item }: { item: NavItem }) {
+  const { before = '', after = '' } = item.long ?? {};
+  const kept = item.label.slice(before.length, item.label.length - after.length);
   return (
     <>
-      <form className="hdr-sx" role="search" onSubmit={onSubmit}>
-        <label className="sr" htmlFor={HEADER_Q}>
-          サイト全体をさがす
-        </label>
-        <button className="hdr-sx-go" type="submit" aria-label={NAV_SEARCH.label}>
-          <Ic name={NAV_SEARCH.icon} />
-        </button>
-        <input
-          className="hdr-sx-inp"
-          id={HEADER_Q}
-          name="q"
-          type="search"
-          enterKeyHint="search"
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="ことばでさがす"
-          aria-keyshortcuts="/"
-        />
-        <kbd className="hdr-sx-key" aria-hidden="true">
-          /
-        </kbd>
-      </form>
-      <a className="hdr-link hdr-sx-ico" href={routeHref('search')} aria-label={NAV_SEARCH.label} title="さがす（/）">
-        <Ic name={NAV_SEARCH.icon} />
-      </a>
+      {before && <span className="nav-long">{before}</span>}
+      {kept}
+      {after && <span className="nav-long">{after}</span>}
     </>
   );
 }
 
-/** ヘッダーの右側のリンク（狭い幅ではアイコンだけ） */
-function HeaderLink({ item, view, className = '' }: { item: NavItem; view: ViewId; className?: string }) {
+/** メニューの1つ。ウォッチには、前回見たときからの変化の数を付ける（無ければ付けない） */
+function NavLink({ item, view, changes, className }: { item: NavItem; view: ViewId; changes: number; className?: string }) {
   return (
-    <a className={`hdr-link ${className}`.trim()} href={routeHref(item.view)} aria-current={navCurrent(view, item.view)} aria-label={item.label} title={item.label}>
-      <Ic name={item.icon} />
-      <span>{item.label}</span>
+    <a className={className} href={routeHref(item.view)} aria-current={navCurrent(view, item.view)}>
+      <Words item={item} />
+      {item.view === 'watch' && changes > 0 && (
+        <span className="nav-n">
+          {countLabel(changes)}
+          <span className="sr">件の変化</span>
+        </span>
+      )}
     </a>
   );
 }
@@ -116,14 +80,12 @@ function HeaderLink({ item, view, className = '' }: { item: NavItem; view: ViewI
 function useSlashKey(view: ViewId): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      const field = document.getElementById(HEADER_Q);
-      const act = slashAction(e, e.target instanceof HTMLElement ? e.target : null, view, shown(field));
+      const act = slashAction(e, e.target instanceof HTMLElement ? e.target : null, view);
       if (!act) return;
       e.preventDefault();
       const box = localBoxId(view);
       if (act === 'box' && box) focusBox(box);
-      else if (act === 'header' && field) field.focus();
-      else window.location.hash = routeHref('search');
+      else window.location.hash = routeHref(NAV_SEARCH.view);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -144,65 +106,40 @@ function skipToMain(e: MouseEvent<HTMLAnchorElement>): void {
 
 export function Header({ view, dock, changes = 0, onToggleDock }: NavProps) {
   useSlashKey(view);
-  const watch = NAV_MAIN.find(n => n.view === 'watch');
-  const connect = NAV_MAIN.find(n => n.view === 'connect');
+  const ref = useRef<HTMLElement>(null);
+
+  // ページのいちばん上では、下の線を引かない（すぐ下が帯か、白い地のままの画面）。動かしたら、本文と分ける線を出す
+  useEffect(() => {
+    const on = (): void => {
+      if (ref.current) ref.current.toggleAttribute('data-moved', window.scrollY > 2);
+    };
+    on();
+    window.addEventListener('scroll', on, { passive: true });
+    return () => window.removeEventListener('scroll', on);
+  }, []);
+
   return (
-    <header className="hdr">
+    <header className="hdr" ref={ref}>
       <a className="skip" href="#main" onClick={skipToMain}>
         本文へ
       </a>
       <div className="hdr-in">
         <a className="brand" href={routeHref('home')} aria-label={`${SITE_NAME} ホーム`}>
-          <Seal />
+          <Mark />
           <span className="brand-name">{SITE_NAME}</span>
-          {SITE_TAG && <span className="brand-tag">{SITE_TAG}</span>}
         </a>
         <nav className="nav" aria-label="メイン">
           {NAV_MAIN.map(n => (
-            <a key={n.view} href={routeHref(n.view)} aria-current={navCurrent(view, n.view)}>
-              {n.label}
-              {n.view === 'watch' && changes > 0 && (
-                <span className="nav-n">
-                  {countLabel(changes)}
-                  <span className="sr">件の変化</span>
-                </span>
-              )}
-            </a>
+            <NavLink key={n.view} item={n} view={view} changes={changes} />
           ))}
         </nav>
         <div className="hdr-act">
-          <HeaderSearch view={view} />
-          {/* 事業と支出先は、どの画面からも1回で行けるようにする（お金の流れの下の画面） */}
-          <HeaderLink item={NAV_PROJECTS} view={view} className="hdr-pj" />
-          {/* 文字のナビが入りきらない幅では、ウォッチは目のアイコンにし、変化があれば点を付ける */}
-          {watch && (
-            <a
-              className="hdr-link m-only"
-              href={routeHref('watch')}
-              aria-current={navCurrent(view, 'watch')}
-              aria-label={changes > 0 ? `${watch.label}（${changes}件の変化）` : watch.label}
-              title={watch.label}
-            >
-              <Ic name={watch.icon} />
-              {changes > 0 && <i className="nav-dot" />}
-            </a>
-          )}
-          {connect && (
-            <a className="hdr-link m-only" href={routeHref('connect')} aria-current={navCurrent(view, 'connect')} aria-label={connect.label} title={connect.label}>
-              <Ic name={connect.icon} />
-            </a>
-          )}
-          <HeaderLink item={NAV_ABOUT} view={view} />
-          <HeaderLink item={NAV_ME} view={view} />
-          <button
-            className="btn btn-ai"
-            type="button"
-            aria-expanded={dock}
-            aria-controls="dock"
-            disabled={!onToggleDock}
-            onClick={onToggleDock}
-          >
-            <Ic name="spark" />
+          <SearchLink view={view} />
+          {/* 電話の幅では、下のメニューに入らないウォッチとマイページを、ここに */}
+          {NAV_MAIN.filter(n => !n.tab).map(n => (
+            <NavLink key={n.view} item={n} view={view} changes={changes} className="hdr-link hdr-watch" />
+          ))}
+          <button className="btn-ai" type="button" aria-expanded={dock} aria-controls="dock" disabled={!onToggleDock} onClick={onToggleDock}>
             AIに聞く
           </button>
         </div>
@@ -214,14 +151,17 @@ export function Header({ view, dock, changes = 0, onToggleDock }: NavProps) {
 export function TabBar({ view, onOpenDock }: NavProps) {
   return (
     <nav className="tabbar" aria-label="メイン（下部）">
-      {NAV_MAIN.filter(n => n.tab).map(n => (
-        <a key={n.view} href={routeHref(n.view)} aria-current={navCurrent(view, n.view)}>
-          <Ic name={n.icon} />
-          {n.tab}
-        </a>
-      ))}
+      {[NAV_HOME, ...NAV_MAIN].map(
+        n =>
+          n.tab && (
+            <a key={n.view} href={routeHref(n.view)} aria-current={navCurrent(view, n.view)}>
+              <TabIcon name={n.tab.icon} />
+              {n.tab.name}
+            </a>
+          )
+      )}
       <button type="button" disabled={!onOpenDock} onClick={onOpenDock}>
-        <Ic name="spark" />
+        <TabIcon name="ask" />
         AIに聞く
       </button>
     </nav>

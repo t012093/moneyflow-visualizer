@@ -28,7 +28,9 @@ import type {
   Program,
   ProgramApply,
   ProgramCutoff,
+  ProgramHome,
   ProgramRule,
+  ProgramShort,
   RunReport,
   SourceLink,
   SourceStatus,
@@ -55,11 +57,10 @@ export interface AppData {
 /**
  * 読めなかったわけ。画面は、文ではなく、この値で分ける（文の言い回しが変わっても、出し方が変わらないように）。
  *   failed：通信の失敗、サーバーの断り、時間内に届かなかった。置かれていない（404、またはデータの代わりにページが返ってきた）ときも、これ
+ *           （見に来た人には、置かれていないファイルも「読み込めなかった」と同じなので、分けない）
  *   shape ：届いたが、こわれているか、中身の形がちがう
- *   absent：読み込みはもう付けない（見に来た人には、置かれていないファイルも「読み込めなかった」と同じなので）。
- *           画面の一部が、まだこの値で分けているので、型には残している
  */
-export type LoadFailure = 'absent' | 'failed' | 'shape';
+export type LoadFailure = 'failed' | 'shape';
 
 /** 読めなかったファイル。kind で分け、reason は、そのわけの一言（見に来た人にも読める、ふつうの言葉） */
 export interface MissingFile {
@@ -542,6 +543,17 @@ function cleanCutoffs(v: unknown, deadline: string | undefined): ProgramCutoff[]
   return out;
 }
 
+/** 一覧の行に出す短い言い方。文字でないもの・空のものは無いことにする（元の文を出す） */
+function cleanShort(v: unknown): ProgramShort | undefined {
+  if (!isObj(v)) return undefined;
+  const out: ProgramShort = {};
+  for (const k of ['name', 'amt', 'who', 'when', 'whenText'] as const) {
+    const s = v[k];
+    if (isStr(s) && s.trim()) out[k] = s.trim();
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function cleanProgram(v: unknown): Program | null {
   if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.name)) return null;
   const aud: Audience[] = [];
@@ -571,6 +583,7 @@ function cleanProgram(v: unknown): Program | null {
     amt: strOr(v.amt, ''),
     amtNote: strOr(v.amtNote, ''),
     who: strOr(v.who, ''),
+    short: cleanShort(v.short),
     by: strOr(v.by, ''),
     status: v.status === 'open' || v.status === 'soon' || v.status === 'closed' ? v.status : 'always',
     statusText: strOr(v.statusText, ''),
@@ -585,8 +598,15 @@ function cleanProgram(v: unknown): Program | null {
     cutoffs,
     // もとにした公式ページ。https のリンクだけを残す
     sources: Array.isArray(v.sources) ? cleanLinks(v.sources).filter(l => isHttpsUrl(l.url)) : undefined,
-    checkedAt: isStr(v.checkedAt) && YMD.test(v.checkedAt) ? v.checkedAt : undefined
+    checkedAt: isStr(v.checkedAt) && YMD.test(v.checkedAt) ? v.checkedAt : undefined,
+    home: cleanProgramHome(v.home)
   };
+}
+
+/** ホームに出す組と順。読めないものは、ホームに出さないだけ（制度そのものは残す） */
+function cleanProgramHome(v: unknown): ProgramHome | undefined {
+  if (!isObj(v) || !isNum(v.o)) return undefined;
+  return v.g === 'life' || v.g === 'work' || v.g === 'biz' ? { g: v.g, o: v.o } : undefined;
 }
 
 export function cleanPrograms(v: unknown): Program[] | null {
@@ -637,7 +657,7 @@ export function cleanJGrants(v: unknown): JGrantsFile | null {
       end: isStr(g.end) && g.end ? g.end : null,
       employees: isStr(g.employees) && g.employees ? g.employees : null,
       url: strOr(g.url, ''),
-      // 採択のあとの手続き・練習用の窓口の印（収集システムが付ける）。公募として数えない（lib/jgrants.ts の jgrantPhase）
+      // 新しい申請を受け付けていない窓口の印（収集システムが付ける）。公募として数えない（lib/jgrants.ts の jgrantPhase）
       ...(g.procedure === true ? { procedure: true } : {})
     });
   }
@@ -738,7 +758,8 @@ function cleanMatter(v: unknown): Matter | null {
     : undefined;
   let next: MatterNext | undefined;
   if (isObj(v.next) && isStr(v.next.what) && v.next.what.trim() && isStr(v.next.when)) {
-    next = { at: clampStep(v.next.at, n, Math.min(n - 1, cur + 1)), when: v.next.when, s: optStr(v.next.s), what: v.next.what.trim(), note: optStr(v.next.note) };
+    const until = isStr(v.next.until) && YMD.test(v.next.until) ? v.next.until : undefined;
+    next = { at: clampStep(v.next.at, n, Math.min(n - 1, cur + 1)), when: v.next.when, until, s: optStr(v.next.s), what: v.next.what.trim(), note: optStr(v.next.note) };
   }
   const latest = sorted[sorted.length - 1]?.e.date ?? '';
   return {
@@ -759,7 +780,7 @@ function cleanMatter(v: unknown): Matter | null {
     origin: v.origin === 'bill' ? 'bill' : 'curated',
     top: v.top === true ? true : undefined,
     updatedAt: isStr(v.updatedAt) && YMD.test(v.updatedAt) ? v.updatedAt : latest,
-    // 審議が止まった法案の、公式の審議状況のことば（収集システムが付ける。無ければ、画面は出来事の文から読む：lib/updates.ts の matterStop）
+    // 審議が止まった法案の、公式の審議状況のことば（収集システムが付ける。無ければ、国会の議案の案件にかぎり、画面は出来事の文から読む：lib/updates.ts の matterStop）
     stop: optStr(v.stop)?.trim()
   };
 }
@@ -860,9 +881,9 @@ export function waitFile(data: AppData, key: OptionalKey): AppData {
 
 /**
  * 必須でないファイル1つの、いま。
- *   ready  ：読めた（案件のファイルは、置かれていないときも。そのときは動きから組み立てる）
+ *   ready  ：読めた
  *   waiting：まだ届いていない（読み込みを続けている）
- *   missing：読めなかった（file.kind が、わけ）
+ *   missing：読めなかった（file.kind が、わけ）。置かれていない（404）ときも、これ（動きから代わりを組み立てない）
  */
 export type FileStatus = { state: 'ready' } | { state: 'waiting' } | { state: 'missing'; file: MissingFile };
 

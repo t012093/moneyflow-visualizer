@@ -698,6 +698,80 @@ describe('ScrollMemory：離れたときに上に見えていた要素（目印�
     }
   });
 
+  it('戻し終えたあと（hold）：中身や書体が何回かに分けて届き、上の高さが変わっても、目印を同じ高さに保つ。覚えた目印は変わらない（読み込み直しても、ずれは積もらない）', () => {
+    const b = fakeBrowser(30000);
+    const tops = new Map([['r1', 990]]);
+    let m = new ScrollMemory(withAnchors(b, tops));
+    m.arrive(true);
+    b.scroll(1000);
+    m.pin();
+    const left = placeOf(b.state());
+    for (let i = 0; i < 4; i++) {
+      tops.set('r1', 926.6); // 書体が届く前
+      m = new ScrollMemory(withAnchors(b, tops));
+      m.arrive(true);
+      expect(m.step()).toBe(true);
+      expect(m.hold()).toBe(true);
+      tops.set('r1', 960.3); // 1回目が届いた。ブラウザーは、1px 多く動かした
+      b.scroll(b.y() + 35);
+      m.record();
+      m.pin(); // 途中で位置を書いても、目印は前のまま
+      expect(m.hold()).toBe(true);
+      expect(b.y()).toBeCloseTo(970.3, 5);
+      tops.set('r1', 990); // 2回目が届いた。このブラウザーは、自分では直さない
+      expect(m.hold()).toBe(true);
+      expect(b.y()).toBe(1000);
+      m.pin();
+      m.letGo();
+      expect(placeOf(b.state())).toEqual(left);
+    }
+  });
+
+  it('戻し終えたあと（hold）：目印の場所は変わらないのに位置が動いたら、読む人が動かしたので、やめる（引きもどさない）', () => {
+    const b = fakeBrowser(30000);
+    const tops = new Map([
+      ['r1', 990],
+      ['r2', 1500]
+    ]);
+    const m = new ScrollMemory(withAnchors(b, tops));
+    m.arrive(true);
+    b.scroll(1000);
+    m.pin();
+    b.go();
+    m.arrive(true);
+    b.back();
+    m.arrive(true);
+    m.step();
+    expect(m.hold()).toBe(true);
+    b.scroll(1480); // スクロールバーで動かした
+    m.record();
+    expect(m.hold()).toBe(false);
+    expect(b.y()).toBe(1480);
+    m.pin();
+    expect(placeOf(b.state())).toEqual({ y: 1480, anchor: { mark: 'r2', off: 20 } });
+  });
+
+  it('戻し終えたあと（hold）：目印が無いときは、保たない。目印の要素が、いまは無いとき（入れかわっている途中）は、待つ', () => {
+    const b = fakeBrowser(30000);
+    const tops = new Map([['r1', 990]]);
+    const m = new ScrollMemory(withAnchors(b, tops));
+    m.arrive(true);
+    expect(m.hold()).toBe(false); // いちばん上から始まった画面：目印は無い
+    b.scroll(1000);
+    m.pin();
+    b.go();
+    m.arrive(true);
+    b.back();
+    m.arrive(true);
+    m.step();
+    tops.delete('r1');
+    expect(m.hold()).toBe(true);
+    expect(b.y()).toBe(1000);
+    tops.set('r1', 1190);
+    expect(m.hold()).toBe(true);
+    expect(b.y()).toBe(1200);
+  });
+
   it('覚えた位置とのちがいが 1px に足りなくても、目印に合わせる（合わせずにおくと、読み込み直すたびのずれに足されて、積もっていく）', () => {
     const b = fakeBrowser(30000);
     const tops = new Map([['r1', 990]]);

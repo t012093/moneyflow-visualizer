@@ -1,10 +1,13 @@
 /**
- * 「AIに聞く」。広い画面では右の列に常設し、狭い画面では上にかぶせて開く。
- * かぶせて開いているあいだは、対話の窓（dialog）としてふるまう：うしろの画面（ナビ・本文・下のタブ・左下の印）には、
- * キーボードでも読み上げでも触れない。フォーカスは中にとどまり、Esc で閉じると、開いた所へもどる。
+ * 「AIに聞く」。はじめは閉じていて、上のメニューか下のメニューの「AIに聞く」で開く。広い画面では右はしの列（本文の幅がその分せまくなる）、
+ * 狭い画面では上にかぶせて開く。閉じたら、どちらでも、開いた所へフォーカスがもどる。
+ * かぶせて開いているあいだは、対話の窓（dialog）としてふるまう：うしろの画面（メニュー・本文・ページの終わり・左下の印）には、
+ * キーボードでも読み上げでも触れない。フォーカスは中にとどまる。
+ * Esc で閉じる。本文のとなりに開いているときは、フォーカスが中にあるときだけ（本文を読んでいる人の Esc では閉じない）。
+ * 窓の幅が変わって、となり⇔かぶせる に変わっても、書きかけの欄のフォーカスはそのまま。
  * 答えるのは chat（ChatController）で、ここは表示と入力だけを受け持つ。
  * だれが答えるか（AI か、決まった規則の「かんたん応答」か）は、見出しの札・入力欄の下の1行・答えのいちばん上の印で、いつも本当のことを言う。
- * 答えの下には、画面を動かすボタン、出典のリンク（新しいタブで開く）、控えめな知らせ（上限・止めた・待ち時間 など）を出す。
+ * 答えの下には、画面を動かすボタン、出典のリンク（新しいタブで開く）、知らせ（上限・止めた・待ち時間 など）を出す。
  */
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode, type RefObject } from 'react';
 import { replyButtons, type ChatMessage } from '../chat/controller.ts';
@@ -13,9 +16,11 @@ import { screenAi, screenLabel, suggestions } from '../chat/screen.ts';
 import { BY_LABEL, whoAnswers } from '../chat/texts.ts';
 import { AI_PROFILE_LOCAL, AI_PROFILE_SWITCH } from '../content.ts';
 import { aiProfileSummary } from '../lib/aiProfile.ts';
+import { entryValueOf } from '../lib/entryState.ts';
 import { fmtCho } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
 import { imeWatch } from '../lib/ime.ts';
+import { ENTRY_KEY } from '../lib/scrollMemory.ts';
 import { isHttps } from '../lib/updates.ts';
 import { useApp, useChatState, useUi } from '../state/context.ts';
 import { OVERLAY_QUERY } from '../state/store.ts';
@@ -29,7 +34,6 @@ import { AiTag } from './UpdateBits.tsx';
 import { canTakeFocus } from './viewFocus.ts';
 
 function Figure({ figure }: { figure: NonNullable<ChatMessage['figure']> }) {
-  const { model } = useApp();
   const max = Math.max(...figure.items.map(i => i.v), 0) || 1;
   return (
     <div className="fig">
@@ -38,10 +42,7 @@ function Figure({ figure }: { figure: NonNullable<ChatMessage['figure']> }) {
         <div className="hb" key={k}>
           <span className="hb-n">{i.name}</span>
           <span className="hb-t">
-            <span
-              className="hb-b"
-              style={{ width: ((i.v / max) * 100).toFixed(1) + '%', background: i.theme ? model.themeVar(i.theme) : 'var(--flow-neutral)' }}
-            />
+            <span className="hb-b" style={{ width: ((i.v / max) * 100).toFixed(1) + '%' }} />
           </span>
           <span className="hb-v">{fmtCho(i.v)}</span>
         </div>
@@ -138,7 +139,7 @@ const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
       {/* 答えでウォッチに足したのに、このブラウザーに保存できなかったとき（答えの文も、そう言う） */}
       {m.unsaved && <SaveFileAct keys={['watch']} />}
       {m.sources?.length ? <Sources links={m.sources} /> : m.source ? <p className="msrc">{m.source}</p> : null}
-      {/* 知らせの見た目は、種類（data-kind）で分ける。失敗・断り・待ち（error・refusal・wait）は注意の色、止めた（stopped）と
+      {/* 知らせの見た目は、種類（data-kind）で分ける。失敗・断り・待ち（error・refusal・wait）は太い字、止めた（stopped）と
           画面を動かさなかった（stayed）は、ほかと同じ控えめな形（styles/chat.css） */}
       {note && (
         <p className="ch-note" data-kind={note.kind}>
@@ -191,7 +192,7 @@ function heldAt(box: HTMLElement, now: number): Held | null {
  * 会話の欄を、決まった所（dockScroll.ts）に置きつづける。ここは測って動かすだけ。
  * 読む人が動かしたかは、操作の種類（ホイール・指・キー・読み上げ・Tab で画面の外のボタンへ、など）ではなく、ここで置いた位置からずれたかで見分ける。
  * 読む人の位置は、上の端に来ている部分からの深さで覚える：上の答えの高さが変わっても（読み直しの1行が付くなど）、見ている行は動かない
- * （ブラウザーの、位置を保つしくみ（overflow-anchor）は、あるものとないものがあるので、欄では使わない：styles.css の .msgs）
+ * （ブラウザーの、位置を保つしくみ（overflow-anchor）は、あるものとないものがあるので、欄では使わない：styles/chat.css の .msgs）
  */
 function paneKeeper(ref: RefObject<HTMLDivElement | null>) {
   /** ここで最後に置いた（見た）位置 */
@@ -257,7 +258,7 @@ function paneKeeper(ref: RefObject<HTMLDivElement | null>) {
     held = back ? null : heldAt(box, now);
   };
 
-  /** 下に続きがあるときの印（欄の下の端の影：styles/chat.css） */
+  /** 下に続きがあるときの印（欄の下の線が濃くなる：styles/chat.css） */
   const mark = (box: HTMLElement, p: Pane): void => {
     box.toggleAttribute('data-more', moreBelow(p, at(box, p), parseFloat(getComputedStyle(box).paddingBottom) || 0));
   };
@@ -354,7 +355,7 @@ function paneKeeper(ref: RefObject<HTMLDivElement | null>) {
   };
 }
 
-/** 「AIに聞く」を開くボタン（広い画面では上の帯、狭い画面では下のタブ。いま見えているほう） */
+/** 「AIに聞く」を開くボタン（上のメニューか、下のメニュー。いま見えているほう） */
 const dockButton = (): HTMLElement | undefined => [...document.querySelectorAll<HTMLElement>('.hdr .btn-ai, .tabbar button')].find(canTakeFocus);
 
 export function Dock() {
@@ -367,7 +368,7 @@ export function Dock() {
   const dockRef = useRef<HTMLElement>(null);
   /** 開いたときにフォーカスのあった所（閉じたら、そこへもどす） */
   const opener = useRef<HTMLElement | null>(null);
-  const wasOpen = useRef(false);
+  const wasOpen = useRef(st.dock);
   const msgsRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   /** 入力欄の上の「設定の要約をAIに送る」：ほかのタブで設定が変わっていて、切りかえなかったときの1行 */
@@ -399,7 +400,7 @@ export function Dock() {
   }, [st.focusAsk]);
 
   // 開いたときにフォーカスのあった所を覚えておく（入力欄へ移す前・うしろの画面に触れないようにする前に。layout effect は、ふつうの effect より
-  // 先に、書いた順に動く）。横に並べて開いていて、幅が狭くなって本文にかぶさったとき（modal）も、うしろにあったフォーカスを覚える
+  // 先に、書いた順に動く）。となりに開いていて、幅が狭くなって本文にかぶさったとき（modal）も、うしろにあったフォーカスを覚える
   useLayoutEffect(() => {
     if (!st.dock) return;
     const from = document.activeElement;
@@ -409,7 +410,7 @@ export function Dock() {
   // かぶせて開いているあいだは、うしろの画面に触れないようにする（左下の印は、印の側で：components/Unsaved.tsx）
   useLayoutEffect(() => {
     if (!modal) return;
-    const behind = [...document.querySelectorAll<HTMLElement>('.hdr, #main, .tabbar')];
+    const behind = [...document.querySelectorAll<HTMLElement>('.hdr, #main, .foot, .tabbar')];
     for (const el of behind) el.inert = true;
     return () => {
       for (const el of behind) el.inert = false;
@@ -418,7 +419,7 @@ export function Dock() {
 
   // かぶせて開いたのに、フォーカスが外にあれば（本文のボタンから質問したときなど）、窓へ移す。
   // 閉じたら、どの幅でも、開いた所へもどす（フォーカスが「AIに聞く」の中か、どこにもないときだけ。閉じた中に残すと、次の Tab がページの
-  // いちばん上から始まる）。開いた所が無くなった・たたまれた、はじめから開いていた（広い画面）なら、「AIに聞く」のボタンへ。
+  // いちばん上から始まる）。開いた所がもう無い・たたまれた・見えないときは、開くボタン（上のメニューか、下のメニュー）へ。
   // フォーカスが本文にあるまま閉じたとき（マウスで閉じたとき：閉じるボタンの onMouseDown）は、動かさない
   useEffect(() => {
     if (st.dock) {
@@ -475,10 +476,23 @@ export function Dock() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape' && store.getState().dock && store.isOverlay()) store.setDock(false);
+      // 変換中の Esc は、変換をやめるためのもの
+      if (e.key !== 'Escape' || e.isComposing || !store.getState().dock) return;
+      if (store.isOverlay() || dockRef.current?.contains(document.activeElement)) store.setDock(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, [store]);
+
+  // かぶせて開いているあいだに、ブラウザーの「戻る」「進む」を押したら、閉じて、もどった画面を見せる（開いたままだと、うしろの画面だけが
+  // 変わって、何も起きなかったように見える。答えが画面を動かしたあとの「戻る」は、聞いた所へもどる）。質問と答えは残る。
+  // popstate は、答えが画面を動かしたとき（新しい項目を積んだとき）にも来るので、前に見た項目（位置の名前がある項目）に来たときだけ
+  useEffect(() => {
+    const onPop = (e: PopStateEvent): void => {
+      if (entryValueOf(e.state, ENTRY_KEY) !== undefined && store.getState().dock && store.isOverlay()) store.setDock(false);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
   }, [store]);
 
   const send = (): void => {
@@ -511,21 +525,22 @@ export function Dock() {
   );
 
   return (
-    <aside
+    // section なのは、aside には dialog の役割を付けられないから（ARIA in HTML）。となりに並ぶときの役割は、aside と同じ complementary
+    <section
       className="dock"
       id="dock"
       aria-label="AIに聞く"
       ref={dockRef}
-      role={modal ? 'dialog' : undefined}
+      role={modal ? 'dialog' : 'complementary'}
       aria-modal={modal ? true : undefined}
-      tabIndex={modal ? -1 : undefined}
+      // いつも同じ値にする（となり⇔かぶせる が変わったときに外すと、窓そのものにあるフォーカスが body へ落ちる）
+      tabIndex={-1}
       onKeyDown={onKeyDown}
     >
       <header className="dock-h">
         <div className="dock-t">
-          <Ic name="spark" />
           <strong>AIに聞く</strong>
-          <span className="tag ch-who" data-state={ai ? cs.ai : 'local'} title={who.title}>
+          <span className="ch-who" data-state={ai ? cs.ai : 'local'} title={who.title}>
             {who.tag}
             <span className="sr">（{who.title}）</span>
           </span>
@@ -628,7 +643,7 @@ export function Dock() {
           id="q"
           ref={inputRef}
           rows={1}
-          placeholder="例：防衛費はどこへ行く？"
+          placeholder="例：防衛費は？"
           value={cs.input}
           aria-invalid={over ? true : undefined}
           aria-describedby={notice ? 'q-notice' : undefined}
@@ -643,11 +658,11 @@ export function Dock() {
         />
         {cs.busy ? (
           <button className="send" type="button" aria-label="止める" onClick={chat.stop}>
-            <Ic name="stop" />
+            止める
           </button>
         ) : (
           <button className="send" type="submit" aria-label="送信">
-            <Ic name="send" />
+            送信
           </button>
         )}
       </form>
@@ -689,7 +704,7 @@ export function Dock() {
           </>
         }
       />
-    </aside>
+    </section>
   );
 }
 

@@ -7,15 +7,22 @@
  * Playwright はこのパッケージの依存には入れていない（NODE_PATH で、別に入れた node_modules を指す）。
  * 環境変数： YUKUE_URL（既定 http://127.0.0.1:4173/）、YUKUE_SHOTS（スクリーンショットの保存先。無ければ撮らない）、
  *           YUKUE_URL_BARE（data/rs と data/catalog を消したビルドを出しているサーバー。例：dist を写して2つを消し、
- *           npx vite preview --outDir <写し> --port 4174 で出す。無ければ、その2つが無い置き場所を、通信を差しかえてまねる）
+ *           npx vite preview --outDir <写し> --port 4174 で出す。無ければ、その2つが無い置き場所を、通信を差しかえてまねる）、
+ *           YUKUE_SEARCH_ONLY（確かめるところ。コンマで区切る：main・more・words・widths・fail・late・long・rows。無ければ全部）、
+ *           YUKUE_LABELS（確かめの1件ずつを書き出すファイル。scripts/lib/kit.cjs）
+ * 画面の時計は、データのいちばん新しい日時に合わせる（scripts/lib/pin.cjs）
  * 書体はサイトが自分で出している（外の書体のサービスは使わない）ので、外へのリクエストはすべて止めたままで、本物の書体で見られる。
  *
  * 見るところ：1440px と 390px、ライトとダークで、
  *   ・コンソールのエラーがない（外へのリクエストはすべて止める）。ページが横にはみ出さず、要素が本文の外にはみ出さない
- *   ・何も打っていないとき：箱にフォーカス、7種類の件数（大きなデータの件数は読み込めたところで出る）、ことばの例、どの種類にも出典
+ *   ・何も打っていないとき：欄にフォーカス、7種類の件数の一覧（大きなデータの件数は読み込めたところで出る）、ことばの例、どの種類にも出典
  *   ・いくつもの種類に当たることば：打っている間もフォーカスが箱のまま、少したつとアドレスが変わる
  *     （最初の画面から打ちはじめたときだけ、最初の画面を残して履歴を1つ積む。Enter のあと「戻る」で最初の画面へ）、
  *     まとまり・件数・当たった所の印、件数の合計が合う、読み上げの文、金額の棒は出ている行の中でそろう、出典の行
+ *   ・帯の答えの数は、種類の数の合計で、種類の数は、その節の件数。0件の種類も、決まった順に並べる。えらんだ種類は、電話の幅でも見えている
+ *   ・いろいろなことば（words。10をこえる数のことばで。2つ・3つのことば、全角と半角、ひらがな、終わりの長音、番号、記号、見つからないもの）：
+ *     帯の数＝種類の数の合計＝最後まで広げた行の数。印は、打ったことばに当たる所の全部で、それだけ。どの行にも、打ったことばの全部が見えている。
+ *     データの題にことばの全部がある1件は、1つも落ちない。アドレスに残り、読み込み直しても同じ。見つからないときは、つぎにできること
  *   ・種類で絞る（アドレスに入り、戻るで戻る）、もっと見る、事業の結果を開いて戻ると同じ結果、読み込み直しても同じ
  *   ・「もっと見る」を押すと、フォーカスは足した行の最初（見える所。指やマウスで押したときは読んでいる所を動かさない。
  *     押してボタンが消えるときも）、次の Tab は足した行の続き、足した件数を1回だけ読み上げる（見えない「お知らせ」の欄 #ykSay）。
@@ -34,15 +41,15 @@
  *   ・キーボード：箱から Tab で絞り込みへ、フォーカスの枠が見える。390px では、フォーカスした所が下のタブの帯に隠れない
  *   ・390px：注意書きの開閉・一覧へのリンクは、指で押せる高さ（44px）
  *   ・小さい文字の色の差（4.5:1 以上。何も打っていないとき・結果・見つからないとき）
- *   ・styles.css のクラスに重ねた、この画面の指定が効いている（箱の「さがす」ボタン、行の状態の札、「もう一度読み込む」）
+ *   ・字の大きさと太さ（状態のことばは太く16px から）、欄と「さがす」のボタンの高さ、押せる範囲（44px から）、「もう一度読み込む」
  * そのほか：事業・支出先・国のデータが無いとき・読み込めないとき（どちらも「読み込めませんでした」：1つのまとまりにまとめる）
  *          （もう一度読み込む。読めたら、フォーカスはその種類の見出しへ）、何万字のことば（アドレスで来ても、貼っても、
  *          はじめの500文字でさがし、そう言う。見出しと読み上げは、はじめの40文字と「…」、ことばを減らす札は16文字と「…」
- *          だけを引く）、ほかの幅（320・600・760・919・920・1180px）でのはみ出し
+ *          だけを引く）、ほかの幅（いちばん狭い幅と、形の変わるところ：scripts/lib/steps.cjs の MORE_WIDTHS）でのはみ出し
  *          （320px・390px は、読み込めなかったとき・ファイルが無いときの最初の画面も。「もう一度読み込む」は折り返して、
  *          44px の高さで、文字がボタンの内側の余白に食いこまない）、動きを減らす設定。
  *          公募の動きの行：同じ公募の制度に締切より前の手順の期限があれば、時計を期限の前の日と次の日にして、
- *          状態の札「公募中」と「締切 …・あと…日」に続けて、期限までは「…まで（あと…日）」、過ぎたら札「依頼済みの人だけ」
+ *          状態のことば「公募中」と、行の左の「あと…日」・締切の日に続けて、期限までは「…まで（あと…日）」、過ぎたら「依頼済みの人だけ」
  *          （制度の行と同じことば）。
  *          政策の動きの行の段階：段階の無い制度の発表は発表元だけ（段階の印も無い）、閣議で決めた制度の案件は段階の印のことばが
  *          データの段階の呼び名（決める前の段階は言わない）、
@@ -51,7 +58,7 @@
  *          成立の日が記録に無い法案は、どちらの行の日付も「最後の記録」の日で、段階の印に「日付は未記録」。成立の日のある法案は、
  *          どちらの行も成立の日（成立のあとに閣議で公布を決めた法律でも、閣議の日ではない）。
  *          同じ件の2つの知らせ（別の情報源が出した同じ件の動き。320px・1440px、ライト・ダーク）：締切を記録しているのが片方だけでも、
- *          2つの行は同じ状態の札と同じ締切の1行。
+ *          2つの行は同じ状態のことばと同じ締切。
  * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
  * 320px と 1440px で、はみ出しをもう一度見回す。
  */
@@ -60,18 +67,24 @@ const fs = require('fs');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
+const { BASE, SHOTS, SIZES, SCHEMES, check, skip, inPart, tally, failures, skipped, useFaces, getJson, stopOf } = require('./lib/kit.cjs');
+const { pinFrom } = require('./lib/pin.cjs');
+const { COL, MORE_WIDTHS, STEP, widths } = require('./lib/steps.cjs');
 // 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
 const forms = require('./date-forms.cjs');
 
-const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
-const SHOTS = process.env.YUKUE_SHOTS || '';
 const BARE = process.env.YUKUE_URL_BARE || '';
-const SIZES = [
-  { name: '1440', width: 1440, height: 900 },
-  { name: '390', width: 390, height: 844 }
-];
-const MORE_WIDTHS = [320, 600, 760, 919, 920, 1180];
-const SCHEMES = ['light', 'dark'];
+/** 確かめるところ（YUKUE_SEARCH_ONLY。無ければ全部） */
+const ONLY = (process.env.YUKUE_SEARCH_ONLY || '').split(',').filter(Boolean);
+const BLOCKS = ['main', 'more', 'words', 'widths', 'fail', 'late', 'long', 'rows'];
+const want = name => !ONLY.length || ONLY.includes(name);
+// 知らない名前では、何も確かめずに「失敗0件」にしない
+if (ONLY.some(n => !BLOCKS.includes(n))) {
+  console.error(`YUKUE_SEARCH_ONLY に、知らない名前があります：${ONLY.filter(n => !BLOCKS.includes(n)).join('、')}（書ける名前：${BLOCKS.join('、')}）`);
+  process.exit(1);
+}
+/** 形の変わるところの両側と、いちばん狭い幅・広い幅 */
+const WIDTHS = widths(...MORE_WIDTHS);
 /** いくつもの種類に当たることば（下で、実際のデータで当たる種類の数を確かめる） */
 const WORD = '医療';
 const NOTHING = 'あいうえおかきくけこ';
@@ -80,28 +93,21 @@ const CORP_TYPED = '７０１０－００５０－１３３３７';
 const MINISTRY = '国土交通省';
 /** 当たるのが定例の発表だけかもしれないことば（データで確かめて、そうなっているものを使う） */
 const NOISE_CANDIDATES = ['大臣記者会見', '答弁書', '表敬', '採用情報'];
+/** どの種類を並べるか（lib/search/types.ts の SEARCH_KINDS と KIND_NAMES） */
+const KINDS = [
+  ['updates', '政策の動き'],
+  ['matters', '追える案件'],
+  ['programs', '制度・補助金'],
+  ['budget', '予算の項目'],
+  ['projects', '事業'],
+  ['payees', '支出先'],
+  ['datasets', '国のデータ・資料']
+];
+/** 画面の時計の「いま」（集めたデータの、いちばん新しい日時の1分あと。run で決める） */
+let NOW = null;
 
-const failures = [];
-let checks = 0;
-function check(where, label, ok, detail) {
-  checks++;
-  if (!ok) {
-    failures.push(`[${where}] ${label}${detail !== undefined ? ' — ' + JSON.stringify(detail) : ''}`);
-    console.log(`  NG  ${label}`, detail !== undefined ? detail : '');
-  }
-}
-/** データが足りずに見られない確かめ（失敗には数えないが、最後にまとめて言う） */
-const skipped = [];
-function skip(where, label, why) {
-  skipped.push(`[${where}] ${label}（${why}）`);
-  console.log(`  見ない  ${label}（${why}）`);
-}
-
-async function getJson(file) {
-  const res = await fetch(BASE + 'data/' + file);
-  if (!res.ok) throw new Error(`${file}: ${res.status}`);
-  return res.json();
-}
+const numOf = t => Number(String(t).replace(/[^\d]/g, ''));
+const yen = n => n.toLocaleString('ja-JP');
 
 /** 画面と同じそろえ方（全角・半角、大文字・小文字、カタカナ・ひらがな） */
 const fold = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
@@ -114,7 +120,8 @@ const outside = page =>
     const out = [];
     for (const el of document.querySelectorAll('#v-search *')) {
       const r = el.getBoundingClientRect();
-      if (!r.width || !r.height) continue;
+      // 種類の切りかえは、電話の幅では横に流れる1列（その中の、いま見えていない種類は、外にあってよい。列そのものは見る）
+      if (!r.width || !r.height || (el.closest('.sx-kinds .k-local') && !el.matches('.k-local') && getComputedStyle(el.closest('.k-local')).overflowX !== 'visible')) continue;
       if (r.right > box.right + 1 || r.left < box.left - 1) out.push(`${el.tagName.toLowerCase()}.${el.className} ${Math.round(r.left)}-${Math.round(r.right)} / ${Math.round(box.left)}-${Math.round(box.right)}`);
       if (out.length >= 5) break;
     }
@@ -123,6 +130,7 @@ const outside = page =>
 
 async function newPage(browser, opts, routeFn, base = BASE) {
   const context = await browser.newContext({ deviceScaleFactor: 1, locale: 'ja-JP', ...opts });
+  if (NOW != null) await context.clock.install({ time: NOW });
   const blocked = new Set();
   await context.route('**/*', route => {
     const url = route.request().url();
@@ -198,15 +206,14 @@ const retryLook = page =>
     bs.map(b => {
       const s = getComputedStyle(b);
       const r = b.getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(b);
-      const t = range.getBoundingClientRect();
+      // 読み上げだけの文（.sr：何を読み直すか）は、画面に描かれないので測らない
+      const texts = [...b.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim());
+      const rects = texts.flatMap(n => { const range = document.createRange(); range.selectNodeContents(n); return [...range.getClientRects()]; });
       return {
         t: b.textContent.trim(),
-        minH: s.minHeight,
         ws: s.whiteSpace,
         h: Math.round(r.height),
-        inside: t.left >= r.left + parseFloat(s.paddingLeft) - 1 && t.right <= r.right - parseFloat(s.paddingRight) + 1 && b.scrollWidth <= b.clientWidth
+        inside: rects.length > 0 && rects.every(t => t.left >= r.left + parseFloat(s.paddingLeft) - 1 && t.right <= r.right - parseFloat(s.paddingRight) + 1)
       };
     })
   );
@@ -248,16 +255,90 @@ const addedFocus = (page, id, from) =>
  */
 async function typeAndClear(page) {
   await page.fill('#sxQ', WORD);
-  await page.waitForSelector('#v-search .sx-chips');
+  await page.waitForSelector('#v-search .sx-kinds');
   await page.fill('#sxQ', '');
-  await page.waitForSelector('#v-search .sx-land');
+  await page.waitForSelector('#sx-land');
 }
 
 const waitLoaded = page =>
-  page.waitForFunction(() => !document.querySelector('#v-search .sx-chip.is-loading, #v-search .sx-kn-loading, #v-search .sx-wait.is-loading'), null, { timeout: 15000 });
+  page.waitForFunction(() => !document.querySelector('#v-search .sx-list>.is-loading, #v-search .sx-wait.is-loading') && ![...document.querySelectorAll('#v-search .sx-kinds .n')].some(n => n.textContent.startsWith('…')), null, { timeout: 20000 });
+
+/** 帯の種類の切りかえ：id・名前・数の字（読み上げのことば sr を除く）・押された状態か */
+const kindsOf = page =>
+  page.$$eval('#v-search .sx-kinds button', bs =>
+    bs.map(b => {
+      const n = b.querySelector('.n');
+      const sr = n.querySelector('.sr');
+      return { id: b.id.replace('sx-k-', ''), name: b.textContent.slice(0, b.textContent.length - n.textContent.length), n: n.textContent.slice(0, n.textContent.length - (sr ? sr.textContent.length : 0)), sr: sr ? sr.textContent : '', on: b.getAttribute('aria-pressed') === 'true' };
+    })
+  );
+/** 帯の答えの1文と、その中の大きな数、支える文 */
+const bandOf = page =>
+  page.$eval('#v-search .k-band', b => ({
+    ans: b.querySelector('.k-ans').textContent,
+    n: (b.querySelector('.k-ans .n') || { textContent: '' }).textContent,
+    sup: [...b.querySelectorAll('p.k-sup')].map(p => p.textContent)
+  }));
+
+/**
+ * 行の左に出す「いつまで」（lib/due.ts の dueView と同じ決まりを、別に書いたもの）：きょう・あした・あとN日（99日まで）・それより先は日付そのもの。
+ * 下に日付（時刻 time が分かれば、それも）と「まで」
+ */
+function dueText(deadline, day, time = '') {
+  const n = Math.round((Date.parse(deadline + 'T00:00:00Z') - Date.parse(day + 'T00:00:00Z')) / 86400000);
+  const date = forms.dayText(deadline, day) + time;
+  if (n > 99) return `${date}まで`;
+  return `${n === 0 ? 'きょう' : n === 1 ? 'あした' : `あと${n}日`}${date}まで`;
+}
+/** 行 1つの中身：左（いつまで・段階）、題、題の下、日付や「あとN日」のうち、途中で折れたもの。行が無ければ null */
+const rowParts = (page, href) =>
+  page.evaluate(h => {
+    const a = document.querySelector(`#v-search .sx-row a.k-go[href="${h}"]`);
+    if (!a) return null;
+    const li = a.closest('li');
+    const flat = t => t.replace(/\s+/g, ' ').trim();
+    const of = q => flat((li.querySelector(q) || {}).textContent || '');
+    // 日付（「12月15日（火）」）・「あと11日」・「（あと1日）」が、2行に割れていないか。文は、いくつもの文字の入れ物に分かれている
+    const broken = [];
+    let dates = 0;
+    for (const box of li.querySelectorAll('.k-days, .k-date, .sx-c > *')) {
+      const nodes = [];
+      const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      let all = '';
+      while (w.nextNode()) if (!w.currentNode.parentElement.closest('.sr')) { nodes.push([w.currentNode, all.length]); all += w.currentNode.data; }
+      const at = i => { const k = nodes.findLast(([, from]) => from <= i); return [k[0], i - k[1]]; };
+      for (const m of all.matchAll(/\d+月\d+日(（.）)?|（?あと\d[\d,]*日）?/g)) {
+        const r = document.createRange();
+        const [n0, o0] = at(m.index);
+        const [n1, o1] = at(m.index + m[0].length - 1);
+        r.setStart(n0, o0);
+        r.setEnd(n1, o1 + 1);
+        dates++;
+        // 大きな数字と小さな字が並ぶ「あと11日」は、四角の上がそろわない。となりの四角と縦に重ならないものがあれば、行が割れている
+        const rs = [...r.getClientRects()].filter(q => q.width > 0).sort((x, y) => x.top - y.top);
+        if (rs.some((q, i) => i > 0 && q.top >= rs[i - 1].bottom - 2)) broken.push(m[0]);
+      }
+    }
+    const sub = [...li.querySelectorAll('.sx-c > *')].map(e => flat(e.textContent));
+    return {
+      due: flat(of('.sx-when > .k-days') + of('.sx-when > .k-days ~ .k-date')),
+      chips: [...li.querySelectorAll('.sx-when .sg .up-st')].map(x => x.textContent.trim()),
+      word: of('.sx-when .sg .sg-w'),
+      stages: li.querySelectorAll('.sx-when .sg').length,
+      dots: li.querySelectorAll('.sx-when .sg .sg-d i').length,
+      sub,
+      c: of('.sx-c'),
+      all: flat(li.textContent),
+      dates,
+      broken
+    };
+  }, href);
 
 async function run() {
   const updates = await getJson('updates/latest.json');
+  // どの文脈の時計も、集めたデータのいちばん新しい日時から進める（lib/pin.cjs）。締切が先にあることを前提にする確かめが、確かめた日で結果を変えないように
+  NOW = await pinFrom(getJson);
+  if (NOW != null) console.log(`画面の時計は、データの日時に合わせます：${new Date(NOW).toISOString()}`);
   // データの日（日本時間）。データの日に無い種類の項目を作るときの日付の基にする（cases.cjs）
   const dataDay = new Date(Date.parse(updates.generatedAt) + 9 * 3600 * 1000).toISOString().slice(0, 10);
   const matters = await getJson('matters.json');
@@ -276,10 +357,10 @@ async function run() {
   const budgetRowAmount = async (page, item) => {
     const href = '#flow/' + encodeURIComponent(item.id);
     await page.evaluate(h => (location.hash = h), 'search/q=' + encodeURIComponent(item.name) + '&k=budget');
-    const row = page.locator(`#v-search .sx-g:has(#sx-g-budget) a.sx-row[href="${href}"]`).first();
+    const row = page.locator(`#v-search .sx-g:has(#sx-g-budget) a.k-go[href="${href}"]`).first();
     await row.waitFor({ timeout: 5000 }).catch(() => {});
     if (!(await row.count())) return null;
-    return row.locator('.sx-yen').evaluate(el => el.textContent.replace(/\s+/g, ''));
+    return row.locator('xpath=ancestor::li[1]').locator('.k-amt').evaluate(el => el.textContent.replace(/\s+/g, ''));
   };
   // 実際のデータで、WORD がいくつの種類に当たるか（題・名前だけの、ゆるい見積もり）
   const w = fold(WORD);
@@ -310,11 +391,12 @@ async function run() {
 
   const browser = await chromium.launch();
   // どの文脈も、サイトの書体が入った状態で測る（ここで1回だけ準備する。えらんだブロックだけ faces で別の状態にする）
-  const F = await faces.prepare(browser, { bases: [BASE, BARE], check });
+  const F = await faces.prepare(browser, { bases: [BASE, BARE], check, skip });
+  useFaces(F.settle);
   const summary = [];
   const metrics = [];
 
-  for (const size of SIZES) {
+  for (const size of want('main') ? SIZES : []) {
     for (const scheme of SCHEMES) {
       const where = `${size.name}/${scheme}`;
       console.log(`\n== ${where} ==`);
@@ -350,30 +432,32 @@ async function run() {
       await page.waitForSelector('#v-search');
       check(where, '何も打っていなければ、箱にフォーカスがある', (await focusedId()) === 'sxQ', await focusedId());
       await waitLoaded(page);
-      const tiles = await page.$$eval('#v-search .sx-tile', els => els.map(e => ({ t: e.querySelector('.sx-kt').textContent, n: (e.querySelector('b.sx-kn') || { textContent: '' }).textContent })));
-      check(where, '7種類のタイル', tiles.length === 7, tiles.length);
+      const tiles = await page.$$eval('#v-search .sx-list > li', els => els.map(e => ({ t: e.querySelector('h3').textContent, n: (e.querySelector('.sx-n .k-days') || { textContent: '' }).textContent })));
+      check(where, '7種類の行（決まった順に）', JSON.stringify(tiles.map(t => t.t)) === JSON.stringify(KINDS.map(k => k[1])), tiles);
       check(where, 'どの種類にも件数がある（大きなデータも読み込めたら出る）', tiles.every(t => /^[\d,]+件$/.test(t.n)), tiles);
-      const nOf = name => Number((tiles.find(t => t.t.includes(name)) || { n: '' }).n.replace(/[^\d]/g, ''));
+      const nOf = name => numOf((tiles.find(t => t.t === name) || { n: '' }).n);
+      const land = await bandOf(page);
+      check(where, '帯の答え：さがせる種類の数は、下の行の数', numOf(land.n) === tiles.length && land.ans.startsWith('国の情報を'), land);
       check(where, '事業の件数が、データと同じ', nOf('事業') === index.projects.filter(p => p.id && p.n).length, nOf('事業'));
       check(where, '支出先の件数が、データと同じ', nOf('支出先') === payees.items.length, nOf('支出先'));
-      check(where, '国のデータの件数が、データと同じ', nOf('国のデータ') === catalog.items.length, nOf('国のデータ'));
+      check(where, '国のデータの件数が、データと同じ', nOf('国のデータ・資料') === catalog.items.length, nOf('国のデータ・資料'));
       check(where, '政策の動きの件数は、定例の発表を除いた数', nOf('政策の動き') === updates.items.filter(u => !u.noise).length, nOf('政策の動き'));
-      const examples = await page.$$eval('#v-search .sx-ex a.chip', els => els.map(e => ({ t: e.textContent, h: e.getAttribute('href') })));
+      const examples = await page.$$eval('#v-search .sx-ex a.lnk', els => els.map(e => ({ t: e.textContent, h: e.getAttribute('href') })));
       check(where, 'ことばの例が3つ以上、どれも #search/ことば', examples.length >= 3 && examples.every(e => e.h === '#search/' + encodeURIComponent(e.t)), examples);
       check(where, '出典のリンク（新しいタブ）', (await page.locator('#v-search .sx-srcs a.srcl[target="_blank"]').count()) >= 2, undefined);
-      // 見出しの名前は題だけ（「いまの件数」は見出しの横に小さく。読み上げの見出しの一覧に、補いの一言を入れない）
+      // 見出しの名前は題だけ（「いまの件数」は見出しの下の1行。読み上げの見出しの一覧に、補いの一言を入れない）
       {
         const what = page.locator('#v-search').getByRole('heading', { level: 2, name: /ここでまとめてさがせるもの/ });
         const m = /^- heading "(.*)" \[level=2\]/.exec((await what.count()) === 1 ? await what.ariaSnapshot() : '');
         const name = m ? m[1] : '';
-        const inner = await page.locator('#v-search #sx-what small, #v-search #sx-what .pj-sh-n').count();
-        const note = await page.locator('#v-search .pj-sh:has(> #sx-what) > .pj-sh-n').allInnerTexts();
-        check(where, '最初の画面の見出しの名前は題だけ（「いまの件数」は見出しの横に）', name === 'ここでまとめてさがせるもの' && inner === 0 && JSON.stringify(note) === JSON.stringify(['いまの件数']), { name, inner, note });
+        const inner = await page.locator('#v-search #sx-what small, #v-search #sx-what .k-note').count();
+        const note = await page.locator('#sx-land .k-side > .k-note').allInnerTexts();
+        check(where, '最初の画面の見出しの名前は題だけ（「いまの件数」は見出しの下に）', name === 'ここでまとめてさがせるもの' && inner === 0 && JSON.stringify(note) === JSON.stringify(['いまの件数']), { name, inner, note });
       }
       check(where, '開いただけ（ことばの無い #search）では、大きなデータを読まない（件数は収集の記録から）', Object.values(bigReads).every(n => n === 0), bigReads);
       await noOverflow('何も打っていないとき');
-      const goH = await page.$eval('#v-search .sx-go', b => getComputedStyle(b).minHeight);
-      check(where, '箱の「さがす」ボタンは、箱と同じ 40px（.btn の 36px に負けない）', goH === '40px', goH);
+      const askBox = await page.evaluate(() => [...document.querySelectorAll('#v-search .k-ask .inp, #v-search .k-ask .btn')].map(e => e.getBoundingClientRect()).map(r => ({ top: Math.round(r.top), h: Math.round(r.height) })));
+      check(where, '欄の「さがす」ボタンは、欄と同じ高さで、並んでいる（44px 以上）', askBox.length === 2 && askBox[0].h === askBox[1].h && askBox[0].top === askBox[1].top && askBox[0].h >= 44, askBox);
       const lc0 = await lowContrast(page);
       check(where, '小さい文字の色の差が 4.5:1 以上：何も打っていないとき', lc0.length === 0, lc0);
       await shot('search-empty');
@@ -391,8 +475,8 @@ async function run() {
       check(where, '同じことばを送っても、履歴は積まない', (await histLen()) === before + 1, { before, after: await histLen() });
       await page.goBack();
       await page.waitForFunction(() => location.hash === '#search');
-      await page.waitForSelector('#v-search .sx-land');
-      check(where, '送ったあと「戻る」で、最初の画面（箱は空）', (await inputValue()) === '' && (await page.locator('#v-search .sx-kinds').count()) === 1, await inputValue());
+      await page.waitForSelector('#sx-land');
+      check(where, '送ったあと「戻る」で、最初の画面（箱は空）', (await inputValue()) === '' && (await page.locator('#v-search .sx-list > li').count()) === 7 && (await page.locator('#v-search .sx-kinds').count()) === 0, await inputValue());
       await page.goForward();
       await page.waitForFunction(w => location.hash === '#search/' + encodeURIComponent(w), WORD);
       await page.waitForFunction(w => document.querySelector('#sxQ').value === w, WORD);
@@ -405,38 +489,41 @@ async function run() {
       check(where, '当たった所に印（mark）', marks > 0, marks);
       const markText = await page.locator('#v-search .sx-t mark').first().innerText();
       check(where, '印は、さがしたことば', fold(markText) === fold(WORD), markText);
-      const chipCounts = await page.$$eval('#v-search .sx-chip', els => els.map(e => Number((e.querySelector('.sx-cn') || { textContent: '' }).textContent.replace(/[^\d]/g, ''))));
-      const sumKinds = chipCounts.slice(1).reduce((a, b) => a + b, 0);
-      check(where, '「すべて」の件数は、種類ごとの件数の合計', chipCounts[0] === sumKinds && sumKinds > 0, chipCounts);
-      const groupCounts = await page.$$eval('#v-search .sx-g:not(.sx-wait)', els => els.map(e => Number(e.querySelector('.w-cnt').textContent.replace(/[^\d]/g, ''))));
-      check(where, 'まとまりの件数は、0より多い', groupCounts.every(n => n > 0), groupCounts);
+      const kinds1 = await kindsOf(page);
+      check(where, '種類の切りかえ：すべてと7種類が、決まった順に並ぶ（0件の種類も、件数つきで）', JSON.stringify(kinds1.map(k => k.name)) === JSON.stringify(['すべて', ...KINDS.map(k => k[1])]) && kinds1.every(k => /^[\d,]+$/.test(k.n) && k.sr === '件') && kinds1[0].on && kinds1.slice(1).every(k => !k.on), kinds1);
+      const sumKinds = kinds1.slice(1).reduce((a, k) => a + numOf(k.n), 0);
+      check(where, '「すべて」の件数は、種類ごとの件数の合計', numOf(kinds1[0].n) === sumKinds && sumKinds > 0, kinds1.map(k => k.n));
+      const band1 = await bandOf(page);
+      check(where, '帯の答え：「ことば」に合うものは、何件か（種類ごとの件数の合計と同じ）', band1.ans === `「${WORD}」に合うものは、${yen(sumKinds)}件。`, band1);
+      const secs1 = await page.$$eval('#v-search .sx-g', els => els.map(e => ({ id: e.id.replace('sx-s-', ''), n: (e.querySelector('.k-cnt') || { textContent: '' }).textContent })));
+      check(where, 'まとまりの件数は、帯の種類の件数と同じ。0件の種類は、まとまりにしない', secs1.length > 0 && kinds1.slice(1).every(k => { const g = secs1.find(x => x.id === k.id); return numOf(k.n) ? !!g && g.n === `${k.n}件` : !g; }), { secs1, kinds: kinds1.map(k => `${k.id} ${k.n}`) });
       const rowsFirst = await page.$$eval('#v-search .sx-g:not(.sx-wait) .sx-rows', els => els.map(e => e.children.length));
       check(where, 'まとまりの行は、はじめ5件まで', rowsFirst.every(n => n >= 1 && n <= 5), rowsFirst);
       await page.waitForTimeout(1100);
       const said = await page.locator('#v-search [role="status"]').textContent();
       check(where, '打ち終わると、件数を読み上げる', said.startsWith(`${WORD}：`) && said.includes('件見つかりました'), said);
-      const zeroChip = await page.locator('#v-search .sx-chip.is-zero').count();
-      check(where, '0件の種類も、丸いボタンには出る（薄く）', chipCounts.slice(1).filter(n => n === 0).length === zeroChip, { zeroChip, chipCounts });
-      // 金額の行には棒、日付の行には日付
-      check(where, '事業・支出先の行に、金額と棒', (await page.locator('#sx-g-projects ~ .sx-rows .sx-yen, #v-search .sx-g:has(#sx-g-projects) .sx-yen').count()) > 0 && (await page.locator('#v-search .sx-g:has(#sx-g-payees) .sx-bar i').count()) > 0, undefined);
-      check(where, '国のデータは、新しいタブで公式のページを開く', (await page.locator('#v-search .sx-g:has(#sx-g-datasets) a.sx-row[target="_blank"][rel="noopener"][href^="https://data.e-gov.go.jp/data/dataset/"]').count()) > 0, undefined);
-      check(where, '棒は読み上げない', (await page.locator('#v-search .sx-bar:not([aria-hidden="true"])').count()) === 0, undefined);
-      // 棒は、出ている行の中のいちばん大きい金額にそろう（どの金額のまとまりにも、いっぱいの棒が1本ある）
-      const barMax = await page.$$eval('#v-search .sx-g:not(.sx-wait)', els =>
-        els.map(g => [...g.querySelectorAll('.sx-bar i')].map(i => parseFloat(i.style.width))).filter(ws => ws.length).map(ws => Math.max(...ws))
+      // 金額の行には、金額と、額の長さの線（行の下の線 .k-line。長さは行の --l）
+      const lined = await page.$$eval('#v-search .sx-g:is(#sx-s-projects, #sx-s-payees, #sx-s-budget)', els =>
+        els.map(g => ({ id: g.id, rows: [...g.querySelectorAll('.sx-rows > li')].map(li => ({ amt: (li.querySelector('.k-amt') || { textContent: '' }).textContent, line: li.querySelector('.k-line') ? parseFloat(li.style.getPropertyValue('--l')) : null })) }))
       );
-      check(where, '金額の棒は、出ている行の中でそろう', barMax.length >= 2 && barMax.every(x => x === 100), barMax);
+      check(where, '事業・支出先の行に、金額と、額の長さの線', ['sx-s-projects', 'sx-s-payees'].every(id => lined.some(g => g.id === id && g.rows.some(r => /円$/.test(r.amt) && r.line > 0))) && lined.every(g => g.rows.every(r => (r.line === null) === !/円$/.test(r.amt))), lined);
+      check(where, '国のデータは、新しいタブで公式のページを開く', (await page.locator('#v-search .sx-g:has(#sx-g-datasets) .sx-row a.k-go[target="_blank"][rel="noopener"][href^="https://data.e-gov.go.jp/data/dataset/"]').count()) > 0, undefined);
+      check(where, '線は読み上げない', (await page.locator('#v-search .k-line:not([aria-hidden="true"])').count()) === 0, undefined);
+      // 線は、出ている行の中のいちばん大きい金額にそろう（どの金額のまとまりにも、いっぱいの線が1本ある）
+      const lineMax = lined.map(g => Math.max(...g.rows.map(r => r.line || 0)));
+      check(where, '金額の線は、出ている行の中でそろう', lineMax.length >= 2 && lineMax.every(x => x === 100), lineMax);
       // 出典：予算の項目・政策の動き・制度と補助金・事業・支出先・国のデータの、どのまとまりにも公式のページへのリンク
       const srcMissing = await page.$$eval('#v-search .sx-g:not(.sx-wait)', els =>
-        els.filter(g => g.querySelector('.sx-rows')).filter(g => !g.querySelector('.sx-gn a.srcl[target="_blank"]')).map(g => g.querySelector('.sx-gh').textContent)
+        els.filter(g => g.querySelector('.sx-rows')).filter(g => !g.querySelector('.sx-gn a.srcl[target="_blank"][href^="https://"]')).map(g => g.querySelector('.sx-gh').textContent)
       );
       check(where, '結果のどのまとまりにも、出典のリンク（新しいタブ）', srcMissing.length === 0, srcMissing);
       await noOverflow(`「${WORD}」の結果`);
       const lc1 = await lowContrast(page);
       check(where, `小さい文字の色の差が 4.5:1 以上：「${WORD}」の結果`, lc1.length === 0, lc1);
-      // 行の状態の札（受付中など）は、この画面の小さい形（.st の 11.5px に負けない）
-      const stSizes = await page.$$eval('#v-search .sx-st', els => [...new Set(els.map(e => getComputedStyle(e).fontSize + ' ' + getComputedStyle(e).paddingLeft))]);
-      check(where, '行の状態の札は 11px・左右 8px', stSizes.length > 0 && stSizes.every(x => x === '11px 8px'), stSizes);
+      // 制度と補助金の受付の状態（受付中など）は、太い字のことば（色の札にしない）。左の大きな数の横で、読める大きさ
+      const stLook = await page.$$eval('#v-search .sx-g:has(#sx-g-programs) .sx-rows > li', els => els.map(li => { const b = li.querySelector('.sx-c > b'); const w = li.querySelector('.sx-when .is-word'); const e = b || w; const cs = e && getComputedStyle(e); return { t: e && e.textContent, px: cs && parseFloat(cs.fontSize), w: cs && cs.fontWeight, bg: cs && cs.backgroundColor }; }));
+      if (stLook.length) check(where, '制度と補助金の行：受付の状態を、太い字のことばで言う（16px 以上、色の地を敷かない）', stLook.every(x => !!x.t && x.px >= 16 && x.w === '700' && x.bg === 'rgba(0, 0, 0, 0)'), stLook);
+      else skip(where, '制度と補助金の行：受付の状態を、太い字のことばで言う', `「${WORD}」に当たる制度と補助金が、データに無い`);
       await shot('search-multi');
 
       // 390px：はじめの1画面に入る文の量と、ページの長さ（報告用）
@@ -451,7 +538,7 @@ async function run() {
           const textOf = sel => [...document.querySelectorAll(sel)].filter(inView).map(e => e.innerText.replace(/\s+/g, '')).join('');
           const all = [...document.querySelectorAll('#main *')].filter(e => e.children.length === 0 && inView(e) && !e.closest('.sr')).map(e => e.textContent.replace(/\s+/g, '')).join('');
           // 文（説明の文章）：注意書き、見出しの上の一行、抜き出し、まとまりの下のひとこと
-          const running = textOf('#v-search .eyebrow, #v-search .sx-x, #v-search .sx-cav summary, #v-search .cap, #v-search .sx-note, #v-search .sx-none');
+          const running = textOf('#v-search .k-sup, #v-search .sx-x, #v-search .k-fold summary, #v-search .k-note, #v-search .sx-note, #v-search .sx-none');
           return { all: all.length, running: running.length, height: document.documentElement.scrollHeight, vh };
         });
         metrics.push({ where, ...m, viewports: +(m.height / m.vh).toFixed(1) });
@@ -461,7 +548,7 @@ async function run() {
       const firstGroup = page.locator('#v-search .sx-g:has(.sx-more)').first();
       const moreId = await firstGroup.locator('.sx-gh').getAttribute('id');
       const before5 = await firstGroup.locator('.sx-rows > li').count();
-      const total = Number((await firstGroup.locator('.w-cnt').innerText()).replace(/[^\d]/g, ''));
+      const total = numOf(await firstGroup.locator('.k-cnt').innerText());
       await firstGroup.locator('.sx-more').scrollIntoViewIfNeeded();
       await spyOn(page);
       const yPress = await page.evaluate(() => Math.round(scrollY));
@@ -479,14 +566,20 @@ async function run() {
 
       /* ---------- 種類で絞る ---------- */
       const hBefore = await histLen();
-      await page.click('#v-search .sx-chip:has-text("事業")');
+      await page.click('#sx-k-projects');
       await page.waitForFunction(() => location.hash.includes('k=projects'));
       check(where, '絞り込みはアドレスに入り、履歴を1つ積む', (await histLen()) === hBefore + 1, { hBefore, after: await histLen() });
       check(where, '絞り込むと、その種類のまとまりだけ', (await groups()).length === 1 && (await groups())[0].startsWith('事業'), await groups());
-      const projTotal = Number((await page.locator('#v-search .sx-g .w-cnt').innerText()).replace(/[^\d]/g, ''));
+      const projTotal = numOf(await page.locator('#v-search .sx-g .k-cnt').innerText());
       check(where, '1つの種類だけなら、はじめ30件', (await page.locator('#v-search .sx-rows > li').count()) === Math.min(30, projTotal), undefined);
-      check(where, '押した丸いボタンは押された状態', (await page.locator('#v-search .sx-chip[aria-pressed="true"]').innerText()).includes('事業'), undefined);
-      check(where, '事業の一覧へのリンク（同じことば）', (await page.locator('#v-search a.sx-list').getAttribute('href')) === '#projects/q=' + encodeURIComponent(WORD), await page.locator('#v-search a.sx-list').getAttribute('href'));
+      const kinds2 = await kindsOf(page);
+      check(where, '押した種類だけが押された状態で、ほかの種類の件数は、そのまま見える', kinds2.filter(k => k.on).map(k => k.id).join() === 'projects' && JSON.stringify(kinds2.map(k => [k.id, k.n])) === JSON.stringify(kinds1.map(k => [k.id, k.n])), kinds2);
+      const band2 = await bandOf(page);
+      check(where, '帯の答えも、その種類の件数になる', band2.ans === `「${WORD}」に合う事業は、${kinds1.find(k => k.id === 'projects').n}件。` && numOf(band2.n) === projTotal, band2);
+      check(where, '事業の一覧へのリンク（同じことば）', (await page.locator('#v-search a.sx-same').getAttribute('href')) === '#projects/q=' + encodeURIComponent(WORD), await page.locator('#v-search a.sx-same').getAttribute('href'));
+      // 電話の幅では、種類の列は横に流れる。えらんだ種類は、いつも見えている所に来る
+      const inSight = await page.$eval('#v-search .sx-kinds [aria-pressed="true"]', b => { const r = b.getBoundingClientRect(); const c = b.closest('.k-local').getBoundingClientRect(); return r.left >= Math.max(0, c.left) - 1 && r.right <= Math.min(innerWidth, c.right) + 1; });
+      check(where, 'えらんだ種類は、横に流れる列の中でも見えている', inSight, undefined);
       await noOverflow('1つの種類');
       await shot('search-filtered');
 
@@ -495,10 +588,10 @@ async function run() {
       await page.waitForSelector('#v-search');
       await waitLoaded(page);
       check(where, '読み込み直しても、ことばはそのまま', (await inputValue()) === WORD, await inputValue());
-      check(where, '読み込み直しても、絞り込みはそのまま', (await page.locator('#v-search .sx-chip[aria-pressed="true"]').innerText()).includes('事業'), undefined);
+      check(where, '読み込み直しても、絞り込みはそのまま', (await kindsOf(page)).filter(k => k.on).map(k => k.id).join() === 'projects', undefined);
 
       // 事業の結果を開いて、戻る
-      const firstRow = page.locator('#v-search .sx-rows a.sx-row').first();
+      const firstRow = page.locator('#v-search .sx-rows a.k-go').first();
       const rowHref = await firstRow.getAttribute('href');
       await firstRow.click();
       await page.waitForFunction(h => location.hash === h, rowHref);
@@ -507,7 +600,7 @@ async function run() {
       await page.waitForSelector('#v-search');
       await waitLoaded(page);
       check(where, '戻ると、同じことば', (await inputValue()) === WORD, await inputValue());
-      check(where, '戻ると、同じ絞り込みと同じ結果', (await groups()).length === 1 && (await page.locator('#v-search .sx-rows a.sx-row').first().getAttribute('href')) === rowHref, undefined);
+      check(where, '戻ると、同じ絞り込みと同じ結果', (await groups()).length === 1 && (await page.locator('#v-search .sx-rows a.k-go').first().getAttribute('href')) === rowHref, undefined);
       // 絞り込みを、戻るで外す
       await page.goBack();
       await page.waitForFunction(w => location.hash === '#search/' + encodeURIComponent(w), WORD);
@@ -541,8 +634,8 @@ async function run() {
       await waitLoaded(page);
       if (corp) {
         const top = await page.locator('#v-search .sx-g').first().innerText();
-        check(where, '法人番号（全角・区切りつき）で、その支出先がいちばん上', top.startsWith('支出先') && top.includes(corp.n), top.slice(0, 80));
-        check(where, '支出先の行き先は #payee/<法人番号>', (await page.locator('#v-search .sx-g').first().locator('a.sx-row').first().getAttribute('href')) === `#payee/${CORP}`, undefined);
+        check(where, '法人番号（全角・区切りつき）で、その支出先がいちばん上', top.startsWith('支出先') && top.replace(/\s/g, '').includes(corp.n.replace(/\s/g, '')), top.slice(0, 80));
+        check(where, '支出先の行き先は #payee/<法人番号>', (await page.locator('#v-search .sx-g').first().locator('a.k-go').first().getAttribute('href')) === `#payee/${CORP}`, undefined);
       } else skip(where, '法人番号（全角・区切りつき）で、その支出先がいちばん上', `支出先のデータに、法人番号 ${CORP} の支出先が無い`);
 
       /* ---------- 見つからないとき ---------- */
@@ -550,8 +643,9 @@ async function run() {
       await page.waitForSelector('#v-search .sx-nohit');
       await waitLoaded(page);
       const nh = await page.locator('#v-search .sx-nohit').innerText();
-      check(where, '見つからないと伝え、さがしたものを言う', nh.includes('見つかりませんでした') && nh.includes('7種類'), nh.slice(0, 120));
-      check(where, '0件の丸いボタンは、すべて薄い', (await page.locator('#v-search .sx-chip.is-zero').count()) === 7, undefined);
+      const band0 = await bandOf(page);
+      check(where, '見つからないと伝え、さがしたものを言う（0 を大きな数にしない）', band0.ans === `「${NOTHING}」に合うものは、ありませんでした。` && band0.n === '' && nh.includes('7種類') && KINDS.every(k => nh.replace(/\s/g, '').includes(k[1])), { band0, nh });
+      check(where, '0件の種類も、どれも 0 と出す', (await kindsOf(page)).length === 8 && (await kindsOf(page)).every(k => k.n === '0'), await kindsOf(page));
       await noOverflow('見つからないとき');
       const lc2 = await lowContrast(page);
       check(where, '小さい文字の色の差が 4.5:1 以上：見つからないとき', lc2.length === 0, lc2);
@@ -572,9 +666,9 @@ async function run() {
       const zero = index.projects.find(p => p.id && p.n && p.b <= 0);
       if (zero) {
         await page.fill('#sxQ', zero.id);
-        await page.waitForSelector('#v-search .sx-g:has(#sx-g-projects) a.sx-row');
-        const zr = await page.locator('#v-search .sx-g:has(#sx-g-projects) a.sx-row').first().innerText();
-        check(where, '当初予算の無い事業は「0円」ではなく「当初予算なし」、棒も出さない', zr.includes('当初予算なし') && !/(^|\D)0円/.test(zr) && (await page.locator('#v-search .sx-g:has(#sx-g-projects) .sx-bar').count()) === 0, zr);
+        await page.waitForSelector('#v-search .sx-g:has(#sx-g-projects) .sx-row a.k-go');
+        const zr = await page.locator('#v-search .sx-g:has(#sx-g-projects) .sx-row').first().innerText();
+        check(where, '当初予算の無い事業は「0円」ではなく「当初予算なし」、線も出さない', zr.includes('当初予算なし') && !/(^|\D)0円/.test(zr) && (await page.locator('#v-search .sx-g:has(#sx-g-projects) .k-line').count()) === 0, zr);
         if (size.width > 500 && scheme === 'light') await shot('search-zero');
       } else skip(where, '当初予算の無い事業は「0円」ではなく「当初予算なし」', '事業のデータに、当初予算の無い事業が無い');
 
@@ -597,7 +691,7 @@ async function run() {
       }
       // 絞り込み（予算の項目だけ）を外して、最初の画面に戻す（このあとの確かめは、すべての種類で見る）
       await page.evaluate(() => (location.hash = 'search'));
-      await page.waitForSelector('#v-search .sx-land');
+      await page.waitForSelector('#sx-land');
 
       /* ---------- 当たったのが定例の発表だけ ---------- */
       // データに無ければ、作った動き（noiseC）を足した動きのファイルで答える、この大きさ・色の新しい文脈で、同じ確かめをする
@@ -614,7 +708,7 @@ async function run() {
         check(where, '読み上げも、定例の発表の件数を言う', said2.includes('定例の発表') && !said2.includes('見つかりませんでした'), said2);
         if (pg === page) await shot('search-noise');
         await pg.click('#v-search .sx-note button');
-        await pg.waitForSelector('#v-search .sx-g:has(#sx-g-updates) .sx-rows a.sx-row');
+        await pg.waitForSelector('#v-search .sx-g:has(#sx-g-updates) .sx-rows a.k-go');
         const h = await pg.evaluate(() => location.hash);
         check(where, '「定例の発表も出す」で、その発表が出る（アドレスにも入る）', h.includes('n=1'), h);
       };
@@ -627,7 +721,7 @@ async function run() {
         await c.page.goto(BASE + '#home');
         await c.page.waitForSelector('section.view[data-view="home"]');
         await c.page.evaluate(() => (location.hash = 'search'));
-        await c.page.waitForSelector('#v-search .sx-land');
+        await c.page.waitForSelector('#sx-land');
         await waitLoaded(c.page);
         await noiseCheck(c.page, noiseC.word);
         errors.push(...c.errors);
@@ -637,12 +731,12 @@ async function run() {
       /* ---------- 追える案件の結果を開く ---------- */
       if (matterPick) {
         await page.goto(BASE + '#search/' + encodeURIComponent(matterPick.title));
-        await page.waitForSelector('#v-search .sx-g:has(#sx-g-matters) a.sx-row');
+        await page.waitForSelector('#v-search .sx-g:has(#sx-g-matters) .sx-row a.k-go');
         // どの案件も、ウォッチの画面で開く（ウォッチ中なら wm-<ID>、まだなら wa-<ID> のカード）。同じ名前の案件が2つあっても、IDで行き先が決まる
         const mh = '#watch/' + encodeURIComponent(matterPick.id);
-        const hrefs = await page.locator('#v-search .sx-g:has(#sx-g-matters) a.sx-row').evaluateAll(els => els.map(e => e.getAttribute('href')));
+        const hrefs = await page.locator('#v-search .sx-g:has(#sx-g-matters) .sx-row a.k-go').evaluateAll(els => els.map(e => e.getAttribute('href')));
         check(where, `追える案件の結果は、どれもウォッチの画面のその案件へ行く（${matterPick.title}）`, hrefs.includes(mh) && hrefs.every(h => /^#watch\/./.test(h || '')), hrefs.slice(0, 5));
-        const row = page.locator(`#v-search .sx-g:has(#sx-g-matters) a.sx-row[href="${mh}"]`).first();
+        const row = page.locator(`#v-search .sx-g:has(#sx-g-matters) a.k-go[href="${mh}"]`).first();
         await row.click();
         await page.waitForFunction(h => location.hash === h, mh);
         const mid = matterPick.id;
@@ -662,22 +756,22 @@ async function run() {
 
       /* ---------- ことばが空で、絞り込みだけのアドレス ---------- */
       await page.goto(BASE + '#search/q=&k=projects');
-      await page.waitForSelector('#v-search .sx-land');
+      await page.waitForSelector('#sx-land');
       await page.waitForFunction(() => location.hash === '#search').catch(() => {});
       check(where, 'ことばが空なら、絞り込みはアドレスから外れる（最初の画面）', (await hash()) === '#search', await hash());
 
       /* ---------- キーボード ---------- */
       await page.fill('#sxQ', WORD);
-      await page.waitForSelector('#v-search .sx-chip');
+      await page.waitForSelector('#v-search .sx-kinds button');
       await page.focus('#sxQ');
       await page.keyboard.press('Tab');
       await page.keyboard.press('Tab');
       const kb = await page.evaluate(() => {
         const el = document.activeElement;
         const s = getComputedStyle(el);
-        return { cls: el.className, outline: s.outlineStyle, width: s.outlineWidth, pressed: el.getAttribute('aria-pressed') };
+        return { id: el.id, outline: s.outlineStyle, width: s.outlineWidth, pressed: el.getAttribute('aria-pressed') };
       });
-      check(where, '箱から Tab で、絞り込みの丸いボタンへ。フォーカスの枠が見える', kb.cls.includes('sx-chip') && kb.outline !== 'none' && kb.width !== '0px' && kb.pressed !== null, kb);
+      check(where, '欄から Tab 2回で、種類の最初（すべて）へ。フォーカスの枠が見える', kb.id === 'sx-k-all' && kb.outline !== 'none' && kb.width !== '0px' && kb.pressed !== null, kb);
 
       if (size.width < 500) {
         // Tab で下へ進んでも、フォーカスした所が下のタブの帯（固定）に隠れない
@@ -696,11 +790,25 @@ async function run() {
           if (r && r.bottom > r.top) hiddenUnder.push(r);
         }
         check(where, 'Tab で進んでも、フォーカスした所が下のタブの帯に隠れない', hiddenUnder.length === 0, hiddenUnder.slice(0, 3));
-        // 指で押すもの：注意書きの開閉、一覧へのリンク
-        const small = await page.$$eval('#v-search .sx-cav summary, #v-search a.sx-list, #v-search .sx-note .qbtn', els =>
-          els.map(e => ({ t: e.textContent.trim().slice(0, 12), h: Math.round(e.getBoundingClientRect().height) })).filter(x => x.h < 44)
+        // 指で押すもの：注意書きの開閉、一覧へのリンク、種類、定例の発表の切りかえ、出典。押せる高さは、広げた分（::after）も入れて、当たる所で測る
+        const small = await page.$$eval('#v-search .sx-g :is(.k-fold summary, a.sx-same, .sx-note .lnk, .sx-more, .srcs a), #v-search .k-band :is(button, input)', els =>
+          els
+            .filter(e => e.checkVisibility())
+            .map(e => {
+              e.scrollIntoView({ block: 'center', inline: 'center' });
+              const r = e.getBoundingClientRect();
+              const x = Math.min(innerWidth - 2, Math.max(1, r.left + Math.min(r.width / 2, 20)));
+              const mid = r.top + r.height / 2;
+              const hit = y => { const t = document.elementFromPoint(x, y); return !!t && (t === e || e.contains(t)); };
+              let a = 0;
+              let b = 0;
+              while (a < 40 && hit(mid - a - 1)) a++;
+              while (b < 40 && hit(mid + b + 1)) b++;
+              return { t: e.textContent.trim().slice(0, 12) || e.id, h: a + b + 1 };
+            })
+            .filter(x => x.h < 44)
         );
-        check(where, '注意書きの開閉・一覧へのリンクは、指で押せる高さ（44px 以上）', small.length === 0, small);
+        check(where, '注意書きの開閉・一覧へのリンク・種類・出典は、指で押せる高さ（44px 以上）', small.length === 0, small);
       }
 
       summary.push({ where, errors: errors.length });
@@ -710,10 +818,12 @@ async function run() {
   }
 
   /* ---------- 「もっと見る」：キーボード、ボタンが消えるとき、どの一覧とも同じ決まり（条件が変わったら最初から・「戻る」では広げたまま） ---------- */
-  for (const [size, scheme] of [
-    [SIZES[1], 'light'],
-    [SIZES[0], 'dark']
-  ]) {
+  for (const [size, scheme] of want('more')
+    ? [
+        [SIZES[1], 'light'],
+        [SIZES[0], 'dark']
+      ]
+    : []) {
     const where = `もっと見る/${size.name}/${scheme}`;
     console.log(`\n== ${where} ==`);
     const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: scheme });
@@ -728,7 +838,7 @@ async function run() {
       await page.goto(BASE + h);
       await page.waitForSelector('#v-search .sx-g .sx-gh');
       await waitLoaded(page);
-      if (size.width < 1180 && (await page.locator('#shell.dock-open').count())) await page.click('.dock .icon-btn');
+      if (size.width < STEP.dock && (await page.locator('#shell.dock-open').count())) await page.click('.dock .icon-btn');
     };
     // 上の帯のすぐ下に見えている行（の行き先）と、そのずれ（px）。行でなければ要素の名前と文のはじめ。
     // 待つ条件の中からも呼ぶので、文書ごとに window に置く（このサイトは文字列を実行しない：CSP の script-src 'self'）
@@ -741,7 +851,7 @@ async function run() {
         if (!el || !main.contains(el)) continue;
         const row = el.closest('.sx-rows > li');
         const it = row || el.closest('li, p, h1, h2, h3, button, a, section') || el;
-        const a = row && row.querySelector('a.sx-row');
+        const a = row && row.querySelector('a.k-go');
         return { name: a ? a.getAttribute('href') : it.tagName + ':' + (it.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 24), off: Math.round(it.getBoundingClientRect().top - band) };
       }
       return null;
@@ -774,7 +884,7 @@ async function run() {
       small = await page.evaluate(() => {
         for (const sec of document.querySelectorAll('#v-search .sx-g')) {
           const b = sec.querySelector('.sx-more');
-          const n = Number((sec.querySelector('.w-cnt') || { textContent: '' }).textContent.replace(/[^\d]/g, ''));
+          const n = Number((sec.querySelector('.k-cnt') || { textContent: '' }).textContent.replace(/[^\d]/g, ''));
           if (b && n > 5 && n <= 35) return { id: sec.querySelector('.sx-gh').id, total: n };
         }
         return null;
@@ -794,7 +904,7 @@ async function run() {
       small = await page.evaluate(() => {
         for (const sec of document.querySelectorAll('#v-search .sx-g')) {
           const b = sec.querySelector('.sx-more');
-          const n = Number((sec.querySelector('.w-cnt') || { textContent: '' }).textContent.replace(/[^\d]/g, ''));
+          const n = Number((sec.querySelector('.k-cnt') || { textContent: '' }).textContent.replace(/[^\d]/g, ''));
           if (b && n > 5 && n <= 35) return { id: sec.querySelector('.sx-gh').id, total: n };
         }
         return null;
@@ -853,7 +963,7 @@ async function run() {
     await page.evaluate(() => window.scrollBy(0, 120));
     await frame();
     const left4 = { rows: wide, top: await page.evaluate(TOP) };
-    const link4 = page.locator(`#v-search .sx-g:has(#${id4}) .sx-rows > li`).nth(Math.min(wide - 1, 22)).locator('a.sx-row');
+    const link4 = page.locator(`#v-search .sx-g:has(#${id4}) .sx-rows > li`).nth(Math.min(wide - 1, 22)).locator('a.k-go');
     const href4 = await link4.getAttribute('href');
     {
       await link4.click();
@@ -929,7 +1039,7 @@ async function run() {
           return { el: `${a.tagName}.${String(a.className).slice(0, 30)}`, top: Math.round(r.top), band: Math.round(band), bottom: Math.round(bottom), y: Math.round(scrollY), inView: r.top >= band - 1 && r.top < bottom };
         });
       await open('#search/' + encodeURIComponent(WORD));
-      const flowRow = page.locator('#v-search a.sx-row[href^="#flow/"]').first();
+      const flowRow = page.locator('#v-search a.k-go[href^="#flow/"]').first();
       const flowHref = await flowRow.getAttribute('href');
       await flowRow.focus();
       await page.keyboard.press('Enter');
@@ -948,12 +1058,234 @@ async function run() {
     await context.close();
   }
 
+  /*
+   * ---------- いろいろなことば：帯の数・種類の数・さわれる行の数、印、アドレス ----------
+   * 帯の数は、種類の数の合計で、行を全部広げたときの数。種類の数は、その種類だけにしたときの節の数と、広げた行の数。
+   * 印（mark）は、打ったことばに当たる所の全部で、それだけ（下の expectedMarks：画面の関数とは別に書いたもの）。
+   * どの行にも、打ったことばの全部が見えている（題に無ければ、題の下に、当たった所の前後が出る）。
+   * データの題に打ったことばの全部がある1件は、1つも落ちない
+   */
+  if (want('words')) {
+    const orgs = new Map(catalog.orgs.map(o => [o.id, o.name]));
+    const ministries = new Map(index.ministries.map(m => [m.id, m.name]));
+    /** そろえたことばの、もとの文の中の場所（[始まり, 終わり) の並び。となり合うもの・重なるものはつなぐ） */
+    const expectedMarks = (text, terms) => {
+      const units = text.match(/[\s\S][\u3099\u309a\uff9e\uff9f]?/gu) || [];
+      let folded = '';
+      const from = [];
+      let at = 0;
+      for (const u of units) {
+        const f = fold(u);
+        for (let i = 0; i < f.length; i++) from.push([at, at + u.length]);
+        folded += f;
+        at += u.length;
+      }
+      const spans = [];
+      for (const t of terms) for (let i = folded.indexOf(t); i >= 0; i = folded.indexOf(t, i + 1)) spans.push([from[i][0], from[i + t.length - 1][1]]);
+      spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      const out = [];
+      for (const [a, b] of spans) {
+        const last = out[out.length - 1];
+        if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+        else out.push([a, b]);
+      }
+      return out.map(([a, b]) => text.slice(a, b));
+    };
+    /** いま出ている行：行き先・題・題の印・抜き出しの印・見えている文 */
+    const readRows = page =>
+      page.$$eval('#v-search .sx-rows > li', ls =>
+        ls.map(li => {
+          // 続いている印は、1つの印として読む（文節の切れ目で分けて描くことがある）
+          const marked = el => {
+            if (!el) return null;
+            const out = [];
+            let open = false;
+            const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            while (w.nextNode()) {
+              const hit = !!w.currentNode.parentElement.closest('mark');
+              if (hit && open) out[out.length - 1] += w.currentNode.data;
+              else if (hit) out.push(w.currentNode.data);
+              open = hit;
+            }
+            return { t: el.textContent, m: out };
+          };
+          const all = li.cloneNode(true);
+          for (const e of all.querySelectorAll('.sr')) e.remove();
+          return { href: li.querySelector('a.k-go').getAttribute('href'), title: marked(li.querySelector('.sx-t')), ex: marked(li.querySelector('.sx-x')), all: all.textContent };
+        })
+      );
+    /** 1つの種類を、最後まで広げる */
+    const openAll = async (page, id) => {
+      const rows = () => page.locator(`#sx-s-${id} .sx-rows > li`).count();
+      for (;;) {
+        const more = page.locator(`#sx-s-${id} .sx-more`);
+        if (!(await more.count())) return rows();
+        const n = await rows();
+        const rest = numOf(await more.locator('.sx-rest').innerText());
+        await more.click();
+        await page.waitForFunction(([i, k]) => document.querySelectorAll(`#sx-s-${i} .sx-rows > li`).length > k, [id, n]);
+        const now = await rows();
+        if (now - n !== Math.min(30, rest)) return `「あと${rest}件」を押したら ${now - n}件`;
+      }
+    };
+    /** データのほうで、題にことばの全部がある1件の行き先（種類ごと。受付の終わる補助金のある「制度・補助金」は、まとめた行があるので見ない） */
+    const inData = terms => {
+      const has = t => terms.every(x => fold(t).includes(x));
+      return {
+        updates: updates.items.filter(u => !u.noise && has(u.title)).map(u => `#updates/${encodeURIComponent(u.id)}`),
+        matters: matters.items.filter(m => has(m.title)).map(m => `#watch/${encodeURIComponent(m.id)}`),
+        budget: budgetItems.filter(b => has(b.name)).map(b => `#flow/${encodeURIComponent(b.id)}`),
+        projects: index.projects.filter(p => p.id && p.n && has([p.n, ministries.get(p.m) || '', p.c].join('\n'))).map(p => `#project/${p.id}`),
+        payees: payees.items.filter(c => has(c.n)).map(c => `#payee/${c.id}`),
+        datasets: catalog.items.filter(d => has([d.t, orgs.get(d.o) || '', ...d.f].join('\n'))).map(d => `https://data.e-gov.go.jp/data/dataset/${encodeURIComponent(d.id)}`)
+      };
+    };
+    /** 府省の名前と分類にも当たる種類は、件数までデータと同じ（題のほかの欄も、上で見ている） */
+    const EXACT = ['budget', 'projects', 'payees', 'datasets'];
+    const someProject = index.projects.find(p => p.id && p.n);
+    const WORDS = [
+      { q: WORD },
+      { q: '子ども　教育', note: '2つのことば（全角の空白）' },
+      { q: '年金 介護 医療', note: '3つのことば' },
+      { q: 'ＤＸ', note: '全角', same: 'dx' },
+      { q: 'デジタル', note: 'カタカナ' },
+      { q: 'ﾃﾞｼﾞﾀﾙ', note: '半角のカタカナ', same: 'デジタル' },
+      { q: 'でじたる', note: 'ひらがな', same: 'デジタル' },
+      { q: 'コンピューター', note: '終わりの長音', same: 'コンピュータ' },
+      { q: '補助金', note: '多くの動きに当たる' },
+      { q: '（株）', note: 'かっこ' },
+      { q: '2026', note: '数字' },
+      { q: someProject.id, note: '事業ID', code: `#project/${someProject.id}` },
+      ...(corp ? [{ q: CORP_TYPED, note: '法人番号', code: `#payee/${CORP}` }] : []),
+      { q: matterPick ? matterPick.title : '税制', note: '長い題' },
+      { q: 'A/B&C=50%+#?', note: '記号', none: true },
+      { q: NOTHING, note: '見つからない', none: true }
+    ];
+    let hundreds = 0;
+    let nothing = 0;
+    for (const [size, scheme, list] of [
+      [SIZES[0], 'light', WORDS],
+      [SIZES[1], 'dark', WORDS.filter(w => ['子ども　教育', 'ﾃﾞｼﾞﾀﾙ', 'A/B&C=50%+#?', NOTHING].includes(w.q))]
+    ]) {
+      const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height }, colorScheme: scheme });
+      await page.goto(BASE + '#search');
+      await page.waitForSelector('#sx-land');
+      /** 打って送り、結果がそろうまで待つ */
+      const ask = async q => {
+        // えらんだ種類は、ことばを打ちかえてもそのまま。ここでは、いつも「すべて」から始める
+        if (await page.locator('#sx-k-all[aria-pressed="false"]').count()) {
+          await page.click('#sx-k-all');
+          await page.waitForFunction(() => document.getElementById('sx-k-all').getAttribute('aria-pressed') === 'true' && !/[/&]k=/.test(location.hash));
+        }
+        await page.fill('#sxQ', q);
+        await page.press('#sxQ', 'Enter');
+        await page.waitForFunction(w => document.querySelector('#v-search .sx-kinds') && decodeURIComponent(location.hash).length > 8 && document.getElementById('sxQ').value === w, q);
+        await waitLoaded(page);
+      };
+      const countsNow = async () => (await kindsOf(page)).map(k => `${k.id}:${k.n}`).join(' ');
+      for (const w of list) {
+        const where = `いろいろなことば/${size.name}/${scheme}「${[...w.q].slice(0, 16).join('')}」`;
+        console.log(`\n== ${where} ${w.note || ''} ==`);
+        await ask(w.q);
+        const kinds = await kindsOf(page);
+        const band = await bandOf(page);
+        const all = numOf(kinds[0].n);
+        const sum = kinds.slice(1).reduce((a, k) => a + numOf(k.n), 0);
+        // 打ったままの空白（全角）は、アドレスでは1つの半角の空白になる
+        const tidy = w.q.replace(/\s+/g, ' ').trim();
+        const bandN = band.n ? numOf(band.n) : 0;
+        check(where, '帯の数は、種類の数の合計（0件のときは、数を出さずに「ありませんでした」）', bandN === sum && all === sum && (sum > 0 || band.ans.includes('ありませんでした')) && (sum === 0 || band.ans.endsWith('件。')), { band, kinds: kinds.map(k => k.n) });
+        const quoted = [...tidy].length <= 12 ? [tidy, w.q].some(t => band.ans.startsWith(`「${t}」に合うものは、`)) : band.sup.some(t => t === `「${[...tidy].length > 40 ? [...tidy].slice(0, 40).join('').trim() + '…' : tidy}」でさがしました。`);
+        check(where, '帯は、打ったことばをそのまま引く（長いことばは、下の行に）', quoted, band);
+        if (sum >= 100) hundreds++;
+        // アドレス：打ったことばが入り、その場で読み込み直しても、同じことば・同じ件数
+        const hash = await page.evaluate(() => location.hash);
+        check(where, '打ったことばは、アドレスに残る', hash === '#search/' + encodeURIComponent(tidy).replace(/[!'()*]/g, c => c) || decodeURIComponent(hash.slice('#search/'.length)) === tidy, hash);
+        const seen = await countsNow();
+        await page.reload();
+        await page.waitForSelector('#v-search .sx-kinds');
+        await waitLoaded(page);
+        check(where, '読み込み直しても、同じことばと同じ件数', (await page.inputValue('#sxQ')) === tidy && (await countsNow()) === seen, { now: await countsNow(), seen, input: await page.inputValue('#sxQ') });
+        if (w.same) {
+          await ask(w.same);
+          check(where, `「${w.same}」と打っても、同じ件数（全角と半角・カタカナとひらがなを区別しない）`, (await countsNow()) === seen, { now: await countsNow(), seen });
+          await ask(w.q);
+        }
+        if (sum === 0) {
+          nothing++;
+          check(where, '見つからないとき：つぎにできること（書き方・さがしたもの・ことばを消す）を出す', w.none === true && (await page.locator('#v-search .sx-nohit').count()) === 1 && (await page.locator('#v-search .sx-rows').count()) === 0, seen);
+          // 種類をえらんでいても、どの種類にも無いなら、同じように次の手を出し、ほかの種類にも無いと言う
+          await page.click('#sx-k-payees');
+          await page.waitForFunction(() => /[/&]k=payees/.test(location.hash));
+          const nowhere = await bandOf(page);
+          check(where, 'どの種類にも無いことばで種類をえらんでも、次の手を出し、ほかの種類にも無いと言う', nowhere.ans.endsWith('合う支出先は、ありませんでした。') && nowhere.sup.includes('ほかの種類にも、ありませんでした。') && (await page.locator('#v-search .sx-nohit').count()) === 1, nowhere);
+          await page.locator('#v-search .sx-nohit .k-acts button', { hasText: 'ことばを消す' }).click();
+          await page.waitForSelector('#sx-land');
+          check(where, '「ことばを消す」：欄が空になり、すぐ打てる（フォーカスは欄）', (await page.inputValue('#sxQ')) === '' && (await page.evaluate(() => document.activeElement.id)) === 'sxQ' && (await page.evaluate(() => location.hash)) === '#search', undefined);
+          continue;
+        }
+        check(where, '見つかるはずのことばで、見つかる', !w.none, seen);
+        // 種類ごとに：その種類だけになり、件数・節の件数・広げた行の数が同じ。ほかの種類の件数は、そのまま見える
+        const terms = w.code ? [] : [...new Set(fold(tidy).split(' ').filter(Boolean).map(t => (/[ぁ-ゖ]ー+$/.test(t) && t.replace(/ー+$/, '').replace(/[ぁぃぅぇぉゃゅょゎ]/g, '').length >= 3 ? t.replace(/ー+$/, '') : t)))];
+        const typed = w.code ? [] : fold(tidy).split(' ').filter(Boolean);
+        const data = inData(terms);
+        let reached = 0;
+        const bad = { kind: [], rows: [], mark: [], ex: [], why: [], lost: [], twice: [] };
+        for (const k of kinds.slice(1)) {
+          await page.click(`#sx-k-${k.id}`);
+          await page.waitForFunction(id => document.querySelector(`#sx-k-${id}`).getAttribute('aria-pressed') === 'true' && new URLSearchParams(location.hash.slice('#search/'.length)).get('k') === id, k.id);
+          const secs = await page.$$eval('#v-search .k-sec', els => els.map(e => ({ id: e.id, n: (e.querySelector('.k-cnt') || { textContent: '' }).textContent })));
+          const b = await bandOf(page);
+          const n = numOf(k.n);
+          const name = KINDS.find(x => x[0] === k.id)[1];
+          const say = n ? b.ans.endsWith(`合う${name}は、${k.n}件。`) : b.ans.endsWith(`合う${name}は、ありませんでした。`) && b.sup.includes(`ほかの種類には、${yen(sum)}件あります。`) && b.n === '';
+          const alone = secs.length === 1 && secs[0].id === `sx-s-${k.id}` && secs[0].n === (n ? `${k.n}件` : '');
+          if (!say || !alone || (await countsNow()) !== seen) bad.kind.push({ k: k.id, b, secs, counts: await countsNow() });
+          if (!n) {
+            // 0件の種類からは、すべての種類へ戻れる（件数つき）
+            const back = page.locator('#v-search .sx-g .k-acts button', { hasText: 'すべての種類で見る' });
+            if ((await back.count()) !== 1 || numOf(await back.innerText()) !== sum) bad.kind.push({ k: k.id, back: await back.allInnerTexts() });
+            continue;
+          }
+          const got = await openAll(page, k.id);
+          if (got !== n) bad.rows.push({ k: k.id, n, got });
+          reached += Number(got) || 0;
+          const rows = await readRows(page);
+          if (new Set(rows.map(r => r.href)).size !== rows.length) bad.twice.push(k.id);
+          for (const r of rows) {
+            const wantM = expectedMarks(r.title.t, [...typed, ...terms]);
+            if (JSON.stringify(wantM) !== JSON.stringify(r.title.m)) bad.mark.push({ k: k.id, t: r.title.t.slice(0, 60), got: r.title.m, want: wantM });
+            if (r.ex && !r.ex.m.length) bad.ex.push({ k: k.id, ex: r.ex.t });
+            const missing = terms.filter(t => !fold(r.all).includes(t));
+            if (missing.length) bad.why.push({ k: k.id, t: r.title.t.slice(0, 40), missing });
+          }
+          if (w.code) {
+            if (rows[0].href !== w.code) bad.lost.push({ k: k.id, first: rows[0].href });
+          } else if (data[k.id]) {
+            const have = new Set(rows.map(r => r.href));
+            const lost = data[k.id].filter(h => !have.has(h));
+            if (lost.length || (EXACT.includes(k.id) && k.id !== 'budget' && data[k.id].length !== rows.length)) bad.lost.push({ k: k.id, lost: lost.slice(0, 3), data: data[k.id].length, rows: rows.length });
+          }
+        }
+        check(where, '種類を1つえらぶと、その種類だけになり、帯の答えと節の件数がその数になる。ほかの種類の件数は、そのまま見え、0件の種類では「ほかの種類には、N件」と言う', bad.kind.length === 0, bad.kind.slice(0, 3));
+        check(where, '件数は、最後まで広げた行の数と同じ（帯の数は、さわれる行の数）', bad.rows.length === 0 && reached === bandN && bad.twice.length === 0, { ...bad, reached, bandN, mark: undefined, why: undefined });
+        check(where, '印は、打ったことばに当たる所の全部で、それだけ（題）', bad.mark.length === 0, { n: bad.mark.length, some: bad.mark.slice(0, 4) });
+        check(where, '題の下に抜き出した文には、当たった所の印がある', bad.ex.length === 0, bad.ex.slice(0, 4));
+        check(where, 'どの行にも、打ったことばの全部が見えている（題か、題の下に、当たった所）', bad.why.length === 0, { n: bad.why.length, some: bad.why.slice(0, 6) });
+        check(where, w.code ? '番号でさがすと、その1件が出る' : 'データの題に、打ったことばの全部がある1件が、1つも落ちない（事業・支出先・国のデータは、件数もデータと同じ）', bad.lost.length === 0, bad.lost);
+      }
+      check(`いろいろなことば/${size.name}/${scheme}`, 'コンソールにエラー・警告がない', errors.length === 0, errors.slice(0, 5));
+      await context.close();
+    }
+    check('いろいろなことば', '12より多いことばで見た。100件をこえるものと、見つからないものを、どちらも含む', WORDS.length >= 12 && hundreds >= 1 && nothing >= 1, { words: WORDS.length, hundreds, nothing });
+  }
+
   /* ---------- ほかの幅 ---------- */
-  {
+  if (want('widths')) {
     console.log('\n== ほかの幅 ==');
     for (const scheme of SCHEMES) {
       const { context, page, errors } = await newPage(browser, { viewport: { width: 320, height: 800 }, colorScheme: scheme });
-      for (const width of MORE_WIDTHS) {
+      for (const width of WIDTHS) {
         const where = `${width}/${scheme}`;
         await page.setViewportSize({ width, height: 800 });
         for (const [label, h] of [
@@ -977,7 +1309,7 @@ async function run() {
   }
 
   /* ---------- 代わりの書体：書体のスタイルシートを空で答え（書体は1つも届かない）、320px と 1440px で、はみ出しの見回りをもう一度 ---------- */
-  for (const width of [320, 1440]) {
+  for (const width of want('widths') ? [320, 1440] : []) {
     const where = `代わりの書体/${width}`;
     console.log(`\n== ${where} ==`);
     const { context, page, errors } = await newPage(browser, { viewport: { width, height: 800 }, faces: 'fallback' });
@@ -1001,7 +1333,7 @@ async function run() {
   }
 
   /* ---------- 大きなデータが無いとき・読み込めないとき ---------- */
-  for (const scheme of SCHEMES) {
+  for (const scheme of want('fail') ? SCHEMES : []) {
     const where = `データが無い/${scheme}`;
     console.log(`\n== ${where} ==`);
     // YUKUE_URL_BARE があれば、2つのフォルダーを消した本物のビルドで見る。
@@ -1020,22 +1352,24 @@ async function run() {
     await typeAndClear(page);
     await waitLoaded(page);
     // 置かれていないファイル（404・ページが返ってきた）も、見に来た人には「読み込めませんでした」と、読み直すボタン（運営の言い方「まだ集めていません」は出さない）
-    const absent = await page.$$eval('#v-search .sx-tile.is-failed', els => els.map(e => e.innerText));
+    const absent = await page.$$eval('#v-search .sx-list > li.is-failed', els => els.map(e => e.innerText));
     check(where, '打って消した最初の画面：3種類は「読み込めませんでした」', absent.length === 3 && absent.every(t => t.includes('読み込めませんでした')), absent);
-    check(where, 'ほかの4種類の件数は出る', (await page.locator('#v-search .sx-tile b.sx-kn').count()) === 4, undefined);
-    check(where, '読めなかった3種類に、「もう一度読み込む」を1つずつ出す', (await page.locator('#v-search .sx-tile .sx-retry:has-text("もう一度読み込む")').count()) === 3, undefined);
+    check(where, 'ほかの4種類の件数は出る', (await page.$$eval('#v-search .sx-list > li:not(.is-failed) .sx-n .k-days', els => els.map(e => e.textContent))).filter(t => /^[\d,]+件$/.test(t)).length === 4, undefined);
+    check(where, '読めなかった3種類に、「もう一度読み込む」を1つずつ出す', (await page.locator('#v-search .sx-list > li.is-failed .sx-retry:has-text("もう一度読み込む")').count()) === 3, undefined);
     check(where, '「まだ集めていません」とは言わない', !(await page.locator('#v-search').innerText()).includes('まだ集めていません') && (await page.locator('#v-search .is-absent').count()) === 0, undefined);
     await page.fill('#sxQ', WORD);
     await page.waitForSelector('#v-search .sx-g');
     const waits = await page.$$eval('#v-search .sx-wait', els => els.map(e => e.innerText));
     check(where, '結果：読めなかった3種類は、1つのまとまりで「読み込めませんでした」と1回だけ言う', waits.length === 1 && ['事業', '支出先', '国のデータ・資料'].every(k => waits[0].includes(k)) && waits[0].split('これらのデータを読み込めませんでした').length === 2, waits);
     check(where, '結果：ほかの種類は出る', (await page.locator('#v-search .sx-g:not(.sx-wait)').count()) >= 2, undefined);
-    const chips = await page.$$eval('#v-search .sx-chip .sx-cn-wait .sr', els => els.map(e => e.textContent));
-    check(where, '丸いボタンも、読み込めなかったと伝える', chips.length === 3 && chips.every(t => t === '読み込めませんでした'), chips);
+    const ks = await kindsOf(page);
+    check(where, '帯の種類も、読み込めなかったと伝える（数の代わりに「—」）。「すべて」には「+」', ks.filter(k => k.n === '—' && k.sr === '読み込めませんでした').map(k => k.id).join() === 'projects,payees,datasets' && ks[0].n.endsWith('+'), ks);
+    const absBand = await bandOf(page);
+    check(where, '帯の答え：読み込めた種類の件数だと言い、何が読めなかったかを言う', absBand.ans.includes('読み込めた種類に') && numOf(absBand.n) === numOf(ks[0].n) && absBand.sup.join('').includes('事業、支出先、国のデータ・資料は、読み込めませんでした。'), absBand);
     await page.fill('#sxQ', NOTHING);
     await page.waitForSelector('#v-search .sx-nohit');
     const nh = await page.locator('#v-search .sx-nohit').innerText();
-    check(where, '見つからないとき：さがせなかった種類を言う', nh.includes('さがせなかった種類') && nh.includes('事業') && nh.includes('4種類'), nh);
+    check(where, '見つからないとき：さがせなかった種類を言う', nh.includes('さがせなかった種類') && nh.includes('事業') && nh.includes('4種類') && (await bandOf(page)).ans.includes('読み込めた種類には、ありませんでした'), nh);
     check(where, '見つからないとき：さがせなかった種類ごとに「もう一度読み込む」を出す', (await page.locator('#v-search .sx-nohit button:has-text("もう一度読み込む")').count()) === 3, undefined);
     await noOverflowSimple(page, where, check);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `search-absent-390-${scheme}.png`), fullPage: true });
@@ -1044,7 +1378,7 @@ async function run() {
     await context.close();
   }
 
-  {
+  if (want('fail')) {
     const where = '読み込めない→もう一度';
     console.log(`\n== ${where} ==`);
     let fail = true;
@@ -1058,7 +1392,7 @@ async function run() {
     check(where, '支出先は「読み込めませんでした」と、もう一度読み込むボタン', txt.includes('支出先') && txt.includes('読み込めませんでした') && (await page.locator('#v-search .sx-wait.is-failed button').count()) === 1, txt);
     check(where, 'ほかの種類は出る', (await page.locator('#v-search .sx-g:not(.sx-wait)').count()) >= 3, undefined);
     const look1440 = await retryLook(page);
-    check(where, '広い画面の「もう一度読み込む」も、折り返せる指定が効いている（.btn の nowrap に負けない）', look1440.length === 1 && look1440.every(b => b.ws === 'normal' && b.minH === '36px' && b.inside), look1440);
+    check(where, '広い画面の「もう一度読み込む」も、折り返せて、文字が内側に収まる', look1440.length === 1 && look1440.every(b => b.ws === 'normal' && b.h >= 40 && b.inside), look1440);
     fail = false;
     await page.focus('#v-search .sx-wait.is-failed button');
     await page.keyboard.press('Enter');
@@ -1072,7 +1406,7 @@ async function run() {
   }
 
   /* ---------- 大きなデータは、さがす気になってから読む：例を押したら、もう一度押さなくても結果が出る。待つのが長いと、そう言う ---------- */
-  {
+  if (want('late')) {
     const where = 'さがす気になってから読む';
     console.log(`\n== ${where} ==`);
     const BIG = /\/data\/(rs\/index\.json|rs\/payees\.json|catalog\/datasets\.json)$/;
@@ -1091,11 +1425,11 @@ async function run() {
     });
     try {
       await page.goto(BASE + '#search');
-      await page.waitForSelector('#v-search .sx-ex a.chip');
+      await page.waitForSelector('#v-search .sx-ex a.lnk');
       await waitLoaded(page);
       // 箱にフォーカスがある（開くと置く）だけでは読まない
       check(where, '箱にフォーカスがあるだけでは、大きなデータを読まない', (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'sxQ' && Object.keys(reads).length === 0, reads);
-      const ex = page.locator('#v-search .sx-ex a.chip').first();
+      const ex = page.locator('#v-search .sx-ex a.lnk').first();
       const word = (await ex.innerText()).trim();
       hold = true;
       await ex.click();
@@ -1109,8 +1443,8 @@ async function run() {
       release();
       // もう一度押さなくても、届いたところで結果が出る
       await waitLoaded(page);
-      const after = await page.$$eval('#v-search .sx-chip', els => els.map(e => e.textContent.trim()));
-      check(where, '届いたら、もう一度押さなくても、事業の件数まで出る', (await page.locator('#v-search .sx-wait').count()) === 0 && after.some(t => t.startsWith('事業') && /\d/.test(t)), after);
+      const after = await kindsOf(page);
+      check(where, '届いたら、もう一度押さなくても、事業の件数まで出る', (await page.locator('#v-search .sx-wait').count()) === 0 && /\d/.test(after.find(k => k.id === 'projects').n), after);
       check(where, '大きなデータは、どれも1回だけ読む', ['rs/index.json', 'rs/payees.json', 'catalog/datasets.json'].every(k => reads[k] === 1), reads);
       check(where, 'コンソールにエラーがない', errors.length === 0, errors.slice(0, 5));
     } finally {
@@ -1120,7 +1454,7 @@ async function run() {
   }
 
   /* ---------- 320px・390px：読み込めなかったとき（503・置かれていない 404）の最初の画面 ---------- */
-  for (const width of [320, 390]) {
+  for (const width of want('fail') ? [320, 390] : []) {
     for (const scheme of SCHEMES) {
       for (const mode of ['failed', 'absent']) {
         const where = `${width}/${mode}/${scheme}`;
@@ -1130,26 +1464,26 @@ async function run() {
         };
         const { context, page, errors } = await newPage(browser, { viewport: { width, height: 800 }, colorScheme: scheme }, route);
         await page.goto(BASE + '#search');
-        await page.waitForSelector('#v-search .sx-tile');
+        await page.waitForSelector('#v-search .sx-list > li');
         await typeAndClear(page);
-        await page.waitForSelector('#v-search .sx-tile.is-failed');
+        await page.waitForSelector('#v-search .sx-list > li.is-failed');
         await waitLoaded(page);
         await page.evaluate(() => document.fonts.ready);
-        check(where, '最初の画面：3種類が「読み込めませんでした」（置かれていないファイルも同じ）', (await page.locator('#v-search .sx-tile.is-failed').count()) === 3, undefined);
+        check(where, '最初の画面：3種類が「読み込めませんでした」（置かれていないファイルも同じ）', (await page.locator('#v-search .sx-list > li.is-failed').count()) === 3, undefined);
         const m = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
         check(where, '横にはみ出さない', m.doc <= m.win, m);
         check(where, '本文の外にはみ出す要素がない', (await outside(page)).length === 0, await outside(page));
-        const inTile = await page.$$eval('#v-search .sx-tile', tiles =>
+        const inTile = await page.$$eval('#v-search .sx-list > li', tiles =>
           tiles.flatMap(t => {
             const b = t.getBoundingClientRect();
             return [...t.querySelectorAll('*')].filter(e => e.getBoundingClientRect().right > b.right + 1).map(e => `${e.className} ${Math.round(e.getBoundingClientRect().right)} > ${Math.round(b.right)}`);
           })
         );
-        check(where, 'タイルの中身が、タイルの外にはみ出さない', inTile.length === 0, inTile.slice(0, 3));
+        check(where, '行の中身が、行の外にはみ出さない', inTile.length === 0, inTile.slice(0, 3));
         {
           // 狭い画面の「もう一度読み込む」：44px の高さ、折り返す、文字がボタンの内側の余白に食いこまない
           const look = await retryLook(page);
-          check(where, '「もう一度読み込む」は 44px・折り返す・文字が内側に収まる', look.length === 3 && look.every(b => b.minH === '44px' && b.h >= 44 && b.ws === 'normal' && b.inside), look);
+          check(where, '「もう一度読み込む」は 44px・折り返す・文字が内側に収まる', look.length === 3 && look.every(b => b.h >= 44 && b.ws === 'normal' && b.inside), look);
         }
         if (SHOTS && scheme === 'light') await page.screenshot({ path: path.join(SHOTS, `search-landing-${mode}-${width}-${scheme}.png`), fullPage: true });
         const real = errors.filter(e => !/status of (404|503)/.test(e));
@@ -1160,13 +1494,13 @@ async function run() {
   }
 
   /* ---------- 起動のあとに届くファイル（追える案件・受付中の補助金）：届くまで・読めなかったときに、0件とも「見つからない」とも言わない ---------- */
-  {
+  if (want('late')) {
     const LATE = /\/data\/(matters\.json|programs\/jgrants\.json)$/;
     /** 大きなデータ（事業・支出先・国のデータ）だけを読み終わるまで待つ（追える案件は、わざと待たせている） */
     const bigLoaded = page => page.waitForFunction(() => ['projects', 'payees', 'datasets'].every(k => { const t = document.getElementById('sx-t-' + k); return !t || !t.classList.contains('is-loading'); }), null, { timeout: 15000 }).catch(() => {});
     /** 読み上げの文（そのことばについての文になるまで待つ） */
     const said = (page, q) => page.waitForFunction(w => { const t = (document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || ''; return t.startsWith(w + '：') && t; }, q, { timeout: 5000 }).then(h => h.jsonValue()).catch(() => '');
-    const chip = (page, name) => page.locator('#v-search .sx-chip', { hasText: name }).first();
+    const kindOf = async (page, id) => (await kindsOf(page)).find(k => k.id === id) || { n: '', sr: '' };
 
     for (const mode of ['waiting', 'failed']) {
       const where = `届くまで・読めない（${mode === 'waiting' ? '届くまで' : '読めない'}）`;
@@ -1185,7 +1519,7 @@ async function run() {
       });
       try {
         await page.goto(BASE + '#search');
-        await page.waitForSelector('#v-search .sx-tile');
+        await page.waitForSelector('#v-search .sx-list > li');
         if (mode === 'failed') await page.waitForSelector('#sx-t-matters.is-failed');
         await bigLoaded(page);
         // 最初の画面：追える案件は「読み込み中…」「読み込めませんでした」。制度・補助金は件数を「—」にし、受付中の補助金を 0件と言わない
@@ -1193,45 +1527,47 @@ async function run() {
         check(where, `最初の画面：追える案件は「${mode === 'waiting' ? '読み込み中…' : '読み込めませんでした'}」（0件と言わない）`, mt.includes(mode === 'waiting' ? '読み込み中' : '読み込めませんでした') && !/\b0\s*件/.test(mt), mt);
         const pt = await page.locator('#sx-t-programs').innerText();
         check(where, '最初の画面：制度・補助金は、人が確かめた制度の件数と、受付中の補助金の状態を言う（「受付中の補助金 0件」と言わない）', pt.includes(mode === 'waiting' ? '受付中の補助金（読み込んでいます…）' : '受付中の補助金（読み込めませんでした）') && !pt.includes('受付中の補助金 0件') && /人が確かめた制度 \d+件/.test(pt), pt);
-        const retries = await page.locator('#v-search .sx-tile .sx-retry').count();
-        check(where, mode === 'waiting' ? '待っているあいだは、読み直すボタンを出さない' : '読めなかった2つのタイルに「もう一度読み込む」', retries === (mode === 'waiting' ? 0 : 2), retries);
-        if (mode === 'failed') check(where, '「もう一度読み込む」のあるタイルは、リンクにしない（ボタンをリンクの中に置かない）', (await page.locator('#v-search a.sx-tile .sx-retry').count()) === 0, undefined);
+        const retries = await page.locator('#v-search .sx-list .sx-retry').count();
+        check(where, mode === 'waiting' ? '待っているあいだは、読み直すボタンを出さない' : '読めなかった2つの行に「もう一度読み込む」', retries === (mode === 'waiting' ? 0 : 2), retries);
+        if (mode === 'failed') check(where, '「もう一度読み込む」のある行は、リンクにしない（ボタンをリンクに重ねない）', (await page.locator('#v-search .sx-list > li:has(.sx-retry) a, #v-search .sx-list > li.is-go .sx-retry').count()) === 0, undefined);
 
         // ふつうなら追える案件にも当たることば
         await page.fill('#sxQ', WORD);
         await page.waitForSelector('#v-search .sx-g');
-        const mc = await chip(page, '追える案件').innerText();
-        check(where, '結果：追える案件の丸いボタンは 0 ではなく、読み込み中・読み込めなかったと伝える', !/\d/.test(mc) && (await chip(page, '追える案件').locator('.sr').innerText()) === (mode === 'waiting' ? '読み込み中…' : '読み込めませんでした'), mc);
-        const pc = await chip(page, '制度・補助金').innerText();
-        const psr = await chip(page, '制度・補助金').locator('.sr').innerText().catch(() => '');
-        check(where, '結果：制度・補助金の丸いボタンは「+」を付け、受付中の補助金のことを読み上げで言う', pc.includes('+') && psr.includes('受付中の補助金'), { pc, psr });
-        check(where, '結果：「すべて」の件数にも「+」', (await chip(page, 'すべて').innerText()).includes('+'), await chip(page, 'すべて').innerText());
+        const mc = await kindOf(page, 'matters');
+        check(where, '結果：追える案件の件数は 0 ではなく、読み込み中・読み込めなかったと伝える', mc.n === (mode === 'waiting' ? '…' : '—') && mc.sr === (mode === 'waiting' ? '読み込み中…' : '読み込めませんでした'), mc);
+        const pc = await kindOf(page, 'programs');
+        check(where, '結果：制度・補助金の件数は「+」を付け、受付中の補助金のことを読み上げで言う', /^[\d,]+\+$/.test(pc.n) && pc.sr.includes('受付中の補助金'), pc);
+        const ac = await kindOf(page, 'all');
+        check(where, '結果：「すべて」の件数にも「+」', /^[\d,]+\+$/.test(ac.n), ac);
+        const lateBand = await bandOf(page);
+        check(where, `結果：帯の答えも、${mode === 'waiting' ? '「いまのところ」の件数' : '読み込めた種類の件数'}だと言い、何がまだかを言う`, lateBand.ans.includes(mode === 'waiting' ? 'いまのところ' : '読み込めた種類に') && numOf(lateBand.n) === numOf(ac.n) && lateBand.sup.join('').includes('追える案件、受付中の補助金は、読み込'), lateBand);
         const wait = await page.locator(`#v-search .sx-wait.is-${mode === 'waiting' ? 'loading' : 'failed'}`).innerText().catch(() => '');
         check(where, '結果：追える案件は、読めていない種類のまとまりに入る', wait.includes('追える案件'), wait);
         const pg = await page.locator('#v-search .sx-g:has(#sx-g-programs)').innerText().catch(() => '');
         check(where, '結果：制度・補助金のまとまりに、受付中の補助金の1行', pg.includes(mode === 'waiting' ? '受付中の補助金を読み込んでいます…' : '受付中の補助金を読み込めませんでした。'), pg.slice(0, 200));
-        // まとまりの見出しの数も、丸いボタンと同じく「+」を付け、受付中の補助金のことを読み上げで言う（「0件」と言い切らない）
-        const ph = await page.locator('#sx-g-programs .w-cnt').innerText().catch(() => '');
-        const phSr = await page.locator('#sx-g-programs .w-cnt .sr').innerText().catch(() => '');
-        check(where, '結果：制度・補助金の見出しの数にも「+」（受付中の補助金のことは読み上げで言う）', /^\d[\d,]*\+/.test(ph) && phSr.includes('受付中の補助金'), { ph, phSr });
+        // まとまりの見出しの数も、帯の件数と同じく「+」を付ける（「0件」と言い切らない。わけは、すぐ下の1行が言う）
+        const ph = await page.locator('#sx-s-programs .k-side').innerText().catch(() => '');
+        check(where, '結果：制度・補助金の見出しの数にも「+」、そのすぐ下に受付中の補助金の1行', ph.replace(/\s/g, '').includes(`${pc.n}件`) && ph.includes('受付中の補助金を読み込'), ph);
         const s1 = await said(page, WORD);
         check(where, '読み上げ：追える案件と受付中の補助金の状態を言う', s1.endsWith(mode === 'waiting' ? '追える案件、受付中の補助金は読み込み中です。' : '追える案件、受付中の補助金は読み込めませんでした。'), s1);
 
         // 追える案件だけに絞る
-        await chip(page, '追える案件').click();
+        await page.click('#sx-k-matters');
         await page.waitForFunction(() => /k=matters/.test(location.hash));
-        const fm = await page.locator('#v-search .sx-res').innerText();
+        const fm = (await page.locator('#v-search .k-ans').innerText()) + (await page.locator('#v-search .k-sec').allInnerTexts()).join('\n');
         check(where, '追える案件に絞っても「見つかりませんでした」とは言わない', !fm.includes('見つかりませんでした') && fm.includes(mode === 'waiting' ? '読み込み中' : '読み込めませんでした'), fm.slice(0, 200));
         await page.waitForTimeout(1000);
         const s2 = await page.locator('#v-search p.sr[role="status"]').innerText();
         check(where, '読み上げ（絞り込み）：追える案件の状態だけを言う', s2 === `${WORD}：追える案件は${mode === 'waiting' ? '読み込み中です。' : '読み込めませんでした。'}`, s2);
-        await chip(page, 'すべて').click();
+        await page.click('#sx-k-all');
 
         // どこにも当たらないことば
         await page.fill('#sxQ', NOTHING);
         await page.waitForSelector('#v-search .sx-nohit');
         const nh = await page.locator('#v-search .sx-nohit').innerText();
-        check(where, '見つからないとき：見出しは言い切らない', nh.includes(mode === 'waiting' ? 'いまのところ見つかっていません' : '読み込めた種類には見つかりませんでした') && !nh.includes('に当たるものは、見つかりませんでした'), nh.slice(0, 120));
+        const nb = await bandOf(page);
+        check(where, '見つからないとき：答えは言い切らない', nb.n === '' && nb.ans === (mode === 'waiting' ? `「${NOTHING}」に合うものは、いまのところ見つかっていません。` : `「${NOTHING}」に合うものは、読み込めた種類には、ありませんでした。`), nb);
         check(where, '見つからないとき：追える案件と受付中の補助金を、さがせなかった・読み込み中として言う', nh.includes('追える案件') && nh.includes('受付中の補助金') && nh.includes('人が確かめた制度だけ'), nh);
         if (mode === 'failed') check(where, '見つからないとき：その2つに「もう一度読み込む」', (await page.locator('#v-search .sx-nohit button', { hasText: 'もう一度読み込む' }).count()) === 2, undefined);
         const s3 = await said(page, NOTHING);
@@ -1250,10 +1586,10 @@ async function run() {
           await page.locator('#v-search .sx-wait.is-failed button', { hasText: 'もう一度読み込む' }).click();
           await page.locator('#v-search .sx-g:has(#sx-g-programs) .file-note button', { hasText: 'もう一度読み込む' }).click();
         }
-        const came = await page.waitForSelector('#v-search .sx-g:has(#sx-g-matters):not(.sx-wait) a.sx-row', { timeout: 15000 }).then(() => true).catch(() => false);
+        const came = await page.waitForSelector('#v-search .sx-g:has(#sx-g-matters):not(.sx-wait) .sx-row a.k-go', { timeout: 15000 }).then(() => true).catch(() => false);
         check(where, mode === 'waiting' ? '届いたら、追える案件の結果が出る' : '「もう一度読み込む」で、追える案件の結果が出る', came, undefined);
-        const plain = await page.waitForFunction(() => !document.querySelector('#v-search .sx-chip.is-part-loading, #v-search .sx-chip.is-part-failed, #v-search .file-note'), null, { timeout: 15000 }).then(() => true).catch(() => false);
-        check(where, '受付中の補助金が入ると、制度・補助金の「+」と1行が消える', plain, await chip(page, '制度・補助金').innerText());
+        const plain = await page.waitForFunction(() => !document.querySelector('#v-search .file-note') && !/[+…—]/.test((document.querySelector('#v-search .sx-kinds') || { textContent: '+' }).textContent), null, { timeout: 15000 }).then(() => true).catch(() => false);
+        check(where, '受付中の補助金が入ると、制度・補助金の「+」と1行が消える', plain, await kindsOf(page));
         check(where, '打った文字はそのまま', (await page.inputValue('#sxQ')) === mword, await page.inputValue('#sxQ'));
         const real = errors.filter(e => !/status of 503/.test(e));
         check(where, 'コンソールに、503 のほかのエラーがない', real.length === 0, real.slice(0, 5));
@@ -1266,12 +1602,12 @@ async function run() {
   }
 
   /* ---------- 何万字のことば：はじめの500文字でさがし、そう言う。アドレスで来ても、すぐに開き、打ちかえられる ---------- */
-  {
+  if (want('long')) {
     const CLIP = 500;
     // 見出しと読み上げに引くのは、はじめの40文字と「…」（lib/search/engine.ts の QUOTE_MAX・quoteText）
     const QUOTE = 40;
     const quote = (t, n = QUOTE) => { const c = [...t.trim()]; return c.length <= n ? c.join('') : c.slice(0, n).join('').trim() + '…'; };
-    // 「ことばを減らす」の札は折り返さないので、はじめの16文字と「…」（views/SearchView.tsx の WORD_CHIP_MAX）
+    // 「ことばを減らす」の札は折り返さないので、はじめの16文字と「…」（components/search/NoHits.tsx の WORD_CHIP_MAX）
     const CHIP = 16;
     const clip = t => [...t.trim()].slice(0, CLIP).join('').trim();
     const NOTE = `ことばが長すぎるため、はじめの${CLIP}文字でさがしました。`;
@@ -1288,8 +1624,8 @@ async function run() {
       await page.waitForSelector('#v-search #sx-clip');
       await waitLoaded(page);
       check(where, 'アドレスで来た10万字のことば：結果の上に「はじめの500文字でさがしました」', (await page.locator('#v-search #sx-clip').innerText()).trim() === NOTE, await page.locator('#v-search #sx-clip').innerText());
-      const head = await page.locator('#v-search #sx-nh').innerText().catch(() => '');
-      check(where, '見つからないときの見出しは、はじめの40文字と「…」だけを引く（さがした500文字の全部は箱にだけ）', head === `「${'あ'.repeat(QUOTE)}…」に当たるものは、見つかりませんでした`, head);
+      const longBand = await bandOf(page);
+      check(where, '見つからないときの答えは、長いことばを引かず、下の行に、はじめの40文字と「…」だけを引く（さがした500文字の全部は欄にだけ）', longBand.ans === '合うものは、ありませんでした。' && longBand.sup.includes(`「${'あ'.repeat(QUOTE)}…」でさがしました。`), longBand);
       const said = await status(page);
       check(where, '読み上げの文も、はじめの40文字と「…」だけを引き、切ったことを言う', said === `${'あ'.repeat(QUOTE)}…：見つかりませんでした。${NOTE}`, said);
       check(where, '箱には、来たことばがそのまま入っている（何を切ったかが見える）', (await page.inputValue('#sxQ')).length === huge.length, (await page.inputValue('#sxQ')).length);
@@ -1307,21 +1643,22 @@ async function run() {
       const rows = await page.locator('#v-search .sx-g .sx-rows > li').count();
       check(where, '貼りつけた長いことば（「医療 」を2万回）：「医療」の結果と、切ったという1行', rows > 0 && (await page.locator('#v-search #sx-clip').innerText()).trim() === NOTE, rows);
       // 種類で絞って、その種類には無いとき：その1行も、はじめの40文字と「…」だけを引く
-      const zeroChips = await page.locator('#v-search .sx-chip.is-zero').count();
-      let none = '';
-      if (zeroChips) {
-        await page.locator('#v-search .sx-chip.is-zero').first().click();
-        none = await page.locator('#v-search .sx-none').first().innerText({ timeout: 5000 }).catch(() => '');
+      const zeros = (await kindsOf(page)).filter(k => k.n === '0');
+      let none = null;
+      if (zeros.length) {
+        await page.click(`#sx-k-${zeros[0].id}`);
+        await page.waitForSelector('#v-search .sx-none');
+        none = await bandOf(page);
       }
-      check(where, '絞った種類に無いときの1行も、はじめの40文字と「…」だけを引く', zeroChips > 0 && none.startsWith(`「${quote(clip((WORD + ' ').repeat(20000)))}」は、`) && [...none].length < QUOTE + 40, { zeroChips, none });
+      check(where, '絞った種類に無いときも、答えにはことばを引かず、下の行に、はじめの40文字と「…」だけを引く', zeros.length > 0 && !!none && none.ans === `合う${zeros[0].name}は、ありませんでした。` && none.sup.includes(`「${quote(clip((WORD + ' ').repeat(20000)))}」でさがしました。`), { zeros, none });
       // 絞り込みを外す（絞っている間は、見つからないときのまとめを出さない）
-      if (zeroChips) await page.locator('#v-search .sx-chips .sx-chip').first().click();
+      if (zeros.length) await page.click('#sx-k-all');
       await page.waitForFunction(() => !/&k=/.test(location.hash));
       // ことばを減らす札：見せるのは、はじめの16文字と「…」。押すと、そのことばの全部でさがす
       const two = 'あ'.repeat(300) + ' ' + 'い'.repeat(300);
       await page.fill('#sxQ', two);
       await page.waitForSelector('#v-search #sx-nh');
-      const chips = await page.locator('#v-search .sx-next .chips a.chip').evaluateAll(as => as.map(a => ({ label: a.textContent, href: decodeURIComponent(a.getAttribute('href')) })));
+      const chips = await page.locator('#v-search .sx-nohit .chips a.chip').evaluateAll(as => as.map(a => ({ label: a.textContent, href: decodeURIComponent(a.getAttribute('href')) })));
       const words = clip(two).split(' ');
       check(where, 'ことばを減らす札は、はじめの16文字と「…」。行き先は、そのことばの全部', chips.length === 2 && chips.every((c, i) => c.label === quote(words[i], CHIP) && c.href.endsWith(words[i])), chips.map(c => ({ label: c.label.length, href: c.href.length })));
       const m2 = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, win: window.innerWidth }));
@@ -1332,7 +1669,7 @@ async function run() {
     }
   }
 
-  {
+  if (want('late')) {
     const where = '動きを減らす';
     console.log(`\n== ${where} ==`);
     let release;
@@ -1342,9 +1679,9 @@ async function run() {
       return route.continue();
     });
     await page.goto(BASE + '#search/' + encodeURIComponent(WORD));
-    await page.waitForSelector('#v-search .sx-chip.is-loading');
-    const anim = await page.evaluate(() => getComputedStyle(document.querySelector('#v-search .sx-chip.is-loading .sx-cn-wait')).animationName);
-    check(where, '読み込み中の印は、動きを減らす設定では動かない', anim === 'none', anim);
+    await page.waitForSelector('#v-search .sx-wait.is-loading');
+    const anim = await page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running' && a.effect && a.effect.target && a.effect.target.closest('#v-search')).map(a => a.effect.target.className));
+    check(where, '読み込み中も、動きを減らす設定では何も動かない', anim.length === 0 && (await kindsOf(page)).find(k => k.id === 'datasets').n === '…', anim);
     release();
     await waitLoaded(page);
     await context.close();
@@ -1354,12 +1691,12 @@ async function run() {
    * ---------- 公募の動きの行：同じ公募の制度の、締切より前に済ませる手順の期限（時計を、期限の前の日と次の日に） ----------
    * 同じ公募の人が確かめた制度（lib/callProgram.ts：同じJグランツの補助金のページか、同じ公式・申請のページで、しかも同じ回。
    * 制度の締切が動きの締切と同じ日）に手順の期限があれば、
-   * 動きの行は、状態の札「公募中」と締切の日付の1行（「締切 12月15日（火）・あと11日」。lib/updates.ts の callDetail）のあとに、
+   * 動きの行は、状態の札「公募中」と締切の日付の1行（左に「あと11日」と「12月15日（火）まで」。lib/due.ts の dueView）を出し、題の下に、
    * 期限までは「…の発行依頼は…まで（あと…日）」、過ぎたら札の横に「依頼済みの人だけ」の札（components/UpdateBits.tsx の CallChip）。
    * 制度の行も、同じ日に同じことば（制度をさがすと同じ）。期限の前の日は、いちばん狭い幅（320px）でも見る：行の日付・残りの日数・
    * 短いかっこ書き（.up-nw）は、行が折り返しても途中で折れない（1つの四角に収まる）
    */
-  {
+  if (want('rows')) {
     const where0 = '公募の動きの行と、制度の手順の期限';
     const programs = await getJson('programs/curated.json');
     const CALL_STEP = { 公募中: 'call', 公募: 'call', 意見募集: 'comment' };
@@ -1412,32 +1749,23 @@ async function run() {
         const both = u.title.includes(p.name);
         await page.goto(BASE + '#search/' + encodeURIComponent(both ? p.name : u.title));
         // 制度の行（受付中の補助金を読み終わってから並ぶ）と動きの行がそろうまで待つ
-        await page.waitForSelector(`#v-search a.sx-row[href="#updates/${encodeURIComponent(u.id)}"]`, { timeout: 15000 }).catch(() => {});
-        if (both) await page.waitForSelector(`#v-search a.sx-row[href="#find/${encodeURIComponent(p.id)}"]`, { timeout: 15000 }).catch(() => {});
-        const rowOf = href =>
-          page.evaluate(h => {
-            const a = document.querySelector(`#v-search a.sx-row[href="${h}"]`);
-            // 行の文の、折らないことば（components/UpdateBits.tsx の KeepDates）と、そのうち2つ以上の四角に割れたもの
-            const nws = a ? [...a.querySelectorAll('.sx-c .up-nw')] : [];
-            // 状態の札（段階の印 .sg の中の .up-st。公募中・依頼済みの人だけ）
-            const chips = a ? [...a.querySelectorAll('.sx-c .sg .up-st')].map(x => x.textContent.trim()) : [];
-            return a ? { c: (a.querySelector('.sx-c') || {}).textContent || '', chips, all: a.textContent, nw: nws.map(x => x.textContent), broken: nws.filter(x => x.getClientRects().length !== 1).map(x => x.textContent) } : null;
-          }, href);
-        const up = await rowOf(`#updates/${encodeURIComponent(u.id)}`);
+        await page.waitForSelector(`#v-search a.k-go[href="#updates/${encodeURIComponent(u.id)}"]`, { timeout: 15000 }).catch(() => {});
+        if (both) await page.waitForSelector(`#v-search a.k-go[href="#find/${encodeURIComponent(p.id)}"]`, { timeout: 15000 }).catch(() => {});
+        const up = await rowParts(page, `#updates/${encodeURIComponent(u.id)}`);
         // 「公募中（…まで）」の言い方はしない。札のあとの読み上げの一言（「（4段階のうち2段階め）」）は、その言い方ではない
-        const dl = forms.deadlineLabel(u.deadline, day);
-        const want = passed ? dl : `${dl} ・ ${nextText(next)}`;
+        const due = dueText(u.deadline, day, forms.timeOf(p.statusText));
+        const want = passed ? '' : nextText(next);
         const chips = passed ? ['公募中', '依頼済みの人だけ'] : ['公募中'];
-        check(where, `さがす：公募の動きの行は、状態の札「${chips.join('」「')}」と「${want}」（「公募中（…まで）」の言い方はしない）`, !!up && up.chips.join('|') === chips.join('|') && up.c.includes(want) && !/公募中（[^）]*まで）/.test(up.c) && (passed || !up.c.includes('依頼済みの人だけ')), up);
-        // 期限まえは「12月15日（火）」「あと11日」「12月4日（金）」「（あと1日）」、過ぎたあとは「12月15日（火）」「あと11日」
-        check(where, 'さがす：公募の動きの行の日付・残りの日数・短いかっこ書きは、途中で折れない（「12月 / 4日」「（あと / 1日）」と分けない）', !!up && up.nw.length >= (passed ? 2 : 4) && up.broken.length === 0, up && { nw: up.nw, broken: up.broken });
+        check(where, `さがす：公募の動きの行は、左に「${due}」と状態のことば「${chips.join('」「')}」${want ? `、題の下に「${want}」` : ''}（「公募中（…まで）」の言い方はしない）`, !!up && up.due === due && up.chips.join('|') === chips.join('|') && up.c.includes(want) && !/公募中（[^）]*まで）/.test(up.all) && (passed || !up.all.includes('依頼済みの人だけ')), up);
+        // 期限まえは「あと11日」「12月15日（火）」「12月4日（金）」「（あと1日）」と発表の日、過ぎたあとは「あと11日」「12月15日（火）」と発表の日
+        check(where, 'さがす：公募の動きの行の日付・残りの日数は、途中で折れない（「12月 / 4日」「（あと / 1日）」と分けない）', !!up && up.dates >= (passed ? 3 : 5) && up.broken.length === 0, up && { dates: up.dates, broken: up.broken });
         const prLabel = passed ? 'さがす：同じ公募の制度の行も「依頼済みの人だけ」（同じ日に同じことば）' : 'さがす：同じ公募の制度の行も、同じ期限まで（「依頼済みの人だけ」とは言わない）';
         // 制度の名前が動きの題に入っていなければ、同じ日の時計のまま、制度の名前でさがし直して制度の行を見る
         if (!both) {
           await page.goto(BASE + '#search/' + encodeURIComponent(p.name));
-          await page.waitForSelector(`#v-search a.sx-row[href="#find/${encodeURIComponent(p.id)}"]`, { timeout: 15000 }).catch(() => {});
+          await page.waitForSelector(`#v-search a.k-go[href="#find/${encodeURIComponent(p.id)}"]`, { timeout: 15000 }).catch(() => {});
         }
-        const pr = await rowOf(`#find/${encodeURIComponent(p.id)}`);
+        const pr = await rowParts(page, `#find/${encodeURIComponent(p.id)}`);
         check(where, prLabel, !!pr && (passed ? pr.all.includes('依頼済みの人だけ') : pr.all.includes(nextText(next)) && !pr.all.includes('依頼済みの人だけ')), pr);
         await noOverflowSimple(page, where, check);
         check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
@@ -1454,7 +1782,7 @@ async function run() {
    * （説明が「…の閣議で決定されました。」「…の閣議で了解されました。」）の行は、段階の印（components/UpdateBits.tsx の StageMark：
    * ことばの札 .sg-w と段階の位置の点 .sg-d）のことばが、データの段階の呼び名で、決める前の段階（検討・意見募集）は言わない。説明は発表元だけ
    */
-  {
+  if (want('rows')) {
     const where0 = '政策の動きの行の段階';
     const bareReal = updates.items.find(u => !u.noise && u.type === 'system' && !u.stage && u.ministry);
     const decidedReal = updates.items.find(u => !u.noise && u.sourceId === 'kakugi' && u.type === 'system' && /^\d+月\d+日の閣議で(決定|了解)されました。/.test(u.summary) && !/^(検討|意見募集)/.test(u.stage ? u.stage.label : ''));
@@ -1485,28 +1813,23 @@ async function run() {
       const { context, page, errors } = await newPage(browser, { viewport: { width: size.width, height: size.height } }, made.length ? cases.serve(BASE, { 'updates/latest.json': upd }) : undefined);
       const contextOf = async (u, routine = false) => {
         await page.goto(BASE + '#search/' + (routine ? new URLSearchParams({ q: u.title, n: '1' }).toString() : encodeURIComponent(u.title)));
-        const sel = `#v-search a.sx-row[href="#updates/${encodeURIComponent(u.id)}"]`;
-        await page.waitForSelector(sel, { timeout: 15000 }).catch(() => {});
-        return page.evaluate(s => {
-          const a = document.querySelector(s);
-          // 種類の札（.sx-b）、段階の印（.sg のことばの札と点の数）、そのあとの説明（発表元）を分けて読む
-          const part = q => ((a.querySelector(q) || {}).textContent || '').trim();
-          return a ? { b: part('.sx-c > .sx-b'), sg: a.querySelectorAll('.sx-c .sg').length, w: part('.sx-c .sg .sg-w'), dots: a.querySelectorAll('.sx-c .sg .sg-d i').length, c: part('.sx-c > span:not(.sx-b):not(.sx-st):not(.sg)'), all: a.textContent } : null;
-        }, sel);
+        const href = `#updates/${encodeURIComponent(u.id)}`;
+        await page.waitForSelector(`#v-search a.k-go[href="${href}"]`, { timeout: 15000 }).catch(() => {});
+        return rowParts(page, href);
       };
       if (bare) {
         const row = await contextOf(bare);
-        check(where, `さがす：段階の無い制度の発表の行は、発表元だけ（段階の印も無い。${bare.id}）`, !!row && row.b === '制度' && row.sg === 0 && row.c === bare.ministry.trim() && !row.all.includes('段階'), row);
+        check(where, `さがす：段階の無い制度の発表の行は、発表元だけ（段階の印も無い。${bare.id}）`, !!row && row.stages === 0 && JSON.stringify(row.sub) === JSON.stringify(['制度', bare.ministry.trim()]) && !row.all.includes('段階'), row);
       }
       if (decided) {
         const row = await contextOf(decided);
         // 属する案件がその段階にまだ着いていなければ「…に向けて進行中」（lib/updates.ts の updateStage）。どちらでも、決める前の段階は言わない
         const lbl = decided.stage ? decided.stage.label : '';
-        check(where, `さがす：閣議で決めた制度の案件の行は、段階の印のことばがデータの段階の呼び名で、点は段階の数（${decided.id}：${lbl || 'なし'}）`, !!row && !!decided.stage && row.b === '制度' && row.sg === 1 && (row.w === lbl || row.w === `${lbl}に向けて進行中`) && row.dots === decided.stage.steps.length && row.c === decided.ministry.trim(), row);
+        check(where, `さがす：閣議で決めた制度の案件の行は、段階の印のことばがデータの段階の呼び名で、点は段階の数（${decided.id}：${lbl || 'なし'}）`, !!row && !!decided.stage && row.stages === 1 && (row.word === lbl || row.word === `${lbl}に向けて進行中`) && row.dots === decided.stage.steps.length && JSON.stringify(row.sub) === JSON.stringify(['制度', decided.ministry.trim()]), row);
       }
       if (handed) {
         const row = await contextOf(handed, true);
-        check(where, `さがす：閣議で配った資料の行は、発表元だけ（段階の印も無い。${handed.id}）`, !!row && !handed.stage && row.sg === 0 && row.c === handed.ministry.trim() && !/段階|決定/.test(row.all), row);
+        check(where, `さがす：閣議で配った資料の行は、発表元だけ（段階の印も無い。${handed.id}）`, !!row && !handed.stage && row.stages === 0 && row.sub.length === 2 && row.sub[1] === handed.ministry.trim() && !/段階|決定/.test(row.all), row);
       }
       await noOverflowSimple(page, where, check);
       check(where, 'コンソールにエラーや警告がない', errors.length === 0, errors.slice(0, 5));
@@ -1519,8 +1842,8 @@ async function run() {
    * 法案の題でさがすと、同じ法案の政策の動きの行（#updates/<id>）と追える案件の行（#watch/<id>）が並ぶ。2つの行の段階の印は同じ形
    * （lib/updates.ts の updateStage・matterStage。lib/search/corpora.ts）。320px・1440px、ライト・ダーク。法案は、その日の実データから選ぶ
    * （どれも、同じ id の動きが一覧にある国会の議案）：
-   *   ・審議が止まった法案（止まったことを記録した出来事のある法案。撤回・廃案を除き、止まった印 stop のあるものを先に。scripts/browser-check.cjs の
-   *     recordedStops と同じ決まり）：2つの行の点が同じ並びで、止まった段階より先の点は .stp（前の点とつなぐ線が無く、輪は着いていない点と同じ、ふつうの輪）
+   *   ・審議が止まった法案（止まったことを記録した出来事のある法案。撤回・廃案を除き、止まった印 stop のあるものを先に。
+   *     scripts/checks/shared/stages.cjs の recordedStops と同じ決まり）：2つの行の点が同じ並びで、止まった段階より先の点は .stp（前の点とつなぐ線が無く、輪は着いていない点と同じ、ふつうの輪）
    *   ・いまの段階の日付が記録に無い法案（記録に出来事があるのに、いまの段階に進んだことの記録が無い。閣議で公布を決めたことだけでは、成立した日ではない。
    *     進めている段階も無い）：2つの行の日付は
    *     「最後の記録」といちばん新しい出来事の日で、段階の印に「日付は未記録」（行の日付を、その段階の日と読ませない）
@@ -1528,21 +1851,8 @@ async function run() {
    *     日付は呼び名の無い出来事の日（動きの行は動きの日付、案件の行は段階に進んだことの記録のうち、いちばん新しい出来事の日。
    *     閣議で公布を決めた日は、印の「成立」の横に置かない：lib/search/corpora.ts の matterDate）で、2つの行は同じ日。「日付は未記録」も無い
    */
-  {
+  if (want('rows')) {
     const where0 = 'さがすの法案の2つの行';
-    const STOPPED = /撤回|未了|否決|廃案|本院議了|参議院議了|議決不要/;
-    /** docs/derive.md の決まりで、止まった法案なら { label, idx：止まったことを記録した出来事の番号 }（scripts/browser-check.cjs の stopOf と同じ） */
-    const stopOf = m => {
-      const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
-      const label = (m.stop || '').trim();
-      if (label) {
-        const hit = byNewest.find(({ e }) => STOPPED.test(e.text || ''));
-        return { label, idx: hit ? hit.idx : null };
-      }
-      const top = byNewest[0];
-      const hit = top ? STOPPED.exec(top.e.text || '') : null;
-      return hit ? { label: hit[0], idx: top.idx } : null;
-    };
     const upById = new Map(updates.items.map(u => [u.id, u]));
     const bills = matters.items.filter(m => /^gian:/.test(m.id) && Array.isArray(m.steps) && m.steps.length && Array.isArray(m.events) && upById.has(m.id) && upById.get(m.id).stage);
     const recordedStops = bills.filter(m => {
@@ -1579,7 +1889,7 @@ async function run() {
       const rowsOf = async m => {
         const hrefs = [`#updates/${encodeURIComponent(m.id)}`, `#watch/${encodeURIComponent(m.id)}`];
         await page.goto(BASE + '#search/' + encodeURIComponent(m.title));
-        for (const h of hrefs) await page.waitForSelector(`#v-search a.sx-row[href="${h}"]`, { timeout: 15000 }).catch(() => {});
+        for (const h of hrefs) await page.waitForSelector(`#v-search a.k-go[href="${h}"]`, { timeout: 15000 }).catch(() => {});
         if (SHOTS) {
           fs.mkdirSync(SHOTS, { recursive: true });
           await page.screenshot({ path: path.join(SHOTS, `search-bill-${m.id.replace(/[^\w-]/g, '_')}-${width}-${scheme}.png`) });
@@ -1587,8 +1897,9 @@ async function run() {
         return page.evaluate(
           hs =>
             hs.map(h => {
-              const a = document.querySelector(`#v-search a.sx-row[href="${h}"]`);
-              if (!a) return null;
+              const k = document.querySelector(`#v-search a.k-go[href="${h}"]`);
+              if (!k) return null;
+              const a = k.closest('li');
               /** 点の形：輪の形・太さ・色と、中の色 */
               const ringOf = el => {
                 const cs = getComputedStyle(el);
@@ -1602,12 +1913,12 @@ async function run() {
                 el.className = was;
                 return ring;
               };
-              const t = a.querySelector('.sx-date');
+              const t = a.querySelector('.sx-when .sx-date time');
               return {
-                dots: [...a.querySelectorAll('.sx-c .sg .sg-d i')].map(i => ({ cls: i.className, line: getComputedStyle(i, '::before').display, ring: ringOf(i), plain: plainOf(i) })),
-                label: t ? ((t.querySelector('small') || {}).textContent || '') : null,
+                dots: [...a.querySelectorAll('.sx-when .sg .sg-d i')].map(i => ({ cls: i.className, line: getComputedStyle(i, '::before').display, ring: ringOf(i), plain: plainOf(i) })),
+                label: t ? ((t.parentElement.querySelector(':scope > span') || {}).textContent || '') : null,
                 date: t ? t.getAttribute('datetime') : null,
-                note: (a.querySelector('.sx-c .sg .sg-u') || {}).textContent || ''
+                note: (a.querySelector('.sx-when .sg .sg-u') || {}).textContent || ''
               };
             }),
           hrefs
@@ -1676,7 +1987,7 @@ async function run() {
    * 組は、その日の実データから選ぶ（受付の段階で、片方だけが締切を記録しているもの）。無ければ、締切のある実際の動きを写して、
    * 締切の無い片方と組にした2つの動きを作り（syn:）、その2つを足した動きのファイルで答える文脈で見る
    */
-  {
+  if (want('rows')) {
     const where0 = 'さがすの同じ件の2つの知らせ';
     const TWIN_MARK = '（同じ件の知らせ）';
     const CALL = new Set(['公募中', '公募', '意見募集']);
@@ -1731,33 +2042,23 @@ async function run() {
       console.log(`\n== ${where} ==`);
       const { context, page, errors } = await newPage(browser, { viewport: { width, height: 900 }, colorScheme: scheme }, files ? cases.serve(BASE, files) : undefined);
       await page.clock.setFixedTime(new Date(`${dataDay}T03:00:00Z`));
-      /** 動きの題でさがした結果の、その動きの行：状態の札・段階のことば・発表元のあとの1行（締切の日付）。無ければ null */
+      /** 動きの題でさがした結果の、その動きの行（左の「いつまで」と状態のことば）。無ければ null */
       const rowOf = async u => {
         const href = `#updates/${encodeURIComponent(u.id)}`;
         await page.goto(BASE + '#search/' + encodeURIComponent(u.title));
-        await page.waitForSelector(`#v-search a.sx-row[href="${href}"]`, { timeout: 15000 }).catch(() => {});
+        await page.waitForSelector(`#v-search a.k-go[href="${href}"]`, { timeout: 15000 }).catch(() => {});
         if (SHOTS) {
           fs.mkdirSync(SHOTS, { recursive: true });
           await page.screenshot({ path: path.join(SHOTS, `search-twin-${u.id.replace(/[^\w-]/g, '_')}-${width}-${scheme}.png`) });
         }
-        return page.evaluate(
-          ([h, ministry]) => {
-            const a = document.querySelector(`#v-search a.sx-row[href="${h}"]`);
-            if (!a) return null;
-            const chip = a.querySelector('.sx-c .sg .up-st');
-            const word = a.querySelector('.sx-c .sg .sg-w');
-            const line = ((a.querySelector('.sx-c > span:last-child') || {}).textContent || '').replace(/\s+/g, ' ').trim();
-            return { chip: chip ? chip.textContent : null, word: word ? word.textContent : null, tail: line.startsWith(ministry) ? line.slice(ministry.length) : line };
-          },
-          [href, u.ministry || '']
-        );
+        return rowParts(page, href);
       };
       const b = await rowOf(bare);
       const r = await rowOf(rec);
       check(
         where,
-        `締切を記録していない知らせの行（${bare.id}）に、同じ件の知らせ（${rec.id}）と同じ状態の札と、同じ締切の1行`,
-        !!b && !!r && !!r.chip && b.chip === r.chip && /締切|締め切られました/.test(r.tail) && b.tail === r.tail,
+        `締切を記録していない知らせの行（${bare.id}）に、同じ件の知らせ（${rec.id}）と同じ状態のことばと、同じ「いつまで」`,
+        !!b && !!r && r.chips.length > 0 && b.chips.join() === r.chips.join() && r.due === dueText(rec.deadline, dataDay) && b.due === r.due,
         { bare: b, rec: r }
       );
       await noOverflowSimple(page, where, check);
@@ -1775,9 +2076,10 @@ async function run() {
   for (const m of metrics) console.log(`${m.where}：「${WORD}」の結果、はじめの1画面の文字 ${m.all}字（うち説明の文 ${m.running}字）、ページの長さ ${m.height}px = 画面 ${m.viewports} 枚分`);
   if (skipped.length) {
     console.log(`\n！！ データが足りずに見られなかった確かめ ${skipped.length} 件（失敗には数えない）：`);
-    for (const s of skipped) console.log('  - ' + s);
+    for (const x of skipped) console.log('  - ' + x);
   }
-  console.log(`確認 ${checks} 件、うち失敗 ${failures.length} 件${skipped.length ? `、見られなかった確かめ ${skipped.length} 件` : ''}`);
+  if (ONLY.length) console.log(`確かめたところ：${ONLY.join('、')}（YUKUE_SEARCH_ONLY）`);
+  console.log(`確認 ${tally.checks} 件、うち失敗 ${failures.length} 件${skipped.length ? `、見られなかった確かめ ${skipped.length} 件` : ''}`);
   if (failures.length) {
     for (const f of failures) console.log('  - ' + f);
     process.exitCode = 1;
@@ -1789,7 +2091,7 @@ async function noOverflowSimple(page, where, chk) {
   chk(where, '横にはみ出さない', m.doc <= m.win, m);
 }
 
-run().catch(e => {
+inPart('search', run).catch(e => {
   console.error(e);
   process.exit(1);
 });

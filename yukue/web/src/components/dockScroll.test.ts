@@ -168,18 +168,20 @@ describe('押したボタンの結果の1行（panePlace の result）', () => {
 });
 
 describe('答えの上に残す質問の高さ（askPeek）', () => {
-  it('欄の3分の1までの質問は、全部見せる', () => {
+  it('欄の5分の2までの質問は、全部見せる', () => {
     expect(askPeek(36, VIEW)).toBeNull();
-    expect(askPeek(VIEW / 3, VIEW)).toBeNull();
+    expect(askPeek((VIEW * 2) / 5, VIEW)).toBeNull();
+    // 横にした電話（844×390）の欄（203px）でも、2行の質問（70px）は全部
+    expect(askPeek(70, 203)).toBeNull();
   });
 
   it('それより長い質問は、終わりの1行半ほどだけ', () => {
-    expect(askPeek(VIEW / 3 + 1, VIEW)).toBe(ASK_PEEK);
+    expect(askPeek((VIEW * 2) / 5 + 1, VIEW)).toBe(ASK_PEEK);
     expect(askPeek(2000, 700)).toBe(ASK_PEEK);
   });
 
-  it('とても低い欄では、残すのも欄の3分の1まで（答えの場所を残す）', () => {
-    expect(askPeek(200, 90)).toBe(30);
+  it('とても低い欄では、残すのも欄の5分の2まで（答えの場所を残す）', () => {
+    expect(askPeek(200, 90)).toBe(36);
   });
 });
 

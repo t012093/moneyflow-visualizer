@@ -1,7 +1,9 @@
+// 画面の CSS は、全体（styles.css）→ 共通の部品（styles/kit.css）→ 画面ごと（App が読む画面が、自分のものを読む）の順。あとのものが勝つ
+import './styles.css';
+import './styles/kit.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
-import './styles.css';
 
 // 書体は、画面の CSS とは別に、最初の画面が使えるようになってから読む（App が、データの読み込みが落ち着いたら呼ぶ）。
 // 書体が、画面に要るデータと通信を取り合わないように。読み込むまでは代わりの書体で出る。読めなくても、画面はそのまま使える。

@@ -17,9 +17,9 @@ function setup() {
 
 describe('答えに付いた操作で、画面を動かす（すべての種類）', () => {
   const cases: [ViewAction, string, Record<string, unknown>][] = [
-    // 内訳を開く操作は、図の上で開いたときと同じ：いちばん大きい内訳をえらび、アドレスはその内訳（lib/flowNav.ts の breakdownPatch）
-    [{ kind: 'flow', id: 'defense', drill: true }, 'flow/f-equip', { view: 'flow', path: ['defense'], sel: 'f-equip', arg: 'f-equip' }],
-    [{ kind: 'flow', id: 'defense', drill: false }, 'flow/defense', { view: 'flow', path: [], sel: 'defense', arg: 'defense' }],
+    // 使いみちのページには内訳も並ぶので、内訳を開く操作（drill）も、同じページを開く
+    [{ kind: 'flow', id: 'defense', drill: true }, 'flow/defense', { view: 'flow', arg: 'defense' }],
+    [{ kind: 'flow', id: 'defense', drill: false }, 'flow/defense', { view: 'flow', arg: 'defense' }],
     [{ kind: 'updates', type: 'law', theme: 'social' }, 'updates/type=law&theme=social', { view: 'updates', upType: 'law', upTheme: 'social', arg: 'type=law&theme=social' }],
     [{ kind: 'update', id: 'curated:a' }, 'updates/curated%3Aa', { view: 'updates', openUp: 'curated:a' }],
     [{ kind: 'programs', aud: 'biz', matched: true }, 'find', { view: 'find', aud: 'biz', findMode: 'match' }],
@@ -44,15 +44,14 @@ describe('答えに付いた操作で、画面を動かす（すべての種類�
     expect(new Set(cases.map(c => c[0].kind))).toEqual(new Set(CHAT_ACTION_KINDS));
   });
 
-  it('制度の一覧を開く操作は、読む人が前に入れた一覧の絞りこみ（合う制度の段階、Jグランツのことばと地域）を外して開く（答えの数と、開いた一覧の数が同じになるように）', () => {
+  it('制度の一覧を開く操作は、読む人が前に入れた一覧の絞りこみ（Jグランツのことばと地域）を外して開く（答えの数と、開いた一覧の数が同じになるように）', () => {
     const { store, hash } = setup();
-    store.setFindLevel('maybe');
     store.setJgQuery('省エネ');
     store.setJgArea('東京都');
     store.go('home');
     runViewAction(store, { kind: 'programs', aud: 'biz', matched: true });
     expect(hash()).toBe('find');
-    expect(store.getState()).toMatchObject({ view: 'find', aud: 'biz', findMode: 'match', findLevel: '' });
+    expect(store.getState()).toMatchObject({ view: 'find', aud: 'biz', findMode: 'match' });
     store.go('home');
     runViewAction(store, { kind: 'programs', aud: 'jgrants' });
     expect(hash()).toBe('find');

@@ -1,0 +1,41 @@
+/* マイページ（views/MeView.tsx）。帯・節・行・設定の欄は、どの画面とも同じ形（kit.css）。ここは、この画面だけのもの */
+.me-saved:empty,.me-msg:empty{display:none}
+/* 文のあとの、ことばのリンク */
+.me-in{margin-left:1em;font-size:inherit;white-space:nowrap}
+.k-empty+.k-text{margin-top:4px}
+.me-lost{margin-top:28px}
+/* 電話の幅だけの、短い文 */
+.me-short{display:none}
+.k-sup.me-short{margin-top:0}
+/* くらべた制度の数。ボタンは、ほかの行と同じ右はしの列に。数は、その下で幅いっぱいに */
+.me-cmp{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:36px;margin-top:40px;align-items:center}
+.me-cmp .btn{grid-area:1/2;width:var(--b)}
+.me-cmp .k-nums{grid-column:1/-1;grid-row:2;margin-top:12px}
+.me-cmp-none{margin-top:34px}
+/* 開いた設定の欄は長いので、「設定をとじる」が見えたまま付いてくる */
+.me-set-b{position:sticky;top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 24px)}
+#me-form .keep-note{margin-top:18px}
+/* 記録の保存 */
+.me-file{display:none}
+.me-load{margin-top:24px}
+.me-wipe{margin-top:34px}
+/* 情報の扱い */
+.me-sw{margin-bottom:18px}
+.me-info{font-size:17px;line-height:1.75}
+.me-info li+li{margin-top:4px}
+.me-to{margin-top:16px}
+@container main (min-width:720px) and (max-width:1240px){
+  .me-cmp .k-nums{grid-template-columns:repeat(3,max-content)}
+}
+@container main (max-width:719.98px){
+  .me-set-b{position:static}
+  .me-short{display:block}
+  .me-short:first-child,.k-long+.me-short{margin-top:10px}
+  .me-short~.me-short{margin-top:0}
+  .me-cmp{display:block}
+  .me-cmp .btn{width:100%;max-width:420px;margin-top:20px}
+  .me-in{display:block;width:fit-content;margin:6px 0 0}
+}
+@media print{
+  .me-wipe,.me-in{display:none}
+}

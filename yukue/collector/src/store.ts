@@ -9,6 +9,7 @@ import { rederiveGrantItem } from './sources/jgrants.ts';
 import { rederiveKakugiItem } from './sources/kakugi.ts';
 import { rederiveCaseItem } from './sources/pubcomment.ts';
 import { billEventsAgain, billStageAgain, billStepsOf, billSummaryAgain } from './sources/shugiin.ts';
+import { siteOf } from './sources/official.ts';
 import { classifyFor, type ClassifyDef, type KnownFailure } from './sources/rss.ts';
 import type { CollectorState } from './sources/types.ts';
 import { addDays, jstDate, lawName, plainKanji, plainRadical, plainStrings, RADICALS } from './text.ts';
@@ -78,6 +79,24 @@ function titleOrStageChanged(a: UpdateItem, b: UpdateItem): boolean {
   return !!a.stage && !!b.stage && isDeepStrictEqual(a.stage.steps, b.stage.steps) && a.stage.index !== b.stage.index;
 }
 
+/**
+ * 国会の議案の項目の、日付が変わったか。議案の日付は、経過のページから読んだ、いまの段階の出来事の日（成立なら、成立させた議決の日）。
+ * 経過のページは、あとから書き足されるので、題も段階も同じまま、日付だけが変わることがある（一覧が「成立」になった日には衆議院の議決までしか
+ * 載っておらず、あとから参議院の議決の日が載る）。そのときも、題や段階が変わったときと同じに、集め直した項目に入れかえる。
+ * ほかの情報源の項目は、日付のちがいを変わったことにしない（日付のないフィードの項目が、取りに行くたびに「きょう」へ動かないように）
+ */
+function billDateChanged(old: UpdateItem, next: UpdateItem): boolean {
+  return next.sourceId === 'shugiin' && next.date !== old.date;
+}
+
+/**
+ * 国会の議案の項目の、経過のページ（最初のリンク）が別のURLに移ったか。題も段階も日付も同じままでも、集め直した項目に入れかえる
+ * （AIが整えた項目も。前のURLのままだと、人が書いた動きが前のURLを指しつづけて、法案を陰にしつづけ、新しいURLに書き直すと、法案を見つけられない）
+ */
+function billPageMoved(old: UpdateItem, next: UpdateItem): boolean {
+  return next.sourceId === 'shugiin' && !!next.links[0] && next.links[0].url !== old.links[0]?.url;
+}
+
 function withoutEnrichChecked(item: UpdateItem): UpdateItem {
   const out = { ...item };
   delete out.enrichChecked;
@@ -86,11 +105,17 @@ function withoutEnrichChecked(item: UpdateItem): UpdateItem {
 
 export interface MergeResult {
   items: UpdateItem[];
-  /** 今回はじめて加わったもの、または段階が進んで出し直したもの */
+  /**
+   * 今回はじめて加わったもの、または段階が進んで出し直したもの（題が変わったもの、国会の議案で日付が変わったものも）。
+   * 前回の分（prev）として渡された陰の法案が、一覧へ戻っただけのものは、ここにも addedIds にも入らない（前回の一覧に無かったかを、ここでは知らない）
+   */
   touched: UpdateItem[];
   addedIds: string[];
   /**
-   * 人が書いた動きと同じ一次情報を指すため一覧には出さない、国会の議案の項目と、その人が書いた動きのID。
+   * 人が書いた動きが法案そのもの（最初のリンクがその法案の経過のページ：billPageOf）なので一覧には出さない、国会の議案の項目と、
+   * その人が書いた動きのID（そのページを最初のリンクにした動きのうち、curated.json で最初のもの。段階を合わせる相手は、これでは決めない：billOfHand）。
+   * 2つ目以降のリンクで経過のページに触れているだけの動きでは、法案を隠さない（ここに入らず、ほかの法案と同じに、残す期間と件数の上限（LATEST_LIMIT）のうちは
+   * 一覧に並び、その行から法案の案件も開ける。過ぎれば、一覧から外れる）。
    * 案件（matters.json）は、こちらの実際の経過から組み立てる
    */
   shadowed: { bill: UpdateItem; curatedId: string }[];
@@ -110,13 +135,37 @@ export function carryDerived(old: UpdateItem, next: UpdateItem): UpdateItem {
 }
 
 /**
+ * 国会の議案の項目にまとめた、閣議の案件のリンク（mergeUpdates が足す「首相官邸 閣議案件」）を、集め直した項目に引き継ぐ。
+ * まとめた閣議の案件そのものは一覧から外しているので、引き継がないと、議案の経過を読み直したときにリンクが消える
+ * （成立した法案は、成立させた議決と公布を記録するまで（45日まで）、経過を読み直しつづける：sources/shugiin.ts の followUpBills）。
+ * 議案が自分で持つリンク（経過と本文）は、どれも最初のリンクと同じサイト（衆議院：shugiin.go.jp。ホストが www. から変わっても同じサイト）にあるので、
+ * ほかのサイトを指すリンクだけを引き継ぐ（経過のページが別のホストに移っても、前の経過のページのリンクを引き継がないように）
+ */
+function carryMergedLinks(old: UpdateItem, next: UpdateItem): UpdateItem {
+  if (next.sourceId !== 'shugiin') return next;
+  const site = (url: string | undefined): string => (url && URL.canParse(url) ? siteOf(new URL(url).hostname) : '');
+  const own = site(next.links[0]?.url);
+  const merged = old.links.filter(l => site(l.url) !== own && !next.links.some(n => n.url === l.url));
+  return merged.length ? { ...next, links: [...next.links, ...merged] } : next;
+}
+
+/**
  * 前回までの一覧に、今回集めたものを重ねる。
- * - 人が整えた項目（curated）は常に残し、同じ一次情報を指す収集分は一覧に出さない
- *   ただし国会の議案なら、人が書いた文はそのままに、段階だけを実際の経過に合わせる（shadowed として返す）。
- *   人が書いた段階が実際の経過より前のままなら、文も法案の集めたものにする（liveHand）
- * - 同じIDは上書きするが、最初に見つけた日時と、付けた資料・ポイントは保つ
- * - AIによる整形を試した印（enrichChecked）は、題と段階が変わらないあいだだけ保つ（変わったら、待たずにもう一度試す。変わらなくても、印は日数で切れる：enrich.ts の ENRICH_RETRY_DAYS）
+ * - 人が整えた項目（curated）は常に残し、同じ一次情報を指す収集分は一覧に出さない（どのリンクで指していても）。
+ *   ただし国会の議案は、人が書いた動きの最初のリンクがその経過のページのとき（人が書いた動きが法案そのもの：billPageOf）だけ一覧に出さず、
+ *   残す期間を過ぎていても shadowed として返す。2つ目以降のリンクで触れているだけなら、ほかの法案と同じに、残す期間と件数の上限のうちは一覧に並べ、過ぎれば外す
+ *   （その動きは、法案の写しにも、法案の案件の動きにもならないので、隠すと、法案の行が無く、さがすの動きの項目にも出ず、一覧のどの行からも
+ *   法案の案件を開けなくなる。前の回に、そうして隠した法案（議案の記録に残した項目を、前回の分として渡される）も同じで、shadowed には
+ *   入らないので、議案の記録の項目は消える：derive/run.ts の rememberBills）。
+ *   人が書いた動きの最初のリンクが議案の経過のページなら、人が書いた文はそのままに、段階だけをその議案の実際の経過に合わせる。
+ *   人が書いた段階が実際の経過より前のままなら、文も法案の集めたものにし、先に進んでいれば、段階も人が書いたままにする（liveHand）
+ * - 同じIDは上書きするが、最初に見つけた日時と、付けた資料・ポイントは保つ。題と段階が変わらなければ、日付は前のものを保ち、AIが整えた項目は
+ *   書き戻さない。国会の議案は、日付か経過のページのURLが変わったときも、題や段階が変わったときと同じに扱う（billDateChanged・billPageMoved。AIが整えた項目も、集め直した項目に入れかえる）
+ * - AIによる整形を試した印（enrichChecked）は、題と段階（議案は日付も）が変わらないあいだだけ保つ（変わったら、待たずにもう一度試す。変わらなくても、印は日数で切れる：enrich.ts の ENRICH_RETRY_DAYS）
  * - 同じリンクを指す項目は、重要度の高いほうだけ残す
+ * - 閣議で公布などを決めた法律は、国会の議案の項目にまとめる（閣議の案件のリンクを議案に足し、閣議の案件は外す）。足したリンクは、
+ *   議案を集め直しても残す（carryMergedLinks）。公布の決定は成立した議案に、ほかの閣議の案件はまだ成立していない（審議も止まっていない）閣法にまとめ、
+ *   どれか1本に決まらなければ、まとめない
  */
 export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming: UpdateItem[], now: Date): MergeResult {
   const byId = new Map<string, UpdateItem>();
@@ -129,33 +178,58 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
       byId.set(it.id, it);
       addedIds.push(it.id);
       touched.push(it);
-    } else if (titleOrStageChanged(old, it)) {
-      const next = carryDerived(old, { ...it, firstSeen: old.firstSeen });
+    } else if (titleOrStageChanged(old, it) || billDateChanged(old, it) || billPageMoved(old, it)) {
+      const next = carryDerived(old, carryMergedLinks(old, { ...it, firstSeen: old.firstSeen }));
       byId.set(it.id, next);
       touched.push(next);
     } else if (old.enriched !== 'ai') {
       // 日付のないフィードの項目が、取りに行くたびに「きょう」へ動かないよう、日付は前のものを保つ
-      const kept = carryDerived(old, { ...it, firstSeen: old.firstSeen, date: old.date });
+      const kept = carryDerived(old, carryMergedLinks(old, { ...it, firstSeen: old.firstSeen, date: old.date }));
       byId.set(it.id, old.enrichChecked ? { ...kept, enrichChecked: old.enrichChecked } : kept);
     }
   }
-  // 同じ法律が「閣議での公布決定」と「国会の議案」の両方から来るので、経過の詳しい議案のほうにまとめる
+  // 同じ法律が「閣議での公布決定」と「国会の議案」の両方から来るので、経過の詳しい議案のほうにまとめる。
+  // 同じ題の議案はいくつもあり得る（議員が出した「公職選挙法の一部を改正する法律案」が3本など）ので、題ごとにすべての議案を持つ。
+  // 閣議で公布を決めた案件（段階の呼び名が「公布」）は、成立か公布まで進んだ議案に、ほかの案件（国会への提出を決めた法律案など）は、
+  // まだ成立していない内閣提出の議案（閣法）で、審議が止まっていないもの（撤回・審議未了・否決など：STOPPED でないもの）にまとめる。
+  // 前の国会で審議未了になった法案を出し直す決定を、止まった前の議案に付けないように。当てはまる議案がちょうど1本でなければ、まとめない（閣議の案件は、そのまま一覧に残す。
+  // ほかの議案に、その法律の閣議のリンクを付けないように）。同じ題の議案が一覧に1本しか残っていないときも同じ（ほかの同じ題の議案は、
+  // 日がたって一覧から外れただけのことがある）。
+  // 法律・税でない項目（前にAIがほかの種類にした議案、制度などの閣議の案件）は、題で結ぶ鍵が無い（空）ので、まとめない
   const lawKey = (i: UpdateItem) => (i.type === 'law' || i.type === 'tax' ? lawName(i.originalTitle ?? i.title).replace(/\s/g, '') : '');
-  const bills = new Map<string, UpdateItem>();
-  for (const it of byId.values()) if (it.sourceId === 'shugiin') bills.set(lawKey(it), it);
+  const bills = new Map<string, string[]>();
+  for (const it of byId.values()) {
+    const key = lawKey(it);
+    if (it.sourceId === 'shugiin' && key) bills.set(key, [...(bills.get(key) ?? []), it.id]);
+  }
+  const enacted = (bill: UpdateItem) => bill.stage?.label === '成立' || bill.stage?.label === '公布';
+  const pending = (bill: UpdateItem) => !enacted(bill) && !STOPPED.test(bill.stage?.label ?? '') && bill.id.startsWith('gian:kaku-');
   for (const it of [...byId.values()]) {
     if (it.sourceId !== 'kakugi') continue;
-    const bill = bills.get(lawKey(it));
-    if (!bill) continue;
-    if (!bill.links.some(l => l.url === it.links[0]?.url) && it.links[0]) {
-      byId.set(bill.id, { ...bill, links: [...bill.links, it.links[0]] });
-      bills.set(lawKey(it), byId.get(bill.id)!);
+    const same = (bills.get(lawKey(it)) ?? []).map(id => byId.get(id)!);
+    const link = it.links[0];
+    // もう議案にまとめてある案件（そのリンクを持つ、同じ題の議案がある）は、議案がそのあとどの段階に進んでいても外す。保管用ファイルから
+    // 作り直すとき（rebuildFromArchive）に、「閣議決定」のままの案件が、成立した法案などとは別の項目として戻らないように
+    if (link && same.some(b => b.links.some(l => l.url === link.url))) {
+      byId.delete(it.id);
+      continue;
     }
+    const fit = same.filter(b => (it.stage?.label === '公布' ? enacted(b) : pending(b)));
+    if (fit.length !== 1) continue;
+    const bill = fit[0]!;
+    if (link) byId.set(bill.id, { ...bill, links: [...bill.links, link] });
     byId.delete(it.id);
   }
-  // 人が整えた項目が指しているリンク → その項目（同じリンクを指す収集分は、一覧に出さない）
-  const curatedByUrl = new Map<string, UpdateItem>();
-  for (const c of curated) for (const l of c.links) if (!curatedByUrl.has(l.url)) curatedByUrl.set(l.url, c);
+  // 人が整えた項目が指しているリンク（同じリンクを指す収集分は、一覧に出さない。国会の議案は、下の handOfBillPage で決める）
+  const curatedUrls = new Set(curated.flatMap(c => c.links.map(l => l.url)));
+  // 国会の議案の経過のページ → そのページを最初のリンクにした、人が書いた動き（curated.json で最初のもの）。議案を一覧に出さないのは、
+  // これに当たるときだけ（写しを合わせる法案：billOfHand、法案の案件に加える動き：derive/matters.ts の buildMatters と同じ選び方：billPageOf。
+  // 選び方がちがうと、隠した法案が、どの写しにも案件の動きにも結ばれず、一覧のどの行からもたどれなくなる）
+  const handOfBillPage = new Map<string, UpdateItem>();
+  for (const c of curated) {
+    const page = billPageOf(c);
+    if (page && !handOfBillPage.has(page)) handOfBillPage.set(page, c);
+  }
   const shadowed: MergeResult['shadowed'] = [];
   const today = jstDate(now);
   // 重要なものほど長く残す（月ごとの保管用ファイルには、どれも残る）
@@ -165,11 +239,15 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
   const rest: UpdateItem[] = [];
   for (const it of [...byId.values()].sort((a, b) => b.importance - a.importance || byNewest(a, b))) {
     const url = it.links[0]?.url ?? it.id;
-    const hand = curatedByUrl.get(url);
-    if (hand) {
-      if (it.sourceId === 'shugiin') shadowed.push({ bill: it, curatedId: hand.id });
-      continue;
-    }
+    if (it.sourceId === 'shugiin') {
+      // 陰にした法案は、残す期間を過ぎていても渡す（人が書いた動きの写しは、これに合わせる）。2つ目以降のリンクで触れているだけの動きは、
+      // 写しを法案に合わせないので、法案を残す理由にならない（その法案は、下で、ほかの法案と同じに残す期間と件数の上限で決める）
+      const hand = handOfBillPage.get(url);
+      if (hand) {
+        shadowed.push({ bill: it, curatedId: hand.id });
+        continue;
+      }
+    } else if (curatedUrls.has(url)) continue;
     const owner = seenUrl.get(url);
     if (it.date < keepFrom(it) || (owner !== undefined && owner !== it.sourceId)) continue;
     seenUrl.set(url, it.sourceId);
@@ -177,15 +255,13 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
   }
   // 件数の上限を超えるときは、定型の発表の古いものから先に外す
   rest.sort((a, b) => Number(!!a.noise) - Number(!!b.noise) || byNewest(a, b));
-  // 人が書いた動きが法案そのもの（最初のリンクが同じ経過のページ）なら、段階は実際の経過に合わせる
-  const live = new Map<string, UpdateItem>();
-  for (const s of shadowed) {
-    const hand = curated.find(c => c.id === s.curatedId);
-    if (!s.bill.stage || hand?.links[0]?.url !== s.bill.links[0]?.url) continue;
-    const before = live.get(s.curatedId);
-    if (!before || s.bill.date > before.date) live.set(s.curatedId, s.bill);
-  }
-  const hands = curated.map(c => liveHand(c, live.get(c.id)));
+  // 人が書いた動きが法案そのもの（最初のリンクが、その法案の経過のページ）なら、段階は実際の経過に合わせる。法案は、人が書いた動きごとに、
+  // 最初のリンクで選ぶ（billOfHand。syncCurated・handsBehind と同じ選び方なので、reclassify で当て直しても同じ写しになる）。
+  // 同じページを最初のリンクにした動きが2つあれば、どちらも合わせる（shadowed の curatedId は、curated.json で先に並ぶほうだけ）。
+  // 2つ目以降のリンクで触れているだけの動きは、合わせない（その動きのためには、法案を陰にしない。同じページを最初のリンクにした動きが無ければ、
+  // 法案は、ほかの法案と同じに一覧に並ぶ）
+  const hiddenByUrl = billsByUrl(shadowed.map(s => s.bill));
+  const hands = curated.map(c => liveHand(c, billOfHand(c, hiddenByUrl)));
   // 同じ件の知らせ（別々の情報源が出した、同じ件の項目）には、たがいの一次情報のリンクを加える（linkTwins。どちらも一覧に残す）
   const items = [...hands, ...linkTwins(rest.slice(0, LATEST_LIMIT)).items].sort(byNewest);
   const kept = new Set(items.map(i => i.id));
@@ -193,7 +269,7 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
 }
 
 /**
- * 保管用ファイルに書く項目。今回触った項目（touched：新しく加わった・題か段階が変わった）と、そのあとの段で変えた項目（ids：
+ * 保管用ファイルに書く項目。今回触った項目（touched：新しく加わった・題か段階が変わった・国会の議案の日付が変わった）と、そのあとの段で変えた項目（ids：
  * 資料やポイントを付けた・開催の知らせを直した・AIの文にした・AIによる整形を試した印を付けた）を、最後の姿（items）で。
  * 一覧から外れた項目は、触ったときの姿で。あとの段で変えた項目を入れておかないと、保管用ファイルから項目を戻したときに、
  * AIの文や試した印が無い姿で戻り、同じ項目をもう一度AIへ送ることになる
@@ -542,7 +618,8 @@ const REDERIVE: Record<string, (item: UpdateItem) => UpdateItem | null> = {
  * 説明は、いまの書き方（です・ます）にする（billSummaryAgain。出来事といまの状態は、説明の文のまま。成立した法案で、成立させた議決の日が
  * 出来事に無いものには、そのことを言う1文を付ける）。
  * 成立・公布したものは、題を法律の名前にする（集めたときと同じ決まり。
- * 成立を記録したあとは、経過が次に変わるまで読み直さないので、前の決まりで付けた題をここで直す）。AIや人が整えた題と説明には触らない
+ * 経過を読み直すのは、成立したあと、成立させた議決と公布を記録するまで（45日まで。sources/shugiin.ts の followUpBills）なので、そのあとは、前の決まりで付けた題を
+ * ここで直す）。AIや人が整えた題と説明には触らない
  * （段階の並びは、AIが整えた項目も同じ決まり）
  */
 function rederiveBillItem(given: UpdateItem): UpdateItem {
@@ -602,36 +679,193 @@ function again(item: UpdateItem, defs: Map<string, ClassifyDef>): UpdateItem | n
   return next;
 }
 
-/** 国会の議案の経過のページ。人が書いた動きの最初のリンクがこれなら、段階は実際の経過に合わせてある（mergeUpdates） */
+/**
+ * 国会の議案の経過のページ。人が書いた動きの最初のリンクがこれなら、その動きは法案そのものを書いたものとして、法案を一覧から隠し（mergeUpdates）、
+ * 法案の実際の経過と比べる（billOfHand・liveHand）
+ */
 const BILL_PAGE_RE = /shugiin\.go\.jp\/.*\/keika\//;
 
 /**
- * 人が書いた動き（updates/curated.json）に書いた段階が、指している法案の実際の経過（live）より前のままか。
- * 人が書いた段階の名前が、法案の段階の並びで、いまの段階より手前にある（並びに無い名前も手前とみなす）か、
- * 法案の審議が止まった（撤回・否決など：derive/matters.ts の STOPPED）のに、人が書いた段階はそう言っていないとき。
- * 同じ段階の中でことばだけがちがう（「国会審議」と「参議院で審議中」）のは、前のままとはしない
+ * 段階の位置を、どの並びでも同じ番号で言うための、段階の名前の位置：国会に出る前 0・国会審議 1・成立 2・公布 3・施行 4（stagePosition）
  */
-export function handBehind(hand: UpdateItem, live: Stage): boolean {
-  if (STOPPED.test(live.label) && !STOPPED.test(hand.stage?.label ?? '')) return true;
-  const name = hand.stage?.steps[hand.stage.index];
-  return (name === undefined ? -1 : live.steps.indexOf(name)) < live.index;
+const STEP_AT: ReadonlyMap<string, number> = new Map([['国会審議', 1], ['成立', 2], ['公布', 3], ['施行', 4]]);
+
+/**
+ * 段階の、並びによらない位置：国会に出る前 0・国会審議 1・成立 2・公布 3・施行 4。
+ * 人が書いた動きの段階と、法案の実際の経過は、別々の並びの上にあることがあるので（人が法律の並びで書いた動きが、税の並びの法案を指す。
+ * 議員の法案の並びは、国会審議から始まる）、並びの中の番号（index）では比べられない。
+ * - いまの段階の名前（steps[index]）の位置と、呼び名（label）がこの名前そのもののときの呼び名の位置の、後ろのほう。
+ *   税の並びには「公布」が無く、収集システムは公布を「成立」の位置に、呼び名「公布」で置く（sources/shugiin.ts の billAt）ので、呼び名も見る
+ * - 表に無い名前は、自分の並びで「成立」より後ろにあれば 4（予算の並びの「執行」「決算」）。ほかの名前（「検討」「閣議決定」「要望」など）と、
+ *   段階が無いときは 0
+ */
+export function stagePosition(stage: Stage | undefined): number {
+  if (!stage) return 0;
+  const name = stage.steps[stage.index];
+  const passed = stage.steps.indexOf('成立');
+  const byName = name === undefined ? 0 : STEP_AT.get(name) ?? (passed >= 0 && stage.index > passed ? 4 : 0);
+  return Math.max(byName, STEP_AT.get(stage.label) ?? 0);
 }
 
 /**
- * 法案の経過のページを指す人が書いた動きの写し（一覧に入れるもの。mergeUpdates と syncCurated）。段階は法案の実際の経過に合わせる。
- * 人が書いた段階が実際の経過より前のまま（handBehind）なら、人が書いた題・説明はその前の状態のことなので（「参議院で審議中」のまま成立した、など）、
- * 法案の集めた題・日付・説明と、その書き手の印（enriched）を出す。ID・リンク・種類・分野・重要度は、人が書いたまま。
- * 前の状態を前提にした「何が変わる／だれに／いつから」（qa）と金額（amount）は出さない。
- * 人が curated.json を書き直して追いつけば、人が書いた文に戻る（法案の項目が無い・段階が無いときは、人が書いたまま）
+ * 「…で審議」のすぐあとに続いて、その院の審議が終わったと言うことば：「審議を終え」「審議は終わり」「審議終了」「審議済み」「審議を経て」「審議完了」
+ * 「審議未了」「審議し（て）可決」「審議され（た）」「審議・可決」「審議、可決」「審議の末」「審議を通じ」「審議を通過」「審議を尽くし」「審議を重ね」「審議後」
+ * 「審議を踏まえ」「審議の結果」「審議の過程」「審議で修正」「審議中だった」と、いまある院を言わない「審議時間」。
+ * 終わるのがまだ先・まだ終わっていないと言うことば（「審議を終える見通し」「審議終了へ」「審議終了は来週」「審議が終わらない」「審議を終えていない」
+ * 「審議未了の恐れ」「審議されず」「審議される見通し」「審議しきれず」「審議・採決へ」「審議を尽くすべき」「審議を経ずに」）と、審議の終わりごろ（「審議終盤」）、
+ * 続いている審議（「審議している」「審議されている」）、「審議経過」は、まだその院にあると言っている
+ */
+const DONE_AFTER = [
+  '[をがはも]?(?:終(?!盤|了へ|了せず|了[はの]|える(?:見通し|見込み|方針|予定)|わる(?:見通し|見込み|予定)|わらな|わらず|えられず|えてい|わってい)|経(?!過|ず)|完了(?!へ|は)|済|尽く(?!す|せ)|通過)',
+  '未了(?!の(?:恐れ|おそれ|見通し))',
+  'し(?!てい|ない|きれ|ておらず)',
+  'され(?!てい|ず|ない|る)',
+  '・(?!採決へ|可決へ)',
+  '[、,](?:可決|修正|通過)',
+  'の末',
+  'を通じ',
+  'を重ね',
+  '後(?!半)',
+  'を踏まえ',
+  'の結果',
+  'の過程',
+  'で(?:修正|可決)',
+  '中だった',
+  '時間'
+].join('|');
+
+/** 院の名前のあとの、本会議か委員会の名前（「衆院本会議」「衆院厚生労働委員会」「衆院厚労委」）。院の名前・助詞・「選」「審議」「可決」「通過」は入らない */
+const COMMITTEE = '(?:本会議|(?:(?!衆議院|参議院|衆院|参院|審議|可決|通過)[^、。\\s・でをがはしのもと選]){0,14}委(?:員会)?)';
+/** 「で」と「審議」のあいだの、いつ（「衆院で来週審議入り」「衆院で18日審議入り」）と、審議の種類（「継続審議」「実質審議」「本格審議」「集中審議」） */
+const WHEN = '(?:来週|今週|週明け|週内にも|あす|明日|きょう|今日|[0-9０-９]{1,2}日)?';
+const KIND = '(?:継続|実質|本格|集中)?';
+/** 見出しの形（「衆院審議入り」「衆院の審議日程」）で、その院の審議がいま続いていると言うことば（このあとに続くときだけ読む。「衆院審議で修正」のような、振り返る見出しは読まない） */
+const CURRENT = '(?:入り|中(?!だった)|が?(?:続|始ま|紛糾|難航|本格化)|大詰め|日程|再開|終盤)';
+
+/**
+ * 法案がいまどちらの院にあるかを言うことば：議案の一覧の審議状況「衆議院で審議中」「参議院で審議中」「衆議院で閉会中審査」と、
+ * 人が題に書く「参議院で審議入り」「衆院で審議入り」「衆議院での審議」「衆院本会議で審議入り」「衆院厚生労働委員会で審議」「衆院厚労委で審議入り」
+ * 「衆院では審議が続く」「衆院で来週審議入り」「衆議院で継続審議に」「衆院で継続審査に」と、見出しの形「衆院審議入り」「衆院の審議日程」「衆院審議大詰め」
+ * （院の名前は、略した「衆院」「参院」も読む）。
+ * 院の名前が出てくるだけのことば（「衆議院を通過」「衆院で可決」「衆院選」「衆院解散で」）と、その院の審議が終わったと言うことば（DONE_AFTER）、
+ * 振り返る見出し（「衆院審議で修正」「衆院の審議後」）は、いまある院を言っていないので、合わない
+ */
+const IN_HOUSE = new RegExp(
+  `(衆議院|参議院|衆院|参院)(?:` +
+    `(?:の?${COMMITTEE})?(?:での|では|でも|で)${WHEN}${KIND}審議(?!${DONE_AFTER})` +
+    `|の?${COMMITTEE}?${KIND}審議(?=${CURRENT})` +
+    `|での?(?:閉会中|継続)審査` +
+    `)`,
+  'g'
+);
+/** 略した院の名前と、その院 */
+const SHORT_HOUSE: ReadonlyMap<string, string> = new Map([['衆院', '衆議院'], ['参院', '参議院']]);
+
+/** 文が、法案がいまあると言っている院（IN_HOUSE。略した名前は「衆議院」「参議院」にする。言っていなければ空） */
+function housesIn(text: string): string[] {
+  return [...new Set([...text.matchAll(IN_HOUSE)].map(m => SHORT_HOUSE.get(m[1]!) ?? m[1]!))];
+}
+
+/** 法案の説明の文の、日付のある院の出来事（「11月6日に衆議院で可決」「12月14日に参議院で議決不要」） */
+const HOUSE_EVENT = /\d{1,2}月\d{1,2}日に(衆議院|参議院)で/g;
+
+/**
+ * 法案が、もう出た院（議決した院）。収集システムが書いた説明（書き手の印 rules。sources/shugiin.ts の billSummary）の、日付のある院の出来事の院
+ * （「内閣提出の法案です。10月13日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。」なら衆議院）。
+ * AIが書き直した説明は、出来事を同じ形で書くとは限らないので読まない。
+ * 経過のページは一覧より遅れて書かれることがある（一覧は「参議院で審議中」なのに、衆議院の議決がまだ説明に無い）ので、法案の段階の呼び名が、
+ * 最初の院でないほうの院にあると言うなら、最初の院も、もう出た院に入れる。最初の院は、説明の最初の議決の院、それが無ければ法案の種類から
+ * （参法は参議院、ほかは衆議院。参議院に先に出した閣法で、議決がまだ説明に無いものは、見分けられない）
+ */
+export function votedHouses(bill: UpdateItem): string[] {
+  const voted = bill.enriched === 'rules' ? [...new Set([...bill.summary.matchAll(HOUSE_EVENT)].map(m => m[1]!))] : [];
+  const first = voted[0] ?? (/^gian:san-/.test(bill.id) ? '参議院' : '衆議院');
+  const [now, ...more] = bill.stage ? housesIn(bill.stage.label) : [];
+  if (now !== undefined && !more.length && now !== first && !voted.includes(first)) voted.push(first);
+  return voted;
+}
+
+/** 人が書いた動きの段階と、指している法案の実際の経過との関係（handGap）：前のまま（behind）・並んでいる（level）・先に進んでいる（ahead） */
+export type HandGap = 'behind' | 'level' | 'ahead';
+
+/**
+ * 人が書いた動き（updates/curated.json）に書いた段階と、指している法案の実際の経過（live）との関係。段階は、並びによらない位置で比べる（stagePosition）。
+ * voted は、法案がもう出た院（votedHouses。分からなければ渡さない）。
+ * - 前のまま（behind）：
+ *   法案の審議が止まった（撤回・否決など：derive/matters.ts の STOPPED）のに、人が書いた段階はそう言っていない（これを最初に見る）。
+ *   人が書いた段階の位置が、法案の段階より手前。ただし、人が「成立」と書いた法案が公布されただけなら、並んでいるとする
+ *   （成立したと言う題は、公布されても、まちがいにならない。人が書いた文と「何が変わる／だれに／いつから」を残す）。
+ *   どちらも国会審議で、法案の段階の呼び名がいまある院を言い（「参議院で審議中」「衆議院で閉会中審査」）、人が書いた動きは、もう一方の院にあると言い、
+ *   法案はもうその院を出た（votedHouses）。出た院が分からない（voted を渡さない）ときも、前のままとする。
+ *   人が書いた動きの言う院は、段階の呼び名から読み、呼び名が院を言っていなければ、題から読む（「衆議院で審議」「参院で審議」「衆議院での審議」
+ *   「…で閉会中審査」の形だけ：IN_HOUSE。「衆議院を通過」のように院の名前が出てくるだけの題は、数えない。両方の院を言う題も、
+ *   法案のいまある院を言っているので、前のままとしない）
+ * - 先に進んでいる（ahead）：人が書いた段階の位置が、法案の段階より後ろ（収集が遅れている。人が「施行」と書いた：収集システムは、施行を記録しない）。
+ *   人が、審議が止まった（撤回など）と書いたのに、法案の集めた経過はまだ止まらずに国会審議にある（止まったことを、収集がまだ読んでいない。
+ *   法案がもう成立・公布していれば、止まったと書いたのは前のことなので、段階の位置で比べる）。
+ *   どちらも国会審議で、人が書いた動きの言う院（法案のいまある院でないほう）を、法案がまだ出ていない（最初の院の議決のすぐあと、
+ *   集める前に、人が次の院のことを書いた。参議院で審議中の参法に、人が「衆議院で審議入り」と書いたのも、参議院の議決のあとのこと）
+ * - 並んでいる（level）：ほか。同じ段階の中でことばだけがちがう（「国会審議」と「参議院で審議中」）のも、ここ
+ */
+export function handGap(hand: UpdateItem, live: Stage, voted?: readonly string[]): HandGap {
+  return handRelation(hand, live, voted).gap;
+}
+
+/**
+ * handGap の関係と、それを院で決め、人が書いた動きの言う院を題から読んだときの、その院（house。知らせの文で、段階の呼び名に添えて言う：handsBehind）
+ */
+function handRelation(hand: UpdateItem, live: Stage, voted: readonly string[] | undefined): { gap: HandGap; house?: string } {
+  const label = hand.stage?.label ?? '';
+  if (STOPPED.test(live.label) && !STOPPED.test(label)) return { gap: 'behind' };
+  const handAt = stagePosition(hand.stage);
+  const liveAt = stagePosition(live);
+  // 人が、審議が止まったと書いた法案が、まだ国会で審議されている：止まったことを、収集がまだ読んでいない（先に進んでいる）。
+  // 法案がもう成立・公布したなら、止まったと書いたのは前のこと（否決のあとに再可決された、など）なので、ふつうに段階の位置で比べる
+  if (STOPPED.test(label) && !STOPPED.test(live.label) && liveAt <= 1) return { gap: 'ahead' };
+  if (handAt > liveAt) return { gap: 'ahead' };
+  if (handAt < liveAt) return { gap: handAt === 2 && liveAt === 3 ? 'level' : 'behind' };
+  if (handAt !== 1) return { gap: 'level' };
+  const [house, ...more] = housesIn(live.label);
+  if (house === undefined || more.length) return { gap: 'level' };
+  const inLabel = housesIn(label);
+  const said = inLabel.length ? inLabel : housesIn(hand.title);
+  if (!said.length || said.includes(house)) return { gap: 'level' };
+  // 人が書いた動きの言う院（法案のいまある院でないほう）を、法案がもう出たか（その院で議決した）で、前のままか先に進んでいるかを決める
+  const other = said[0]!;
+  const gap: HandGap = !voted || voted.includes(other) ? 'behind' : 'ahead';
+  return inLabel.length ? { gap } : { gap, house: other };
+}
+
+/** 人が書いた動きに書いた段階が、指している法案の実際の経過（live）より前のままか（handGap が behind） */
+export function handBehind(hand: UpdateItem, live: Stage, voted?: readonly string[]): boolean {
+  return handGap(hand, live, voted) === 'behind';
+}
+
+/** 前のままの写し（liveHand）から外す欄：人が、前の状態を前提に書いた・付けたもの（何が変わる／だれに／いつから、金額、締切、資料とそのポイント） */
+const EARLIER_STATE_FIELDS = ['qa', 'amount', 'deadline', 'points', 'pointsChecked', 'docs', 'docsChecked'] as const;
+
+/**
+ * 法案の経過のページを指す人が書いた動きの写し（一覧に入れるもの。mergeUpdates と syncCurated）。人が書いた段階と、法案の実際の経過との関係
+ * （handGap。法案がもう議決した院は、法案の説明から読む：votedHouses）で決める。
+ * - 並んでいる：人が書いた文のまま、段階だけを法案の実際の経過に合わせる
+ * - 先に進んでいる：人が書いたまま。段階も合わせない（法案の手前の段階を付けると、こんどは人が書いた題より段階が前になる。
+ *   人が「撤回」と書いたのに「衆議院で審議中」を付ける、人が「参議院で審議入り」と書いたのに「衆議院で審議中」を付ける、なども同じ。
+ *   収集が追いつけば、並ぶ。「施行」は収集システムが記録しないので、人が書いたままが正しい）
+ * - 前のまま：人が書いた題・説明はその前の状態のことなので（「参議院で審議中」のまま成立した、など）、法案の集めた題・日付・説明・段階と、
+ *   その書き手の印（enriched）を出す。ID・リンク・種類・分野・重要度は、人が書いたまま。前の状態を前提に書いた欄（EARLIER_STATE_FIELDS：
+ *   「何が変わる／だれに／いつから」・金額・締切・資料・ポイント）は出さない。書き手の印が rules でも、この写しはAIで整えない（enrich.ts の enrichItems）。
+ *   人が curated.json を書き直して追いつけば、人が書いた文に戻る
+ * 法案の項目が無い・法案に段階が無いときは、人が書いたまま
  */
 export function liveHand(hand: UpdateItem, bill: UpdateItem | undefined): UpdateItem {
   if (!bill?.stage) return hand;
-  if (!handBehind(hand, bill.stage)) return { ...hand, stage: bill.stage };
+  const gap = handGap(hand, bill.stage, votedHouses(bill));
+  if (gap === 'ahead') return hand;
+  if (gap === 'level') return { ...hand, stage: bill.stage };
   const out: UpdateItem = { ...hand, title: bill.title, date: bill.date, summary: bill.summary, stage: bill.stage, enriched: bill.enriched };
   if (bill.originalTitle) out.originalTitle = bill.originalTitle;
   else delete out.originalTitle;
-  delete out.qa;
-  delete out.amount;
+  for (const field of EARLIER_STATE_FIELDS) delete out[field];
   return out;
 }
 
@@ -639,7 +873,10 @@ export function liveHand(hand: UpdateItem, bill: UpdateItem | undefined): Update
 export interface HandBehind {
   id: string;
   title: string;
-  /** 人が書いた段階の名前 */
+  /**
+   * 人が書いた段階の呼び名。前のままとしたのが、題の言う院（法案が、もう出た院）のためなら、その院を添える（「国会審議・衆議院」）。
+   * 段階の呼び名は、法案の経過より前ではないので、そう言わないと、書き直すのが題だと分からない
+   */
   own: string;
   /** 法案の実際の経過のいまの段階（ことば） */
   live: string;
@@ -648,20 +885,22 @@ export interface HandBehind {
 
 /**
  * 人が書いた動き（curated.json の項目そのもの）で、最初のリンクが法案の経過のページを指し、自分の段階がその法案の実際の経過より
- * 前のままのものを挙げる（handBehind）。bills は法案の項目（議案の記録 state/gian.json に残した、人が書いた動きの陰の法案と、
- * 一覧の法案）。画面は法案の文を出すので困らないが、人が書いた文を書き直す合図にする
+ * 前のままのものを挙げる（handGap が behind のものだけ。並んでいるもの・先に進んでいるものは挙げない）。bills は法案の項目
+ * （議案の記録 state/gian.json に残した、人が書いた動きの陰の法案と、一覧の法案）。画面は法案の文を出すので困らないが、人が書いた文を書き直す合図にする
  */
 export function handsBehind(curated: readonly UpdateItem[], bills: readonly UpdateItem[]): HandBehind[] {
   const byUrl = billsByUrl(bills);
   return curated.flatMap(c => {
-    const url = c.links[0]?.url ?? '';
-    const bill = BILL_PAGE_RE.test(url) ? byUrl.get(url) : undefined;
-    if (!bill?.stage || !handBehind(c, bill.stage)) return [];
-    return [{ id: c.id, title: c.title, own: c.stage?.label ?? '（段階なし）', live: bill.stage.label, bill: bill.id }];
+    const bill = billOfHand(c, byUrl);
+    if (!bill?.stage) return [];
+    const r = handRelation(c, bill.stage, votedHouses(bill));
+    if (r.gap !== 'behind') return [];
+    const own = c.stage?.label ?? '（段階なし）';
+    return [{ id: c.id, title: c.title, own: r.house ? `${own}・${r.house}` : own, live: bill.stage.label, bill: bill.id }];
   });
 }
 
-/** 法案の項目を、最初のリンク（経過のページ）で引けるようにする。同じページを指す項目が2つあれば、日付の新しいほう（mergeUpdates の live と同じ） */
+/** 法案の項目を、最初のリンク（経過のページ）で引けるようにする。同じページを指す項目が2つあれば、日付の新しいほう */
 function billsByUrl(bills: readonly UpdateItem[]): Map<string, UpdateItem> {
   const out = new Map<string, UpdateItem>();
   for (const b of bills) {
@@ -674,14 +913,34 @@ function billsByUrl(bills: readonly UpdateItem[]): Map<string, UpdateItem> {
 }
 
 /**
+ * 人が書いた動きが指している法案：最初のリンクが議案の経過のページ（BILL_PAGE_RE）のときの、そのページの法案の項目（byUrl は billsByUrl）。
+ * 2つ目以降のリンクで経過のページに触れているだけの動きには、法案は無い。収集（mergeUpdates）も、当て直し（syncCurated）も、
+ * 知らせ（handsBehind）も、これで選ぶ（選び方がちがうと、集めた一覧が reclassify --check を通らない）
+ */
+function billOfHand(hand: UpdateItem, byUrl: ReadonlyMap<string, UpdateItem>): UpdateItem | undefined {
+  const url = billPageOf(hand);
+  return url ? byUrl.get(url) : undefined;
+}
+
+/**
+ * 人が書いた動きが法案そのものを書いたものなら、その法案の経過のページ（最初のリンクが議案の経過のページ：BILL_PAGE_RE）。ほかは undefined。
+ * 一覧から隠す法案（mergeUpdates の shadowed）も、写しを合わせる法案（billOfHand）も、案件の一覧で法案の案件に加える動き（derive/matters.ts の
+ * buildMatters）も、これで選ぶ（選び方がちがうと、隠した法案が、どの写しにも案件の動きにも結ばれず、一覧のどの行からもたどれなくなる）
+ */
+export function billPageOf(hand: UpdateItem): string | undefined {
+  const url = hand.links[0]?.url;
+  return url && BILL_PAGE_RE.test(url) ? url : undefined;
+}
+
+/**
  * 人が書いた動き（updates/curated.json）を、手元の一覧に入っている写しへ当て直す。通信はしない。
  * 一覧（updates/latest.json）は、人が書いた動きも入れた形で保存してあり、画面はそちらを読む。curated.json を直しても、
  * 次に集めるまでは一覧の中の写しが古い文のままなので、reclassify コマンドでこれを当てる
  * （CI は reclassify --check で、写しがずれたままの一覧を通さない）。
  * - 写しは、curated.json の項目そのものにする。段階だけは、国会の議案の実際の経過に合わせてあることがあるので
  *   （mergeUpdates）、最初のリンクが議案の経過のページなら、法案の項目（bills：議案の記録 state/gian.json に残した陰の法案）の
- *   段階に合わせ、人が書いた段階がそれより前のままなら、文も法案のものにする（liveHand。収集のときと同じ写しになる）。
- *   法案の項目が無ければ、一覧にある段階を保つ
+ *   段階に合わせ、人が書いた段階がそれより前のままなら、文も法案のものにし、先に進んでいれば、段階も人が書いたままにする
+ *   （liveHand。法案の選び方も収集のときと同じ（billOfHand）なので、収集のときと同じ写しになる）。法案の項目が無ければ、一覧にある段階を保つ
  * - curated.json から消した項目は一覧からも外し、足した項目は一覧に入れる
  * changed は中身が変わった（か、新しく入れた）写し、removed は外した写し。何も変わらなければ、もとの配列をそのまま返す。
  */
@@ -691,9 +950,8 @@ export function syncCurated(items: UpdateItem[], curated: UpdateItem[], bills: r
   const changed: UpdateItem[] = [];
   const hands = curated.map(c => {
     const old = stored.get(c.id);
-    const url = c.links[0]?.url ?? '';
-    const bill = BILL_PAGE_RE.test(url) ? byUrl.get(url) : undefined;
-    const next: UpdateItem = bill?.stage ? liveHand(c, bill) : old?.stage && BILL_PAGE_RE.test(url) ? { ...c, stage: old.stage } : c;
+    const bill = billOfHand(c, byUrl);
+    const next: UpdateItem = bill?.stage ? liveHand(c, bill) : old?.stage && billPageOf(c) ? { ...c, stage: old.stage } : c;
     if (old && JSON.stringify(old) === JSON.stringify(next)) return old;
     changed.push(next);
     return next;
@@ -823,6 +1081,8 @@ export function reclassifyArchive(dataDir: string, defs: Map<string, ClassifyDef
 /**
  * 保管用ファイルから、一覧を作り直す。残す期間や件数の決まりを変えたあとに使う（通信はしない）。
  * いまの一覧にある項目はそのまま生かし、一覧から外れていた項目を、いまの決まりで入れ直す。
+ * latest には、人が書いた動きの陰の法案（議案の記録 state/gian.json の項目。保管用ファイルには無い）も入れる（collect と同じ。
+ * 入れないと、人が書いた動きの写しが法案を見失う：cli.ts の rebuildLatest）
  */
 export function rebuildFromArchive(latest: UpdateItem[], curated: UpdateItem[], archived: UpdateItem[], now: Date): MergeResult {
   const have = new Set(latest.map(i => i.id));

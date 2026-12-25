@@ -96,7 +96,7 @@ describe('読み込んだデータの形を確かめる', () => {
       { id: 'g', title: '補助金', area: '全国', maxAmount: 2000000, start: '2026-11-01', end: '2026-12-14', employees: '20名以下', url: 'https://www.jgrants-portal.go.jp/subsidy/g' },
       { id: 'h', title: '最小', area: '', maxAmount: null, start: null, end: null, employees: null, url: '' }
     ]);
-    // 採択のあとの手続き・練習用の窓口の印（収集システムが付ける）は残す。true でなければ付けない
+    // 新しい申請を受け付けていない窓口の印（収集システムが付ける）は残す。true でなければ付けない
     const procs = cleanJGrants({ generatedAt: 't', items: [{ id: 'p', title: '［第十回］事業再構築補助金（交付申請等）', procedure: true }, { id: 'q', title: '公募', procedure: 'yes' }] });
     expect(procs?.items.map(g => g.procedure)).toEqual([true, undefined]);
     expect(procs?.items[1]).not.toHaveProperty('procedure');
@@ -105,6 +105,12 @@ describe('読み込んだデータの形を確かめる', () => {
     expect(cleanBriefing({ items: [] })?.method).toBe('rules');
     expect(cleanCalendar([{ date: '2026-12-14', when: '12.14 月', title: '締切', note: 'n', updateId: 'u' }, { title: '日付なし' }])).toEqual([{ date: '2026-12-14', when: '12.14 月', title: '締切', note: 'n', updateId: 'u' }]);
     expect(cleanCalendar('x')).toBeNull();
+  });
+
+  it('制度の、ホームに出す組と順（home）：読めないものは落とし、制度そのものは残す', () => {
+    const at = (home: unknown) => cleanPrograms([{ id: 'a', name: '制度', home }])?.map(p => p.home);
+    expect(at({ g: 'life', o: 1 })).toEqual([{ g: 'life', o: 1 }]);
+    for (const bad of [undefined, null, 'life', { g: 'other', o: 1 }, { g: 'life' }, { g: 'life', o: '1' }]) expect(at(bad), JSON.stringify(bad)).toEqual([undefined]);
   });
 
   it('予算：人が整えるファイルなので、形がちがえば全体を通さない', () => {
@@ -383,6 +389,16 @@ describe('発表に付いていた資料と、資料のポイント', () => {
     });
     expect(list?.[0]?.rules).toEqual(rules);
     expect(list?.[1]).toMatchObject({ rules: undefined, criteria: undefined, confirm: undefined, sources: undefined, checkedAt: undefined, whenNote: undefined });
+  });
+
+  it('一覧の行に出す短い言い方（short）は、文字のものだけを通す。空・ほかの形は、無いことにする（元の文を出す）', () => {
+    const list = cleanPrograms([
+      { id: 'a', name: '制度', short: { name: ' 短い名前 ', amt: '上限50万円', who: '', when: '通年', whenText: 15, other: 'x' } },
+      { id: 'b', name: '制度', short: { who: ' ' } },
+      { id: 'c', name: '制度', short: '短い' },
+      { id: 'd', name: '制度' }
+    ]);
+    expect(list?.map(p => p.short)).toEqual([{ name: '短い名前', amt: '上限50万円', when: '通年' }, undefined, undefined, undefined]);
   });
 
   it('条件を1つでも読めない制度は、出さない（条件を落としたまま判定しない）', () => {

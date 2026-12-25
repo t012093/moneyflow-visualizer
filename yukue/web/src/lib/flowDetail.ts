@@ -8,9 +8,9 @@
  *   ・表の行
  * 数字はどれも、予算のファイル（yukue/data/budget/current.json）にある公表値だけを使う。
  */
-import type { BudgetFile, BudgetSource, DrillItem, ExactAmount, FlowSource, FlowUse } from '../types.ts';
+import type { BudgetFile, BudgetSource, DrillItem, ExactAmount, FlowSource } from '../types.ts';
 import { POOL_ID, parentUseOf, sharedCats, type FlowModel, type FlowNode } from './flowModel.ts';
-import { choOf, n1, totalOf } from './format.ts';
+import { n1, totalOf } from './format.ts';
 import { fyFull, fyLabel } from './dates.ts';
 
 /* ---------- 文を分ける ---------- */
@@ -64,8 +64,9 @@ export function splitLead(text: string, max = 80): { lead: string; rest: string 
  * 予算のいま（lifeNote）を、図の上に見せる1文と、たたんでおく残りに分ける。図の上には、はじめの1文だけを出す
  * （図より上の文を短くして、スマホの最初の画面に図を出すため。残りの文は、出典といっしょに1つのボタンで開く）
  */
-export function lifeLine(note: string): { lead: string; rest: string } {
-  return splitLead(note, 0);
+export function lifeLine(note: string | undefined): { lead: string; rest: string } {
+  // 読み込みの確かめは、この文が無いファイルも通す（data/load.ts の isBudget）
+  return splitLead(note ?? '', 0);
 }
 
 /* ---------- 正式な名前 ---------- */
@@ -280,11 +281,12 @@ export interface TrendPoint {
 
 /**
  * 推移の年度と金額の書き方。図にポインターを合わせたときの数字・図の名前（読み上げ）・図の下の表は、どれもこれで書く
- * （同じ数字が、出るところで食いちがわないように）。金額は小数第1位まで（データの推移は 0.1兆円 の単位）
+ * （同じ数字が、出るところで食いちがわないように）。金額は小数第1位まで（データの推移は 0.1兆円 の単位）。
+ * 数が年度の数と合わない推移は、図（components/flow/Years.tsx）と同じく、いちばん新しい年度からそろえる
  */
 export function trendPoints(values: readonly number[], years: readonly number[], unit: string): TrendPoint[] {
   return values.map((v, i) => {
-    const y = years[i];
+    const y = years[years.length - values.length + i];
     return { year: y != null ? fyLabel(y) : '', full: y != null ? fyFull(y) : '', value: n1(v) + unit };
   });
 }
@@ -425,14 +427,6 @@ export function sourceNotes(rows: readonly FlowRow[], extra: readonly BudgetSour
   const notes: BudgetSource[] = [];
   for (const s of [...rows.flatMap(r => r.sources.map(x => x.source)), ...extra]) if (!notes.some(n => n.id === s.id)) notes.push(s);
   return { notes, numberOf: id => notes.findIndex(n => n.id === id) + 1 };
-}
-
-/* ---------- 内訳の大きさ ---------- */
-
-/** 内訳を開いた分野が、全体（一般会計の総額）の中でどれくらいか */
-export function groupScale(budget: BudgetFile, u: Pick<FlowUse, 'v' | 'exact'>): { share: number; total: number } {
-  const total = totalOf(budget.fy);
-  return { share: total > 0 ? choOf(u) / total : 0, total };
 }
 
 /** 項目（分野か内訳）の DrillItem。なければ null */

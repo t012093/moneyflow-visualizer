@@ -1,7 +1,7 @@
 /**
  * 画面の中の1つの要素まで動かして見せる（ほかの画面から「この件」を開いたときなど）。
- * 止まる所（revealTop）：本文の見えている高さ（上の帯の下から、下のタブの上まで：viewFocus.ts の readingBand）より低い要素は、
- * その高さの真ん中に。高い要素は、上の端を上の帯の 16px 下に（スマホで、上が画面の外に切れないように）。ページの端では、端で止まる。
+ * 止まる所（revealTop）：本文の見えている高さ（上のメニューの下から、下のメニューの上まで：viewFocus.ts の readingBand）より低い要素は、
+ * その高さの真ん中に。高い要素は、上の端を上のメニューの 16px 下に（スマホで、上が画面の外に切れないように）。ページの端では、端で止まる。
  * 動かしはじめたあとも、ページが止まって中身が落ち着くまで、コマごとに行き先を測り直し、変わったら、そこへ動かし直す（followStep）。
  * 一覧のうしろのほうまで行を足して動かすときは、足した行の文字の書体があとから届き、上の行の高さが変わる（狭い画面ほど、
  * 折り返しが変わって大きくずれる）。なめらかに動かしている途中は、ブラウザーのスクロールの固定も効かないので、
@@ -15,11 +15,11 @@
  */
 /// <reference path="../env.d.ts" />
 // ↑ __YUKUE_FONTS__ の宣言（テストの型の確かめでも読むように）
-import { readingBand } from './viewFocus.ts';
+import { focusQuietly, readingBand } from './viewFocus.ts';
 
 const MARK_MS = 2400;
 
-/** 高い要素の上の端と、上の帯とのあき（px） */
+/** 高い要素の上の端と、上のメニューとのあき（px） */
 export const REVEAL_GAP = 16;
 
 /** 見えている高さから引く余り（px）。見えている高さからこれを引いた高さより高い要素は、上の端に合わせる */
@@ -41,6 +41,21 @@ let following = 0;
 /** ページ全体のスクロールの固定を決める要素 */
 const anchorRoots = (): HTMLElement[] => [document.documentElement, document.body].filter((e): e is HTMLElement => !!e);
 
+/** ページ全体のスクロールの固定を止める。返す関数を呼ぶと戻す（重ねて止めたときは、最後の1つが戻したとき） */
+export function pauseAnchoring(): () => void {
+  if (following++ === 0) for (const e of anchorRoots()) e.style.overflowAnchor = 'none';
+  let on = true;
+  return () => {
+    if (!on) return;
+    on = false;
+    if (--following > 0) return;
+    for (const e of anchorRoots()) {
+      e.style.overflowAnchor = '';
+      if (!e.getAttribute('style')) e.removeAttribute('style');
+    }
+  };
+}
+
 /** 見せる要素と、ページのいまのようす（どれも px） */
 export interface RevealBox {
   /** 要素の上の端（画面の上から。getBoundingClientRect().top） */
@@ -48,13 +63,13 @@ export interface RevealBox {
   height: number;
   /** いまのスクロールの位置 */
   scrollY: number;
-  /** 本文の見えている高さの範囲（上の帯の下から、下のタブの上まで） */
+  /** 本文の見えている高さの範囲（上のメニューの下から、下のメニューの上まで） */
   band: { top: number; bottom: number };
   /** いちばん下までスクロールしたときの位置 */
   maxScroll: number;
 }
 
-/** 要素を見せるスクロールの位置：低い要素は見えている高さの真ん中に、高い要素は上の端を上の帯の 16px 下に（ページの端では、端で止まる） */
+/** 要素を見せるスクロールの位置：低い要素は見えている高さの真ん中に、高い要素は上の端を上のメニューの 16px 下に（ページの端では、端で止まる） */
 export function revealTop(b: RevealBox): number {
   const room = b.band.bottom - b.band.top - ROOM_SLACK;
   const shift = b.height > room ? b.top - (b.band.top + REVEAL_GAP) : b.top + b.height / 2 - (b.band.top + b.band.bottom) / 2;
@@ -109,7 +124,7 @@ export function followStep(f: Follow, now: { want: number; y: number; fontsIdle:
  * ページの書体のようす。書体を配るビルドでは、画面は書体の決まりを、データの読み込みが落ち着いてから入れる（main.tsx）。
  * 入るまでは、まだ落ち着いていない（入ると、どの文字の幅も行の高さも変わる）
  */
-function fontsNow(): { fontsIdle: boolean; faces: number } {
+export function fontsNow(): { fontsIdle: boolean; faces: number } {
   const set = typeof document.fonts === 'undefined' ? null : document.fonts;
   if (!set) return { fontsIdle: true, faces: 0 };
   return { fontsIdle: set.status !== 'loading' && (!__YUKUE_FONTS__ || set.size > 0), faces: set.size };
@@ -126,10 +141,10 @@ export function revealElement(el: HTMLElement, opt: { smooth: boolean; focus?: b
     const root = document.documentElement;
     return revealTop({ top: r.top, height: r.height, scrollY: window.scrollY, band: readingBand(), maxScroll: root.scrollHeight - root.clientHeight });
   };
-  if (following++ === 0) for (const e of anchorRoots()) e.style.overflowAnchor = 'none';
+  const resume = pauseAnchoring();
   const to = want();
   window.scrollTo({ top: to, behavior });
-  if (opt.focus) el.focus({ preventScroll: true });
+  if (opt.focus) focusQuietly(el);
   if (opt.mark) {
     el.classList.add('w-hi');
     window.setTimeout(() => el.classList.remove('w-hi'), MARK_MS);
@@ -142,12 +157,7 @@ export function revealElement(el: HTMLElement, opt: { smooth: boolean; focus?: b
     live = false;
     cancelAnimationFrame(frame);
     for (const t of READER_INPUT) window.removeEventListener(t, yieldToReader, true);
-    if (--following === 0) {
-      for (const e of anchorRoots()) {
-        e.style.overflowAnchor = '';
-        if (!e.getAttribute('style')) e.removeAttribute('style');
-      }
-    }
+    resume();
   };
   const tick = (): void => {
     if (!el.isConnected) return stop();

@@ -6,12 +6,12 @@
  * 原因は、React が開発者向けの表示（コンソール）に書く。
  */
 import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { SITE_NAME, SITE_TAG } from '../content.ts';
+import { SITE_NAME } from '../content.ts';
 import { backupFromSaved, type BackupData } from '../lib/backup.ts';
 import { storage } from '../lib/storage.ts';
 import { wipeSiteKeys } from '../lib/wipe.ts';
 import '../styles/keep.css';
-import { Seal } from './Icons.tsx';
+import { Mark } from './Icons.tsx';
 import { saveBackupFile } from './saveFile.ts';
 
 interface Props {
@@ -97,11 +97,10 @@ function ShellFailed() {
     <>
       <header className="hdr">
         <div className="hdr-in">
-          {/* サイトの名前は、どの幅でも出す（keep.css。ふだんのナビは、狭い幅で名前をしまう） */}
+          {/* サイトの名前は、どの幅でも出す（keep.css。ふだんの上のメニューは、狭い幅で印か名前のどちらかをしまう） */}
           <span className="brand shell-failed-brand">
-            <Seal />
+            <Mark />
             <span className="brand-name">{SITE_NAME}</span>
-            {SITE_TAG && <span className="brand-tag">{SITE_TAG}</span>}
           </span>
         </div>
       </header>
@@ -112,7 +111,7 @@ function ShellFailed() {
               <h1>ページを表示できませんでした</h1>
               <p>{saved ? '読み込み直しても直らないときは、このブラウザーに保存した設定を使わずに始められます。' : '少し待ってから、読み込み直してください。'}</p>
               <div className="state-act">
-                <button className="btn btn-solid" type="button" onClick={() => window.location.reload()}>
+                <button className="btn" type="button" onClick={() => window.location.reload()}>
                   読み込み直す
                 </button>
                 {saved && !arm && (

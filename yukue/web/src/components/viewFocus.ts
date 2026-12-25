@@ -5,10 +5,10 @@
  *     ふだんフォーカスを受けない要素（見出し・入れ物）は、そのときだけ受けられるようにする（離れたら元に戻す）
  *   ・canTakeFocus：いまフォーカスを受けられる所か（たたんだ所の中・隠した所は、受けられない）
  *   ・shownHost：たたんだ所の中の要素の代わりに、見えているもの（その見出し）
- *   ・mainTarget：本文の始まり（画面の見出し h1。無ければ本文の入れ物）。「本文へ」のリンクと、画面が変わったときのフォーカスの行き先
+ *   ・mainTarget：本文の始まり（画面の見出し h1。申請の準備のように、読みはじめがその下の見出しなら、そこに data-start を付ける）。
+ *     「本文へ」のリンクと、画面が変わったときのフォーカスの行き先
  *   ・focusAdded：「もっと見る」で足した行の最初へフォーカスを移し、足した件数を読み上げる
- *   ・focusKept：行を取り除いたあと（ウォッチをやめた、など）、残った所の要素を、読む人が見ていた高さに置いて、フォーカスを移す
- *   ・placeRestored：いちばん新しい画面の切り替えで、「戻る」「進む」・読み込み直しで、読む人のいた所へ戻ったか（App.tsx がつなぐ）
+ *   ・focusKept：行が、その場で1行に変わった（もどった）とき、その行を読む人が見ていた高さに置いて、フォーカスを移す（components/Undo.tsx）
  *   ・samePlacePress：押したリンクが、いま出しているアドレスそのものか（App.tsx が、ブラウザーに任せず、その画面のいちばん上へ戻す）
  *   ・arrivalKey：画面が来てページが止まるのを待っているあいだのキーを、どう扱うか（App.tsx の whenStill）
  */
@@ -32,7 +32,7 @@ export function say(text: string): void {
   el.textContent = flip ? text : `${text} `;
 }
 
-/** 本文のうち、いま見えている高さの範囲（上の帯の下から、下のタブの上まで） */
+/** 本文のうち、いま見えている高さの範囲（上のメニューの下から、下のメニューの上まで） */
 export function readingBand(): { top: number; bottom: number } {
   const hdr = document.querySelector('.hdr')?.getBoundingClientRect();
   const tab = document.querySelector('.tabbar')?.getBoundingClientRect();
@@ -90,11 +90,11 @@ export function focusQuietly(el: HTMLElement): void {
   el.focus({ preventScroll: true });
 }
 
-/** 本文の始まり：画面の見出し（h1。見えているもの）。無ければ本文の入れ物 */
+/** 本文の始まり：画面が印（data-start）を付けた見出しか、画面の見出し（h1）。見えているもの。無ければ本文の入れ物 */
 export function mainTarget(): HTMLElement | null {
   const main = document.getElementById('main');
   if (!main) return null;
-  for (const h of main.querySelectorAll<HTMLElement>('h1')) if (h.getClientRects().length > 0) return h;
+  for (const sel of ['[data-start]', 'h1']) for (const h of main.querySelectorAll<HTMLElement>(sel)) if (h.getClientRects().length > 0) return h;
   return main;
 }
 
@@ -112,13 +112,13 @@ export function focusAdded(row: Element | null | undefined, added: number, byKey
   if (added > 0) say(`${added.toLocaleString('ja-JP')}件を追加しました`);
 }
 
-/** 上の帯とのあき（px）。見えている高さの外にある要素を入れるときは、上の端をここに置く（components/reveal.ts の、高い要素の止まる所と同じ） */
+/** 上のメニューとのあき（px）。見えている高さの外にある要素を入れるときは、上の端をここに置く（components/reveal.ts の、高い要素の止まる所と同じ） */
 export const KEEP_GAP = 16;
 
 /**
  * 行を取り除いたあと、残った所の入れ物（見せたい所までの高さ height）の上の端を置く高さ（画面の上から）：取り除く前に読む人が見ていた高さ was。
- * そこでは見えている高さ（band）からはみ出すなら、中に入るいちばん近い所（上へ外れるなら、上の帯の 16px 下。下へ外れるなら、
- * 見せたい所の下の端が見えている高さの下に来る所。それでも入らない高い要素は、上の帯の 16px 下）
+ * そこでは見えている高さ（band）からはみ出すなら、中に入るいちばん近い所（上へ外れるなら、上のメニューの 16px 下。下へ外れるなら、
+ * 見せたい所の下の端が見えている高さの下に来る所。それでも入らない高い要素は、上のメニューの 16px 下）
  */
 export function keptTop(was: number, height: number, band: { top: number; bottom: number }): number {
   if (was >= band.top && was + height <= band.bottom) return was;
@@ -130,7 +130,7 @@ export function keptTop(was: number, height: number, band: { top: number; bottom
 /**
  * 行を取り除いたあと（描き終えてから呼ぶ）：box（残った所の入れ物）の上の端が、取り除く前に見ていた高さ was に来るように置き、
  * to（box の中の見出し）にフォーカスを移す。box の上の端から to の下の端までが、見えている高さに入る所に置く（keptTop：box の上の端が
- * 上の帯に隠れて、カードが途中から始まって見えることはない）。ページは一度に動かす（なめらかにはしない：読む人の見ている所をずらさない）。
+ * 上のメニューに隠れて、カードが途中から始まって見えることはない）。ページは一度に動かす（なめらかにはしない：読む人の見ている所をずらさない）。
  * ページの端では、端で止まる
  */
 export function focusKept(box: HTMLElement, was: number, to: HTMLElement = box): void {
@@ -139,20 +139,6 @@ export function focusKept(box: HTMLElement, was: number, to: HTMLElement = box):
   if (Math.abs(d) >= 1) window.scrollBy({ top: d, behavior: 'instant' });
   focusQuietly(to);
 }
-
-/** いちばん新しい画面の切り替えで、読む人のいた所へ戻ったか（App.tsx が lib/scrollMemory.ts の returned をつなぐ。つなぐ前は false） */
-let restoredNow: () => boolean = () => false;
-
-/** App.tsx が、位置を覚える仕組みをつなぐ */
-export function linkPlaceRestored(f: () => boolean): void {
-  restoredNow = f;
-}
-
-/**
- * いちばん新しい画面の切り替えで、「戻る」「進む」・読み込み直しで、読む人のいた所へ戻ったか（いちばん上で離れたなら、いちばん上）。
- * そのときは、画面が自分で見せたい所（お金の流れの項目の図など）へは動かさない（読んでいた所と、開いた行を見せる）
- */
-export const placeRestored = (): boolean => restoredNow();
 
 /** 押したリンクと、押し方（MouseEvent と、押したリンクの要素から） */
 export interface LinkPress {

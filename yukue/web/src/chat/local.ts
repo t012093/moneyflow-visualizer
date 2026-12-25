@@ -4,7 +4,7 @@
  * ウォッチに関わる聞き方（chat/watch.ts）は、ほかより先に見る。
  * 答えの根拠は、画面に出しているデータだけ。お金の流れの数字には、予算データ（yukue/data/budget）の出典のリンクを付ける。
  */
-import { AI_PROFILE_NONE, AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, KIND, LV, typeInfo, type AudId } from '../content.ts';
+import { AI_PROFILE_NONE, AUD, CHAT_FOOTNOTE, CHAT_MODE_LABEL, GROUPS, KIND, LV, typeInfo, type AudId } from '../content.ts';
 import { fileUnsure } from '../data/fileState.ts';
 import { loadCatalog, loadRsIndex, loadRsPayees } from '../data/lazy.ts';
 import { apiBase } from '../lib/api.ts';
@@ -12,17 +12,16 @@ import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { dayText, daysBetween, fyLabel, jstDayOf, parseYmd } from '../lib/dates.ts';
-import { cutNextText, cutoffOf, isOpenNow, isOver, namesDate, orderMatches, programsFor, statusLine, statusWord } from '../lib/find.ts';
+import { cutNextText, cutoffOf, fitList, groupPrograms, isOpenNow, isOver, namesDate, programsFor, statusLine, statusWord, type ProgramGroups } from '../lib/find.ts';
 import { changeOf, changeSentence, type Change } from '../lib/flowDetail.ts';
-import { sharePct } from '../lib/flowLayout.ts';
-import { amountText, choOf, fmtCho, totalOf } from '../lib/format.ts';
+import { amountText, choOf, fmtCho, sharePct, totalOf } from '../lib/format.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { matchPrograms, type ProgramMatch } from '../lib/match.ts';
-import { profileSummary, type KindId, type Profile } from '../lib/profile.ts';
+import { profileSummary, type KindId } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { anyMatch, hasQuery, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
-import { aiWritten, callKind, callState, isHttps, isPassedLaw, safeLinks, pickByTheme, resolveBriefing, updateStage } from '../lib/updates.ts';
+import { aiTitle, aiWritten, callKind, callState, isHttps, isPassedLaw, safeLinks, pickByTheme, resolveBriefing, updateStage } from '../lib/updates.ts';
 import { deadlinePhrase, deadlineTile, programKey } from '../lib/watch.ts';
 import { applyProgramOf } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, SourceLink, ThemeId, UpdateItem } from '../types.ts';
@@ -111,7 +110,7 @@ const stageNote = (u: UpdateItem, ctx: ChatContext): string => {
   return s ? `（${s}）` : '';
 };
 
-/** AIが書いた文の前に付ける印（政策の動きのカードの「AI要約」の札と同じ） */
+/** AIが書いた文の前に付ける印（政策の動きの行の「AI要約」の札と同じ） */
 const aiMark = (ai: boolean): string => (ai ? AI_MARK_TEXT : '');
 
 const NOT_IN_DATA = 'その条件に合う動きは、このサイトのデータにはありません。';
@@ -137,11 +136,19 @@ function budgetLinks(ctx: ChatContext, ids: readonly (string | undefined)[]): So
 const changeLine = (c: Pick<Change, 'sen' | 'rate'> | null): string =>
   !c ? '' : c.sen === 0 ? '前年度の当初予算と同じ額です。' : `前年度の当初予算と比べると、${changeSentence(c)}です。`;
 
-/** 動きの一次情報のリンク（https だけ。4件まで） */
+/**
+ * 動きの一次情報のリンク（https だけ。4件まで）。ちがう動きのリンクが同じ名前（「厚生労働省」が3つ など）のときは、どれのものかが
+ * 分かるように、答えに並べた順を添える（「厚生労働省（2件目）」）
+ */
 const updateLinks = (us: readonly UpdateItem[]): SourceLink[] | undefined => {
-  const out: SourceLink[] = [];
-  for (const l of us.flatMap(u => safeLinks(u.links))) if (!out.some(o => o.url === l.url)) out.push({ name: l.name, url: l.url });
-  return out.length ? out.slice(0, 4) : undefined;
+  const out: (SourceLink & { at: number })[] = [];
+  us.forEach((u, at) => {
+    for (const l of safeLinks(u.links)) if (!out.some(o => o.url === l.url)) out.push({ name: l.name, url: l.url, at });
+  });
+  const shown = out.slice(0, 4);
+  return shown.length
+    ? shown.map(l => ({ name: shown.some(o => o.name === l.name && o.at !== l.at) ? `${l.name}（${l.at + 1}件目）` : l.name, url: l.url }))
+    : undefined;
 };
 
 /**
@@ -178,7 +185,7 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
     const p = model.programs.find(x => x.name === quoted);
     if (p) return p.apply && /申請|書類|提出/.test(q) ? ansApply(p, ctx.today) : ansProgram(p, ctx.today);
   }
-  // 「この件を説明して」は、政策の動きで開いている項目（カードの「AIに聞く」は、AIが書いた題を聞いた文に引かず、「この件」で聞く）
+  // 「この件を説明して」は、政策の動きで開いている項目（開いた動きの「AIに聞く」は、AIが書いた題を聞いた文に引かず、「この件」で聞く）
   const here = !quoted && /^(この件|この動き)/.test(q) && state.view === 'updates' && state.openUp ? model.upById.get(state.openUp) : undefined;
   if (here) return ansUpdate(here, ctx);
   if (state.view === 'apply' && /申請|書類|そろえ|提出/.test(q)) {
@@ -236,6 +243,9 @@ export function localAnswer(question: string, ctx: ChatContext, hits: SiteHits =
     const u = model.useById.get(useName.id);
     const it = useName.item ? u?.drill?.items.find(x => x.id === useName.item) : undefined;
     if (u && it) return ansItem(u, it, ctx);
+    // 使いみちと同じ名前の内訳（地方交付税）のページの「AIに聞く」は、その内訳のこと（使いみちで答えると、金額もページも、見ていたものと別になる）
+    const here = state.view === 'flow' && /について/.test(rest) ? u?.drill?.items.find(x => x.id === state.arg && x.name === u.name) : undefined;
+    if (u && here) return ansItem(u, here, ctx);
     return ansTheme(useName.id, ctx);
   }
   if (debtSpend) return ansTheme('debt', ctx);
@@ -632,7 +642,7 @@ function ansTheme(id: string, ctx: ChatContext): ChatReply {
   if (trend.length > 1 && years.length === trend.length && a != null && b != null && y0 != null && y1 != null) {
     text += `\n当初予算の推移では、${fyLabel(y0)}が${amountText({ v: a })}、${fyLabel(y1)}が${amountText({ v: b })}です。`;
   }
-  if (rel) text += `\n関連する最近の動きは${aiMark(aiWritten(rel))}「${rel.title}」${stageNote(rel, ctx)}です。`;
+  if (rel) text += `\n関連する最近の動きは${aiMark(aiTitle(rel))}「${rel.title}」${stageNote(rel, ctx)}です。`;
   return {
     text,
     action: { label: `お金の流れ › ${u.name} を表示`, run: { kind: 'flow', id, drill: true } },
@@ -655,7 +665,7 @@ function ansBiggest(ctx: ChatContext): ChatReply {
   }
   return {
     text,
-    action: { label: 'お金の流れを表示', run: { kind: 'flow', id: a.id, drill: false } },
+    action: { label: `お金の流れ › ${a.name} を表示`, run: { kind: 'flow', id: a.id, drill: false } },
     figure: { title: '使いみち（大きい順）', items: items.map(i => ({ name: i.name, v: choOf(i), theme: i.theme })) },
     source: `出典：${model.fy.srcChip}`,
     sources: budgetLinks(ctx, items.map(i => i.src))
@@ -682,7 +692,7 @@ function ansItem(u: FlowUse, it: DrillItem, ctx: ChatContext): ChatReply {
 
 /**
  * 財源の答え。one があればその財源を、なければ財源をすべて大きい順に並べる。
- * topTax（「一番多い税は？」）のときは、税でいちばん大きいものを先に言い、図ではそれをえらぶ
+ * topTax（「一番多い税は？」）のときは、税でいちばん大きいものを先に言い、そのページを開く
  */
 function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatContext): ChatReply {
   const { model } = ctx;
@@ -699,8 +709,7 @@ function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatConte
     };
   }
   const items = [...src].sort((a, b) => choOf(b) - choOf(a));
-  const first = items[0];
-  if (!first) return { text: NOT_IN_DATA };
+  if (!items.length) return { text: NOT_IN_DATA };
   // 税収は、総額から税でない財源（国債・その他収入）を引いて求める（どれも正確な金額。正確な金額がなければ、0.01兆円単位の値。
   // 税目ごとの丸めた値を足すと、四捨五入の重なりで公表の税収（83.7兆円）とずれることがあるため）
   const total = totalOf(fy);
@@ -716,7 +725,9 @@ function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatConte
       `財源${amountText({ v: fy.total, exact: fy.exact })}のうち、税収は${fmtCho(tax)}（${fmt.pct(tax)}）${taxTail}。` +
       `\n財源をすべて大きい順に並べると、${items.map(s => `${s.short ?? s.name}（${amountText(s)}）`).join('、')}です。` +
       `税収とその他収入で足りない分を、国債の発行（借金）でまかなっています。`,
-    action: { label: 'お金の流れを表示', run: { kind: 'flow', id: (top ?? first).id, drill: false } },
+    // 税をならべた答えは、財源がぜんぶ並ぶ全体のページへ（1つの項目に1つのページなので、いちばん大きい財源のページを開くと、
+    // 税を聞いた人に国債のページを見せることになる）。1つの税を答えたときは、その税のページへ
+    action: top ? { label: `お金の流れ › ${top.name} を表示`, run: { kind: 'flow', id: top.id, drill: false } } : { label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } },
     figure: { title: '財源（大きい順）', items: items.map(s => ({ name: s.name, v: choOf(s) })) },
     source: `出典：${fy.srcChip}`,
     sources: budgetLinks(ctx, ['mof-gaisan', 'mof-point', taxChange ? src.find(s => s.tax)?.exact?.src : undefined])
@@ -792,7 +803,7 @@ function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatCont
     text: `${head}\n${list
       .map(u => {
         const s = stageWord(u, ctx);
-        return `・${dayText(u.date, ctx.today)} ${aiMark(aiWritten(u))}${u.title}（${typeInfo(u.type).n}${s ? '・' + s : ''}）`;
+        return `・${dayText(u.date, ctx.today)} ${aiMark(aiTitle(u))}${u.title}（${typeInfo(u.type).n}${s ? '・' + s : ''}）`;
       })
       .join('\n')}`,
     action: { label: '政策の動きを表示', run: { kind: 'updates', type: lawsOnly ? 'law' : 'all', theme: theme ?? 'all' } },
@@ -808,7 +819,7 @@ function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatCont
 function ansUpdate(u: UpdateItem, ctx: ChatContext): ChatReply {
   const call = callState(u, ctx.today, callProgram(u, ctx.model));
   const lines: string[] = call ? [call.sentence] : [];
-  lines.push(`${aiMark(aiWritten(u))}${u.summary || u.title}`);
+  lines.push(u.summary ? `${aiMark(aiWritten(u))}${u.summary}` : `${aiMark(aiTitle(u))}${u.title}`);
   if (u.qa) lines.push(`・何が変わる：${u.qa.what}`, `・だれに関係：${u.qa.who}`, `・いつから：${u.qa.when}`);
   // 段階のことばは、政策の動きの行と開いた中の段階の線と同じ（lib/updates.ts の updateStage）
   const s = callKind(u) ? null : (updateStage(u, ctx.model.matterOf(u.id))?.word ?? null);
@@ -826,7 +837,7 @@ const PROGRAM_RE = /補助金|助成|給付|制度|支援|もらえる|使える
 /** いま受け付けているか・いつまでかを聞いていることば */
 const OPEN_RE = /受付中|募集中|受け付けて|申し?込め|応募でき|締切|しめきり|いつまで|まだ/;
 
-/** 一覧の行に出す数（「制度をさがす」のはじめのカードと同じ並びで、ここまで） */
+/** 一覧の行に出す数（「制度をさがす」のはじめの行と同じ並びで、ここまで） */
 const LIST_MAX = 5;
 
 /** 質問の立場から、マイページの立場へ（子育て世帯は「個人」）。同じなら「あなたに合う制度」で答える（ansMatched。その一覧は、立場で絞らない） */
@@ -846,7 +857,7 @@ function stateCounts(ps: readonly Program[], today: string): string {
 }
 
 /**
- * 一覧の行に添える、制度のきょうの状態（「制度をさがす」のカードの札と同じ statusWord のことば）。
+ * 一覧の行に添える、制度のきょうの状態（「制度をさがす」の行の右のボタンと同じ決まりの、statusWord のことば）。
  * いま受け付けていて締切があれば、ウォッチの締切の札と同じ言い方で締切まで（deadlinePhrase。先に済ませる手順の期限がまだなら、それを先に）
  */
 function programState(p: Program, ctx: ChatContext): string {
@@ -883,12 +894,16 @@ function jgrantsPart(ctx: ChatContext): { line: string; act: ReplyAction } | nul
   if (late === 'waiting') return null;
   if (late === 'failed') return { line: '受付中の補助金（Jグランツ）を読み込めませんでした。下のボタンで、もう一度読み込めます。', act: retryAct('jgrants') };
   const n = filterJGrants(ctx.model.data.jgrants.items, { query: '', area: '' }, ctx.today).length;
-  // 一覧の札は、立場ではなく「受付中の補助金（Jグランツ）」に切りかえる（chat/actions.ts の runViewAction）
-  return n ? { line: `受付中の補助金（Jグランツ）は${n}件です。`, act: { label: '受付中の補助金（Jグランツ）を表示', run: { kind: 'programs', aud: 'jgrants' } } } : null;
+  // 一覧は、立場ではなく「受付中の補助金」に切りかえる（chat/actions.ts の runViewAction）
+  return n ? { line: `受付中の補助金（Jグランツ）は${n}件です。`, act: { label: '受付中の補助金を表示', run: { kind: 'programs', aud: 'jgrants' } } } : null;
 }
 
-/** 照合の結果を「制度をさがす」の「あなたに合う制度」と同じに：対象外の見込みを除き、同じ並び（orderMatches） */
-const findOrder = (programs: readonly Program[], pf: Profile, today: string): ProgramMatch[] => orderMatches(matchPrograms(programs, pf), today).filter(x => x.m.lv !== 'no');
+/** 組ごとの数（「いま申請できそう 3件、条件を確かめれば使える 3件」）。「制度をさがす」の見出しの数と同じ。0件の組と、対象外の見込みは言わない */
+const groupCounts = (g: ProgramGroups): string =>
+  (['now', 'cond', 'when', 'over'] as const)
+    .filter(k => g[k].length)
+    .map(k => `${GROUPS[k].n} ${g[k].length}件`)
+    .join('、');
 
 /**
  * 「制度をさがす」の「すべての制度」で立場を押したときの一覧：対象（aud）にその立場がある制度を、締切の近い順に
@@ -903,7 +918,7 @@ const jgrantsFor = (aud: AudId, ctx: ChatContext): ReturnType<typeof jgrantsPart
  * 立場を言って制度を聞かれたとき（「中小企業が申請できる補助金は？」）。答えの数と、並べる5件は、ボタンで開く画面の一覧とそろえる：
  *   ・マイページの立場が、聞かれた立場と同じ（子育て世帯は「個人」）：「あなたに合う制度」（ansMatched。開くのもその画面）
  *   ・設定がまだ、または立場がちがう：「すべての制度」でその立場を押した一覧（stanceList）。状態ごとの数を先に言い、
- *     はじめの5件を、きょうの受付の状態といっしょに。立場がちがうときは、画面のカードに「対象外の見込み」と出る数を言う
+ *     はじめの5件を、きょうの受付の状態といっしょに。立場がちがうときは、画面の行に「対象外の見込み」と出る数を言う
  * 立場を言わなければ、設定があれば「あなたに合う制度」、なければ、いま受け付けている制度（ansCalls）
  */
 function ansPrograms(aud: AudId, ctx: ChatContext): ChatReply {
@@ -916,7 +931,7 @@ function ansPrograms(aud: AudId, ctx: ChatContext): ChatReply {
   if (!list.length) return { text: 'その立場に合う制度は、いまの一覧にはありません。', action };
   const shown = list.slice(0, LIST_MAX);
   const jg = jgrantsFor(aud, ctx);
-  // 設定がほかの立場なら、画面のカードには、その設定でくらべた段階が出る（lib/match.ts。立場の合わない制度は「対象外の見込み」）
+  // 設定がほかの立場なら、画面の行には、その設定でくらべた段階が出る（lib/match.ts。立場の合わない制度は「対象外の見込み」）
   const lv = new Map(matchPrograms(list, pf).map(x => [x.p.id, x.m.lv]));
   const no = pf.kind ? list.filter(p => lv.get(p.id) === 'no').length : 0;
   const other = !pf.kind
@@ -994,7 +1009,7 @@ function namedPrograms(q: string, ctx: ChatContext): Program[] {
   return out;
 }
 
-/** 名前で聞かれた制度の、きょうの受付の状態（「制度をさがす」のカードの「受付」と同じ statusLine の文）。公式のページを出典に */
+/** 名前で聞かれた制度の、きょうの受付の状態（「制度をさがす」で開いた中の「受付」と同じ statusLine の文）。公式のページを出典に */
 function ansProgramStates(ps: readonly Program[], ctx: ChatContext): ChatReply {
   const { today } = ctx;
   const [one] = ps;
@@ -1019,7 +1034,7 @@ function programStateSentence(p: Program, today: string): string {
 }
 
 /**
- * まだ来ていない、締切より前に済ませる手順の期限（「書類の発行依頼は12月4日まで（あと1日）」。カードの札と同じことば）。
+ * まだ来ていない、締切より前に済ませる手順の期限（「書類の発行依頼は12月4日まで（あと1日）」。制度の行と同じことば）。
  * 答えに出す受付の文（shown）がその日をすでに言っていれば（持続化補助金の「書類の依頼は2026年12月4日まで」）、くり返さないので ''
  */
 function cutAhead(p: Program, today: string, shown: string): string {
@@ -1049,7 +1064,9 @@ function ansMatched(ctx: ChatContext, aud: AudId = 'all'): ChatReply {
       action: { label: 'マイページを開く', run: { kind: 'view', view: 'me' } }
     };
   }
-  const ms = findOrder(model.programs, pf, ctx.today);
+  // 分け方も並びも、「制度をさがす」の「あなたに合う制度」と同じ（lib/find.ts の groupPrograms）
+  const groups = groupPrograms(matchPrograms(model.programs, pf), ctx.today);
+  const ms = fitList(groups);
   const summary = profileSummary(pf);
   if (!ms.length) {
     return {
@@ -1061,7 +1078,7 @@ function ansMatched(ctx: ChatContext, aud: AudId = 'all'): ChatReply {
   const jg = jgrantsFor(aud, ctx);
   return {
     text: [
-      `いまの設定（${summary}）に合いそうな制度は${ms.length}件です（${stateCounts(ms.map(x => x.p), ctx.today)}）。`,
+      `いまの設定（${summary}）に合いそうな制度は${ms.length}件です（${groupCounts(groups)}）。`,
       ...shown.map(x => matchLine(x, ctx)),
       '判定はめやすです。正式な条件は、それぞれの募集要領で確認してください。',
       ...(jg ? [jg.line] : [])
@@ -1088,7 +1105,7 @@ function ansApply(p: Program, today: string): ChatReply {
   const needs = steps.includes(1) ? `\nそろえるものは次のとおりです。\n${ap.needs.map(n => `・${n.name}`).join('\n')}` : '';
   const draft = steps.includes(2) ? `\n申請の準備では、${DRAFT_HELP}` : '';
   const text = `${first}${p.name}の提出先は、${ap.where}です。${ap.whereNote}${needs}${draft}\n提出はご本人が行います。正式に必要なものは、公募要領や窓口で確認してください。`;
-  // 受付が終わった回には、申請の準備をすすめない（制度のカードも、その回には「申請の準備をする」を出さない：components/FindBits.tsx）。
+  // 受付が終わった回には、申請の準備をすすめない（制度の行も、その回には「申請の準備をする」を出さない：lib/prep.ts の progAct）。
   // かわりに、その制度の並ぶ一覧と、次の回を確かめる公式ページ（制度について聞かれたときの答えと同じ：ansProgram）
   if (over) return { text, action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: p.aud[0] ?? 'all' } }, sources: programLinks([p]) };
   return { text, action: { label: '申請の準備を開く', run: { kind: 'apply', id: p.id } } };

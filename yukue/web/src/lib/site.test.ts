@@ -30,15 +30,15 @@ describe('仮の名前', () => {
   const yukue = new URL('../../../', import.meta.url);
   const read = (f: string): string => readFileSync(new URL(f, yukue), 'utf8');
   /** 注記を外した中身（注記は画面に出ない。名前を決めたあとも、そのままでよい） */
-  const code = (f: string): string => read(f).replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\/|(?<![:'"`\\])\/\/.*$/gm, '');
+  const code = (f: string): string => read(f).replace(/<!--[\s\S]*?-->|(?<![\w*'"`/.])\/\*[\s\S]*?\*\/|(?<![:'"`\\])\/\/.*$/gm, '');
   it('じかに書いてあるのは、shared/site.ts と web/index.html だけ（ほかは、どれも shared/site.ts から取る。名前を決めたあとは、どこにも残らない）', () => {
     const files = ['web/index.html', 'web/vite.config.ts'];
     for (const dir of ['shared', 'web/src', 'web/scripts', 'web/public', 'server/src', 'server/test', 'collector/src', 'collector/test']) {
       for (const f of readdirSync(new URL(`${dir}/`, yukue), { recursive: true, encoding: 'utf8' })) if (/\.(?:tsx?|c?js|html|css)$/.test(f)) files.push(`${dir}/${f}`);
     }
     expect(files.length).toBeGreaterThan(200);
-    // 「お金のゆくえ」のような、ことばとしての「ゆくえ」は、サイトの名前ではない
-    const named = files.filter(f => /(?<!の)ゆくえ/.test(code(f)));
+    // 「お金のゆくえ」「国のお金の、〈改行〉ゆくえ。」のような、ことばとしての「ゆくえ」は、サイトの名前ではない
+    const named = files.filter(f => /(?<!の、?(?:\s|<br \/>)*)ゆくえ/.test(code(f)));
     expect(named.filter(f => !['shared/site.ts', 'web/index.html', 'web/src/lib/site.test.ts'].includes(f))).toEqual([]);
   });
 });

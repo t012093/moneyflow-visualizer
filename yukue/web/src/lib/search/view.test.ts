@@ -10,8 +10,9 @@ import type { SearchHit } from './types.ts';
 import {
   ALL_READY,
   announce,
-  barPercent,
+  bandSay,
   firstRows,
+  groupNote,
   groupPlan,
   groupSources,
   hiddenOf,
@@ -20,19 +21,25 @@ import {
   latePart,
   lateState,
   listHref,
+  markedParts,
   nextRows,
-  noHitHead,
   noHitHelp,
   programsWhat,
   rowAmount,
   rowDate,
+  rowDue,
   rowsMaxYen,
   stateOf,
+  stateWord,
   tallies,
+  tallyMark,
   totalOf,
   unsureOf,
   waitBlocks,
-  type KindStates
+  yenLine,
+  type BandSay,
+  type KindStates,
+  type KindTally
 } from './view.ts';
 
 describe('アドレス（#search/そのさき）', () => {
@@ -135,7 +142,8 @@ const corpora: Corpora = {
 };
 
 const LOADING: KindStates = { ...ALL_READY, projects: 'loading', payees: 'loading', datasets: 'loading' };
-const ABSENT: KindStates = { ...ALL_READY, projects: 'absent', payees: 'absent', datasets: 'failed' };
+const SOME: KindStates = { ...ALL_READY, projects: 'loading', payees: 'loading', datasets: 'failed' };
+const FAILED: KindStates = { ...ALL_READY, projects: 'failed', payees: 'failed', datasets: 'failed' };
 
 describe('種類ごとの件数と状態', () => {
   it('数えられた種類だけ件数を持つ。並びは決まった順', () => {
@@ -151,7 +159,7 @@ describe('種類ごとの件数と状態', () => {
   });
 
   it('まだ1回もさがしていなくても、状態だけは出せる', () => {
-    expect(tallies(null, ABSENT).map(x => x.total)).toEqual([null, null, null, null, null, null, null]);
+    expect(tallies(null, FAILED).map(x => x.total)).toEqual([null, null, null, null, null, null, null]);
   });
 });
 
@@ -170,7 +178,7 @@ describe('まとまりを出す順', () => {
   it('絞り込んでいれば、その種類だけ（0件でも、読めていなくても）', () => {
     const r = searchAll(corpora, '国債');
     expect(groupPlan(r, ALL_READY, 'payees')).toEqual([{ kind: 'payees', state: 'ready' }]);
-    expect(groupPlan(r, ABSENT, 'datasets')).toEqual([{ kind: 'datasets', state: 'failed' }]);
+    expect(groupPlan(r, FAILED, 'datasets')).toEqual([{ kind: 'datasets', state: 'failed' }]);
   });
 
   it('何も当たらず、すべて読めていれば、まとまりは無い', () => {
@@ -190,10 +198,10 @@ describe('まとまりを出す順', () => {
     expect(hiddenOf(null)).toBe(0);
   });
 
-  it('読めていない種類は、状態ごとに1つにまとめる（まだ集めていない3種類を3回言わない）', () => {
+  it('読めていない種類は、状態ごとに1つにまとめる（読み込み中の3種類を3回言わない）', () => {
     expect(waitBlocks(groupPlan(searchAll(corpora, '国債'), LOADING, null))).toEqual([{ state: 'loading', kinds: ['projects', 'payees', 'datasets'] }]);
-    expect(waitBlocks(groupPlan(searchAll(corpora, '国債'), ABSENT, null))).toEqual([
-      { state: 'absent', kinds: ['projects', 'payees'] },
+    expect(waitBlocks(groupPlan(searchAll(corpora, '国債'), SOME, null))).toEqual([
+      { state: 'loading', kinds: ['projects', 'payees'] },
       { state: 'failed', kinds: ['datasets'] }
     ]);
     expect(waitBlocks(groupPlan(searchAll(corpora, '国債'), ALL_READY, null))).toEqual([]);
@@ -245,7 +253,7 @@ describe('読み上げる文', () => {
 
 describe('見つからなかったときの次の手', () => {
   it('2語以上なら、1語ずつためせるように。さがせなかった種類と、読み込み中の種類', () => {
-    expect(noHitHelp(parseQuery('医療　ＤＸ 東京'), ABSENT)).toEqual({ words: ['医療', 'ＤＸ', '東京'], skipped: ['projects', 'payees', 'datasets'], loading: [] });
+    expect(noHitHelp(parseQuery('医療　ＤＸ 東京'), FAILED)).toEqual({ words: ['医療', 'ＤＸ', '東京'], skipped: ['projects', 'payees', 'datasets'], loading: [] });
     expect(noHitHelp(parseQuery('医療'), LOADING)).toEqual({ words: [], skipped: [], loading: ['projects', 'payees', 'datasets'] });
   });
 
@@ -256,17 +264,21 @@ describe('見つからなかったときの次の手', () => {
 
 describe('政策の動きの行：公募・意見募集の、きょうの状態', () => {
   const stage = { steps: ['検討', '意見募集', '決定', '開始'], index: 1, label: '意見募集' };
-  it('状態は札（hitCall：締切までは「意見募集中」、過ぎたら「意見募集は終了」）、説明には締切の日付の1行（政策の動きの行と同じ）。ほかの行は説明のまま', () => {
+  it('状態は札（hitCall：締切までは「意見募集中」、過ぎたら「意見募集は終了」）、あと何日かは行の左（rowDue）、締め切られたことは説明に。ほかの行は説明のまま', () => {
     const hit = { context: '厚生労働省', call: { stage, deadline: '2026-12-18' } };
     expect(hitCall(hit, '2026-12-04')?.word).toBe('意見募集中');
-    expect(hitContext(hit, '2026-12-04')).toBe('厚生労働省 ・ 締切 12月18日（金）・あと14日');
-    expect(hitContext(hit, '2026-12-18')).toBe('厚生労働省 ・ 締切 12月18日（金）・きょうまで');
+    expect(hitContext(hit, '2026-12-04')).toBe('厚生労働省');
+    expect(rowDue(hit, '2026-12-04')).toMatchObject({ n: 14, date: '12月18日（金）', rest: 'まで', soon: true });
+    expect(rowDue(hit, '2026-12-03')).toMatchObject({ n: 15, soon: false });
+    expect(rowDue(hit, '2026-12-18')).toMatchObject({ word: 'きょう' });
     expect(hitCall(hit, '2026-12-19')?.word).toBe('意見募集は終了');
+    expect(rowDue(hit, '2026-12-19')).toBeNull();
     expect(hitContext(hit, '2026-12-19')).toBe('厚生労働省 ・ 12月18日（金）で締め切られました');
     expect(hitContext(hit, '2027-02-04')).toBe('厚生労働省 ・ 2026年12月18日（金）で締め切られました');
     // 締切の日付が無ければ、状態は言わない（札も日付も出さない。段階の印のことば「意見募集」だけ）
     const bare = { context: '厚生労働省', call: { stage } };
     expect(hitCall(bare, '2026-12-19')).toBeNull();
+    expect(rowDue(bare, '2026-12-19')).toBeNull();
     expect(hitContext(bare, '2026-12-19')).toBe('厚生労働省');
     expect(hitContext({ context: '内閣' }, '2026-12-19')).toBe('内閣');
     expect(hitContext({ context: '', call: { stage, deadline: '2026-12-18' } }, '2026-12-19')).toBe('12月18日（金）で締め切られました');
@@ -288,37 +300,25 @@ describe('件数・リンク・日付・棒', () => {
     expect(argParams(parseRoute(listHref('payees', 'A&B')).arg).get('q')).toBe('A&B');
   });
 
-  it('日付：きょうと同じ年なら月日だけ、ちがえば年も。種類の呼び名を付ける', () => {
-    expect(rowDate({ date: '2026-11-25', dateRole: 'event' }, '2026-12-02')).toEqual({ text: '11.25', long: '11月25日（水）', label: '' });
-    // 締切は、ほかの画面の締切と同じ形（「締切 2027.01.31」のような短い形にしない：docs/dates.md）。過ぎた締切は日だけ
-    expect(rowDate({ date: '2027-01-31', dateRole: 'deadline' }, '2026-12-02')).toEqual({ text: '2027年1月31日（日）・あと60日', long: '2027年1月31日（日）・あと60日', label: '締切' });
-    expect(rowDate({ date: '2026-12-02', dateRole: 'deadline' }, '2026-12-02')?.text).toBe('12月2日（水）・きょうまで');
-    expect(rowDate({ date: '2026-11-30', dateRole: 'deadline' }, '2026-12-02')?.text).toBe('11月30日（月）');
-    // Jグランツの記載の締切も同じ形。遠い仮の締切だけは、カードと同じ「定めなし（…）」（lib/jgrants.ts の grantUntil）で、折り返して出す
-    expect(rowDate({ date: '2027-01-31', dateRole: 'deadline', grantEnd: true }, '2026-12-02')).toEqual({ text: '2027年1月31日（日）・あと60日', long: '2027年1月31日（日）・あと60日', label: '締切' });
-    expect(rowDate({ date: '2026-11-30', dateRole: 'deadline', grantEnd: true }, '2026-12-02')?.text).toBe('11月30日（月）');
-    expect(rowDate({ date: '2042-05-07', dateRole: 'deadline', grantEnd: true }, '2026-12-02')).toEqual({
-      text: '定めなし（Jグランツの記載は2042年5月7日（水））',
-      long: '定めなし（Jグランツの記載は2042年5月7日（水））',
-      label: '締切',
-      wraps: true
-    });
-    expect(rowDate({ date: '2021-03-05', dateRole: 'updated' }, '2026-12-02')?.label).toBe('更新');
+  it('日付：月・日・曜日。きょうと年がちがえば、年も。種類の呼び名を付ける。締切はここでは言わない（rowDue）', () => {
+    expect(rowDate({ date: '2026-11-25', dateRole: 'event' }, '2026-12-02')).toEqual({ day: '11月25日（水）', label: '' });
+    expect(rowDate({ date: '2021-03-05', dateRole: 'updated' }, '2026-12-02')).toEqual({ day: '2021年3月5日（金）', label: '更新' });
     // いまの段階の日付が記録に無いとき（lib/updates.ts の undated）の、記録のいちばん新しい出来事の日
-    expect(rowDate({ date: '2026-12-03', dateRole: 'last' }, '2026-12-18')).toEqual({ text: '12.03', long: '12月3日（木）', label: '最後の記録' });
+    expect(rowDate({ date: '2026-12-03', dateRole: 'last' }, '2026-12-18')).toEqual({ day: '12月3日（木）', label: '最後の記録' });
+    expect(rowDate({ date: '2027-01-31', dateRole: 'deadline' }, '2026-12-02')).toBeNull();
     expect(rowDate({}, '2026-12-02')).toBeNull();
     expect(rowDate({ date: '2026-13-40', dateRole: 'event' }, '2026-12-02')).toBeNull();
   });
 
-  it('棒の長さ：いちばん大きい金額に対する割合。0や数でないものは0、とても小さいものは1', () => {
-    expect(barPercent(50, 200)).toBe(25);
-    expect(barPercent(200, 200)).toBe(100);
-    expect(barPercent(1, 1e12)).toBe(1);
-    expect(barPercent(0, 100)).toBe(0);
-    expect(barPercent(undefined, 100)).toBe(0);
-    expect(barPercent(Number.NaN, 100)).toBe(0);
-    expect(barPercent(10, 0)).toBe(0);
-    expect(barPercent(300, 200)).toBe(100);
+  it('金額の線の長さ：いちばん大きい金額に対する割合。0や数でないものは0、とても小さいものは0.01', () => {
+    expect(yenLine(50, 200)).toBe(0.25);
+    expect(yenLine(200, 200)).toBe(1);
+    expect(yenLine(1, 1e12)).toBe(0.01);
+    expect(yenLine(0, 100)).toBe(0);
+    expect(yenLine(undefined, 100)).toBe(0);
+    expect(yenLine(Number.NaN, 100)).toBe(0);
+    expect(yenLine(10, 0)).toBe(0);
+    expect(yenLine(300, 200)).toBe(1);
   });
 
   it('行の金額：決まった文字（予算の項目）があればそれ、無ければ円の金額から。金額が無ければ出さない', () => {
@@ -332,7 +332,7 @@ describe('件数・リンク・日付・棒', () => {
     expect(rowAmount({ amount: { num: '456', unit: '億円' } })).toBeNull();
   });
 
-  it('棒のもと：出している行の中のいちばん大きい金額（金額の無い行・数でない金額は数えない）', () => {
+  it('線の長さのもと：出している行の中のいちばん大きい金額（金額の無い行・数でない金額は数えない）', () => {
     expect(rowsMaxYen([{ yen: 3 }, { yen: 10 }, {}, { yen: Number.NaN }, { yen: 7 }])).toBe(10);
     expect(rowsMaxYen([])).toBe(0);
     expect(rowsMaxYen([{}, { yen: -5 }])).toBe(0);
@@ -378,9 +378,7 @@ describe('件数・リンク・日付・棒', () => {
   it('読み込みの結果を、種類の状態にする', () => {
     expect(stateOf({ status: 'loading' })).toBe('loading');
     expect(stateOf({ status: 'ready' })).toBe('ready');
-    expect(stateOf({ status: 'error', kind: 'absent' })).toBe('absent');
-    expect(stateOf({ status: 'error', kind: 'failed' })).toBe('failed');
-    expect(stateOf({ status: 'error', kind: 'shape' })).toBe('failed');
+    expect(stateOf({ status: 'error' })).toBe('failed');
   });
 });
 
@@ -399,7 +397,7 @@ describe('起動のあとに届くファイル（追える案件・受付中の�
     expect(tallies(r, LOST).find(x => x.kind === 'matters')).toEqual({ kind: 'matters', state: 'failed', total: null, strength: 0 });
     expect(groupPlan(r, LOST, null).at(-1)).toEqual({ kind: 'matters', state: 'failed' });
     expect(groupPlan(r, LATE, 'matters')).toEqual([{ kind: 'matters', state: 'loading' }]);
-    expect([unsureOf(tallies(r, LATE)), unsureOf(tallies(r, LOST)), unsureOf(tallies(r, ABSENT)), unsureOf(tallies(r, ALL_READY))]).toEqual([true, true, true, false]);
+    expect([unsureOf(tallies(r, LATE)), unsureOf(tallies(r, LOST)), unsureOf(tallies(r, FAILED)), unsureOf(tallies(r, ALL_READY))]).toEqual([true, true, true, false]);
   });
 
   it('読み上げ：読み込み中・読み込めなかった種類の名前を言う。絞り込んだ種類が読めなかったら、それだけを言う', () => {
@@ -411,8 +409,7 @@ describe('起動のあとに届くファイル（追える案件・受付中の�
     const none = searchAll(corpora, 'あいうえお');
     expect(announce(none.query, tallies(none, LATE))).toBe('あいうえお：いまのところ見つかっていません。追える案件は読み込み中です。');
     expect(announce(none.query, tallies(none, LOST))).toBe('あいうえお：読み込めた種類には見つかりませんでした。追える案件は読み込めませんでした。');
-    // まだ集めていない種類は言わない（あるものが全部）
-    expect(announce(none.query, tallies(none, { ...ALL_READY, projects: 'absent' }))).toBe('あいうえお：見つかりませんでした。');
+    expect(announce(none.query, tallies(none, ALL_READY))).toBe('あいうえお：見つかりませんでした。');
   });
 
   it('受付中の補助金：制度・補助金の件数に印（part）を付け（人が確かめた制度だけの数）、当たりが0件でもまとまりを出す', () => {
@@ -425,7 +422,7 @@ describe('起動のあとに届くファイル（追える案件・受付中の�
     // 当たった種類のあと、読めていない種類の前
     expect(groupPlan(r, LOADING, null, 'failed').map(g => g.kind)).toEqual(['budget', 'updates', 'programs', 'projects', 'payees', 'datasets']);
     expect(groupPlan(r, LOADING, null, 'failed').find(g => g.kind === 'programs')).toEqual({ kind: 'programs', state: 'ready' });
-    // 読めた（または、まだ集めていない）なら、0件のまとまりは出さない
+    // 読めたなら、0件のまとまりは出さない
     expect(groupPlan(r, ALL_READY, null).map(g => g.kind)).toEqual(['budget', 'updates']);
     // 当たりがあれば、ふつうの順に1回だけ
     const hit = searchAll(corpora, '医療');
@@ -443,23 +440,104 @@ describe('起動のあとに届くファイル（追える案件・受付中の�
     expect(announce(r.query, tallies(r, LATE, 'failed'))).toBe('医療：5種類で 14件見つかりました。追える案件は読み込み中です。受付中の補助金は読み込めませんでした。');
   });
 
-  it('見つからなかったとき：受付中の補助金の状態と、見出し（読み込み中なら「いまのところ」、読めなかったなら「読み込めた種類には」）', () => {
+  it('見つからなかったとき：受付中の補助金の状態も、次の手に', () => {
     const q = parseQuery('あいうえお');
     expect(noHitHelp(q, ALL_READY, 'failed')).toEqual({ words: [], skipped: [], loading: [], part: 'failed' });
     expect(noHitHelp(q, ALL_READY)).toEqual({ words: [], skipped: [], loading: [] });
     expect(noHitHelp(q, LOST)).toEqual({ words: [], skipped: ['matters'], loading: [] });
-    expect(noHitHead(q, noHitHelp(q, ALL_READY, 'loading'), ALL_READY)).toBe('「あいうえお」は、いまのところ見つかっていません');
-    expect(noHitHead(q, noHitHelp(q, LATE), LATE)).toBe('「あいうえお」は、いまのところ見つかっていません');
-    expect(noHitHead(q, noHitHelp(q, ALL_READY, 'failed'), ALL_READY)).toBe('「あいうえお」は、読み込めた種類には見つかりませんでした');
-    expect(noHitHead(q, noHitHelp(q, LOST), LOST)).toBe('「あいうえお」は、読み込めた種類には見つかりませんでした');
-    const absent: KindStates = { ...ALL_READY, projects: 'absent', payees: 'absent', datasets: 'absent' };
-    expect(noHitHead(q, noHitHelp(q, absent), absent)).toBe('「あいうえお」に当たるものは、見つかりませんでした');
-    expect(noHitHead(q, noHitHelp(q, ALL_READY), ALL_READY)).toBe('「あいうえお」に当たるものは、見つかりませんでした');
   });
 
   it('制度・補助金のタイル：受付中の補助金の件数を 0 と言わず、読み込み中・読み込めなかったと言う', () => {
     expect(programsWhat(27, 0, 27, 'loading')).toBe('人が確かめた制度 27件と、受付中の補助金（読み込んでいます…）');
     expect(programsWhat(27, 0, 27, 'failed')).toBe('人が確かめた制度 27件と、受付中の補助金（読み込めませんでした）');
     expect(programsWhat(27, 0, 27, null)).toBe('人が確かめた制度 27件と、受付中の補助金 0件');
+  });
+});
+
+describe('帯の答えの1文', () => {
+  const list = (over: Partial<Record<KindTally['kind'], Partial<KindTally>>> = {}): KindTally[] =>
+    tallies(null, ALL_READY).map(t => ({ ...t, total: 0, ...(over[t.kind] ?? {}) }));
+  const said = (s: BandSay): string => `${s.lead}${s.n === undefined ? '' : `<${s.n}>件。`}`;
+
+  it('すべて読めていれば、合う件数。1つの種類を見ているときは、その種類の件数', () => {
+    const l = list({ programs: { total: 5 }, projects: { total: 19 } });
+    expect(bandSay('省エネ', l)).toEqual({ lead: '「省エネ」に合うものは、', n: 24, sup: [] });
+    expect(bandSay('省エネ', l, 'projects')).toEqual({ lead: '「省エネ」に合う事業は、', n: 19, sup: [] });
+  });
+
+  it('0件は、大きな数にしないで、ことばで言う。見ている種類だけが0件なら、ほかの種類の件数を添える', () => {
+    expect(bandSay('ぬぬぬ', list())).toEqual({ lead: '「ぬぬぬ」に合うものは、ありませんでした。', sup: [] });
+    const s = bandSay('省エネ', list({ projects: { total: 1200 } }), 'budget');
+    expect(s).toEqual({ lead: '「省エネ」に合う予算の項目は、ありませんでした。', sup: ['ほかの種類には、1,200件あります。'] });
+    // どの種類にも無ければ、そう言う。まだ読めていない種類や、出していない定例の発表があるときは、言い切らない
+    expect(bandSay('ぬぬぬ', list(), 'budget').sup).toEqual(['ほかの種類にも、ありませんでした。']);
+    expect(bandSay('ぬぬぬ', list({ payees: { state: 'loading', total: null } }), 'budget').sup).toEqual([]);
+    expect(bandSay('ぬぬぬ', list({ payees: { state: 'failed', total: null } }), 'budget').sup).toEqual([]);
+    expect(bandSay('ぬぬぬ', list(), 'budget', 3).sup).toEqual([]);
+  });
+
+  it('読み込み中・読み込めなかった種類があれば、数を「すべて」とも、0を「無い」とも言わない。何がまだかを支える文で言う', () => {
+    const wait = { state: 'loading', total: null } as const;
+    const lost = { state: 'failed', total: null } as const;
+    const a = bandSay('省エネ', list({ programs: { total: 5 }, projects: wait, payees: wait }));
+    expect([said(a), a.sup]).toEqual(['「省エネ」に合うものは、いまのところ<5>件。', ['事業、支出先は、読み込み中です。']]);
+    const b = bandSay('省エネ', list({ programs: { total: 5 }, projects: lost }));
+    expect([said(b), b.sup]).toEqual(['「省エネ」に合うものは、読み込めた種類に<5>件。', ['事業は、読み込めませんでした。']]);
+    expect(bandSay('省エネ', list({ projects: wait, payees: lost }))).toEqual({ lead: '「省エネ」に合うものは、いまのところ見つかっていません。', sup: ['事業は、読み込み中です。支出先は、読み込めませんでした。'] });
+    expect(bandSay('省エネ', list({ projects: lost })).lead).toBe('「省エネ」に合うものは、読み込めた種類には、ありませんでした。');
+    // 見ている種類がまだ読めていないときは、それだけを言う
+    expect(bandSay('省エネ', list({ projects: wait }), 'projects')).toEqual({ lead: '事業は、読み込み中です。', sup: [] });
+    expect(bandSay('省エネ', list({ projects: lost }), 'projects').lead).toBe('事業は、読み込めませんでした。');
+  });
+
+  it('受付中の補助金をまださがせていなければ、人が確かめた制度だけの数だと言う', () => {
+    const part = (p: 'loading' | 'failed', total: number) => list({ programs: { total, part: p } });
+    expect(said(bandSay('省エネ', part('failed', 3), 'programs'))).toBe('「省エネ」に合う人が確かめた制度は、<3>件。');
+    expect(bandSay('省エネ', part('failed', 0), 'programs')).toEqual({ lead: '「省エネ」に合う人が確かめた制度は、ありませんでした。', sup: ['受付中の補助金は、読み込めませんでした。'] });
+    expect(said(bandSay('省エネ', part('loading', 3)))).toBe('「省エネ」に合うものは、いまのところ<3>件。');
+    expect(bandSay('省エネ', part('failed', 0)).lead).toBe('「省エネ」に合うものは、読み込めた種類には、ありませんでした。');
+  });
+
+  it('当たったのが定例の発表だけなら、「ありません」とは言わない（ほかの種類を見ているときは、その種類のことだけ）', () => {
+    expect(bandSay('人事異動', list(), null, 12)).toEqual({ lead: '「人事異動」に合うものは、定例の発表だけです。', sup: [] });
+    expect(bandSay('人事異動', list(), 'updates', 12).lead).toBe('「人事異動」に合うものは、定例の発表だけです。');
+    expect(bandSay('人事異動', list(), 'budget', 12).lead).toBe('「人事異動」に合う予算の項目は、ありませんでした。');
+    expect(said(bandSay('人事異動', list({ projects: { total: 2 } }), null, 12))).toBe('「人事異動」に合うものは、<2>件。');
+  });
+
+  it('12文字より長いことばは、支える文のほうに引く（40文字まで）', () => {
+    expect(bandSay('あ'.repeat(12), list()).lead).toContain('「あ');
+    expect(bandSay('あ'.repeat(13), list({ budget: { total: 34 } }))).toEqual({ lead: '合うものは、', n: 34, sup: [`「${'あ'.repeat(13)}」でさがしました。`] });
+    expect(bandSay('あ'.repeat(500), list()).sup).toEqual([`「${'あ'.repeat(40)}…」でさがしました。`]);
+  });
+});
+
+describe('種類の切りかえの数・まとまりのひとこと・題の折れ目', () => {
+  it('数の横のしるし：まだ数えられないものは「…」「—」、一部だけの数には「+」。わけは読み上げで言う', () => {
+    const t = tallies(null, ALL_READY)[2]!;
+    expect(tallyMark({ ...t, total: 0 })).toEqual({ n: 0, unit: '件' });
+    expect(tallyMark({ ...t, total: 1234, part: 'failed' })).toEqual({ n: '1,234+', unit: '件（受付中の補助金は読み込めませんでした）' });
+    expect(tallyMark({ ...t, state: 'loading', total: null })).toEqual({ n: '…', unit: '読み込み中…' });
+    expect(tallyMark({ ...t, state: 'failed', total: null })).toEqual({ n: '—', unit: '読み込めませんでした' });
+    expect(stateWord('ready')).toBe('');
+  });
+
+  it('ひとこと：金額の種類は、何の額か・線が何の長さか。締切の線のことは、線のある行が出ているときだけ', () => {
+    expect(groupNote('budget', '令和8年度の当初予算', false)).toMatchObject({ note: '令和8年度の当初予算の金額です。', line: '下の線は、いちばん多い行とくらべた長さです。' });
+    expect(groupNote('programs', '', true)?.line).toBe('下の線は、締切までの日数です（右はしで30日）。');
+    expect(groupNote('programs', '', false)).toMatchObject({ note: '', line: '' });
+    expect(groupNote('updates', '', false)).toBeNull();
+    expect(groupNote('matters', '', false)).toBeNull();
+  });
+
+  it('題：当たった所と、文節の切れ目を合わせる。つなげると、もとの字のまま', () => {
+    const text = '中小企業の省エネルギー設備の導入を支援する事業';
+    const parts = markedParts(text, parseQuery('省エネ'), true);
+    expect(parts.map(p => p.pieces.join('')).join('')).toBe(text);
+    expect(parts.filter(p => p.hit).map(p => p.pieces.join(''))).toEqual(['省エネ']);
+    expect(parts.flatMap(p => p.pieces).length).toBeGreaterThan(3);
+    expect(parts[0]!.brk).toBe(false);
+    expect(markedParts('', parseQuery('省エネ'))).toEqual([]);
+    expect(markedParts('abc', parseQuery(''))).toEqual([{ hit: false, brk: false, pieces: ['abc'] }]);
   });
 });

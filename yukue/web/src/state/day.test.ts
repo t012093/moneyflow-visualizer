@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { todayJst } from '../lib/dates.ts';
-import { AFTER_MIDNIGHT_MS, nextJstMidnight, waitForMidnight, watchDay, type DayClock } from './day.ts';
+import { AFTER_MIDNIGHT_MS, nextJstMidnight, waitForMidnight, waitForMoment, watchDay, type DayClock } from './day.ts';
 
 const at = (iso: string): number => Date.parse(iso);
 
@@ -43,6 +43,13 @@ describe('nextJstMidnight：次の日本時間の0時', () => {
 
   it('タイマーは0時を少し過ぎたところに合わせる', () => {
     expect(waitForMidnight(at('2026-12-04T14:59:30.000Z'))).toBe(30000 + AFTER_MIDNIGHT_MS);
+  });
+
+  it('時刻（締切の15時など）までの待ち時間は、次の0時までを上限にする。時刻が無ければ0時まで', () => {
+    const t = at('2026-12-04T05:59:30.000Z');
+    expect(waitForMoment(t, at('2026-12-04T06:00:00.000Z'))).toBe(30000 + AFTER_MIDNIGHT_MS);
+    expect(waitForMoment(t, at('2027-02-04T06:00:00.000Z'))).toBe(waitForMidnight(t));
+    expect(waitForMoment(t, null)).toBe(waitForMidnight(t));
   });
 });
 
@@ -148,6 +155,22 @@ describe('watchDay：日付が変わるのを見張る', () => {
     w.show();
     expect(w.days).toEqual(['2026-12-05']);
     expect(c.timers.size).toBe(1);
+  });
+
+  it('時刻の見張り（wait を渡す）：きょうの締切の時刻に知らせ、次はそのあとの締切の時刻か、0時に', () => {
+    const c = fakeClock('2026-12-25T00:00:00.000Z');
+    // 15時と17時（日本時間）
+    const moments = [at('2026-12-25T06:00:00.000Z'), at('2026-12-25T08:00:00.000Z'), at('2027-01-07T08:00:00.000Z')];
+    const next = (t: number): number | null => moments.find(m => m > t) ?? null;
+    const told: string[] = [];
+    const stop = watchDay(() => told.push(new Date(c.clock.now()).toISOString()), c.clock, () => () => {}, t => waitForMoment(t, next(t)));
+    c.advance(20 * 3600 * 1000);
+    expect(told).toEqual(['2026-12-25T06:00:00.050Z', '2026-12-25T08:00:00.050Z', '2026-12-25T15:00:00.050Z']);
+    // 13日先の締切までも、待ち時間は1日より長くしない
+    expect(c.timers.size).toBe(1);
+    expect([...c.timers.values()][0]!.at).toBe(at('2026-12-26T15:00:00.050Z'));
+    stop();
+    expect(c.timers.size).toBe(0);
   });
 
   it('やめたら、タイマーも知らせも止まる', () => {
