@@ -253,6 +253,14 @@ async function hour(R) {
   const before = await readAll(at);
   const standBefore = await flat(at.watch, '[id="ws-syn"] .k-txt, [id="ws-syn"]');
   const top = await placeOf(at.apply);
+  // 受付中にだけ言うこと：締切までに出せるかを確かめる文と、出し方の案内
+  const inTime = item.confirm[item.confirm.length - 1];
+  const onlyOpen = async () => {
+    const find = await at.find.locator(`[id="prog-${item.id}"] .fd-dl`).innerText();
+    const apply = await at.apply.locator('#v-apply').innerText();
+    return [find, apply].map(t => t.replace(/\s+/g, '')).map(t => ({ asks: t.includes(inTime), note: t.includes(item.apply.whereNote), others: item.confirm.slice(0, -1).filter(c => t.includes(c)).length }));
+  };
+  const said0 = await onlyOpen();
   const row0 = { open: await rowAt(item.id), shut: await rowAt(joined.id) };
   row0.n = await bandCount(row0.open.sec);
   const b = texts(before);
@@ -275,6 +283,8 @@ async function hour(R) {
   check(where, '制度をさがす：閉じている行は、受付が終わった節へ移る。帯の数は、どちらも、もう数えない', row0.shut.sec === row0.open.sec && row1.shut.sec === OVER && row1.n === row0.n - 2, { before: row0, after: row1 });
   const told = await at.find.evaluate(() => window.ykSaid);
   check(where, '制度をさがす：開いている行の受付が終わったことを、1回だけ読み上げる', JSON.stringify(told) === JSON.stringify(['この制度の受付は、終わりました。']), told);
+  const said1 = await onlyOpen();
+  check(where, `制度をさがす・申請の準備：${HOUR}時を過ぎると、「…までに出せるか」とは聞かず、「余裕をもって申請してください」とも言わない（ほかの確かめることは、そのまま）`, said0.every(x => x.asks && x.note && x.others > 0) && said1.every((x, i) => !x.asks && !x.note && x.others === said0[i].others), { before: said0, after: said1 });
   check(where, 'ウォッチ：制度も公募も「締切を過ぎました」', [after, before].every(o => tiles(o).length === 2) && tiles(after).every(r => r.t.includes('締切を過ぎました')), { after: after.watch, before: before.watch });
   check(where, `ウォッチ：待ち受けに合う制度と公募も、${HOUR}時まで（時刻も言う）。過ぎると、もう合わない`, hits(before).length === 2 && standBefore.includes(`${until}ほか1件`) && hits(before).every(r => r.t.includes(`${day}${HOUR}時`)) && hits(after).length === 0, { row: standBefore, before: hits(before), after: hits(after) });
   check(where, `申請の準備の帯は、受付が終わったことと「締切の${day}${HOUR}時を過ぎました。」、「次の回を待つ」`, after.band.includes('この回の受付は、終わりました。') && after.band.includes(`締切の${day}${HOUR}時を過ぎました。`) && after.band.includes('次の回を待つ'), after.band);

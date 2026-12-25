@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { program, programs } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
-import { askFields, byActDay, cardChecks, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fitAnswer, fitList, groupAll, groupPrograms, isCutPast, isOpenNow, isOver, namesDate, orderMatches, programsFor, reasonsOf, sourcesOf, statusLine, statusWord, type Stay } from './find.ts';
+import { askFields, byActDay, cardChecks, confirmNow, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fitAnswer, fitList, groupAll, groupPrograms, isCutPast, isOpenNow, isOver, namesDate, orderMatches, programsFor, reasonsOf, sourcesOf, statusLine, statusWord, type Stay } from './find.ts';
 import { matchPrograms, type Match, type ProgramMatch } from './match.ts';
 import { PF0, type Profile } from './profile.ts';
 import { dayText } from './dates.ts';
@@ -355,6 +355,30 @@ describe('まだの手順の期限を、文の中で言う', () => {
     expect(namesDate('受付中 ・ 12月4日まで', '2027-02-04')).toBe(false);
     expect(namesDate('受付中 ・ 2025年12月4日まで', '2026-12-04')).toBe(false);
     expect(namesDate('受付中', 'あした')).toBe(false);
+  });
+});
+
+describe('自分で確かめること：締切の日までに出せるかを聞く文は、過ぎたら出さない（confirmNow）', () => {
+  const D = '2026-12-25';
+  const p = program({
+    id: 'a',
+    status: 'open',
+    deadline: D,
+    cutoffs: [{ what: '計画書の発行依頼', date: '2026-12-10' }],
+    confirm: ['計画書の発行を2026年12月10日までに依頼できるか', '開業日が2025年12月25日〜2026年12月25日の間か', '2026年12月25日15時までに電子申請できるか', '転換の前日までに計画を出せるか', 'NPO法人なら、12月25日までに認定を受けられるか']
+  });
+  const [cut, opened, inTime, plan, npo] = p.confirm!;
+
+  it('締切を過ぎる（日が変わる・その日の時刻を過ぎる）と、その日までにと聞く文だけが無くなる。その日を言うだけの文（開業日の範囲）は残る', () => {
+    expect(confirmNow(p, PF0, '2026-12-10')).toEqual(p.confirm);
+    expect(confirmNow(p, PF0, D)).toEqual([opened, inTime, plan, npo]);
+    expect(confirmNow({ ...p, timeUp: true }, PF0, D)).toEqual([opened, plan]);
+    expect(confirmNow(p, PF0, '2027-02-15')).toEqual([opened, plan]);
+  });
+
+  it('先に済ませる手順の期限の日も同じ。設定で除く文（confirmFor）は、そのまま', () => {
+    expect(confirmNow(p, PF0, '2026-12-11')).not.toContain(cut);
+    expect(confirmNow(p, { ...PF0, kind: 'biz' }, '2026-12-01')).toEqual([cut, opened, inTime, plan]);
   });
 });
 

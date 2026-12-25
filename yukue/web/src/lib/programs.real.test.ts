@@ -6,7 +6,7 @@ import { cleanJGrants, cleanPrograms } from '../data/load.ts';
 import files from '../data/files.json';
 import type { JGrant, Program, ProgramRule } from '../types.ts';
 import { grantProgram } from './callProgram.ts';
-import { cutoffOf, deadlineTime, fitAnswer, groupPrograms, isOver, programsFor, statusWord } from './find.ts';
+import { confirmNow, cutoffOf, deadlineTime, fitAnswer, groupPrograms, isOver, programsFor, statusWord } from './find.ts';
 import { filterJGrants, jgrantPhase } from './jgrants.ts';
 import { buildWatchIndex } from './watch.ts';
 import { confirmFor, levelText, matchProgram, matchPrograms, misfitOf } from './match.ts';
@@ -697,6 +697,23 @@ describe('実際のデータで：自分で確かめることと、申請の準�
         for (const c of all.filter(x => !left.includes(x))) expect(c).toMatch(/^NPO法人[^、]*?(?:なら|は)、|^(?:[^、]+なら、)?(?:常勤の|常時使用する)?従業員が\d+人(?:以上|以下)(?:いる)?か$/);
       }
     }
+  });
+
+  it('締切を過ぎたら、締切の日までに出せるかを聞く文だけが無くなる（デジタル化・AI導入補助金と、ものづくり補助金）', () => {
+    const gone = (p: Program, today: string): string[] => (p.confirm ?? []).filter(c => !confirmNow(p, PF0, today).includes(c));
+    const dated = programs.filter(p => p.deadline);
+    expect(dated.length).toBeGreaterThan(0);
+    for (const p of dated) {
+      expect(gone(p, p.deadline!), p.id).toEqual([]);
+      const past = gone(p, addDays(p.deadline!, 1));
+      expect(gone({ ...p, timeUp: true }, p.deadline!), p.id).toEqual(past);
+      for (const c of past) expect(c).toMatch(/^\d{4}年\d+月\d+日(?:\d+時)?までに/);
+    }
+    // いつかの回が入れかわって、日付のある文が無くなったら、この2行は外す
+    const both = ['it-dx', 'shinmono'].map(id => byId.get(id)).filter((p): p is Program => !!p?.deadline);
+    for (const p of both) expect(gone(p, addDays(p.deadline!, 1)), p.id).toHaveLength(1);
+    // 日付のある条件（開業日の範囲）は、受付が終わっても残る
+    for (const p of programs.filter(x => !x.deadline)) expect(gone(p, '2030-01-01'), p.id).toEqual([]);
   });
 
   it('申請の準備：下書きのひな形がない制度は「下書き」の段階を持たず、リードも下書きを言わない', () => {

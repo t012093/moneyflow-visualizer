@@ -5,8 +5,8 @@
 import { GROUPS, LV, type AudId, type MatchLevel } from '../content.ts';
 import type { Program, SourceLink } from '../types.ts';
 import { dayText, daysBetween } from './dates.ts';
-import { misfitOf, type Match, type ProgramMatch, type RuleCheck } from './match.ts';
-import { PROFILE_FIELDS, type KindId, type ProfileField } from './profile.ts';
+import { confirmFor, misfitOf, type Match, type ProgramMatch, type RuleCheck } from './match.ts';
+import { PROFILE_FIELDS, type KindId, type Profile, type ProfileField } from './profile.ts';
 import { isHttps } from './updates.ts';
 
 /** 設定の項目の名前（マイページの見出しと同じ言い方）。従業員の数は、NPO・団体では「職員の数」 */
@@ -143,6 +143,16 @@ export function namesDate(text: string, ymd: string): boolean {
     if (Number(m[2]) === Number(d[2]) && Number(m[3]) === Number(d[3]) && (!m[1] || m[1] === d[1])) return true;
   }
   return false;
+}
+
+/**
+ * いま出す「自分で確かめること」：その設定の人に出すもの（match.ts の confirmFor）のうち、もう過ぎた日までにできるかを聞く文を除く
+ * （「2027年1月7日17時までに交付申請を出せるか」は、締切を過ぎたら出さない。先に済ませる手順の期限の日も同じ）。
+ * その日を言うだけで「まで」と言わない文（「開業日が2025年12月15日〜2026年12月15日の間か」）は残す
+ */
+export function confirmNow(p: Dated & Pick<Program, 'confirm'>, pf: Profile, today: string): string[] {
+  const gone = [...(p.deadline && isOver(p, today) ? [p.deadline] : []), ...(p.cutoffs ?? []).map(c => c.date).filter(d => d < today)];
+  return confirmFor(p, pf).filter(c => !(/日[^、。]{0,6}まで/.test(c) && gone.some(d => namesDate(c, d))));
 }
 
 /**

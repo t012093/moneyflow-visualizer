@@ -9,9 +9,8 @@ import type { Program, ProgramApply } from '../types.ts';
 import { hasDraft, type AppRecord } from './apply.ts';
 import { countPlaceholders, type DraftSpec } from './draft.ts';
 import { shortName } from './due.ts';
-import { isCutPast, isOver, type Dated } from './find.ts';
+import { confirmNow, isCutPast, isOver, type Dated } from './find.ts';
 import { pieces } from './format.ts';
-import { confirmFor } from './match.ts';
 import type { Profile } from './profile.ts';
 import { readCond, type Condition } from './watch.ts';
 
@@ -67,7 +66,7 @@ export type PrepNext = { at: 'check' | 'need'; item: PrepItem } | { at: 'draft';
 
 export interface Prep {
   form: 'corp' | 'sole' | null;
-  /** 対象を確かめる：この設定の人が、自分で確かめること */
+  /** 対象を確かめる：この設定の人が、いま、自分で確かめること */
   checks: PrepItem[];
   /** 書類をそろえる：この人に要るもの */
   needs: PrepItem[];
@@ -88,10 +87,10 @@ export const holesOf = (spec: DraftSpec | null | undefined, rec: AppRecord | und
 /** 対象の確認の印の名前 */
 export const checkKey = (text: string): string => `c:${text}`;
 
-export function prepOf(p: Pick<Program, 'apply' | 'confirm' | 'status' | 'deadline' | 'timeUp'>, pf: Profile, rec: AppRecord | undefined, today: string): Prep {
+export function prepOf(p: Pick<Program, 'apply' | 'confirm' | 'status' | 'deadline' | 'cutoffs' | 'timeUp'>, pf: Profile, rec: AppRecord | undefined, today: string): Prep {
   const on = (key: string): boolean => rec?.checks[key] === true;
   const form = prepForm(pf);
-  const checks = confirmFor(p, pf).map(name => ({ key: checkKey(name), name, note: '', on: on(checkKey(name)) }));
+  const checks = confirmNow(p, pf, today).map(name => ({ key: checkKey(name), name, note: '', on: on(checkKey(name)) }));
   const out: Pick<Prep, 'needs' | 'some' | 'other'> = { needs: [], some: [], other: [] };
   for (const n of p.apply?.needs ?? []) {
     const f = needFor(n);

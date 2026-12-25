@@ -175,7 +175,8 @@ async function walk(v) {
         [has('担当', p.by), '担当'],
         [has('種類と分野', p.kind), '種類と分野'],
         [(p.criteria || []).every(c => has('公式ページに書かれている条件', c)), '公式ページに書かれている条件'],
-        [p.apply ? has('申請のしかた', p.apply.where) && has('申請のしかた', p.apply.whereNote) : has('申請のしかた', '公式ページで確かめてください'), '申請のしかた'],
+        // 提出先の説明は、受付中の回だけに
+        [p.apply ? has('申請のしかた', p.apply.where) && (!p.apply.whereNote || has('申請のしかた', p.apply.whereNote) !== isOverP(p)) : has('申請のしかた', '公式ページで確かめてください'), '申請のしかた'],
         [has('公式ページ', `公式ページで確かめた日：${forms.dayText(p.checkedAt, today)}`), '確かめた日'],
         [JSON.stringify(links.map(l => l.href)) === JSON.stringify(urls) && links.every(l => l.target === '_blank'), '公式ページ（新しいタブ）'],
         // 自分で確かめること：データにある文だけ（この人に関係のないものは、出さない）

@@ -396,13 +396,16 @@ function applyProgram(data, today, { draft = true, needs = true, tag = 'apply', 
 /**
  * 締切の日と時刻（D の hour 時）のある制度（item）と、その公募の動き（call）。締切の時刻をまたぐ確かめ（checks/across.cjs の hour）が使う。
  * 制度は、下書きのある実際の補助金を写して作る（先に済ませる手順の期限・短い言い方・対象の決まりは外し、ホームの「使える制度をさがす」にも並べる）。
- * 時刻は、実際のデータと同じく、受付のようすの文に書く。動きは、同じ公式のページで同じ締切なので、その制度の公募として結ばれる
+ * 時刻は、実際のデータと同じく、受付のようすの文に書く。動きは、同じ公式のページで同じ締切なので、その制度の公募として結ばれる。
+ * 受付中にだけ言うことも、実際のデータの形で足す：出し方の案内（apply.whereNote）と、締切までに出せるかを確かめる文（confirm の終わり）
  */
 function timedProgram(data, D, hour) {
   const src = data.programs.find(p => !isSyn(p) && p.kind === '補助金' && p.apply && p.apply.draft) || BARE_DRAFT_PROGRAM;
   const url = 'https://www.example.go.jp/syn-hour';
   const item = { ...copy(src), id: SYN + 'hour', name: `${MARK}${hour}時までの補助金`, aud: ['biz', 'npo'], status: 'open', deadline: D, statusText: `受付中 ・ ${fullJa(D)} ${hour}時まで`, link: { name: '公式ページ', url }, home: { g: 'biz', o: 0 } };
   for (const k of ['cutoffs', 'short', 'sources', 'rules', 'whenNote']) delete item[k];
+  item.apply.whereNote = 'これが最終締切です。締切の直前はつながりにくくなるので、余裕をもって申請してください。';
+  item.confirm = [...(src.confirm || []), `${fullJa(D)}${hour}時までに交付申請を出せるか`];
   const call = {
     id: SYN + 'hour-call',
     date: addDays(D, -7),

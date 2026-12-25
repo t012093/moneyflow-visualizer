@@ -2289,7 +2289,8 @@ async function run() {
     }
 
     // 自分で確かめること：設定の人に出すものだけ。データの文の形で決める（画面の lib/match.ts の confirmFor と同じ決まり）：
-    // 「NPO法人なら、」「NPO法人などは、」で始まる文は団体の人だけ、従業員の数だけを聞く文は、設定の数が合っていれば出さない
+    // 「NPO法人なら、」「NPO法人などは、」で始まる文は団体の人だけ、従業員の数だけを聞く文は、設定の数が合っていれば出さない。
+    // 締切を過ぎた制度では、その日までに出せるかを聞く文も出さない（lib/find.ts の confirmNow）
     {
       const where = '申請の準備/自分で確かめること/390';
       console.log(`\n== ${where} ==`);
@@ -2298,6 +2299,7 @@ async function run() {
       const STAFF_ONLY = /^(?:[^、]+なら、)?(?:常勤の|常時使用する)?従業員が(\d+)人(以上|以下)(?:いる)?か$/;
       const wantFor = (p, pf) =>
         [...new Set(p.confirm || [])].filter(c => {
+          if (p.deadline && p.deadline < pinDay && c.includes(cases.md(p.deadline)) && /日[^、。]{0,6}まで/.test(c)) return false;
           if (!pf.kind) return true;
           if (FOR_NPO.test(c) && pf.kind !== 'npo') return false;
           if (FOR_TRADE.test(c) && pf.kind === 'biz' && pf.industry === 'make') return false;

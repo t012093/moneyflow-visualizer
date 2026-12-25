@@ -485,6 +485,11 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(ask('テスト用の補助金の条件は？').action).toBeUndefined();
     store.go('apply', { applyId: 'hojo', arg: 'hojo' });
     expect(ask('テスト用の補助金の条件は？').action).toBeUndefined();
+    // 締切を過ぎたら、締切の日までに出せるかは、もう聞かない（制度を開いた中と同じ）
+    const dated = makeModel({ programs: [{ ...p, status: 'open', deadline: '2026-12-10', confirm: ['計画を出せるか', '2026年12月10日17時までに電子申請できるか'] }] });
+    const said = (today: string): string => localAnswer('テスト用の補助金の条件は？', { model: dated, state: store.getState(), screen: '', today }).text;
+    expect(said('2026-12-10')).toContain('・計画を出せるか\n・2026年12月10日17時までに電子申請できるか\n');
+    expect(said('2026-12-11')).toContain('自分で確かめること：\n・計画を出せるか\n金額と条件は');
     // いくつかの制度に当たって条件を聞かれたら、それぞれの制度を開くボタン
     const both = ask('持続化補助金の条件は？');
     expect(both.text).toContain('条件は制度ごとにちがいます。下のボタンで開く制度の「公式ページに書かれている条件」で見られます。');
