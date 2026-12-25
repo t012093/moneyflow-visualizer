@@ -14,7 +14,7 @@
  *   ・コンソールのエラーがない（外へのリクエストはすべて止める）。ページが横にはみ出さず、文字が本文の外に出ない・枠の中で切れない・
  *     ほかの文字と重ならない（図の数字どうしも）
  *   ・全体・使いみち・内訳・財源のページ。390px と 1440px では、どの使いみちも、そのいちばん大きい内訳と終わりの小さい内訳も、どの財源も。
- *     どのページも、着いたときに、名前と大きな金額が最初の画面に見える
+ *     どのページも、着いたときに、名前と大きな金額が最初の画面に見える。名前は、いまいる場所の行のすぐ下（同じ名前だけの行を、あいだに作らない）
  *   ・どのリンクとボタンも、真ん中を押すとそれに当たる（図の線や、となりの項目の押すところがかぶらない）
  *   ・表：1行に1項目、どの行にも出典の番号と、大きさの線。狭い幅では1行を名前と数字の組にして（横スクロールなし）、数字のそばに
  *     見出しのことば（「前年度から」。当初予算どうしでくらべていることは、表の上の文）が見える。見出しのある幅では、見出しが途中で折れない
@@ -252,17 +252,19 @@ const tableShapes = () => {
 };
 /** 金額の見かたの切りかえが、何行に並んでいるか */
 const unitRows = page => page.evaluate(() => new Set([...document.querySelectorAll('#v-flow .mn-units button')].map(b => Math.round(b.getBoundingClientRect().top))).size);
-/** いまいる場所の行の下から、名前までのあき。いまの項目の名前と波が見えているか */
+/** いまいる場所の行の下から、名前までのあき。いまの項目の名前と波が見えているか、その名前だけが次の行に落ちていないか */
 const headGap = page =>
   page.evaluate(() => {
     const nav = document.querySelector('#v-flow .mn-crumbs');
     const now = nav.querySelector('[aria-current="page"]');
     const wave = now.previousElementSibling;
+    const midOf = e => (e.getBoundingClientRect().top + e.getBoundingClientRect().bottom) / 2;
     return {
       gap: Math.round(document.querySelector('#v-flow h1').getBoundingClientRect().top - nav.getBoundingClientRect().bottom),
       crumb: now.textContent,
       shown: now.getBoundingClientRect().width > 2,
-      wave: wave.getBoundingClientRect().width > 0
+      wave: wave.getBoundingClientRect().width > 0,
+      alone: Math.abs(midOf(now) - midOf([...nav.querySelectorAll('a')].pop())) > 14
     };
   });
 
@@ -370,7 +372,7 @@ async function run() {
         // 名前は、いまいる場所のすぐ下（右の説明の長さで、下へ動かない）
         const head = await headGap(page);
         check(w2, '名前は、いまいる場所の行のすぐ下から（60px まで）', head.gap >= 0 && head.gap <= 60, head);
-        check(w2, '狭い幅では、いまいる項目の名前を、見出しの上でくり返さない（読み上げには残す）', head.crumb.endsWith(x.name) && (width >= 600 ? head.shown : !head.shown && !head.wave), head);
+        check(w2, 'いまいる項目の名前だけの行を、見出しのすぐ上に作らない（狭い幅では見せず、読み上げには残す）', head.crumb.endsWith(x.name) && (head.shown ? width >= 600 && head.wave && !head.alone : width < 1024 && !head.wave), head);
         if (width >= STEP.words) check(w2, '金額の見かたの3つは、1行に並ぶ', (await unitRows(page)) === 1, await unitRows(page));
         if (partsOf(x).length) {
           const part = await page.evaluate(tableShapes);

@@ -551,6 +551,20 @@ async function ask(R) {
     const where = `お金の流れの「AIに聞く」/${width}`;
     const { page, done } = await openPlain(R, where, width);
     await page.goto(BASE + '#flow');
+    // 分野の補助金を待ち受けると、ボタンが1行の知らせにかわる。となりの「AIに聞く」は、形がかわらず、その行とまっすぐ並ぶ
+    const themed = data.budget.use.find(u => u.theme && u.theme !== 'debt');
+    await setHash(page, `flow/${themed.id}`);
+    await shown(page, `#flow/${themed.id}`, themed.name);
+    const acts = page.locator('#v-flow .mn-acts');
+    const askBox = () => acts.getByRole('button', { name: 'AIに聞く' }).evaluate(b => [b.offsetWidth, b.offsetHeight].join('x'));
+    const box = await askBox();
+    await acts.getByRole('button', { name: 'この分野の補助金を待ち受ける' }).click();
+    await acts.locator('.w-stand').waitFor();
+    const off = await acts.evaluate(e => {
+      const [say, b] = ['.w-stand', '.btn'].map(q => e.querySelector(q).getBoundingClientRect());
+      return b.left > say.right ? Math.round(Math.abs(say.top + say.bottom - b.top - b.bottom) / 2) : null;
+    });
+    check(where, '分野の補助金を待ち受けたあとも、「AIに聞く」のボタンは同じ形で、待ち受けの行とまっすぐ並ぶ', (await askBox()) === box && (width >= STEP.dock ? off !== null && off <= 2 : off === null), { box, after: await askBox(), off });
     // 広い画面では、使いみちと財源を全部と、使いみちごとに内訳を1つ（どの内訳の答えも、文は chat/local-budget.test.ts が見る）。
     // 電話の幅では、それぞれ1つ。どちらでも、使いみちと同じ名前の内訳（質問の文だけでは、使いみちと見分けられない）
     const twins = F.items.filter(i => i.kind === 'item' && i.x.name === i.use.name);
