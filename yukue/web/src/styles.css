@@ -90,6 +90,10 @@ ja-b{display:inline-block;max-width:100%}
 ja-b,:where(a,button) :has(>ja-b){text-decoration:inherit}
 /* 途中で折らないことば（数と単位・日付。.up-nw は、文の中の日付と短いかっこ書き：components/KeepDates.tsx） */
 .nb,.up-nw,ja-t{white-space:nowrap}
+/* 横に流れる列（components/sideRow.ts）：まだ続きのある側を、うすく消す */
+[data-more]{--fade-s:0px;--fade-e:0px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--fade-s),#000 calc(100% - var(--fade-e)),transparent);mask-image:linear-gradient(90deg,transparent,#000 var(--fade-s),#000 calc(100% - var(--fade-e)),transparent)}
+[data-more="start"],[data-more="both"]{--fade-s:36px}
+[data-more="end"],[data-more="both"]{--fade-e:36px}
 /* 1つの文。行が足りないときは、文の切れ目で折る */
 .sn{display:inline-block;max-width:100%}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}

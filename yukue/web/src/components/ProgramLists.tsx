@@ -15,6 +15,7 @@ import type { Program } from '../types.ts';
 import { Chip } from './Bits.tsx';
 import { Either, PagedRows, ProgramRow, useKept } from './FindBits.tsx';
 import { P, Row, Rows, Section } from './Kit.tsx';
+import { sideRow } from './sideRow.ts';
 import { NoResults } from './States.tsx';
 
 /** 目安であることと、だれが決めるか（設定とくらべた一覧の終わりに、1回だけ） */
@@ -137,7 +138,7 @@ export function AudPick() {
       <p className="fd-pick-l" aria-hidden="true">
         だれのための制度か
       </p>
-      <div className="chips fd-aud" role="group" aria-label="立場">
+      <div className="chips fd-aud" role="group" aria-label="立場" ref={sideRow}>
         {AUD_IDS.map(k => (
           <Chip key={k} value={k} pressed={st.aud === k} onClick={() => store.setAud(k)}>
             {AUD[k]}

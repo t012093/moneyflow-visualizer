@@ -15,6 +15,7 @@ import type { DueView } from '../lib/due.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import { folds, phrases, tie } from '../lib/phrase.ts';
 import { Ic } from './Icons.tsx';
+import { sideRow } from './sideRow.ts';
 import { focusQuietly } from './viewFocus.ts';
 
 /** 1より小さい・大きい割合を、線の長さ（0〜100%）に収める */
@@ -161,9 +162,11 @@ const LOCAL_EDGE = 40;
 /**
  * 帯の中のメニュー。この画面の節へ移る（to）、ほかのアドレスへ（href）、画面の中の切りかえ（on と go）のどれか。
  * 切りかえだけのものは、案内（nav）ではなく、まとまり（group）として名前を付ける。電話の幅では、横に流れる1列になる
+ * （続きのある側をうすくすることと、キーボードで移った項目を見せることは、sideRow.ts）
  */
 export function Local({ items, label, className }: { items: readonly LocalItem[]; label: string; className?: string }) {
   const row = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => (row.current ? sideRow(row.current) : undefined), [items.length]);
   const on = items.findIndex(x => x.on);
   // 横に流れる幅で、いまえらんでいるものが列の外に隠れないようにする（列の中だけを動かす）。
   // 件数や書体があとから届いて、項目の幅が変わったときも

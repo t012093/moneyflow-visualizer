@@ -85,7 +85,8 @@
 }
 /* 指で押すところは、高さも幅も44pxから */
 @media (max-width:1023.98px),(pointer:coarse){
-  .sx-ex .lnk{min-width:44px;padding:10px 0}
+  .sx-ex .lnk{position:relative;padding:10px 0}
+  .sx-ex .lnk::after{content:"";position:absolute;inset:0 min(0px,(100% - 44px)/2)}
   .sx-srcs .srcl{display:inline-block;padding:10px 0}
   .sx-kinds .k-local button{padding:9px 0;min-height:44px}
 }

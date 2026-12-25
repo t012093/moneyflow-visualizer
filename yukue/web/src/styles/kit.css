@@ -352,9 +352,11 @@
   .k-band+.k-sec,.k-band+.k-strip+.k-sec{padding-top:44px}
   .k-strip{padding-top:28px}
   .k-band h1{font-size:20px}
-  .k-local{display:flex;gap:20px;margin:0 calc(-1*var(--m));padding:0 var(--m);overflow-x:auto;scrollbar-width:none}
+  .k-local{display:flex;gap:20px;margin:0 calc(-1*var(--m));padding:0 var(--m);overflow-x:auto;scrollbar-width:none;scroll-padding-inline:40px}
   .k-local::-webkit-scrollbar{display:none}
-  .k-local a,.k-local button{justify-content:center;gap:5px;min-width:44px;padding:11px 0;font-size:16px;white-space:nowrap}
+  /* 2字の名前も、字は左の線にそろえたまま、押せる範囲だけを44pxの幅に */
+  .k-local a,.k-local button{position:relative;gap:5px;padding:11px 0;font-size:16px;white-space:nowrap}
+  .k-local :is(a,button)::after{content:"";position:absolute;inset:0 min(0px,(100% - 44px)/2)}
   .k-local .n{font-size:18px}
   .k-local :focus-visible{outline-offset:-3px}
   .k-band-a{margin-top:14px}
