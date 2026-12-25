@@ -23,8 +23,11 @@ export type ViewAction =
   | { kind: 'updates'; type: string; theme: string }
   /** 1件の動きを開く */
   | { kind: 'update'; id: string }
-  /** 「制度をさがす」を、立場で絞り込む。matched なら「あなたに合う制度」 */
-  | { kind: 'programs'; aud: string; matched?: boolean }
+  /**
+   * 「制度をさがす」を、立場で絞り込む。matched なら「あなたに合う制度」。aud が 'jgrants' なら「受付中の補助金」で、
+   * query（名前のことば）と area（lib/jgrants.ts の地域の値）があれば、それで絞って開く（どちらも、手元の答えだけが使う）
+   */
+  | { kind: 'programs'; aud: string; matched?: boolean; query?: string; area?: string }
   /** 制度を1つ、「制度をさがす」の一覧の中で開く（#find/制度）。手元の答えだけが使う（サーバーからは届かない） */
   | { kind: 'program'; id: string }
   /** 画面を切り替えるだけ。arg は、その画面の中の節（#about/about-privacy）。手元の答えだけが使う */

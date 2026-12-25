@@ -425,7 +425,7 @@ describe('会話の進行（かんたん応答）', () => {
       return { store, chat, hash: () => hash };
     };
     const LIST = { kind: 'programs', aud: 'all' } as const;
-    /** 調べきれなかった話題は、さがすボタンも出す（chat/local.ts の handOff） */
+    /** 政策の動きや国の事業に当たるかを調べきれなかった話題は、さがすボタンも出す（chat/local.ts の ansTopic） */
     const FIND = { kind: 'search', query: '半導体' } as const;
 
     it('かんたん応答：大きなファイルが届かないまま、読む人がほかの画面へ行った。待つ長さを過ぎても画面は動かず、答えの下に一覧のボタン', async () => {
@@ -443,7 +443,7 @@ describe('会話の進行（かんたん応答）', () => {
         expect(hash()).toBe('updates');
         const m = chat.getState().messages[2]!;
         expect(m.action).toBeUndefined();
-        expect(m.text).toContain('いま調べきれませんでした');
+        expect(m.text).toContain('名前や説明に「半導体」とある制度や、受付中の補助金（Jグランツ）は、いまの一覧にはありません。');
         expect(replyButtons(m).map(b => b.run)).toEqual([FIND, LIST]);
         expect(m.text).not.toContain('決まった規則では答えられません');
         expect(chat.getState().busy).toBe(false);
@@ -467,7 +467,7 @@ describe('会話の進行（かんたん応答）', () => {
         const m = chat.getState().messages[2]!;
         expect(m.activity).toBeNull();
         expect(m.action).toBeUndefined();
-        expect(m.text).toContain('いま調べきれませんでした');
+        expect(m.text).toContain('名前や説明に「半導体」とある制度や、受付中の補助金（Jグランツ）は、いまの一覧にはありません。');
         expect(replyButtons(m).map(b => b.run)).toEqual([FIND, LIST]);
         chat.runAction(replyButtons(m)[1]!.run);
         expect(store.getState().view).toBe('find');

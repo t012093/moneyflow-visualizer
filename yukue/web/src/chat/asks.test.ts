@@ -3,7 +3,7 @@ import { isOver, programsFor, statusWord } from '../lib/find.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
-import { doItForMeAsk, notifyAsk, saysThing, sentAsk, thingToBuy, townIn, watchHelpAsk } from './asks.ts';
+import { doItForMeAsk, notifyAsk, ownWish, saysThing, sentAsk, thingToBuy, townIn, watchHelpAsk } from './asks.ts';
 import { ansSelf, nounWords } from './local.ts';
 
 // 聞き方の見分け（chat/asks.ts）と、その答え。答えは実際のデータ（yukue/data）で確かめ、件数・額・題はデータから読む
@@ -138,6 +138,23 @@ describe('ふだんの呼び名の制度', () => {
       expect(ask(q).text, q).toContain('そろえるものは次のとおりです。');
       expect(ask(q).action?.run, q).toEqual({ kind: 'apply', id: 'jidou' });
     }
+  });
+});
+
+describe('市区町村の名前と、自分の希望の見分け', () => {
+  it('市区町村の名前：都道府県を前に付けて言っても、その市の名前。「うちの市」「この町」は、市区町村', () => {
+    const SAID = { '堺市の補助金は？': '堺市', '大阪府堺市の補助金は？': '堺市', '札幌市で子育て支援は？': '札幌市', '東京都世田谷区の手当は？': '世田谷区', '東京都の補助金は？': '東京都', 'うちの市の補助金は？': '市区町村', 'この町の助成は？': '市区町村', '自治体の補助金は？': '', '市町村の補助金は？': '市区町村' };
+    for (const [q, w] of Object.entries(SAID)) expect(townIn(q), q).toBe(w);
+  });
+  it('「道」「市」「区」「町」「村」で終わるだけのことばは、市区町村ではない', () => {
+    for (const q of ['私道の補助金は？', '鉄道の補助金は？', '水道の補助金は？', '都市の再開発の予算は？', '地方都市の支援は？', '特区の制度は？', '学区の変更は？', '城下町の観光は？', '農村の支援は？', '朝市の補助は？']) expect(townIn(q), q).toBe('');
+  });
+  it('自分がしたいことの言い切りには、予算の額を答えない。お金のこと・知りたいことは、希望ではない', () => {
+    for (const q of ['学校の先生になりたい', '自衛隊に入りたい', '大学で研究をしたい', '保育園に子どもを通わせたい', '介護の仕事に就きたい']) {
+      expect(ownWish(q), q).toBe(true);
+      expect(ask(q).text, q).not.toMatch(/兆円|億円/);
+    }
+    for (const q of ['防衛費を減らしてほしい', '教育のことを知りたい', '学校の先生になりたい人の予算は？', '防衛費を増やしたい', '介護の動きを見たい']) expect(ownWish(q), q).toBe(false);
   });
 });
 

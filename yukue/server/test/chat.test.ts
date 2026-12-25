@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import { APIError } from '@anthropic-ai/sdk';
 import type { BetaContentBlock, BetaMessageParam, BetaToolResultBlockParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { ChatEvent, ChatRequest } from '../../shared/chat.ts';
+import { HELPLINES, helplineText } from '../../shared/helplines.ts';
 import { buildMessages, callReserveUsd, charTokens, echoContent, firstCallReserveUsd, fitJson, runChat, shrinkJson, SYSTEM_PROMPT, validateChatRequest, type ChatDeps, type MeterRefusal, type UsageMeter } from '../src/chat.ts';
 import type { UsageCount } from '../src/anthropic.ts';
 import { fakeClient, store, testConfig, text, toolUse, type FakeTurn } from './helpers.ts';
@@ -72,6 +73,20 @@ describe('会話の進行（にせのクライアント）', () => {
     // データはどれも本物：「サンプル」の注意を伝えさせる文は、もう入れない。注意書きは、道具の結果にある名前で伝える
     assert.doesNotMatch(SYSTEM_PROMPT, /サンプル|試作/);
     assert.match(SYSTEM_PROMPT, /dataNote・notes・caveats/);
+  });
+
+  test('指示文：命や暴力のことで困っている人には、相談先を先に伝える。番号は、画面のかんたん応答と同じ表（yukue/shared/helplines.ts）のもの', () => {
+    const part = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('## 命や暴力のことで困っている人への答え'), SYSTEM_PROMPT.indexOf('## データの扱い'));
+    assert.match(part, /道具を使う前に、まずその相談先を伝えます/);
+    assert.match(part, /ここにない番号は言いません/);
+    for (const t of Object.values(HELPLINES)) {
+      assert.ok(part.includes(`\n- ${t.about}：${t.lead}`), t.about);
+      for (const h of t.lines) assert.ok(part.includes(helplineText(h)), h.name);
+      for (const p of t.pages) assert.ok(part.includes(p.name), p.name);
+    }
+    // 表のほかの番号は書かない
+    const known = new Set(Object.values(HELPLINES).flatMap(t => [t.lead, ...t.more, ...t.lines.flatMap(h => [h.tel, h.note ?? ''])]).join(' ').match(/[0-9][0-9-]{2,}|#[0-9]+/g));
+    for (const tel of part.match(/[0-9][0-9-]{2,}|#[0-9]+/g) ?? []) assert.ok(known.has(tel) || ['110', '119'].includes(tel), tel);
   });
 
   test('道具を呼んでから答える：調べている表示、道具の結果、出典', async () => {

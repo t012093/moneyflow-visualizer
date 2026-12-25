@@ -1037,6 +1037,9 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     expect(wholeRuns('ガソリンや電気の補助金')).toEqual(['ガソリン', '電気', '補助金']);
     expect(wholeRuns('子ども食堂の補助金は？')).toEqual(['補助金']);
     expect(wholeRuns('年金生活者支援給付金（老齢）はいくら？')).toEqual(['年金生活者支援給付金', '老齢']);
+    // 「は」とたずねることばがつづくときも、そこで語が終わっている。「がある」（「人気がある」）は、語の途中のことがあるので入れない
+    for (const tail of ['はいくら？', 'はいくらもらえる？', 'はいつまで？', 'はある？', 'はどうなった？', 'ってどこで申請できる？']) expect(wholeRuns(`省エネ補助金${tail}`)[0], tail).toBe('省エネ補助金');
+    expect(wholeRuns('人気がある制度は？')).toEqual([]);
     // 前と後ろのかなは、ちょうど助詞のときだけ区切り（「ふるさと」「ってもらえる」「できる」「のいらない」は、語の途中）
     expect(wholeRuns('ふるさと納税の制度は？')).toEqual(['制度']);
     expect(wholeRuns('支払ってもらえる給付金は？')).toEqual([]);
@@ -1195,18 +1198,24 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     // サイトの中をさがして当たることば（ここでは、決めた語だけ当たるとする）
     const hit = new Set(['半導体', 'パスポート', '物価高対策']);
     const askHit = (q: string) => localAnswer(q, ctx(), w => hit.has(w));
-    for (const [q, w, second] of [
-      ['半導体の補助金は？', '半導体', { kind: 'programs', aud: 'all' }],
-      ['パスポートの申請は？', 'パスポート', { kind: 'programs', aud: 'all' }],
-      ['物価高対策の給付金は？', '物価高対策', { kind: 'programs', aud: 'all' }],
-      ['中小企業の半導体の補助金は？', '半導体', { kind: 'programs', aud: 'biz' }]
+    // 制度や補助金のことなら、名前や説明にそのことばのある制度と受付中の補助金を並べ、無ければそう言う（chat/grants.ts。並べる例は grants.test.ts）
+    for (const [q, w] of [
+      ['半導体の補助金は？', '半導体'],
+      ['物価高対策の給付金は？', '物価高対策'],
+      ['中小企業の半導体の補助金は？', '半導体']
     ] as const) {
       const a = askHit(q);
-      expect(a.text, q).toBe(`この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「${w}」でさがせます。`);
+      const lines = a.text.split('\n');
+      expect(lines[0], q).toBe(`名前や説明に「${w}」とある制度や、受付中の補助金（Jグランツ）は、いまの一覧にはありません。`);
+      expect(lines.at(-1), q).toBe(`下のボタンで、政策の動きや国の事業を「${w}」でさがせます。`);
       expect(a.action, q).toBeUndefined();
-      expect(a.actions?.map(x => x.run), q).toEqual([{ kind: 'search', query: w }, second]);
+      expect(a.actions?.map(x => x.run), q).toEqual([{ kind: 'search', query: w }, { kind: 'programs', aud: q.startsWith('中小企業') ? 'biz' : 'all' }]);
       expect(a.actions?.[0]?.label, q).toBe(`「${w}」でさがす`);
     }
+    // 手続きのことなら、さがすボタンだけ
+    const pass = askHit('パスポートの申請は？');
+    expect(pass.text).toBe('この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「パスポート」でさがせます。');
+    expect(pass.actions?.map(x => x.run)).toEqual([{ kind: 'search', query: 'パスポート' }, { kind: 'programs', aud: 'all' }]);
     // さがしても当たらない話題のことばでは、空の結果へ連れて行かない：さがさないときと同じ答え（一覧と、その画面）
     for (const q of ['半導体の補助金は？', '中小企業の半導体の補助金は？', '少子化対策の動きは？']) {
       const none = localAnswer(q, ctx(), () => false);
@@ -1214,7 +1223,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
       expect(localAnswer(q, ctx(), w => w === '別のことば'), q).toEqual(none);
     }
     // 話題のないことば・語の一部は、当たるとしても、さがさないときと同じ答え
-    for (const q of ['今週の動きは？', '今月締切の補助金は？', '人気の補助金は？', '補助金の種類は？', '働き方改革の動きは？', '賃上げに関する最近の動きは？', '値上げ対策の動きは？', 'いま受付中の補助金は？', '利用できる補助金は？', 'ふるさと納税の制度は？', '12/5の動きは？', '通年の補助金は？', '審議中の法案は？', '給付金の支給日は？']) {
+    for (const q of ['今週の動きは？', '今月締切の補助金は？', '人気の補助金は？', '補助金の種類は？', '働き方改革の動きは？', '賃上げに関する最近の動きは？', '値上げ対策の動きは？', 'いま受付中の補助金は？', '利用できる補助金は？', '12/5の動きは？', '通年の補助金は？', '審議中の法案は？', '給付金の支給日は？']) {
       expect(localAnswer(q, ctx(), () => true), q).toEqual(localAnswer(q, ctx(), () => false));
     }
     // 話題のことばがなければ、これまでどおり一覧を答える
@@ -1251,7 +1260,10 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     // ふだん外す発表（人事・入札など）だけに当たるものは数えない（さがすの画面も、はじめは出さない）
     for (const items of [[], [{ ...semi, noise: true }]]) {
       const a = ask(items, '半導体の補助金は？');
-      expect(a.text.startsWith('「半導体」ということばは、このサイトのデータには見つかりませんでした。かわりに、制度の一覧から答えます。\n制度の一覧で、')).toBe(true);
+      expect(a.text.split('\n')[0]).toBe('「半導体」ということばは、このサイトのデータには見つかりませんでした。');
+      // 聞かれたことに関係のない制度は、並べない。いまの制度の数だけを言う
+      expect(a.text).not.toMatch(/^・/m);
+      expect(a.text.split('\n')[1]).toMatch(/^制度の一覧で、.*\d+件/);
       expect(a.action).toBeUndefined();
       expect(a.actions?.map(x => x.run)).toEqual([{ kind: 'programs', aud: 'all' }]);
     }
@@ -1275,9 +1287,9 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     for (const q of ['私立大学の助成は？', '私学助成は？', '私的年金の制度は？']) expect(ask(q).text, q).not.toContain('まだ設定がありません');
     for (const q of ['私が使える制度は？', '私に合う補助金は？', '自分がもらえる給付は？']) expect(ask(q).text, q).toContain('まだ設定がありません');
     const pension = ask('年金はいくらもらえる？');
-    expect(pension.text).toBe('この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「年金」でさがせます。');
+    expect(pension.text.split('\n').slice(0, 2)).toEqual(['年金を受け取る年齢や金額、手続きは、このサイトの制度の一覧にはありません。', '年金のことは、日本年金機構のページで確かめてください。']);
     expect(pension.action).toBeUndefined();
-    expect(pension.actions?.map(x => x.run)).toEqual([{ kind: 'search', query: '年金' }, { kind: 'programs', aud: 'all' }]);
+    expect(pension.actions?.map(x => x.run)).toEqual([{ kind: 'search', query: '年金' }]);
   });
 
   it('かんたん応答（provider）：話題のことばが画面のデータに当たれば、さがすボタンを先に。大きなデータが読めないときは、調べきれなかったと言って、さがすボタンと一覧の答え', async () => {
@@ -1292,7 +1304,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     expect((await ask([semi], '半導体の補助金は？')).actions?.map(x => x.run.kind)).toEqual(['search', 'programs']);
     // このテストでは、事業・支出先・国のデータの目録のファイルは読めない：「見つかりませんでした」とは言わない
     const none = await ask([], '半導体の補助金は？');
-    expect(none.text.startsWith('「半導体」ということばは、いま調べきれませんでした。かわりに、制度の一覧から答えます。\n')).toBe(true);
+    expect(none.text).toBe('名前や説明に「半導体」とある制度や、受付中の補助金（Jグランツ）は、いまの一覧にはありません。\n下のボタンで、政策の動きや国の事業を「半導体」でさがせます。');
     expect(none.action).toBeUndefined();
     expect(none.actions?.map(x => x.run)).toEqual([{ kind: 'search', query: '半導体' }, { kind: 'programs', aud: 'all' }]);
     // どれも読めて、当たらなければ、見つからなかったと言う
@@ -1300,7 +1312,9 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     const st = new AppStore(model, env).getState();
     const ctx = { model, state: st, screen: screenLabel(model, st), today: '2026-11-24' };
     const read = createLocalProvider([async () => modelCorpora(model, '2026-11-24').updates!]);
-    expect((await read.ask('半導体の補助金は？', ctx)).text.startsWith('「半導体」ということばは、このサイトのデータには見つかりませんでした。かわりに、制度の一覧から答えます。\n')).toBe(true);
+    expect((await read.ask('半導体の補助金は？', ctx)).text.startsWith('「半導体」ということばは、このサイトのデータには見つかりませんでした。\n')).toBe(true);
+    // 動きのことも、調べきれなければ、そう言ってから、さがすボタンと動きの一覧
+    expect((await ask([semi], '酪農の動きは？')).text.startsWith('「酪農」ということばは、いま調べきれませんでした。かわりに、最近の動きを並べます。\n')).toBe(true);
   });
 
   describe('かんたん応答（provider）：大きなデータ（事業・支出先・国のデータの目録）の読み込みを待つとき', () => {
@@ -1348,7 +1362,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
         await p;
         // おくれて届いた答えが、ひとりでに画面を動かさないように：操作は、押したときだけ動くボタン（actions）に
         expect(got).toEqual(localAnswer(Q, ctx, () => null));
-        expect(got?.text.startsWith('「半導体」ということばは、いま調べきれませんでした。かわりに、制度の一覧から答えます。\n')).toBe(true);
+        expect(got?.text).toMatch(/^名前や説明に「半導体」とある制度や、受付中の補助金（Jグランツ）は、いまの一覧にはありません。\n/);
         expect(got?.actions?.map(x => x.run)).toEqual([{ kind: 'search', query: '半導体' }, { kind: 'programs', aud: 'all' }]);
         expect(got?.action).toBeUndefined();
       } finally {
