@@ -43,8 +43,8 @@ export interface FallGroup {
 export interface FallLabel {
   end: string;
   count: number;
-  /** 短い形の日付（きょうと年がちがえば年つき） */
-  date: string;
+  /** 日付の書き方と、その書き方で出す幅の段。どの段でも、書き方は1つ（場所があれば「1月29日（金）」、無ければ短い形） */
+  dates: { text: string; steps: number[] }[];
   /** 左からの割合（%） */
   x: number;
   /** 出す幅の段（その段の幅で、ほかの札とも線とも重ならない）。段の番号 */
@@ -147,6 +147,30 @@ export function nearGroups(days: readonly FallDay[], today: string, max = 5): Fa
 /** 札の幅の見こみ（px）。数は太い書体の大きさ、日付は短い形 */
 const labelWidth = (count: number, date: string, wide: boolean): number => Math.max(String(count).length * (wide ? 18 : 14.5) + 17, date.length * (wide ? 8.6 : 8.1) + 4);
 
+/** 長い形の日付（「1月29日（金）」「2027年1月29日（金）」）の幅の見こみ（px） */
+const dayWidth = (text: string, wide: boolean): number => (wide ? 16 : 15) * (4.7 + (text.includes('年') ? 1 : 0) + text.replace(/\D/g, '').length * 0.6);
+
+/**
+ * 1つの段に出す札（左から）の、日付の書き方。左右の札とも線とも、左右の端とも重ならなければ、長い形。重なるときだけ、短い形。
+ * 長い形の年は、上の月の目盛りと同じく、はじめの1つと、年が変わる所にだけ付ける（短い形は、いつも年つき）
+ */
+function dateForms(row: readonly FallLabel[], today: string, w: number, margin: number, wide: boolean, ok: (l: number, r: number, w: number) => boolean): string[] {
+  const half = row.map(l => labelWidth(l.count, dayCompact(l.end, today), wide) / 2);
+  const at = row.map((l, i) => Math.min((l.x / 100) * w, w - margin - (half[i] ?? 0)));
+  let said = today;
+  let left = 0;
+  return row.map((l, i) => {
+    const c = (l.x / 100) * w;
+    const long = dayText(l.end, said);
+    const h = Math.max(half[i] ?? 0, dayWidth(long, wide) / 2);
+    const right = i + 1 < row.length ? (at[i + 1] ?? 0) - (half[i + 1] ?? 0) - 14 : w - margin;
+    const fits = c - h >= Math.max(margin, left) && c + h <= right && ok(c - h, c + h, w);
+    left = (at[i] ?? 0) + (fits ? h : (half[i] ?? 0)) + 14;
+    said = l.end;
+    return fits ? long : dayCompact(l.end, today);
+  });
+}
+
 /**
  * 件数の多い日から、ほかの札と重ならないものを選ぶ。ok は、線と重ならないかの確かめ（左の端・右の端の px と幅）。
  * 1件だけの日には付けない（線が1本見えていれば分かる）。ほかに無いときは1件の日にも付ける
@@ -155,17 +179,24 @@ function pickLabels(days: readonly { day: FallDay; x: number }[], today: string,
   const least = days.some(d => d.day.ids.length > 1) ? 2 : 1;
   const all = days
     .filter(d => d.day.ids.length >= least)
-    .map(({ day, x }) => ({ end: day.end, count: day.ids.length, date: dayCompact(day.end, today), x: r1((x / box) * 1000) / 10, steps: [] as number[] }))
+    .map(({ day, x }): FallLabel => ({ end: day.end, count: day.ids.length, dates: [], x: r1((x / box) * 1000) / 10, steps: [] }))
     .sort((a, b) => b.count - a.count || (a.end < b.end ? -1 : 1));
   steps.forEach((w, s) => {
     const taken: [number, number][] = [];
     for (const l of all) {
-      const half = labelWidth(l.count, l.date, wide) / 2;
+      const half = labelWidth(l.count, dayCompact(l.end, today), wide) / 2;
       const c = Math.min((l.x / 100) * w, w - margin(w) - half);
       if (taken.length >= 7 || c - half < margin(w) || taken.some(([a, b]) => c - half < b + 14 && c + half > a - 14) || !ok(c - half, c + half, w)) continue;
       taken.push([c - half, c + half]);
       l.steps.push(s);
     }
+    const row = all.filter(l => l.steps.includes(s)).sort((a, b) => a.x - b.x);
+    dateForms(row, today, w, margin(w), wide, ok).forEach((text, i) => {
+      const dates = row[i]?.dates;
+      const same = dates?.find(d => d.text === text);
+      if (same) same.steps.push(s);
+      else dates?.push({ text, steps: [s] });
+    });
   });
   return all.filter(l => l.steps.length).sort((a, b) => a.x - b.x);
 }

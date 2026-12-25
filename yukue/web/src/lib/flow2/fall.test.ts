@@ -84,6 +84,45 @@ describe('補助金の帯', () => {
       });
   });
 
+  /** 段 s の札の、日付の書き方 */
+  const said = (a: FallArt | null, s: number): string[] => (a?.labels ?? []).filter(l => l.steps.includes(s)).map(l => l.dates.filter(d => d.steps.includes(s)).map(d => d.text).join('／'));
+
+  it.each(cases)('%s：札の日付は、どの幅の段でも1つの書き方。長い形も、となりの札と重ならない', (_, gs) => {
+    const f = fallLayout(gs, T);
+    for (const [a, steps, m, px] of [
+      [f.wide, WIDE_STEPS, 28, 16],
+      [f.narrow, NARROW_STEPS, 13, 15]
+    ] as [FallArt, readonly number[], number, number][])
+      steps.forEach((w, s) => {
+        let before = 0;
+        for (const l of a.labels.filter(l => l.steps.includes(s))) {
+          const at = l.dates.filter(d => d.steps.includes(s));
+          expect(at.length).toBe(1);
+          const text = at[0]?.text ?? '';
+          // 見こみではなく、画面で測った幅（16px で「1月29日（金）」101px、「2027年1月29日（金）」146px、「2027.01.29」65px）
+          const half = ((text.includes('.') ? 66 : text.includes('年') ? 154 : 108) * px) / 32;
+          const c = text.includes('.') ? Math.min((l.x / 100) * w, w - m - 39) : (l.x / 100) * w;
+          expect(c - half, `${w} ${text}`).toBeGreaterThan(before);
+          expect(c + half, `${w} ${text}`).toBeLessThan(w - 13);
+          before = c + half;
+        }
+      });
+  });
+
+  it('札の日付は、場所があれば長い形。年は、はじめの1つと、年が変わる所に付ける。となりに触れるときだけ短い形', () => {
+    const on = (days: readonly (readonly [string, number])[]): FallGrant[] => days.flatMap(([end, n]) => Array.from({ length: n }, (_, i) => ({ id: `${end}-${i}`, end })));
+    const apart = fallLayout(on([['2027-01-29', 14], ['2027-02-15', 8], ['2027-02-26', 18], ['2027-03-19', 8]]), T).wide;
+    expect(said(apart, 3)).toEqual(['2027年1月29日（金）', '2月15日（月）', '2月26日（金）', '3月19日（金）']);
+    expect(said(apart, 0)).toEqual(['2027年1月29日（金）', '2月26日（金）', '3月19日（金）']);
+    expect(said(fallLayout(on([['2026-12-25', 6], ['2027-01-29', 6]]), '2026-11-01').wide, 3)).toEqual(['12月25日（金）', '2027年1月29日（金）']);
+    // となりが近い：入らないほうだけ、短い形（いつも年つき）
+    const close = fallLayout(on([['2027-02-10', 9], ['2027-02-20', 9], ['2027-03-19', 9]]), T).wide;
+    expect([0, 3].map(s => said(close, s))).toEqual([
+      ['2027年2月10日（水）', '3月19日（金）'],
+      ['2027.02.10', '2月20日（土）', '3月19日（金）']
+    ]);
+  });
+
   it('列へ下りる線は、何本でも交わらない', () => {
     const line = (n: number, x: number, step: number): number[] => Array.from({ length: n }, (_, i) => x + i * step);
     for (const n of [
