@@ -10,7 +10,8 @@ import { Cite, DocList } from './Sources.tsx';
 
 export function BudgetNow() {
   const { fy, budget } = useApp().model;
-  const { steps, ended } = budgetLife(budget.life, fy, useUi().today);
+  const { today } = useUi();
+  const { steps, ended } = budgetLife(budget.life, fy, today);
   if (!steps.length) return null;
   const { lead, rest } = lifeLine(fy.lifeNote), sources = lifeSources(budget), title = `${fy.label}予算のいま`;
   const cited = sources.length > 0 || citedSources(fy.srcChip, budget.sources ?? []).length > 0;
@@ -23,7 +24,7 @@ export function BudgetNow() {
               <span className="tk-l">{s.k}</span>
               {/* 「2025.08」は小数に聞こえるので、読み上げは「2025年8月」 */}
               <span className="tk-d" aria-hidden="true">{s.d}</span>
-              <span className="sr">{`、${spokenDay(s.d)}`}</span>
+              <span className="sr">{`、${spokenDay(s.d, today)}`}</span>
             </li>
           ))}
         </ol>

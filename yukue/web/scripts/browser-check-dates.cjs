@@ -367,6 +367,14 @@ async function stale(R, width, pin, days) {
       const foot = await read(page, '.foot-p .sn');
       const want = `動きと補助金は、${days ? forms.collectedText(got, day) : `${forms.dayText(forms.jstOf(got).ymd, day)}${forms.jstOf(got).time}`}に集めたものです。`;
       check(where, 'ページの終わり：集めた日時（古ければ、何日前かも）が、切れずに出る', foot.lines.some(l => l.t === want && l.whole), { got: foot.lines, want });
+      const matter = data.matters.items.find(m => m.steps?.length > 1 && m.events?.some(e => /^\d{4}-\d{2}-\d{2}$/.test(e.date)));
+      if (matter) {
+        const last = matter.events.filter(e => /^\d{4}-\d{2}-\d{2}$/.test(e.date)).at(-1).date;
+        await toPage(page, { hash: `watch/${encodeURIComponent(matter.id)}`, view: 'watch', ready: '#v-watch .w-ev' });
+        check(`${where} ウォッチの案件`, '日付：これまでの経過の日は、曜日の前で折れない', (await oneLine(page, '#v-watch .w-ev time', pastYear(forms.dayText(last, day)))) === true, last);
+        const { lines } = await read(page, '#v-watch .life-asof');
+        check(`${where} ウォッチの案件`, days ? '古い情報：開いた案件の段階のそばで、いつまでの記録かを1回だけ言う' : '古い情報：集めた日には、何も言わない', days ? lines.length === 1 && lines[0].t === `${until}までの記録です。` && lines[0].whole : lines.length === 0, lines);
+      }
     }
     await context.close();
   }
