@@ -177,8 +177,8 @@
   .mn-rows li{padding-right:20px}
   .mn-day .n{font-size:32px}
 }
-/* 1024〜1240px：3つで1つの切りかえなので、1行に収まるように、「国民」「予算」は見せない（読み上げの名前には残す） */
-@container main (min-width:1023.99px) and (max-width:1240px){
+/* 600〜1439px：3つで1つの切りかえなので、1行に収まるように、「国民」「予算」は見せない（読み上げの名前には残す） */
+@container main (min-width:599.99px) and (max-width:1439.98px){
   .mn-units button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
 /* ---------- 1023px まで：1列に ---------- */
@@ -210,7 +210,7 @@
 @container main (min-width:719.99px) and (max-width:1023.98px){
   .mn-tbl th:first-child{width:24%}
   .mn-v .n{font-size:22px}
-  .mn-tbl td.mn-v{padding-left:6px}
+  .mn-tbl td.mn-v{padding-left:0}
 }
 /* 細い画面と、使いみちが多いとき：行ごとに、短い束と、名前と金額 */
 @container main (max-width:1023.98px){

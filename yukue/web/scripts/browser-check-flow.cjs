@@ -106,8 +106,8 @@ const layoutProblems = page =>
     const walker = document.createTreeWalker(document.querySelector('#v-flow'), NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
       const el = n.parentElement;
-      // 読み上げだけのもの（.sr と、狭い表の見出しの行）は見ない
-      if (!n.textContent.trim() || el.closest('.sr, thead') || !el.checkVisibility({ visibilityProperty: true })) continue;
+      // 読み上げだけのもの（.sr と、狭い表の見出しの行。せまい幅で見せない、いまの項目の名前と「国民」「予算」）は見ない
+      if (!n.textContent.trim() || el.closest('.sr, thead') || getComputedStyle(el).clipPath === 'inset(50%)' || !el.checkVisibility({ visibilityProperty: true })) continue;
       const range = document.createRange();
       range.selectNodeContents(n);
       const px = parseFloat(getComputedStyle(el).fontSize);
