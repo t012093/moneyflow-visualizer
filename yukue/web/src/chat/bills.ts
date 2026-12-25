@@ -128,9 +128,12 @@ function fullName(short: string, bills: readonly Bill[]): string | null {
 
 /** 話題や名前を言った法案の答え。題に当たる法案が無ければ null（法律の名前を言っていれば、無いこと） */
 function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | null {
+  const quoted = /「(.+)」/.exec(typed)?.[1];
+  // かぎかっこで引いた動きの題には、local.ts（quotedTitle）がくわしく答える
+  if (quoted && ctx.model.updates.some(u => u.title === quoted)) return null;
   const all = billsOf(ctx);
-  const q = plain(typed);
-  // 題そのまま（かぎかっこで引いた題には、local.ts がくわしく答える）か、段階で聞いた答えの行の名前（「スポーツ競技不正対策の推進は？」）
+  const q = plain(typed).replace(/^「(.+)」/, '$1');
+  // 題そのままか、段階で聞いた答えの行の名前（「スポーツ競技不正対策の推進は？」）
   const says = (name: string): boolean => q.startsWith(plain(name)) && only(q.slice(plain(name).length), ...PROGRESS);
   const titled = all.find(b => says(b.l.title));
   const asked = titled ? null : billTopic(typed);
@@ -140,19 +143,19 @@ function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | 
   const row = titled ?? (topic ? undefined : all.find(b => says(nameOf(b.l))));
   const hit = topic ? having(topic) : row ? [row] : [];
   // 法律の名前なのに、法案にも、ほかの動き（政令案の意見募集など）の題にも無ければ、無いと言う（「道路交通法の改正は？」に、道路の予算で答えない）
+  const { old, day, till } = asOf(ctx);
   if (!hit.length && asked && all.length && LAW_NAME.test(asked) && !ctx.model.updates.some(u => plain(u.title).includes(asked))) {
-    const { old, day } = asOf(ctx);
     const none = `名前に「${asked}」が入った法案と法律は、このサイトの記録${day ? `（${day}まで）` : ''}にはありません。正式な名前とちがうと、見つからないことがあります。`;
     return { text: [...old, none].join('\n'), actions: [...(hits(asked) === false ? [] : [searchFor(asked)]), LAWS] };
   }
   if (hit.length > 1 && new RegExp(WHEN).test(q)) return null;
   const passed = hit.filter(b => !b.l.stop && !isOpen(b)).length;
-  const count = `名前に「${topic}」が入った${passed === hit.length ? '法律' : passed ? '法案と法律' : '法案'}は、${hit.length}件です。`;
+  const count = `${till}名前に「${topic}」が入った${passed === hit.length ? '法律' : passed ? '法案と法律' : '法案'}は、${hit.length}件です。`;
   if (hit.length < 2) {
     const a = hit[0] ? watchAnswer(`「${hit[0].m.title}」は、その後どうなった？`, ctx) : null;
     // 題のはじめの、法律の名前（「国籍法」「豪雪地帯」）なら、そのまま。ほかのことば（「水俣病」「警察」）なら、何でさがしたかを先に
     const own = !topic || (plain(hit[0]?.l.title ?? '').startsWith(topic) && (topic.length > 3 || topic.endsWith('法')));
-    return a && !own ? { ...a, text: `${count}\n${a.text}` } : a;
+    return a && { ...a, text: [...old, ...(own ? [] : [count]), a.text].join('\n') };
   }
   const open = hit.filter(isOpen);
   const stopped = hit.filter(b => b.l.stop);
@@ -161,9 +164,8 @@ function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | 
     ...hit.filter(b => !open.includes(b) && !stopped.includes(b)).map(b => `・${nameOf(b.l)}：${b.l.when}`),
     ...stopped.map(b => stopRow(b, ctx))
   ];
-  const { old, till } = asOf(ctx);
   return {
-    text: [...old, `${till}${count}`, ...lines.slice(0, ROWS), ...(lines.length > ROWS ? [`ほかに${lines.length - ROWS}件あります。`] : [])].join('\n'),
+    text: [...old, count, ...lines.slice(0, ROWS), ...(lines.length > ROWS ? [`ほかに${lines.length - ROWS}件あります。`] : [])].join('\n'),
     actions: [searchFor(topic!), LAWS]
   };
 }

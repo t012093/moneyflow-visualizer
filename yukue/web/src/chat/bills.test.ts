@@ -98,6 +98,9 @@ describe('答え', () => {
 
   it('古いデータなら、いつまでの情報かを先に。案件のファイルが無ければ、無いとは言い切らない', () => {
     expect(asker(DATA, '2026-12-25')('審議中の法案は？').text.split('\n').slice(0, 2)).toEqual(['載せている情報は、12月17日（木）までのものです（8日前）。そのあとの動きや補助金は、入っていません。', 'この記録で、審議中の法案は3件です。']);
+    const one = asker(DATA, '2026-12-25')('国籍の法案は？').text.split('\n');
+    expect(one[0]).toMatch(/^載せている情報は、12月17日（木）までのものです/);
+    expect(one).toContain('「国籍の法律案」は、いま「参議院で審議中」の段階です。');
     const none = appData({ ...DATA, matters: { generatedAt: '', items: [] } });
     const wait = asker({ ...none, waiting: [DATA_FILES.matters] }, DAY)('審議中の法案は？');
     expect(wait.text).toBe('法案と予算の案件は、まだ読み込んでいるところです。読み込めたら、もう一度聞いてください。');
@@ -183,14 +186,20 @@ describe('話題や名前を言った法案', () => {
     const real = asker(realData, realDay);
     const items = realData.matters.items.filter(m => m.id.startsWith('gian:'));
     const now = (m: Matter): string => real(`「${m.title}」は、その後どうなった？`).text;
-    for (const m of items) expect(real(`${m.title}は？`).text, m.title).toBe(now(m));
+    for (const m of items) {
+      expect(real(`${m.title}は？`).text, m.title).toBe(now(m));
+      // かぎかっこで引いた題は、これまでどおり、その動きの説明（local.ts の ansUpdate）。動きの題が、人が書いた別の題なら、題そのままと同じ
+      const quoted = real(`「${m.title}」は？`).text;
+      if (realData.updates.items.some(u => u.title === m.title)) expect(quoted, m.title).toContain('いまの段階は「');
+      else expect(quoted, m.title).toBe(now(m));
+    }
     // 「警察」のような短いことばも、題のはじめにあるだけでは、その法律の名前ではない
     const inside = ['水俣病', '給与', 'タンカー', '土地', '警察'].flatMap(w => {
       const mine = items.filter(m => m.title.includes(w));
       return mine.length === 1 ? [{ w, m: mine[0]! }] : [];
     });
     expect(inside.length).toBeGreaterThan(1);
-    for (const { w, m } of inside) expect(real(`${w}の法案は？`).text, w).toBe(`名前に「${w}」が入った${/案$/.test(m.title) ? '法案' : '法律'}は、1件です。\n${now(m)}`);
+    for (const { w, m } of inside) expect(real(`${w}の法案は？`).text, w).toBe(`12月17日（木）までの記録で、名前に「${w}」が入った${/案$/.test(m.title) ? '法案' : '法律'}は、1件です。\n${now(m)}`);
     expect(items.some(m => m.title.includes('エネルギー法'))).toBe(false);
     expect(real('エネルギー法の改正は？')).toEqual(real('エネルギーの法案は？'));
   });
@@ -238,6 +247,6 @@ describe('話題や名前を言った法案', () => {
     }
     for (const q of ['子育ての法律は？', '子育ての成立した法案は？']) expect(real(q).text, q).toMatch(/^最近、成立・公布された、社会保障に関係する法律です。\n・/);
     expect(real('防衛の法律は？').text).toMatch(/^最近、成立・公布された、防衛に関係する法律です。\n・.+\n・/);
-    expect(real('防衛の法案は？').text).toMatch(/^名前に「防衛」が入った/);
+    expect(real('防衛の法案は？').text).toMatch(/^12月17日（木）までの記録で、名前に「防衛」が入った/);
   });
 });
