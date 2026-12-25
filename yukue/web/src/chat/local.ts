@@ -33,7 +33,7 @@ import { argText, textArg } from '../state/route.ts';
 import { applyProgramOf, currentFlow } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
-import { aboutMe, briefAsk, CHANNEL_RE, DAY_WORD, dayAsk, doItForMeAsk, isNounLike, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, plainNews, saysThing, sentAsk, thingToBuy, toolLike, townIn, USE_RE, watchHelpAsk, whoAsk } from './asks.ts';
+import { aboutMe, briefAsk, CHANNEL_RE, DAY_WORD, dayAsk, doItForMeAsk, isNounLike, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, ownDataAsk, plainNews, saysThing, sentAsk, thingToBuy, toolLike, townIn, USE_RE, watchHelpAsk, whoAsk } from './asks.ts';
 import { billAnswer } from './bills.ts';
 import { budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
 import { absentIn, needsIn, whichAsk, withoutNeeds, type Absent } from './needs.ts';
@@ -472,7 +472,7 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   if (thing && (toolLike(thing) || [matchAud(q), state.pf.kind].some(a => a === 'biz' || a === 'npo') || model.programs.some(p => !isOver(p, ctx.today) && thingSaid(p, thing)))) return ansThing(thing, matchAud(q), ctx);
   // 「私立」「私学」「私的」「私有」などの「私」は、自分のことではない
   if (/私(?![立学的有道鉄企費募塾設])|わたし|自分|うち/.test(rest) && /制度|補助金|助成|給付|使える|もらえる|合う/.test(rest)) return ansMatched(ctx);
-  if ((/情報|プライバシー|設定/.test(rest) && /使われ|扱|保存|渡/.test(rest)) || (/個人情報|設定/.test(rest) && /送|大丈夫|安全|漏/.test(rest))) return ansPrivacy(state.view === 'about');
+  if (ownDataAsk(rest)) return ansPrivacy(state.view === 'about');
   // 2つ以上の名前を、ならべて・くらべて聞いているとき（「防衛費と教育費はどちらが多い？」）は、下で、どれにも答える
   const pair = pairOf(q, names, ctx);
   const useName = names.find(n => n.kind !== 'src');
@@ -698,7 +698,7 @@ const SPEND_TAIL = /(?:の|に|へ|への|に対する)(?:予算|支出|いく�
  * 話題にしない語かどうかは、ひとつの決まりで決める：その語だけでさがしても、主題にしぼれない語（時・程度・やり方・一覧や申し込む人に一般に言えること）は
  * 話題にしない。分野・場所・業種・病気・技術・名前のある集まりを言う語（東京・新型コロナ・低金利・NISA・iDeCo）は、話題。
  * この一覧は、すべてを書き切れない（README に書いた限り）。一覧にない時やようすの語が、名詞より前にあり、さがして当たれば、話題として扱う。
- * 逆に、一覧の語だけでできた話題（「情報公開」は「情報」＋「公開」）と、数の言い方と同じ形の名前（「千歳」「八代」「三次」は、漢数字＋数える語）は、
+ * 逆に、一覧の語だけでできた話題（「優先審査」は「優先」＋「審査」。「個人情報」と「情報公開」だけは、話題と決めてある：TOPIC_ANYWAY）と、数の言い方と同じ形の名前（「千歳」「八代」「三次」は、漢数字＋数える語）は、
  * 話題として読まず、一覧で答える（これも README に書いた限り）。
  * かなの入った語（大きい・新しい・主な・おすすめ・利用できる）は、かなの所でまとまりが切れて話題にならないので、ここには書かない。
  * 1字の語（今・新・各・旧・再など）は、ほかの語とつながったときだけ外す（「今国会」「新制度」「旧制度」「再申請」。1字だけのまとまりは、もとから話題にしない）
@@ -724,6 +724,8 @@ const NOT_TOPIC: readonly string[] = [
   '関係|関連|政府|日本|地域|省庁|府省|国内|今|本|前|次|新|各|全|毎|同|主|他|分'
 ];
 const NOT_TOPIC_WORDS = NOT_TOPIC.flatMap(x => x.split('|'));
+/** 話題にしない語をつなげた形でも、それでひとつの話題のことば（「個人」＋「情報」、「情報」＋「公開」） */
+const TOPIC_ANYWAY = new Set(['個人情報', '情報公開']);
 
 /** 数（半角・全角の数字か、漢数字。「数日」「何回」の「数」「何」も） */
 const NUM = '(?:[0-9０-９]+[千万億兆]*|[〇一二三四五六七八九十百千万億兆数何]+)';
@@ -847,7 +849,7 @@ export function wholeRuns(q: string): string[] {
 }
 
 /** 話題になりうるまとまり：2字以上で、数字だけではなく（「12」「2026」）、話題にしない語と数・時の言い方だけでできていないもの */
-const topicRun = (r: string): boolean => [...r].length >= 2 && !/^[0-9０-９]+$/.test(r) && !onlyNotTopic(r);
+const topicRun = (r: string): boolean => [...r].length >= 2 && !/^[0-9０-９]+$/.test(r) && (TOPIC_ANYWAY.has(r) || !onlyNotTopic(r));
 
 /** 制度・動きを聞く名詞（L：この最後のものより前に始まるまとまりだけが、話題になりうる） */
 const ASK_NOUN_RE = /補助金|助成金|助成|給付金|給付|交付金|支援金|支援|手当|制度|申請|公募|動き|ニュース|法律|法案/g;

@@ -3,7 +3,7 @@ import { isOver, programsFor, statusWord } from '../lib/find.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
-import { doItForMeAsk, notifyAsk, saysThing, sentAsk, thingToBuy, townIn, watchHelpAsk } from './asks.ts';
+import { doItForMeAsk, notifyAsk, ownDataAsk, saysThing, sentAsk, thingToBuy, townIn, watchHelpAsk } from './asks.ts';
 import { ansSelf, nounWords } from './local.ts';
 
 // 聞き方の見分け（chat/asks.ts）と、その答え。答えは実際のデータ（yukue/data）で確かめ、件数・額・題はデータから読む
@@ -227,5 +227,32 @@ describe('申請を代わりにすること・一覧の残り', () => {
       expect(a.text, q).toContain(`\nほかに${n - shown}件あります。`);
       expect(a.action?.label, q).toMatch(/制度をすべて見る$/);
     }
+  });
+});
+
+describe('聞かれたことに答える：近いことばの、ほかのことで答えない', () => {
+  it('入れた情報の扱い：入れたもの・設定のことを聞いているときだけ。「個人情報を扱う事業の予算は？」は、国の事業のこと', () => {
+    const OWN = ['入れた情報は何に使われるの？', '入力した情報はどこに保存される？', '設定はどう扱われるの？', '設定はどこかに送られる？', '設定の情報はどこに保存される？', '私の設定は外に送られる？', '情報の扱いは？', '個人情報の扱いは？', '個人情報はどう扱われますか？', '個人情報は誰かに渡される？', '個人情報は大丈夫？', 'プライバシーはどう扱われる？', '会社の情報は保存される？', '家族の情報は誰かに渡される？', '住所や年収の情報はどこに保存される？'];
+    const OTHER = ['個人情報を扱う事業の予算は？', '情報を扱う仕事の補助金は？', '個人情報が漏えいした事業は？', '個人情報の扱いの法律は？', '防災の情報はどこに保存される？', '個人情報を保存するシステムの予算は？', '医療の情報を扱う会社の支援は？', '会社の情報を渡すと補助金はもらえる？', '国は個人情報をどう扱う？'];
+    for (const q of OWN) expect(ownDataAsk(q), q).toBe(true);
+    for (const q of OTHER) expect(ownDataAsk(q), q).toBe(false);
+    for (const q of OWN) expect(ask(q).text, q).toContain('このブラウザーの中');
+    for (const q of OTHER) expect(ask(q).text, q).not.toContain('このブラウザーの中');
+  });
+  it('「個人情報」「情報公開」は、話題のことば。関係のない法律や制度を並べず、そのことばでさがすボタン', () => {
+    for (const [q, w] of [
+      ['個人情報を扱う事業の予算は？', '個人情報'],
+      ['個人情報の法律は？', '個人情報'],
+      ['個人情報の扱いの法律は？', '個人情報'],
+      ['個人情報が漏えいした事業は？', '個人情報'],
+      ['情報公開の法律は？', '情報公開']
+    ] as const) {
+      const a = ask(q);
+      expect(a.text.startsWith(UNKNOWN), `${q}：${a.text}`).toBe(true);
+      expect(a.actions?.[0], q).toEqual({ label: `「${w}」でさがす`, run: { kind: 'search', query: w } });
+      expect(a.action, q).toBeUndefined();
+    }
+    // 話題のない「情報」は、これまでどおり
+    expect(ask('補助金の情報は？').text).toMatch(/^制度の一覧で/);
   });
 });
