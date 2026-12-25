@@ -396,10 +396,13 @@ describe('聞かれたことに答える：近いことばの、ほかのこと�
     for (const q of ['いつもらえる？', '毎月もらえる？', 'もらえる金額は？', 'お金はいつ入る？']) expect(ask(q, store).text, q).toContain(prog('jidou').name);
     // 開いていなければ、制度を決めて答えない
     expect(ask('いつもらえる？').text).not.toContain(prog('jidou').name);
-    for (const q of ['次の公募が始まったら教えて', 'また出たら教えて', 'この補助金の次の募集が始まったら教えて', '次の公募をウォッチして']) expect(ask(q, open('find/it-dx')).text, q).toMatch(/^待ち受けに足しました：「デジタル化・AI導入」/);
+    // 受付が終わった日のデータなら、終わったことを先に言ってから、次の公募を待つ
+    const over = isOver(prog('it-dx'), today);
+    const wait = `${over ? `「${prog('it-dx').name}」の受付は、終わっています。\n` : ''}待ち受けに足しました：「デジタル化・AI導入」`;
+    for (const q of ['次の公募が始まったら教えて', 'また出たら教えて', 'この補助金の次の募集が始まったら教えて', '次の公募をウォッチして']) expect(ask(q, open('find/it-dx')).text.startsWith(wait), q).toBe(true);
     // 「この補助金を」「これを」「締切を」とだけ頼まれても、その制度の締切。開いていなければ、どれのことか分からないと言う
     for (const q of ['この補助金をウォッチして', 'これをウォッチして', 'この制度に動きがあったら教えて', '何かあったら教えて', '締切をウォッチして', '締切が近づいたら教えて']) {
-      expect(ask(q, open('find/it-dx')).text, q).toContain(`ウォッチに足しました：「${prog('it-dx').name}」の締切`);
+      expect(ask(q, open('find/it-dx')).text, q).toContain(over ? wait : `ウォッチに足しました：「${prog('it-dx').name}」の締切`);
       expect(ask(q).effects, q).toBeUndefined();
     }
     // 締切の無い制度は、足していないと言う

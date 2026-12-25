@@ -213,7 +213,7 @@ describe('載せている情報が古いとき：動き・法律・補助金の�
     const heads: [string, string | string[], string | string[]][] = [
       ['今週の動きは？', '最近の動きです。', 'その時点で新しい動きです。'],
       ['新しいニュースある？', '最近の動きです。', 'その時点で新しい動きです。'],
-      ['最近、成立した法律は？', [`${dayText(jstDayOf(data.matters.generatedAt)!, today)}までの記録で、成立した法律は${n}件です。`, '最近、成立・公布された法律のうち、新しい4件です。'], [`この記録で、成立した法律は${n}件です。`, 'その時点までに成立・公布された法律のうち、新しい4件です。']],
+      ['最近、成立した法律は？', [`{いつ}までの記録で、成立した法律は${n}件です。`, '最近、成立・公布された法律のうち、新しい4件です。'], [`この記録で、成立した法律は${n}件です。`, 'その時点までに成立・公布された法律のうち、新しい4件です。']],
       ['通常国会の法案は？', '法律と法案の動きです。', 'その時点で新しい、法律と法案の動きです。'],
       ['税の動きは？', '税の動きです。', 'その時点で新しい、税の動きです。'],
       ['税の法律は？', '最近、成立・公布された、税の法律です。', 'その時点までに成立・公布された、税の法律です。'],
@@ -221,7 +221,9 @@ describe('載せている情報が古いとき：動き・法律・補助金の�
     ];
     for (const [q, fresh, stale] of heads) {
       const [now, then] = [[fresh].flat(), [stale].flat()];
-      for (const day of [today, week]) expect(lines(q, day).slice(0, now.length), `${q} ${day}`).toEqual(now);
+      // 日付は、見る日とちがう年なら年も書く（年をまたいで見るとき）
+      const said = (day: string) => now.map(t => t.replace('{いつ}', dayText(jstDayOf(data.matters.generatedAt)!, day)));
+      for (const day of [today, week]) expect(lines(q, day).slice(0, now.length), `${q} ${day}`).toEqual(said(day));
       expect(lines(q, old).slice(0, 1 + then.length), q).toEqual([lead, ...then]);
       expect(lines(q, old).filter(l => l.startsWith('・')).length, q).toBe(lines(q, today).filter(l => l.startsWith('・')).length);
       expect(ask(q, open(), old).action, q).toEqual(ask(q, open(), today).action);
