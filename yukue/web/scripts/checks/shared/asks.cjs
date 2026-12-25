@@ -134,8 +134,8 @@ function answersOf({ data, today, visible }) {
     if ((m = /^「(.+)」の申請で気をつけることは？$/.exec(q)) && place.program) {
       const p = place.program;
       return {
-        has: [`${p.name}の提出先は、${p.apply.where}です`, ...p.apply.needs.map(n => n.name)],
-        // 受付が終わった回：申請の準備をすすめず、「この制度を開く」はボタンだけ（いま開いている申請の準備の画面を、動かさない）
+        // 受付が終わった回：前の回の提出先だけ。申請の準備をすすめず、「この制度を開く」はボタンだけ（いま開いている申請の準備の画面を、動かさない）
+        has: isOverP(p) ? [`前の回の提出先は、${p.apply.where}でした`] : [`${p.name}の提出先は、${p.apply.where}です`, ...p.apply.needs.map(n => n.name)],
         to: `#apply/${enc(p.id)}`,
         stays: isOverP(p)
       };

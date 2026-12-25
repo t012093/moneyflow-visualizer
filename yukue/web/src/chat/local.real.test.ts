@@ -514,9 +514,10 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
 
   /**
    * 申請で気をつけることの答え（ボタンが申請の準備）は、あとの回で、申請の準備の画面の段階にそろえた（lib/apply.ts の applySteps：
-   * そろえるものの一覧がない制度に「次のとおりです」と言わず、下書きのひな形がある制度だけ、申請の準備で下書きまで手伝うと言う。
-   * 受付が終わった回には、下書きを言わない）。前の回の答えの、そろえるものの行だけを、その決まりで書きかえたもの（ほかの文・ボタンは前の回のまま）。
-   * 受付が終わった回のボタンも、あとの回で制度の行のボタンにそろえた（申請の準備をすすめず、その制度を開くボタンと公式ページ。制度について聞かれたときの答えと同じ）
+   * そろえるものの一覧がない制度に「次のとおりです」と言わず、下書きのひな形がある制度だけ、申請の準備で下書きまで手伝うと言う）。
+   * 前の回の答えの、そろえるものの行だけを、その決まりで書きかえたもの（ほかの文・ボタンは前の回のまま）。
+   * 受付が終わった回は、さらにあとの回から、終わったことのあとに、前の回の提出先だけ（local-apply.test.ts が確かめる）。ボタンも、制度の行のボタンにそろえた
+   * （申請の準備をすすめず、その制度を開くボタンと公式ページ。制度について聞かれたときの答えと同じ）
    */
   const applyNow = (b: ChatReply): ChatReply => {
     const run = b.action?.run;
@@ -529,8 +530,8 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const lines = `${steps.includes(1) ? list : ''}${steps.includes(2) ? `\n申請の準備では、${DRAFT_HELP}` : ''}`;
     const end = '\n提出はご本人が行います。';
     expect(b.text, run?.kind === 'apply' ? run.id : '').toContain(`${list}${end}`);
-    const text = b.text.replace(`${list}${end}`, `${lines}${end}`);
-    if (!over) return { ...b, text };
+    if (!over) return { ...b, text: b.text.replace(`${list}${end}`, `${lines}${end}`) };
+    const text = `${b.text.slice(0, b.text.indexOf(`${p.name}の提出先は、`))}前の回の提出先は、${ap.where}でした。次の回では変わることがあります。`;
     expect(b.action, p.id).toEqual({ label: '申請の準備を開く', run: { kind: 'apply', id: p.id } });
     return { text, action: { label: 'この制度を開く', run: { kind: 'program', id: p.id } }, sources: isHttps(p.link.url) ? [{ name: p.name, url: p.link.url }] : undefined };
   };

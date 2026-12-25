@@ -341,7 +341,7 @@ function ansHere(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Cha
   if (who || need || BARE_PROGRAM_RE.test(q)) {
     const p = state.view === 'apply' ? applyProgramOf(model, state) : state.view === 'find' && state.arg ? model.programs.find(x => x.id === argText(state.arg)) : null;
     // 「だれが使える？」「うちは対象になる？」は、その制度の対象と条件。「何を準備すればいい？」は「必要な書類は？」と同じ答え
-    if (p) return p.apply && (need || /書類|必要なもの|申請/.test(q)) && !who && !condOnly(q) ? ansApply(p, ctx) : ansProgram(p, ctx, q, who);
+    if (p) return p.apply && (need || /書類|必要なもの|申請/.test(q)) && !who && !condOnly(q) ? ansApply(p, ctx, q) : ansProgram(p, ctx, q, who);
   }
   if (BARE_FLOW_RE.test(q)) {
     const page = currentFlow(model, state);
@@ -436,7 +436,7 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
     const u = model.updates.find(x => x.title === quoted);
     if (u) return ansUpdate(u, ctx);
     const p = model.programs.find(x => x.name === quoted);
-    if (p) return p.apply && /申請|書類|提出/.test(q) && !condOnly(q) ? ansApply(p, ctx) : ansProgram(p, ctx, q);
+    if (p) return p.apply && /申請|書類|提出/.test(q) && !condOnly(q) ? ansApply(p, ctx, q) : ansProgram(p, ctx, q);
   }
   const page = ansHere(q, ctx, hits, rs) ?? ansSite(q);
   if (page) return page;
@@ -458,7 +458,7 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   // 申請の準備を開いていても、ほかの制度の名前を言っていれば、その制度のこと
   if (state.view === 'apply' && /申請|書類|そろえ|提出/.test(q) && !model.programs.some(x => x.id !== state.applyId && q.includes(x.name))) {
     const p = applyProgramOf(model, state);
-    if (p) return condOnly(q) ? ansProgram(p, ctx, q) : ansApply(p, ctx);
+    if (p) return condOnly(q) ? ansProgram(p, ctx, q) : ansApply(p, ctx, q);
   }
   // 予算の名前（分野・内訳・財源）を先に探し、聞き方は、その名前を除いた残りのことばで見分ける
   // （内訳「国立大学・私学などへの助成」の「私」「助成」や、「陸海空をまとめる部門」の「まとめ」を、制度やまとめの質問と取りちがえない）
@@ -496,7 +496,7 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   // そのことばでサイトの中をさがして当たるものがあれば、話題を外した一覧を答えにせず、さがすボタンを先に、一覧を開くボタンを2つめに出す
   // （画面は動かさない）。そうでなければ、いつもの答え（handOff）
   if (named.length) {
-    const a = callQ || named.length > 1 ? ansProgramStates(named, ctx, q) : named[0]!.apply && papersAsk(q) ? ansApply(named[0]!, ctx) : ansProgram(named[0]!, ctx, q);
+    const a = callQ || named.length > 1 ? ansProgramStates(named, ctx, q) : named[0]!.apply && papersAsk(q) ? ansApply(named[0]!, ctx, q) : ansProgram(named[0]!, ctx, q);
     // 「ものづくり補助金は？」に、名前の似た別の補助金で答えるときは、別のものだと先に言う
     const one = noted[0] ? { ...a, text: `載せているのは、${/別の/.test(noted[0].nameNote!) ? '名前の似た、' : ''}${noted[0].name}です。${nameSaid(noted[0], q)}\n${a.text}` } : a;
     // 制度に使っている国のお金を聞かれたとき（「児童手当の予算は？」「生活保護にいくら使っている？」）は、制度の説明では答えにならない。
@@ -1659,7 +1659,7 @@ function ansNeed(q: string, ctx: ChatContext, hits: SiteHits): ChatReply | null 
   const lead = `${absent ? absent.say : `${[...new Set(needs.map(n => n.when))].join('や、')}の制度`}で、このサイトの一覧に載せているのは、${ps.length === 1 ? ps[0]!.name : `次の${ps.length}件`}です。`;
   const [one] = ps;
   if (one && ps.length === 1) {
-    const a = one.apply && papersAsk(q) ? ansApply(one, ctx) : ansProgram(one, ctx, q);
+    const a = one.apply && papersAsk(q) ? ansApply(one, ctx, q) : ansProgram(one, ctx, q);
     const actions = [...(a.actions ?? []), ...(jg ? [jg.act] : [])];
     return { ...a, text: [...first, lead, a.text, ...end].join('\n'), ...(actions.length ? { actions } : {}) };
   }
@@ -1832,7 +1832,7 @@ function ansCalledMore(p: Program, said: string): ChatReply {
 function ansCalled(p: Program, said: string, q: string, ctx: ChatContext): ChatReply {
   const town = ownKind(said) ? townIn(q) : '';
   const lead = town ? `${town}が独自に行う${ownKind(said)}は、このサイトには載せていません。国の制度の${p.name}は、次のとおりです。` : `「${said}」にあたる国の制度は、${p.name}です。${nameSaid(p, said)}`;
-  const a = p.apply && papersAsk(q) ? ansApply(p, ctx) : ansProgram(p, ctx, q);
+  const a = p.apply && papersAsk(q) ? ansApply(p, ctx, q) : ansProgram(p, ctx, q);
   return { ...a, text: `${lead}\n${a.text}` };
 }
 
@@ -2008,7 +2008,12 @@ function ansMatched(ctx: ChatContext, aud: AudId = 'all'): ChatReply {
   };
 }
 
-function ansApply(p: Program, ctx: ChatContext): ChatReply {
+/**
+ * 申請のしかた：提出先とその案内、そろえるもの、下書き。受付が終わった回（締切を過ぎた・受付終了）には、終わったことと、前の回の提出先だけを言う。
+ * 出し方の案内（「余裕をもって申請してください」）は、受付中の回だけのもの（申請の準備の画面と同じ：components/apply/ApplySteps.tsx）。
+ * 書類を聞かれていれば、前の回で必要だったものとして並べる
+ */
+function ansApply(p: Program, ctx: ChatContext, q: string): ChatReply {
   const { today } = ctx;
   const ap = p.apply;
   if (!ap) return ansProgram(p, ctx, '');
@@ -2022,12 +2027,16 @@ function ansApply(p: Program, ctx: ChatContext): ChatReply {
   // 「次のとおりです」と言って何も並べない。下書きのひな形の無い制度・受付が終わった回に、下書きを言わない）
   const over = isOver(p, today);
   const steps = applySteps(ap, over);
-  const needs = steps.includes(1) ? `\nそろえるものは次のとおりです。\n${ap.needs.map(n => `・${n.name}`).join('\n')}` : '';
-  const draft = steps.includes(2) ? `\n申請の準備では、${DRAFT_HELP}` : '';
-  const text = `${first}${p.name}の提出先は、${ap.where}です。${ap.whereNote}${needs}${draft}\n提出はご本人が行います。正式に必要なものは、公式ページか窓口で確かめてください。`;
+  const list = steps.includes(1) ? ap.needs.map(n => `・${n.name}`).join('\n') : '';
   // 受付が終わった回には、申請の準備をすすめない（制度の行も、その回には「申請の準備をする」を出さない：lib/prep.ts の progAct）。
   // かわりに、その制度と、次の回を確かめる公式ページ（制度について聞かれたときの答えと同じ：ansProgram）
-  if (over) return { text, ...programAct(p, ctx), sources: programLinks([p]) };
+  if (over) {
+    const papers = list && papersAsk(q) ? `\n前の回で必要だったものは、次のとおりです。\n${list}\n` : '';
+    return { text: `${first}前の回の提出先は、${ap.where}でした。${papers}次の回では変わることがあります。`, ...programAct(p, ctx), sources: programLinks([p]) };
+  }
+  const needs = list ? `\nそろえるものは次のとおりです。\n${list}` : '';
+  const draft = steps.includes(2) ? `\n申請の準備では、${DRAFT_HELP}` : '';
+  const text = `${first}${p.name}の提出先は、${ap.where}です。${ap.whereNote}${needs}${draft}\n提出はご本人が行います。正式に必要なものは、公式ページか窓口で確かめてください。`;
   return { text, action: { label: '申請の準備を開く', run: { kind: 'apply', id: p.id } } };
 }
 
