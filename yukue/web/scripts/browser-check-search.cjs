@@ -114,6 +114,16 @@ const yen = n => n.toLocaleString('ja-JP');
 
 /** 画面と同じそろえ方（全角・半角、大文字・小文字、カタカナ・ひらがな） */
 const fold = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+/** 画面が同じことばとみなす書き方（「子ども」は「子供」「こども」でも。yukue/shared/spellings.ts とは別に書いたもの） */
+const KIDS = ['子ども', 'こども', '子供'];
+const formsOf = t => (KIDS.some(k => t.includes(k)) ? KIDS.map(k => t.replace(/子ども|こども|子供/g, k)) : [t]);
+/** そろえた文の中で、ことばが書いてある所。3文字までの英字のことば（「DX」「5G」）は、ほかの英字（数字のとなりは数字）が続かない所だけ。終わりの s と、「DXSaaS」の SaaS は、あってもよい */
+const placesOf = (text, t) => {
+  if (/^(?=.*[a-z])[a-z0-9]{1,3}$/.test(t)) return [...text.matchAll(new RegExp(`(?<!${/^[a-z]/.test(t) ? '[a-z]' : '[0-9]'})${t}${/[a-z]$/.test(t) ? '(?=(?:s|saas)?(?![a-z]))' : '(?![0-9])'}`, 'g'))].map(m => m.index);
+  const out = [];
+  for (let i = text.indexOf(t); i >= 0; i = text.indexOf(t, i + 1)) out.push(i);
+  return out;
+};
 
 /** 本文の中のものが、本文の外（左右）にはみ出していないか。はみ出したものを最大5つ返す */
 const outside = page =>
@@ -1104,7 +1114,7 @@ async function run() {
   /*
    * ---------- いろいろなことば：帯の数・種類の数・さわれる行の数、印、アドレス ----------
    * 帯の数は、種類の数の合計で、行を全部広げたときの数。種類の数は、その種類だけにしたときの節の数と、広げた行の数。
-   * 印（mark）は、打ったことばに当たる所の全部で、それだけ（下の expectedMarks：画面の関数とは別に書いたもの）。
+   * 印（mark）は、打ったことば（ほかの書き方も。formsOf）に当たる所の全部で、それだけ（下の expectedMarks：画面の関数とは別に書いたもの）。
    * どの行にも、打ったことばの全部が見えている（題に無ければ、題の下に、当たった所の前後が出る）。
    * データの題に打ったことばの全部がある1件は、1つも落ちない
    */
@@ -1124,7 +1134,7 @@ async function run() {
         at += u.length;
       }
       const spans = [];
-      for (const t of terms) for (let i = folded.indexOf(t); i >= 0; i = folded.indexOf(t, i + 1)) spans.push([from[i][0], from[i + t.length - 1][1]]);
+      for (const t of terms) for (const i of placesOf(folded, t)) spans.push([from[i][0], from[i + t.length - 1][1]]);
       spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
       const out = [];
       for (const [a, b] of spans) {
@@ -1173,7 +1183,7 @@ async function run() {
     };
     /** データのほうで、題にことばの全部がある1件の行き先（種類ごと。受付の終わる補助金のある「制度・補助金」は、まとめた行があるので見ない） */
     const inData = terms => {
-      const has = t => terms.every(x => fold(t).includes(x));
+      const has = t => terms.every(x => formsOf(x).some(f => placesOf(fold(t), f).length));
       return {
         updates: updates.items.filter(u => !u.noise && has(u.title)).map(u => `#updates/${encodeURIComponent(u.id)}`),
         matters: matters.items.filter(m => has(m.title)).map(m => `#watch/${encodeURIComponent(m.id)}`),
@@ -1297,10 +1307,10 @@ async function run() {
           const rows = await readRows(page);
           if (new Set(rows.map(r => r.href)).size !== rows.length) bad.twice.push(k.id);
           for (const r of rows) {
-            const wantM = expectedMarks(r.title.t, [...typed, ...terms]);
+            const wantM = expectedMarks(r.title.t, [...typed, ...terms].flatMap(formsOf));
             if (JSON.stringify(wantM) !== JSON.stringify(r.title.m)) bad.mark.push({ k: k.id, t: r.title.t.slice(0, 60), got: r.title.m, want: wantM });
             if (r.ex && !r.ex.m.length) bad.ex.push({ k: k.id, ex: r.ex.t });
-            const missing = terms.filter(t => !fold(r.all).includes(t));
+            const missing = terms.filter(t => !formsOf(t).some(f => placesOf(fold(r.all), f).length));
             if (missing.length) bad.why.push({ k: k.id, t: r.title.t.slice(0, 40), missing });
           }
           if (w.code) {

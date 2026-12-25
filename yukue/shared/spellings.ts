@@ -30,10 +30,12 @@ export function otherSpellings(word: string): string[] {
 const SHORT_LATIN = /^(?=.*[a-z])[a-z0-9]{1,3}$/i;
 /** 2つの字が、英字どうしか、数字どうしか（＝1つのことばの中で続いている） */
 const sameRun = (a: string | undefined, b: string | undefined): boolean => !!a && !!b && [/[a-z]/i, /[0-9]/].some(re => re.test(a) && re.test(b));
+/** 短い英字のことばのすぐあとに続いてもよい英字：複数形の s（「SDGs」）と、SaaS（「窓口DXSaaS」） */
+const LATIN_TAIL = /^(?:s|saas)(?![a-z])/i;
 
 /**
  * そろえた文 text の、from から先で、ことば word（同じくそろえた形）が、はじめに書いてある所。無ければ -1。
- * 3文字までの英字のことばは、そのことばだけで書いてある所（前にもうしろにも、同じ種類の字が続かない。終わりの s は、あってもよい：「SDG」と「SDGs」）
+ * 3文字までの英字のことばは、そのことばだけで書いてある所（前にもうしろにも、同じ種類の字が続かない。LATIN_TAIL は、あってもよい：「SDG」と「SDGs」）
  */
 export function wordAt(text: string, word: string, from = 0): number {
   let at = text.indexOf(word, from);
@@ -41,7 +43,7 @@ export function wordAt(text: string, word: string, from = 0): number {
   for (; at >= 0; at = text.indexOf(word, at + 1)) {
     const end = at + word.length;
     if (sameRun(text[at - 1], word[0])) continue;
-    if (!sameRun(word.at(-1), text[end]) || (/s/i.test(text[end] ?? '') && !sameRun('s', text[end + 1]))) return at;
+    if (!sameRun(word.at(-1), text[end]) || (/[a-z]$/i.test(word) && LATIN_TAIL.test(text.slice(end, end + 5)))) return at;
   }
   return -1;
 }
