@@ -59,7 +59,7 @@ function Marks({ art, later, cls }: { art: FallArt; later: number; cls: string }
         </p>
       ))}
       {art.labels.map(l => (
-        <p key={l.end} className={`f2-drop${noSteps(l.steps)}`} style={{ '--x': `${l.x}%`, '--y': `${art.ground}px` } as CSSProperties}>
+        <p key={l.end} data-day={l.end} className={`f2-drop${noSteps(l.steps)}`} style={{ '--x': `${l.x}%`, '--y': `${art.ground}px` } as CSSProperties}>
           <span className="n">{l.count}</span>件
           {l.dates.map(d => (
             <b key={d.text} className={noSteps(d.steps).trim() || undefined}>
