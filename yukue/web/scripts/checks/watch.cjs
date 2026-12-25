@@ -3728,6 +3728,53 @@ async function laws(R) {
 }
 
 /**
+ * 追っている案件の行（と、アドレスが指した案件の行）：Tab で進む順が、見える順（上から下、同じ高さなら左から右）と同じ。
+ * 前は、電話の幅で、段階の線の下のボタンへ先に進み、そのあと、上の日付へもどっていた。広い幅では、ボタンは名前の横で、線はその下。
+ * 行にフォーカスを置いて Tab を押していき、行を出るまでに通った所と、その箱を書きとめる。1つめの行は、くわしい中身も開いておく
+ */
+async function tabOrder(R) {
+  const { data, NOW_MS } = R;
+  const items = (data.matters && data.matters.items) || [];
+  const dated = m => m.steps.length > 1 && new Set(m.events.filter(e => e.at >= 0).map(e => e.at)).size > 0;
+  const pick = [items.find(m => m.origin === 'bill' && !stopOf(m) && dated(m)), items.find(m => m.origin !== 'bill' && dated(m) && m.open && m.open.length)].filter(Boolean);
+  const other = items.find(m => m.origin === 'bill' && dated(m) && !pick.includes(m));
+  if (!pick.length || !other) return skip('ウォッチの約束：Tab の順', '見える順と同じ', '段階の線に日付のある案件が、データに足りない');
+  const watch = { matters: pick.map(m => ({ id: m.id, cur: Math.max(0, m.cur - 1), title: m.title })), seen: new Date(NOW_MS - 60 * 86400000).toISOString() };
+  for (const frame of [320, 390, COL.rows, COL.side, STEP.dock, 1440].map(width => (width < 700 ? { width, height: 844, hasTouch: true } : { width, height: 900 }))) {
+    const { where, page, done } = await openPromise(R, 'Tab の順', frame, watch);
+    const walk = async sel => {
+      const row = page.locator(sel);
+      await row.evaluate(e => e.focus({ preventScroll: true }));
+      const stops = [];
+      for (let i = 0; i < 80; i++) {
+        await page.keyboard.press('Tab');
+        const at = await row.evaluate(li => {
+          const e = document.activeElement;
+          if (!li.contains(e) || e === li) return null;
+          const [name, box] = [['段階の線', '.w-life'], ['くわしい中身', '.k-more'], ['ボタン', '.k-act .btn'], ['小さなボタン', '.k-act .lnk']].map(([n, s]) => [n, e.closest(s)]).find(x => x[1]) || ['名前', e];
+          const b = box.getBoundingClientRect();
+          return { name, top: Math.round(b.top + scrollY), bottom: Math.round(b.bottom + scrollY), left: Math.round(b.left) };
+        });
+        if (!at) break;
+        if (!stops.length || stops.at(-1).name !== at.name) stops.push(at);
+      }
+      return stops;
+    };
+    await page.locator(`[id="wm-${pick[0].id}"] .k-act .btn`).click();
+    const got = [];
+    for (const m of pick) got.push([m.title.slice(0, 12), await walk(`[id="wm-${m.id}"]`)]);
+    await page.evaluate(h => (location.hash = h), `watch/${encodeURIComponent(other.id)}`);
+    await page.waitForSelector(`[id="wa-${other.id}"] ol.life`);
+    got.push([`${other.title.slice(0, 12)}（指した案件）`, await walk(`[id="wa-${other.id}"]`)]);
+    /** b が、a より下か、同じ高さの右 */
+    const after = (a, b) => b.top >= a.bottom - 1 || (b.top < a.bottom && a.top < b.bottom && b.left > a.left);
+    const bad = got.filter(([, s]) => !s.some(x => x.name === '段階の線') || !s.some(x => x.name === 'ボタン') || new Set(s.map(x => x.name)).size !== s.length || s.some((x, i) => i > 0 && !after(s[i - 1], x)));
+    check(where, '追っている案件：Tab で進む順は、見える順と同じ（段階の線・ボタン・開いた中身。1つの所へ、2回は行かない）', got.length === pick.length + 1 && bad.length === 0, got);
+    await done();
+  }
+}
+
+/**
  * 足せる案件の行は、見えている「ウォッチする」のことばの真ん中を、ほんとうの座標で押しても足せる（1440 はマウス、390 は指）：
  * はじめにの6行と、ほかに動いている案件のはじめの8行の、どれも。押すと、保存され、「追っている案件」に並ぶ
  */
@@ -4031,4 +4078,4 @@ async function wait(R) {
   }
 }
 
-module.exports = { walk, sizes, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, unread, laws, pressWords, others, news, wait };
+module.exports = { walk, sizes, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, unread, laws, tabOrder, pressWords, others, news, wait };
