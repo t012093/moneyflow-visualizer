@@ -74,7 +74,7 @@
 
 @container main (max-width:1023.98px){
   .ap{--t:58px}
-  .ap .k-side>*{width:100%}
+  .ap .k-step .k-side>*{width:100%}
   .ap .k-state{margin-top:0}
 }
 @container main (max-width:719.98px){

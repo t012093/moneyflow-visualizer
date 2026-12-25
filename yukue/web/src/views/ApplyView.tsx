@@ -189,7 +189,7 @@ function Prepare({ p, ap, arg }: { p: Program; ap: ProgramApply; arg: string }) 
       提出の記録を消す
     </button>
   ) : over ? (
-    <WaitButton p={p} />
+    <WaitButton p={p} main />
   ) : (
     todo && (
       <button className="btn" key="next" type="button" onClick={() => showItem(todoId(todo, prep, ap, a))}>

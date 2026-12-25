@@ -464,7 +464,7 @@
   .k-field{display:block;padding:14px 0}
   .k-label{margin-bottom:8px;padding-top:0}
   .k-label small{display:inline;margin:0 0 0 10px}
-  .k-nums{grid-template-columns:1fr 1fr;justify-content:stretch;gap:12px 16px}
+  .k-nums{grid-template-columns:1fr 1fr;justify-content:stretch;align-items:end;gap:12px 16px}
   .k-nums .n{font-size:48px}
   .k-nums li{font-size:16px}
   .k-acts .btn{width:100%;max-width:420px}
@@ -477,7 +477,7 @@
 @media (max-width:1023.98px),(pointer:coarse){
   .k-fold-t,.k-det>summary{padding:10px 0}
   /* 名前だけが押せる行（ほかにボタンのある行）。押せる範囲だけを、上下に広げる */
-  .k-row:not(.is-go) :is(h3,h4) .k-go{padding:8px 0}
+  .k-row:not(.is-go) :is(h3,h4) .k-go{display:inline-block;margin:-8px 0;padding:8px 0}
   .k-act .lnk{min-width:44px;text-align:center}
 }
 

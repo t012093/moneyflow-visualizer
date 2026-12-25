@@ -266,6 +266,7 @@ async function order(R) {
       check(where, `${p.id}：段階は、データにあるものだけが、番号の順に並ぶ`, JSON.stringify(steps) === JSON.stringify(want), steps);
       if (isOverP(p)) {
         check(where, `${p.id}：受付が終わった回では、進めるボタンの代わりに「次の回を待つ」。窓口のボタンも、提出の記録のボタンも出さない`, (await next.textContent()).startsWith('次の回を待つ') && (await page.locator('#ap-submit a.btn, #ap-done-b').count()) === 0 && (await page.locator('#v-apply .k-band .k-ans').innerText()) === 'この回の受付は、終わりました。', await next.textContent());
+        check(where, `${p.id}：帯に1つだけのボタンなので、「次の回を待つ」も塗る（まだ待っていないとき）`, (await next.count()) === 1 && !(await next.getAttribute('class')).includes('btn-ghost'), await next.getAttribute('class'));
         continue;
       }
       const list = await page.locator('#ap-check .k-ck:not(.ap-some) input, #ap-needs .k-ck:not(.ap-some) input').evaluateAll(xs => xs.map(x => x.id));

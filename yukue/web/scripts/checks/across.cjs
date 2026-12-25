@@ -5,9 +5,11 @@
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { SAVED } = require('../lib/visit.cjs');
+const { COL } = require('../lib/steps.cjs');
 const { BASE, check, skip, listedGrants, getJson, fontsSettled } = require('../lib/kit.cjs');
 const { sameNames } = require('./shared/names.cjs');
 const { pagesOf, storageOf, savedOf, toPage, calm, still } = require('./shared/pages.cjs');
+const { openSaved, people } = require('./shared/records.cjs');
 /*
  * ---------- 受付中の補助金の数は、どの画面でも1つ（AIのサーバーの決まりと同じ） ----------
  * ホームの数・「制度をさがす」の帯と一覧の件数・さがすの「制度・補助金」の行・「このサイトについて」の行が、同じ数で、
@@ -412,6 +414,61 @@ async function names(R) {
 }
 
 /*
+ * ---------- 制度の行の形：どの一覧でも同じ（制度をさがす・マイページ・ウォッチの締切・申請の準備の記録） ----------
+ * どれも同じ部品（Kit.tsx の Row）の行。画面ごとの決まりで形が変わっていないか、幅ごとにくらべる：
+ *   ・1行の名前の高さ（名前が押せるウォッチの締切でも、押せない一覧と同じ。広げるのは、押せる範囲だけ）
+ *   ・見出しが行の上にある幅では、節の数は、見出しのとなり。となりどうしに並ぶ数（マイページの「この設定でくらべた制度」）は、同じ高さ
+ */
+const LISTS = [
+  { name: '制度をさがす', hash: 'find', row: '#v-find .fd-row' },
+  { name: 'マイページ', hash: 'me', row: '#v-me .k-row[data-app]' },
+  { name: 'ウォッチの締切', hash: 'watch', row: '#v-watch .k-row.wd' },
+  { name: '申請の準備の記録', hash: 'apply', row: '#ap-mine .k-row' }
+];
+async function rows(R) {
+  const saved = { ...savedOf(R), 'yukue.apps': people(R.data, R.today).apps };
+  for (const width of [390, 768, 1440]) {
+    const where = `制度の行の形/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { page, go, done } = await openSaved(R, where, { width, saved });
+    const high = {};
+    for (const { name, hash, row } of LISTS) {
+      await go(hash);
+      await page.waitForSelector(row);
+      await calm(page);
+      await fontsSettled(page);
+      const at = await page.evaluate(sel => {
+        const box = e => e.getBoundingClientRect();
+        const seen = q => [...document.querySelectorAll(q)].filter(e => box(e).height);
+        // 書いてあることばそのものの大きさ（箱が広げてあっても）
+        const ink = e => {
+          const g = document.createRange();
+          g.selectNodeContents(e);
+          return box(g);
+        };
+        // 数のまん中が、見出しのことばの高さの中にある（となりに入る幅があるときだけ見る）
+        const below = seen('#main .k-cnt').flatMap(n => {
+          const h2 = n.parentElement.querySelector('h2');
+          if (!h2) return [];
+          const [h, c] = [ink(h2), ink(n)];
+          const mid = (c.top + c.bottom) / 2;
+          return h.width + c.width + 24 < box(n.parentElement).width && (mid < h.top || mid > h.bottom) ? [`${h2.textContent}：${n.textContent}`] : [];
+        });
+        // 同じ段の数（箱の下がそろっているもの）は、数の上もそろう
+        const steps = new Map();
+        for (const li of seen('#main .k-nums > li')) steps.set(Math.round(box(li).bottom), [...(steps.get(Math.round(box(li).bottom)) || []), Math.round(box(li.querySelector('.n')).top)]);
+        return { names: seen(`${sel} h3`).map(h => Math.round(box(h).height)), below, uneven: [...steps.values()].filter(tops => Math.max(...tops) - Math.min(...tops) > 1) };
+      }, row);
+      high[name] = Math.min(...at.names);
+      if (width < COL.side) check(where, `${name}：節の数は、見出しのとなり`, at.below.length === 0, at.below);
+      check(where, `${name}：となりどうしの数は、同じ高さ`, at.uneven.length === 0, at.uneven);
+    }
+    check(where, '1行の名前の高さが、どの一覧でも同じ', new Set(Object.values(high)).size === 1, high);
+    await done();
+  }
+}
+
+/*
  * ---------- 文節のまとまり：外のサイトの矢印は終わりの字のとなり。まとまり（<ja-t>・<ja-b>）が、ます目（grid・flex）の1つずつにならない ----------
  * リンクの名前が2行になると、矢印だけが離れたり、次の行に落ちたりしていた。まとまりを grid・flex にじかに置くと、文がばらばらのます目になる。
  * 長いまとまり（<ja-b>）の中にも、囲むリンクの下線が引かれていること
@@ -466,4 +523,4 @@ async function phrases(R) {
   }
 }
 
-module.exports = { grantCounts, newTab, hour, names, phrases };
+module.exports = { grantCounts, newTab, hour, names, rows, phrases };
