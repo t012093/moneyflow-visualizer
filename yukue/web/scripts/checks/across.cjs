@@ -372,19 +372,62 @@ async function names(R) {
 /*
  * ---------- 文節のまとまり：外のサイトの矢印は終わりの字のとなり。まとまり（<ja-t>・<ja-b>）が、ます目（grid・flex）の1つずつにならない ----------
  * リンクの名前が2行になると、矢印だけが離れたり、次の行に落ちたりしていた。まとまりを grid・flex にじかに置くと、文がばらばらのます目になる。
- * 長いまとまり（<ja-b>）の中にも、囲むリンクの下線が引かれていること
+ * 長いまとまり（<ja-b>）の中にも、囲むリンクの下線が引かれていること。
+ * どの行も、ことば（HELD：読み手が見つけた、途中で切れていたことばと、12字までのかっこ書き）の途中で終わらないこと。
+ * ことばと、それに続けて1つに書いてあるもの（「フュージョンエネルギー」、離さない「です。」「に対して」）が入らない細い列は、数えない（日ごとに変わる題で、落ちないように）
  */
+const HELD =
+  /パブリック・コメント|集められませんでした|に(?:関する|関して|ついて|おける|おいて|よって|係る|伴う|向けた)|どおり|両立支援|点線|半日ほど|下書き|切り詰め|エネルギー|[0-9.]+%(?:以上|以下)|（[^（）「」。\s]{1,12}）/.source;
+function cutInside(held) {
+  const out = { n: 0, bad: [] };
+  const g = document.createRange();
+  const kind = c => (/[ァ-ヶー]/.test(c) ? 1 : /[一-龥々]/.test(c) ? 2 : 0);
+  const blockOf = e => {
+    while (/^(?:inline|contents)$/.test(getComputedStyle(e).display) || /^JA-|^B$/.test(e.tagName) || e.matches('.nb, .up-nw')) e = e.parentElement;
+    return e;
+  };
+  const blocks = new Map();
+  const walk = document.createTreeWalker(document.querySelector('#main'), NodeFilter.SHOW_TEXT);
+  for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+    const e = t.parentElement;
+    if (e.closest('.sr, svg, script, style') || !e.getClientRects().length) continue;
+    const b = blockOf(e);
+    if (!blocks.has(b)) blocks.set(b, []);
+    for (let i = 0; i < t.length; i++) blocks.get(b).push([t, i]);
+  }
+  for (const [b, chars] of blocks) {
+    const room = b.clientWidth - parseFloat(getComputedStyle(b).paddingLeft) - parseFloat(getComputedStyle(b).paddingRight);
+    if (room < 20) continue;
+    const text = chars.map(([t, i]) => t.data[i]).join('');
+    for (const m of text.matchAll(new RegExp(held, 'g'))) {
+      const end = m.index + m[0].length;
+      const after = /^(?:に[関対係伴基向][ぁ-ん]{0,3}|[ぁ-ん]{0,4})[、。]?/.exec(text.slice(end))[0].length;
+      let from = m.index;
+      while (from > 0 && kind(text[from]) && kind(text[from - 1]) === kind(text[from])) from--;
+      const all = chars.slice(from, end + after).map(([t, i]) => (g.setStart(t, i), g.setEnd(t, i + 1), g.getBoundingClientRect()));
+      if (all.reduce((s, r) => s + r.width, 0) > room) continue;
+      out.n++;
+      const boxes = all.slice(m.index - from, end - from);
+      const at = boxes.findIndex((r, i) => i && r.top > boxes[i - 1].bottom - 2 && r.left < boxes[i - 1].left);
+      if (at > 0) out.bad.push(`${m[0].slice(0, at)}｜${m[0].slice(at)}`);
+    }
+  }
+  return out;
+}
+
 async function phrases(R) {
-  const { browser } = R;
+  const { browser, deepViews } = R;
+  const views = ['home', 'flow', 'flow/social', 'flow/defense', 'updates', 'find/all', 'projects', ...deepViews.map(d => `${d.view}/${d.id}`), 'about', 'connect'];
   for (const width of [1440, 1024, 390, 320]) {
     const where = `文節のまとまり/${width}`;
     console.log(`\n== ${where} ==`);
     const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'ja-JP', reducedMotion: 'reduce' });
     await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
     const page = await context.newPage();
-    for (const view of ['home', 'flow/social', 'updates', 'find/all', 'projects', 'about']) {
+    for (const view of views) {
       await page.goto(BASE + '#' + view);
       await page.waitForSelector(`section.view[data-view="${view.split('/')[0]}"]`);
+      await calm(page);
       await fontsSettled(page);
       await page.waitForTimeout(300);
       const r = await page.evaluate(() => {
@@ -419,6 +462,8 @@ async function phrases(R) {
       check(where, `${view}：矢印は、名前の終わりの字のとなり`, r.bad.away.length === 0, { n: r.arrows, bad: r.bad.away.slice(0, 3) });
       check(where, `${view}：まとまりが、ます目に分かれない`, r.bad.cells.length === 0, r.bad.cells.slice(0, 3));
       check(where, `${view}：長いまとまりにも、リンクの下線が続く`, r.bad.line.length === 0, r.bad.line.slice(0, 3));
+      const cut = await page.evaluate(cutInside, HELD);
+      check(where, `${view}：行が、ことばの途中で終わらない`, cut.bad.length === 0, { n: cut.n, bad: [...new Set(cut.bad)].slice(0, 8) });
     }
     await context.close();
   }
