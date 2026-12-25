@@ -41,10 +41,10 @@ describe('答えの下の「もう一度読み込む」（読めなかったフ�
     expect(replyButtons(s.last())).toContainEqual(RETRY);
     s.chat.runAction(RETRY.run);
     expect(s.retried).toEqual(['briefing']);
-    expect(s.store.getState().dock).toBe(true);
-    // ほかのボタン（画面を動かすもの）は、これまでどおり閉じて、動いた画面を見せる
+    expect(s.store.getState()).toMatchObject({ dock: true, dockLeft: 0 });
+    // ほかのボタン（画面を動かすもの）は、これまでどおり閉じて、動いた画面を見せる（フォーカスも、そこへ：dockLeft）
     s.chat.runAction({ kind: 'view', view: 'about' });
-    expect(s.store.getState().dock).toBe(false);
+    expect(s.store.getState()).toMatchObject({ dock: false, dockLeft: 1 });
   });
 
   it('読み直しているあいだは「読み込んでいます…」（ボタンは同じ場所に置いたまま、押せなくする）。読めたら「読み込めました。もう一度聞いてください。」で、ボタンはもう出さない', async () => {

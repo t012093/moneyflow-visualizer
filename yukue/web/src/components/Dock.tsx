@@ -1,6 +1,6 @@
 /**
  * 「AIに聞く」。はじめは閉じていて、上のメニューか下のメニューの「AIに聞く」で開く。広い画面では右はしの列（本文の幅がその分せまくなる）、
- * 狭い画面では上にかぶせて開く。閉じたら、どちらでも、開いた所へフォーカスがもどる。
+ * 狭い画面では上にかぶせて開く。閉じたら、どちらでも、開いた所へフォーカスがもどる（中のボタンやリンクで画面を開いて閉じたときは、開いた画面へ）。
  * かぶせて開いているあいだは、対話の窓（dialog）としてふるまう：うしろの画面（メニュー・本文・ページの終わり・左下の印）には、
  * キーボードでも読み上げでも触れない。フォーカスは中にとどまる。
  * Esc で閉じる。本文のとなりに開いているときは、フォーカスが中にあるときだけ（本文を読んでいる人の Esc では閉じない）。
@@ -9,15 +9,15 @@
  * だれが答えるか（AI か、決まった規則の「かんたん応答」か）は、見出しの札・入力欄の下の1行・答えのいちばん上の印で、いつも本当のことを言う。
  * 答えの下には、画面を動かすボタン、出典のリンク（新しいタブで開く）、知らせ（上限・止めた・待ち時間 など）を出す。
  */
-import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode, type UIEvent as ScrollEvent } from 'react';
 import { replyButtons, type ChatMessage } from '../chat/controller.ts';
 import { profileForAi } from '../chat/request.ts';
-import { screenAi, screenLabel, suggestions } from '../chat/screen.ts';
+import { exampleParts, screenAi, screenLabel, suggestions } from '../chat/screen.ts';
 import { BY_LABEL, whoAnswers } from '../chat/texts.ts';
 import { AI_PROFILE_LOCAL, AI_PROFILE_SWITCH } from '../content.ts';
 import { aiProfileSummary } from '../lib/aiProfile.ts';
 import { entryValueOf } from '../lib/entryState.ts';
-import { followAfter, followTo, type Follow, type Pane } from '../lib/follow.ts';
+import { askedAt, followAfter, followTo, type Follow, type Pane } from '../lib/follow.ts';
 import { fmtCho } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
 import { imeWatch } from '../lib/ime.ts';
@@ -28,6 +28,7 @@ import { OVERLAY_QUERY } from '../state/store.ts';
 import '../styles/chat.css';
 import type { SourceLink } from '../types.ts';
 import { AiSwitch } from './AiSwitch.tsx';
+import { AnswerText } from './AnswerText.tsx';
 import { Ic } from './Icons.tsx';
 import { Ja } from './Kit.tsx';
 import { SaveFileAct, StaleLine, useStale } from './Unsaved.tsx';
@@ -51,12 +52,42 @@ function Figure({ figure }: { figure: NonNullable<ChatMessage['figure']> }) {
   );
 }
 
-/** 会話の欄のいまの形（lib/follow.ts）。いちばん新しい質問は、上に欄の内側の余白ぶんの間をあけて出す */
-const paneOf = (el: HTMLElement): Pane => {
-  const asked = el.querySelectorAll<HTMLElement>('.msg.user');
+/** とても低い窓（400% に大きくした表示、横にした電話）。「AIに聞く」の中身は、題も入力欄もいっしょに動く（styles/chat.css の同じ高さの節） */
+const LOW_QUERY = '(max-height:400px)';
+/** 質問の例が、はじめの1問のあと、会話の終わりへ移る大きさ（電話の幅と低い窓。答えに場所をゆずる）。もっと低い窓では、はじめから */
+const TALK_QUERY = '(max-width:719.98px),(max-height:760px)';
+const TALK_FIRST_QUERY = '(max-height:560px)';
+
+/** 会話を読むときに動く要素：会話の欄（.msgs）。とても低い窓では、窓ごと（.dock） */
+const boxOf = (msgs: HTMLElement): HTMLElement => (getComputedStyle(msgs).overflowY === 'visible' && msgs.parentElement) || msgs;
+
+/** 答えのはじめの2行ぶんの高さ（px） */
+const TWO_LINES = 64;
+
+/**
+ * 動く要素のいまの形（lib/follow.ts）。いちばん上に出すもの（質問か答え）の上には、欄の内側の余白ぶんの間をあける。
+ * 位置は、画面の上での位置の差で測る（offsetTop は使わない：横に並べて開く列は、うしろの画面を送った分だけ offsetTop が変わる）
+ */
+const paneOf = (msgs: HTMLElement): Pane => {
+  const box = boxOf(msgs);
+  const { scrollTop, scrollHeight, clientHeight } = box;
+  const from = box.getBoundingClientRect().top - scrollTop + (parseFloat(getComputedStyle(msgs).paddingTop) || 0);
+  const at = (el: Element): number => Math.round(el.getBoundingClientRect().top - from);
+  const asked = msgs.querySelectorAll('.msg.user');
   const q = asked[asked.length - 1];
-  const pad = parseFloat(getComputedStyle(el).paddingTop) || 0;
-  return { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, question: q ? q.offsetTop - el.offsetTop - pad : null };
+  const a = q?.nextElementSibling;
+  const head = a?.querySelector('.bub') ?? a;
+  const answer = a && head ? { top: at(a), first: at(head) + Math.min(Math.round(head.getBoundingClientRect().height), TWO_LINES) } : null;
+  return { scrollTop, scrollHeight, clientHeight, question: q ? askedAt(at(q), answer, clientHeight) : null };
+};
+
+/** 動く要素の上の端に見えている行（終わりより下にいれば、いちばん下のもの）と、上の端からの位置 */
+const topLine = (msgs: HTMLElement): { el: Element; at: number } | null => {
+  const top = boxOf(msgs).getBoundingClientRect().top;
+  const under = (el: Element): boolean => el.getBoundingClientRect().bottom > top + 1;
+  const m = [...msgs.children].find(under) ?? msgs.lastElementChild;
+  const el = m && ([...m.querySelectorAll('.bub-l,.fig,.act,.ch-chip')].find(under) ?? m);
+  return el ? { el, at: el.getBoundingClientRect().top - top } : null;
 };
 
 /** 窓の中で、Tab で移れるもの */
@@ -115,13 +146,13 @@ const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
           <span className="ch-by-l">{BY_LABEL[m.by]}</span>
           {fallback && (
             <span className="ch-by-n" data-kind="fallback">
-              {fallback.text}
+              <Ja text={fallback.text} />
             </span>
           )}
         </p>
       )}
       {m.thinking && !activity && <div className="bub thinking">考えています…</div>}
-      {showText && <div className="bub">{m.text}</div>}
+      {showText && <AnswerText text={m.text} />}
       {activity && (
         <p className="ch-act" aria-hidden="true">
           <span className="ch-dot" />
@@ -156,13 +187,13 @@ const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
           画面を動かさなかった（stayed）は、ほかと同じ控えめな形（styles/chat.css） */}
       {note && (
         <p className="ch-note" data-kind={note.kind}>
-          {note.text}
+          <Ja text={note.text} />
         </p>
       )}
       {/* 読めなかったファイルを読み直したあとの、ファイルの今（ほかの知らせとは別の1行。「AIにつながりません」の知らせは、上に残る） */}
       {m.fileNote && (
         <p className="ch-note" data-kind="file">
-          {m.fileNote}
+          <Ja text={m.fileNote} />
         </p>
       )}
     </div>
@@ -189,21 +220,55 @@ export function Dock() {
   /** 直前に見た位置（上へ戻したのが利用者かどうかを見分ける） */
   const lastTop = useRef(0);
   const count = useRef(cs.messages.length);
+  /** 送ったばかりの質問へ、まだ送っていない */
+  const asked = useRef(false);
+  /** 上の端に見えている行（topLine） */
+  const reading = useRef<ReturnType<typeof topLine>>(null);
+  const low = useMediaQuery(LOW_QUERY);
 
-  // 会話が進んだら、新しい質問を欄のいちばん上に出すところまで送る（長い答えも、はじめの文から読めるように）
+  // 会話が進んだら、新しい質問を欄のいちばん上に出すところまで送る（長い答えも、はじめの文から読めるように）。あいさつだけのときは、動かさない
   useLayoutEffect(() => {
     const el = msgsRef.current;
     if (cs.messages.length !== count.current) {
       count.current = cs.messages.length;
       follow.current = 'question';
+      asked.current = true;
     }
-    const to = el && followTo(follow.current, paneOf(el));
-    if (el && to != null) el.scrollTop = to;
+    // 閉じているあいだは、測れない（開いたときに送る）
+    if (!el || !st.dock) return;
+    const pane = paneOf(el);
+    const to = pane.question === null ? null : followTo(follow.current, pane, asked.current);
+    asked.current = false;
+    if (to !== null) boxOf(el).scrollTop = to;
   }, [cs.messages, st.dock]);
 
-  // ボタンで開いたときは、入力欄にフォーカスを移す
+  /** 読む人（か、上の送り）が動かした：ついていき方と、いま見えている所を覚える */
+  const onScroll = (e: ScrollEvent<HTMLElement>): void => {
+    const el = msgsRef.current;
+    if (!el || boxOf(el) !== e.currentTarget) return;
+    follow.current = followAfter(follow.current, paneOf(el), lastTop.current);
+    lastTop.current = e.currentTarget.scrollTop;
+    reading.current = topLine(el);
+  };
+
+  // 電話を横にした・大きく表示したなどで、動く要素が変わったら（boxOf）、読んでいた行を、窓の同じ所に出す。打ちかけの人には、その欄を見せる
+  useLayoutEffect(() => {
+    const el = msgsRef.current;
+    const line = reading.current;
+    if (!el || !line?.el.isConnected) return;
+    const box = boxOf(el);
+    box.scrollTop += line.el.getBoundingClientRect().top - box.getBoundingClientRect().top - line.at;
+    lastTop.current = box.scrollTop;
+    const t = inputRef.current;
+    if (t?.value && t === document.activeElement) t.form?.scrollIntoView({ block: 'nearest' });
+  }, [low]);
+
+  // ボタンで開いたときは、入力欄にフォーカスを移す。とても低い窓では、欄のふちまで見せる（ブラウザーが見える所へ動かすのは、カーソルの行だけ）
   useEffect(() => {
-    if (st.focusAsk > 0) inputRef.current?.focus();
+    const el = msgsRef.current;
+    if (st.focusAsk <= 0 || !el) return;
+    inputRef.current?.focus();
+    if (boxOf(el) !== el) inputRef.current?.form?.scrollIntoView({ block: 'nearest' });
   }, [st.focusAsk]);
 
   // かぶせて開いているあいだは、うしろの画面に触れないようにする（左下の印は、印の側で：components/Unsaved.tsx）。
@@ -224,7 +289,9 @@ export function Dock() {
 
   // かぶせて開いたのに、フォーカスが外にあれば（本文のボタンから質問したときなど）、窓へ移す。
   // 閉じたら、開いた所へもどす（フォーカスが窓の中か、どこにもないときだけ。閉じた窓の中にフォーカスを残さない）。
-  // 開いた所がもう無い・見えないときは、開くボタン（上のメニューか、下のメニュー）へ
+  // 開いた所がもう無い・見えないときは、開くボタン（上のメニューか、下のメニュー）へ。
+  // 中のボタンやリンクで画面を開いて閉じたとき（dockLeft）は、もどさない：App.tsx の useViewArrival が、開いた所へ移す
+  const left = useRef(st.dockLeft);
   useEffect(() => {
     if (st.dock) {
       wasOpen.current = true;
@@ -237,11 +304,17 @@ export function Dock() {
     const at = document.activeElement;
     const from = opener.current;
     opener.current = null;
+    const opened = left.current !== st.dockLeft;
+    left.current = st.dockLeft;
     if (at && at !== document.body && !dockRef.current?.contains(at)) return;
+    if (opened) {
+      if (at instanceof HTMLElement) at.blur();
+      return;
+    }
     const shown = (el: HTMLElement | null): el is HTMLElement => !!el && el.isConnected && el.getClientRects().length > 0;
     const to = shown(from) ? from : [...document.querySelectorAll<HTMLElement>('.btn-ai, .tabbar button')].find(shown);
     to?.focus({ preventScroll: true });
-  }, [modal, st.dock]);
+  }, [modal, st.dock, st.dockLeft]);
 
   /** かぶせて開いているあいだ、Tab は窓の中をめぐる（最後の次は最初、最初の前は最後） */
   const onKeyDown = (e: KeyEvent<HTMLElement>): void => {
@@ -324,15 +397,65 @@ export function Dock() {
   const sendsProfile = up && profileForAi(st.pf) !== undefined;
   // 設定の要約を送るかの切りかえは、AIが答えて、送る要約があるとき（立場をえらんでいるとき）だけ、入力欄の上に出す
   const offerProfile = up && aiProfileSummary(st.pf) !== '';
-  // 入力欄の上の質問の例（答えているあいだは出さない）
-  const sugg = cs.busy ? [] : suggestions(model, st, st.today);
-  const toMe = (): void => {
-    if (store.isOverlay()) store.setDock(false);
-  };
+  // いま見ている画面：画面の名前（「政策の動き 」まで）は切らず、「›」からあとは、文節の切れ目で折る
+  const place = screenLabel(model, st);
+  const named = place.includes('›') ? place.indexOf('›') : place.length;
+  // 質問の例：入力欄の上に置く（答えているあいだは出さない）。電話の幅と低い窓では、はじめの1問のあとは、会話の終わりに続ける
+  // （答えているあいだは、見えない形で場所だけを取っておく：答え終わったときに、読んでいる文が動かないように）
+  const stepBack = useMediaQuery(TALK_QUERY);
+  const fromStart = useMediaQuery(TALK_FIRST_QUERY);
+  const inTalk = fromStart || (stepBack && cs.messages.some(m => m.role === 'user'));
+  const sugg = cs.busy && !inTalk ? [] : suggestions(model, st, st.today);
   const meLink = (
-    <a className="ch-hit" href="#me" onClick={toMe} aria-label="設定（マイページで、送るかどうかを決められます）">
+    <a className="ch-hit" href="#me" onClick={store.leaveDock} aria-label="設定（マイページで、送るかどうかを決められます）">
       設定
     </a>
+  );
+
+  // 質問の例が無いとき（答えているあいだと、事業・支出先・事業の一覧・さがすの画面）は、列ごと出さない（線だけの空の帯を残さない）。
+  // 会話の終わりに続けるときも、答えの読み上げには混ぜない（aria-live）
+  const examples = sugg.length > 0 && (
+    <div className="sugg" role="group" aria-label="質問の例" aria-live="off" data-wait={cs.busy ? '' : undefined}>
+      {inTalk && (
+        <p className="sugg-h" aria-hidden="true">
+          質問の例
+        </p>
+      )}
+      {sugg.map(q => {
+        const [name, rest] = exampleParts(q);
+        return (
+          <button
+            key={q}
+            type="button"
+            // 押すと、答えているあいだは列ごと消える。キーボード（と読み上げ）で押したときと、フォーカスがこの列の中（キーボードで移った
+            // ほかの質問例）にあるときは、消える前にフォーカスを入力欄へ移す（送信と同じ所。消える列に残すと、フォーカスは body へ落ち、
+            // キーボードでも読み上げでも居場所を見失う）。
+            // フォーカスが列の外にあれば、指やマウスで押してもフォーカスを動かさない（もとの所に残す。入力欄へ移すと、スマホでは画面のキーボードが出て、答えを隠してしまう）
+            onMouseDown={e => e.preventDefault()}
+            onClick={e => {
+              if (e.detail === 0 || e.currentTarget.parentElement?.contains(document.activeElement)) inputRef.current?.focus({ preventScroll: true });
+              void chat.ask(q);
+            }}
+            // 狭い画面では横に流れる1列なので、キーボードで移ったら、その質問例を左の端にそろえて全部見せる
+            // （列は質問例の左の端にぴたりと止まる作り（scroll-snap）なので、端にそろえないと、もとの位置に戻ってしまう）。
+            // 指やマウスで押したときは動かさない（押しているあいだに動くと、押したことにならない）
+            onFocus={e => {
+              if (e.currentTarget.matches(':focus-visible')) e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'start' });
+            }}
+          >
+            {/* 電話の幅では、長い名前だけを1行に縮め、何を聞くのかは全部見せる（字は全部ある：聞く文も、読み上げの名前も、もとのまま）。折れるのは、文節の切れ目 */}
+            {name && (
+              <span className="sugg-n">
+                <Ja text={name} title />
+              </span>
+            )}
+            <span className="sugg-q">
+              <Ja text={rest} />
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 
   return (
@@ -347,6 +470,7 @@ export function Dock() {
       // いつも同じ値にする（となり⇔かぶせる が変わったときに外すと、窓そのものにあるフォーカスが body へ落ちる）
       tabIndex={-1}
       onKeyDown={onKeyDown}
+      onScroll={onScroll}
     >
       <header className="dock-h">
         <div className="dock-t">
@@ -366,15 +490,18 @@ export function Dock() {
         </button>
       </header>
       {/*
-       * 画面の名前の終わりが、AIが書いた動きの題なら、そのすぐあとに札（題と同じ行に続ける）。リンクやボタンの外なので、札そのものが
-       * 札の説明（「このサイトについて」）へのリンク。押したら、設定へのリンクと同じく、本文にかぶせて開いていれば閉じる（toMe）
+       * 画面の名前の終わりが、AIが書いた動きの題なら、そのすぐあとに札（題と同じ行に続ける。電話の幅では、2行までの題の右下）。リンクやボタンの外なので、札そのものが
+       * 札の説明（「このサイトについて」）へのリンク。押したら、設定へのリンクと同じく、本文にかぶせて開いていれば閉じる（store の leaveDock）
        */}
       <p className="ctx">
-        いま見ている画面：
-        <b>
-          {screenLabel(model, st)}
-          {screenAi(model, st) && <AiTag link onClick={toMe} />}
-        </b>
+        <span className="ctx-t">
+          いま見ている画面：
+          <b>
+            {place.slice(0, named)}
+            <Ja text={place.slice(named)} title />
+          </b>
+        </span>
+        {screenAi(model, st) && <AiTag link onClick={store.leaveDock} />}
       </p>
       <div
         className="msgs"
@@ -382,54 +509,25 @@ export function Dock() {
         role="log"
         aria-live="polite"
         aria-busy={cs.busy}
-        onScroll={e => {
-          const el = e.currentTarget;
-          follow.current = followAfter(follow.current, paneOf(el), lastTop.current);
-          lastTop.current = el.scrollTop;
-        }}
+        onScroll={onScroll}
       >
         {cs.messages.map(m =>
           m.role === 'user' ? (
             <div className="msg user" key={m.id}>
+              <span className="sr">あなたの質問：</span>
               <div className="bub">{m.text}</div>
             </div>
           ) : (
             <AiMessage key={m.id} m={m} />
           )
         )}
+        {inTalk && examples}
       </div>
       {/* 調べていることは、読み上げでも1行ずつ伝える（答えの欄は、答え終わるまで読み上げを待つ） */}
       <p className="sr" role="status">
         {activity}
       </p>
-      {/* 質問の例が無いとき（答えているあいだと、事業・支出先・事業の一覧・さがすの画面）は、列ごと出さない（線だけの空の帯を残さない） */}
-      {sugg.length > 0 && (
-        <div className="sugg">
-          {sugg.map(q => (
-            <button
-              key={q}
-              type="button"
-              // 押すと、答えているあいだは列ごと消える。キーボード（と読み上げ）で押したときと、フォーカスがこの列の中（キーボードで移った
-              // ほかの質問例）にあるときは、消える前にフォーカスを入力欄へ移す（送信と同じ所。消える列に残すと、フォーカスは body へ落ち、
-              // キーボードでも読み上げでも居場所を見失う）。
-              // フォーカスが列の外にあれば、指やマウスで押してもフォーカスを動かさない（もとの所に残す。入力欄へ移すと、スマホでは画面のキーボードが出て、答えを隠してしまう）
-              onMouseDown={e => e.preventDefault()}
-              onClick={e => {
-                if (e.detail === 0 || e.currentTarget.parentElement?.contains(document.activeElement)) inputRef.current?.focus({ preventScroll: true });
-                void chat.ask(q);
-              }}
-              // 狭い画面では横に流れる1列なので、キーボードで移ったら、その質問例を左の端にそろえて全部見せる
-              // （列は質問例の左の端にぴたりと止まる作り（scroll-snap）なので、端にそろえないと、もとの位置に戻ってしまう）。
-              // 指やマウスで押したときは動かさない（押しているあいだに動くと、押したことにならない）
-              onFocus={e => {
-                if (e.currentTarget.matches(':focus-visible')) e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'start' });
-              }}
-            >
-              {q}
-            </button>
-          ))}
-        </div>
-      )}
+      {!inTalk && examples}
       <p className="ch-notice" id="q-notice" role="status" hidden={!notice}>
         {notice}
       </p>
@@ -505,7 +603,7 @@ export function Dock() {
               ) : (
                 <>
                   {'マイページの設定は送りません。送る・送らないは、'}
-                  <a href="#me" onClick={toMe}>
+                  <a href="#me" onClick={store.leaveDock}>
                     マイページ
                   </a>
                   {'で決められます（はじめはオフです）。'}

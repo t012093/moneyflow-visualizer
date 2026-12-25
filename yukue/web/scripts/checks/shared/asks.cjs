@@ -22,7 +22,7 @@ const rows = t => t.split('\n').filter(l => l.startsWith('・')).map(l => l.slic
 
 /**
  * 例ごとの答えの決まり。返すのは { has：文に入るはずのことば, to：開くはずの画面（アドレス）, more：残りの確かめ（だめなら、わけの文。よければ ''） }。
- * place は { kind：設定の立場（無ければ空）, matter：いま見ている案件, program：いま見ている制度 }。知らない例なら null（例が増えたら、ここに足す）
+ * place は { hash：画面のアドレス, kind：設定の立場（無ければ空）, matter：いま見ている案件, program：いま見ている制度 }。知らない例なら null（例が増えたら、ここに足す）
  */
 function answersOf({ data, today, visible }) {
   const F = factsOf(data.budget);
@@ -81,6 +81,17 @@ function answersOf({ data, today, visible }) {
     if (/大きな動きをまとめて教えて$/.test(q)) {
       const items = data.briefing ? data.briefing.items.filter(i => visible.some(u => u.id === i.id)) : [];
       return { has: items.slice(0, 3).map(i => i.text), more: t => (rows(t).length >= 1 && rows(t).length <= 3 && (!items.length || rows(t).length === Math.min(3, items.length)) ? '' : `行は ${rows(t).length}`), to: '#updates' };
+    }
+    if (q === '仕事を辞めたら、もらえるお金は？') {
+      // 暮らしの状況：データの「どんなとき」（scene）が、仕事をやめた人のものの制度を、続けて答える（受付が終わったものは、すすめない）。
+      // どれを開くかは読む人がえらぶので、いまの画面は動かさず、制度ごとのボタンを付ける
+      const now = data.programs.filter(p => /仕事をやめ|失業/.test(p.scene || '') && !isOverP(p));
+      return {
+        has: now.map(p => p.name),
+        more: t => (rows(t).length > 1 && rows(t).every(r => now.some(p => r.startsWith(p.name))) ? '' : `行：${rows(t)}`),
+        to: `#${place.hash}`,
+        stays: true
+      };
     }
     const aud = AUD_ASK.find(([re]) => re.test(q));
     // 設定の立場と同じ立場を聞かれたら、設定とくらべた答え（私に合う制度と同じ）

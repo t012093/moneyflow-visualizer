@@ -80,6 +80,24 @@ function watchSuggestions(model: Model, st: UiState, today: string): string[] {
  */
 export const BRIEF_QUESTION = '最近の大きな動きをまとめて教えて';
 
+/**
+ * 暮らしの状況で聞く例。制度の名前を知らない人にも、あったことをそのまま書けばよいと分かるように、はじめに出す
+ * （答え：chat/needs.ts の状況ごとの制度。いくつかを続けて答え、それぞれを開くボタンを付ける。画面は動かさない）
+ */
+export const LIFE_QUESTION = '仕事を辞めたら、もらえるお金は？';
+
+/** 質問の例の、名前のあとに続く聞き方（下の suggestions と、上の watchSuggestions の文の終わり） */
+const AFTER_NAME = /(?:その後どうなった？|申請で気をつけることは？|関係する最近の動きは？|何に使われているの？|全体のどれくらい？|決まったら教えて|出たら教えて)$/;
+
+/**
+ * 質問の例を、名前（「は、」「の」などまで）と、聞き方に分ける。名前が無ければ、名前は空。
+ * 法案の題のような長い名前は、電話の幅では縮めて出す（components/Dock.tsx）。何を聞くのかは、いつも全部見せる
+ */
+export function exampleParts(q: string): [name: string, rest: string] {
+  const at = q.search(AFTER_NAME);
+  return at > 0 ? [q.slice(0, at), q.slice(at)] : ['', q];
+}
+
 /** 入力欄の上に出す質問の例。today（日本時間）は、ウォッチの例を選ぶのに使う */
 export function suggestions(model: Model, st: UiState, today: string = todayJst()): string[] {
   if (st.view === 'flow') {
@@ -104,7 +122,7 @@ export function suggestions(model: Model, st: UiState, today: string = todayJst(
   if (st.view === 'find') {
     return st.pf.kind
       ? ['私に合う制度は？', '中小企業が申請できる補助金は？', 'NPOが使える助成は？']
-      : ['子育て世帯が使える制度は？', '中小企業が申請できる補助金は？', 'NPOが使える助成は？'];
+      : [LIFE_QUESTION, '子育て世帯が使える制度は？', '中小企業が申請できる補助金は？'];
   }
   if (st.view === 'me') return ['私に合う制度は？', '入れた情報は何に使われるの？'];
   if (st.view === 'apply') {
@@ -116,5 +134,5 @@ export function suggestions(model: Model, st: UiState, today: string = todayJst(
   if (st.view === 'about') return ['入れた情報は何に使われるの？'];
   // 事業・支出先・事業の一覧・さがす：かんたん応答は、その画面のデータ（事業・支出先・さがした結果）からは答えないので、質問の例を出さない
   if (st.view === 'project' || st.view === 'payee' || st.view === 'projects' || st.view === 'search') return [];
-  return [BRIEF_QUESTION, '国の借金の返済にいくら使っている？', '子育て世帯が使える制度は？'];
+  return [LIFE_QUESTION, BRIEF_QUESTION, '国の借金の返済にいくら使っている？'];
 }

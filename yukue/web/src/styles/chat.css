@@ -27,11 +27,21 @@
 .ctx{padding:0 24px 12px;color:var(--quiet);font-size:15px;line-height:1.6;border-bottom:1px solid var(--rule-2)}
 .ctx b{color:var(--ink)}
 
-/* 質問と答え */
-.msgs{display:flex;flex:1;flex-direction:column;gap:22px;min-height:0;padding:20px 24px;border-bottom:1px solid var(--rule-2);overflow-y:auto;overscroll-behavior:contain}
+/* 質問と答え。position は、読み上げだけの字（.sr）を、この欄の中に収めるため（無いと、長い会話のとき、うしろの画面の終わりに空きができる） */
+.msgs{position:relative;display:flex;flex:1;flex-direction:column;gap:22px;min-height:0;padding:20px 24px;border-bottom:1px solid var(--rule-2);overflow-y:auto;overscroll-behavior:contain}
 .msg{display:grid;gap:10px;min-width:0}
 .msg.user{align-self:flex-end;max-width:88%}
 .bub{font-size:16px;line-height:1.8;overflow-wrap:anywhere;white-space:pre-wrap}
+/* 答えの文：1行ずつ、少しあけて。「・」の行は、折れた2行目からも、印の右にそろえる（印は、左へ出した1字ぶんの箱）。一覧のあとは、広めにあける */
+.bub-a,.bub-a ul{display:grid;gap:6px}
+.bub-a{white-space:normal}
+.bub-a ul + .bub-l{margin-top:6px}
+.bub-l{min-width:0;white-space:pre-wrap}
+.bub-e{line-height:12px}
+.bub-h{padding-left:1em}
+.bub-m{display:inline-block;width:1em;margin-left:-1em}
+.bub-h:has(>.bub-n){padding-left:1.8em}
+.bub-n{width:1.8em;margin-left:-1.8em}
 .msg.user .bub{padding:9px 16px;border-radius:8px;background:var(--hover);font-weight:700;line-height:1.6}
 .bub.thinking{color:var(--quiet)}
 /* 答えのいちばん上：だれが答えたか（AIにつながらず代わりに答えたときは、そのことも） */
@@ -68,8 +78,9 @@
 .ch-note{color:var(--quiet);font-size:15px;line-height:1.7;overflow-wrap:anywhere}
 .ch-note[data-kind="wait"],.ch-note[data-kind="error"],.ch-note[data-kind="refusal"]{color:var(--ink);font-weight:700}
 
-/* 質問の例 */
+/* 質問の例。会話の終わりに続けるとき（.msgs の中：電話の幅と低い窓で、はじめの1問のあと）は、小さい見出しを付けて、全部を並べる */
 .sugg{display:flex;flex-wrap:wrap;gap:8px;padding:14px 24px 4px}
+.sugg-h{flex:0 0 100%;color:var(--quiet);font-size:15px;line-height:1.6}
 .sugg button{min-height:44px;padding:6px 16px;border:1.5px solid var(--field);border-radius:22px;font-size:16px;line-height:1.4}
 .sugg button:hover{background:var(--hover)}
 
@@ -106,25 +117,43 @@
    隣の質問例が端で切れて見えるのが、まだあるしるし。キーボードで移ると、その質問例が全部見えるところまで動く */
 @media (max-width:719.98px){
   .dock-h{padding:8px 4px 0 16px}
-  .ctx{padding:0 16px 10px}
+  /* いま見ている画面の1行は2行まで（長い題は「…」で終える。字は全部あって、読み上げでは全部読める）。題のあとの札は、いつも見せる */
+  .ctx{display:flex;align-items:flex-end;padding:0 16px 10px}
+  .ctx-t{display:-webkit-box;min-width:0;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+  .ctx .up-ai{flex:none}
   .msgs{padding:16px}
   .sugg{flex-wrap:nowrap;padding:12px 16px 6px;overflow-x:auto;overscroll-behavior-x:contain;scroll-padding-inline:16px;scroll-snap-type:x proximity;scrollbar-width:thin}
   .sugg button{flex:none;max-width:calc(100% - 40px);text-align:start;scroll-snap-align:start}
+  .sugg-n{display:inline-block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;vertical-align:bottom}
+  .sugg-n wbr{display:none}
+  .sugg-q{display:inline-block}
   .ch-notice{margin:10px 16px 0}
   .composer{margin:10px 16px 6px}
   .ai-sw-c{margin:10px 16px 0}
   .dock-foot{padding:0 16px 16px}
 }
-/* 低い窓（ふつうのノートパソコンで、ブラウザーの帯を除いた高さ）：会話の欄が低くならないように、質問の例は、はじめの1問を送るまで。
-   設定の要約は、2行半の高さの中で送って読む（全部が読めて、続きがあると分かる） */
+.msgs .sugg{flex-wrap:wrap;padding:0;overflow:visible}
+.msgs .sugg button{max-width:100%}
+.sugg[data-wait]{visibility:hidden}
+/* 低い窓（ふつうのノートパソコンで、ブラウザーの帯を除いた高さ）：会話の欄が低くならないように、質問の例は、はじめの1問のあと、会話の終わりへ
+   移る（components/Dock.tsx の TALK_QUERY）。設定の要約は、2行半の高さの中で送って読む（全部が読めて、続きがあると分かる） */
 @media (max-height:760px){
-  .dock:has(.msg.user) .sugg{display:none}
   .ai-sw-c .ai-sw-what{max-height:3.9em;overflow-y:auto}
 }
 @media (max-height:560px){
-  .dock .sugg,.dock .ctx{display:none}
   .dock-h{padding-top:6px;padding-bottom:0}
   .ai-sw-c .ai-sw-what{max-height:2.4em}
+}
+@media (min-height:400.02px) and (max-height:560px){
+  .dock .ctx{display:none}
+}
+/* とても低い窓（400% に大きくした表示、横にした電話）：会話の欄だけを動かすと、題と入力欄で窓がうまり、答えが見えない。題も欄も、会話といっしょに流す
+   （動く要素は、components/Dock.tsx の boxOf が見分ける。高さは LOW_QUERY と同じ） */
+@media (max-height:400px){
+  .dock{overflow-y:auto;overscroll-behavior:contain}
+  .msgs{flex:none;overflow:visible}
+  .composer{scroll-margin:8px}
+  .ai-sw-c .ai-sw-what{max-height:none;overflow:visible}
 }
 /* 指で押すところは、狭い画面と指で操作する端末では 44px 以上にする */
 @media (max-width:1023.98px),(pointer:coarse){

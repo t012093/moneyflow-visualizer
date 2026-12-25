@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { followAfter, followTo, type Pane } from './follow.ts';
+import { askedAt, followAfter, followTo, type Pane } from './follow.ts';
 
 /** 高さ 400 の欄。質問は 1000 のところ */
 const pane = (scrollTop: number, scrollHeight: number, question: number | null = 1000): Pane => ({ scrollTop, scrollHeight, clientHeight: 400, question });
@@ -15,6 +15,23 @@ describe('「AIに聞く」の会話の欄を、どこまで送るか', () => {
 
   it('質問を上に出したあと、下へ読み進めた人を、引きもどさない', () => {
     expect(followTo('question', pane(1300, 2600))).toBeNull();
+  });
+
+  it('送ったばかりの質問へは、いまの位置がその下でも送る（低い窓では、入力欄が会話の下にあって、いっしょに動く）。そのあとは、引きもどさない', () => {
+    expect(followTo('question', pane(1300, 2600), true)).toBe(1000);
+    expect(followTo('question', pane(1300, 1350), true)).toBe(950);
+    expect(followTo('question', pane(1300, 2600))).toBeNull();
+  });
+
+  it('いちばん上に出すのは質問。質問が長い・窓が低いで、答えのはじめの2行が入らないときは、答えのいちばん上', () => {
+    expect(askedAt(1000, { top: 1070, first: 1160 }, 400)).toBe(1000);
+    // ちょうど入る
+    expect(askedAt(1000, { top: 1070, first: 1160 }, 160)).toBe(1000);
+    expect(askedAt(1000, { top: 1070, first: 1160 }, 159)).toBe(1070);
+    // 6行の質問
+    expect(askedAt(1000, { top: 1194, first: 1286 }, 256)).toBe(1194);
+    // 答えがまだ無い
+    expect(askedAt(1000, null, 100)).toBe(1000);
   });
 
   it('いちばん下に着いた人は、届く答えについていく。上へ戻したら、動かさない。いちばん下にもどれば、またついていく', () => {
