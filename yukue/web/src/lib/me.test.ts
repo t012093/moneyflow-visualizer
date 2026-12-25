@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { program } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
-import { newAppRecord, type AppRecords } from './apply.ts';
+import { newAppRecord, NO_DAY, type AppRecords } from './apply.ts';
 import { startedPrograms } from './applyPage.ts';
 import { aheadOf, meHead, myApps, nextDayLine, watchLine, type Line } from './me.ts';
 import type { DeadlineTile } from './watch.ts';
@@ -27,6 +27,15 @@ describe('申請の記録を分ける', () => {
     expect(m.live.map(x => x.p.id)).toEqual(['near', 'always', 'closed']);
     expect(m.done.map(x => x.p.id)).toEqual(['sent2', 'sent']);
     expect(m.lost).toEqual([]);
+  });
+
+  it('提出した日を記録していないものは、日のあるもの（前からの記録の「11月24日」も）のあと', () => {
+    const list = [prog('none'), prog('old'), prog('new')];
+    const m = myApps(list, { none: rec(NO_DAY), old: rec('11月24日'), new: rec('2026-12-10') }, TODAY);
+    expect(m.done.map(x => x.p.id)).toEqual(['new', 'old', 'none']);
+    expect(m.live).toEqual([]);
+    // 申請の準備の、制度をえらぶ画面とメニューも、同じ並び
+    expect(startedPrograms(list, { none: rec(NO_DAY), old: rec('11月24日'), new: rec('2026-12-10') }, TODAY)).toEqual(m.done.map(x => x.p));
   });
 
   it('先に済ませる手順の期限を過ぎた制度も、締切の日の順に入る（依頼を済ませた人には、その締切が次に来る）。期限がまだなら、その日の順', () => {

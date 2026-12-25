@@ -2,7 +2,6 @@
  * マイページの、準備している申請と、提出した申請（lib/me.ts の myApps で分けたもの）。
  * 行は、どの画面とも同じ形（Kit.tsx の Row）。「やめる」は、その場所に1行を残し、「もどす」で元の記録のままもどる（Undo.tsx）
  */
-import { doneText } from '../../lib/apply.ts';
 import { cutoffOf } from '../../lib/find.ts';
 import { programDue, rowAmt, rowWho, shortName } from '../../lib/due.ts';
 import { myApps, type AppEntry } from '../../lib/me.ts';
@@ -11,6 +10,7 @@ import { appsWith, type Removed } from '../../lib/removed.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
 import { CutChip, CutPast } from '../CutLine.tsx';
+import { DoneWhen } from '../DoneWhen.tsx';
 import { dueRow, Fold, P, Prog, Row, Rows, Section, When } from '../Kit.tsx';
 import { ProgramAct } from '../ProgramAct.tsx';
 import { UndoLine, useUndo } from '../Undo.tsx';
@@ -74,8 +74,7 @@ function LiveRow({ p, rec, onDrop }: AppEntry & { onDrop: () => void }) {
 }
 
 function DoneRow({ p, rec }: AppEntry) {
-  const { today } = useUi();
-  return <Row data-app={p.id} when={<When word="提出ずみ" date={doneText(rec.done, today)} />} name={shortName(p)} sub={rowWho(p)} amount={rowAmt(p)} act={<ProgramAct p={p} chosen />} />;
+  return <Row data-app={p.id} when={<DoneWhen done={rec.done} />} name={shortName(p)} sub={rowWho(p)} amount={rowAmt(p)} act={<ProgramAct p={p} chosen />} />;
 }
 
 function GoneRow({ name, r, back }: { name: string; r: Removed; back: (r: Removed) => void }) {

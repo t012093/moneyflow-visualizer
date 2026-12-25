@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { program } from '../test/fixtures.ts';
 import type { Program, ProgramApply } from '../types.ts';
-import { newAppRecord, type AppRecord } from './apply.ts';
+import { newAppRecord, NO_DAY, type AppRecord } from './apply.ts';
 import { applyAnswer, applyMenu, applySupport, cutInBand, limitText, lineOf, otherText, startedPrograms, todoOf } from './applyPage.ts';
 import { checkKey, prepOf } from './prep.ts';
 import { PF0 } from './profile.ts';
@@ -37,6 +37,8 @@ describe('帯の答え', () => {
     const done = rec({ done: '2026-12-14' });
     expect(applyAnswer(open('2026-12-01'), done, TODAY)).toEqual({ text: '12月14日（月）に、提出しました。' });
     expect(applySupport(open('2026-12-01'), done, TODAY)).toEqual({ text: '結果は、申請先からの知らせを待ってください。' });
+    // 締切の日のあとに記録した：日は記録していないので、日を言わない
+    expect(applyAnswer(open('2026-12-01'), rec({ done: NO_DAY }), TODAY)).toEqual({ text: '提出しました。' });
   });
 
   it('下の1行：日付と金額。ずっと先なら、時刻だけ', () => {

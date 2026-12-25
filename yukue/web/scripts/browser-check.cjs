@@ -182,7 +182,7 @@ const REST = [
   'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'home.even', 'chat.late', 'chat.panel', 'chat.examples', 'chat.inPlace', 'chat.small', 'chat.typed', 'about.late',
   'updates.numbers', 'updates.hidden', 'updates.sameStep', 'updates.marks', 'updates.matters', 'updates.fit',
   'updates.address', 'updates.firstScreen', 'updates.pointed', 'updates.place', 'updates.wheel', 'find.reveal', 'find.lists', 'updates.reveal', 'watch.reveal',
-  'find.acts', 'find.facts', 'find.sizes', 'me.undo', 'me.wipe', 'me.states', 'apply.order',
+  'find.acts', 'find.facts', 'find.sizes', 'me.undo', 'me.wipe', 'me.states', 'apply.order', 'apply.sent',
   'across.newTab', 'across.names', 'across.phrases', 'print.paper', 'forced.words', 'forced.colours', 'forced.notRed', 'forced.forced', 'forced.press', 'states.loading'
 ];
 

@@ -4,7 +4,7 @@
  */
 import { BFORM, KIND, OFORM } from '../content.ts';
 import type { Program } from '../types.ts';
-import { doneText, type AppRecord, type AppRecords } from './apply.ts';
+import { byDoneDay, doneAnswer, type AppRecord, type AppRecords } from './apply.ts';
 import { dayText } from './dates.ts';
 import { COUNT_DAYS, programDue, rowAmt } from './due.ts';
 import { byActDay, cutoffOf, dueOf, isOver, statusLine, type Dated } from './find.ts';
@@ -28,7 +28,7 @@ type ApplyAnswer = { left: number } | { text: string };
  * 受付がいつかを言い、期限は applySupport で、データの文のまま出す
  */
 export function applyAnswer(p: Shown, rec: AppRecord | undefined, today: string): ApplyAnswer {
-  if (rec?.done) return { text: `${doneText(rec.done, today)}に、提出しました。` };
+  if (rec?.done) return { text: doneAnswer(rec.done, today) };
   if (isOver(p, today)) return { text: OVER_LINE };
   const left = dueOf(p, today)?.left;
   if (left == null) {
@@ -125,10 +125,10 @@ const MENU_MAX = 4;
 
 type Started = Dated & Pick<Program, 'id' | 'apply'>;
 
-/** 始めた申請（申請の準備ができる制度だけ）を、マイページと同じ順に（find.ts の byActDay）。提出したものは、そのあと */
+/** 始めた申請（申請の準備ができる制度だけ）を、マイページと同じ順に（find.ts の byActDay）。提出したものは、そのあと（これも同じ順：apply.ts の byDoneDay） */
 export function startedPrograms<P extends Started>(programs: readonly P[], apps: AppRecords, today: string): P[] {
   const mine = byActDay(programs.filter(p => p.apply && apps[p.id]), today, p => p);
-  return [...mine.filter(p => !apps[p.id]?.done), ...mine.filter(p => apps[p.id]?.done)];
+  return [...mine.filter(p => !apps[p.id]?.done), ...mine.filter(p => apps[p.id]?.done).sort((a, b) => byDoneDay(apps[a.id]!, apps[b.id]!))];
 }
 
 /** 帯のメニュー：始めた申請の近いものから MENU_MAX 件（いま開いている制度は、いつも入れる）と、残りの数 */

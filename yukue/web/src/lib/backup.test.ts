@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { KIND } from '../content.ts';
-import { newAppRecord } from './apply.ts';
+import { newAppRecord, NO_DAY } from './apply.ts';
 import { APPS_CAP, BACKUP_MAX_BYTES, backupFileName, backupFromSaved, backupSummary, fileProfile, makeBackup, readBackup, repairWatchDates, type BackupData } from './backup.ts';
 import { cleanProfile, PRESETS } from './profile.ts';
 import { emptyWatch, WATCH_MAX, type WatchState } from './watch.ts';
@@ -33,6 +33,11 @@ describe('ファイルに保存', () => {
   it('保存したものを読み込むと、同じ中身にもどる（往復）', () => {
     const r = readBackup(JSON.stringify(makeBackup(data, NOW)), NOW);
     expect(r).toEqual({ ok: true, savedAt: '2026-12-03T01:00:00.000Z', data });
+  });
+
+  it('提出した日も、日を記録していない提出も、そのまま往復する', () => {
+    const sent: BackupData = { ...data, apps: { a: { ...newAppRecord(), done: '2026-12-01' }, b: { ...newAppRecord(), done: NO_DAY } } };
+    expect(readBackup(JSON.stringify(makeBackup(sent, NOW)), NOW)).toEqual({ ok: true, savedAt: '2026-12-03T01:00:00.000Z', data: sent });
   });
 
   it('控えの題がAIの題だという印（ai）も、そのまま往復する', () => {

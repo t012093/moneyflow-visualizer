@@ -5,7 +5,7 @@
  * 0件を大きな数で言わない（次に言えることを言う）
  */
 import type { Program } from '../types.ts';
-import type { AppRecord, AppRecords } from './apply.ts';
+import { byDoneDay, type AppRecord, type AppRecords } from './apply.ts';
 import { dayText, daysBetween } from './dates.ts';
 import { COUNT_DAYS } from './due.ts';
 import { byActDay, cutoffOf, deadlineTime, isOver, type FitAnswer } from './find.ts';
@@ -20,7 +20,7 @@ export interface AppEntry {
 export interface MyApps {
   /** 準備している申請：動くべき日の近い順（日の無いもの、受付が終わったものは、そのあと。find.ts の byActDay） */
   live: AppEntry[];
-  /** 提出した申請：提出した日の新しい順 */
+  /** 提出した申請：提出した日の新しい順（日を記録していないものは、そのあと。apply.ts の byDoneDay） */
   done: AppEntry[];
   /** 記録はあるが、制度がいまの一覧に無いもの（制度の ID） */
   lost: string[];
@@ -33,7 +33,7 @@ export function myApps(programs: readonly Program[], apps: AppRecords, today: st
   const ids = new Set(programs.map(p => p.id));
   return {
     live: byActDay(all.filter(x => !x.rec.done), today, x => x.p),
-    done: all.filter(x => x.rec.done).sort((a, b) => (a.rec.done < b.rec.done ? 1 : a.rec.done > b.rec.done ? -1 : 0)),
+    done: all.filter(x => x.rec.done).sort((a, b) => byDoneDay(a.rec, b.rec)),
     lost: Object.keys(apps).filter(id => !ids.has(id))
   };
 }

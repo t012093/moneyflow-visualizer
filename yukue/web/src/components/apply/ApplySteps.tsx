@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { condAskLabel } from '../../chat/texts.ts';
 import { ASTEPS, LV } from '../../content.ts';
 import { LAW_SECTION_ID } from '../../lib/about.ts';
-import { doneText, submitLink, type AppRecord } from '../../lib/apply.ts';
+import { doneNote, submitLink, type AppRecord } from '../../lib/apply.ts';
 import { otherText, type Line, type Todo } from '../../lib/applyPage.ts';
 import { dayText } from '../../lib/dates.ts';
 import { cardChecks, CHECK_WORD, isCutPast, isTimeUp, tickLevel, type CardCheck } from '../../lib/find.ts';
@@ -280,14 +280,13 @@ export function Law({ children }: { children?: string }) {
   );
 }
 
-/** 提出した記録：付けた日と、消すボタン */
+/** 提出した記録：付けた日（記録していなければ、そのこと）と、消すボタン */
 function Done({ s, onDone }: { s: StepProps; onDone: (on: boolean, at: string) => void }) {
   const st = useUi();
-  const day = doneText(s.a.done, st.today);
   return (
     <div className="ap-done">
       <P id="ap-done-t" role="status" className="ap-msg">
-        {s.a.done && (st.unsaved.includes('apps') ? `${day}に提出ずみとしました（このブラウザーには保存できていません）。` : `${day}に提出ずみとして記録しました。`)}
+        {s.a.done && doneNote(s.a.done, st.today, !st.unsaved.includes('apps'))}
       </P>
       {s.a.done && (
         <button className="lnk" type="button" onClick={() => onDone(false, 'done')}>
@@ -302,11 +301,12 @@ function Done({ s, onDone }: { s: StepProps; onDone: (on: boolean, at: string) =
 export function SubmitStep({ copy, holes, onDone, ...s }: StepProps & { copy: ReactNode; holes: number; onDone: (on: boolean, at: string) => void }) {
   const { chat } = useApp();
   const { p, ap, a } = s;
-  const { today } = useUi();
+  const { today, apps } = useUi();
   const past = isCutPast(p, today);
   const link = submitLink(ap, s.over);
-  // 締切の時刻を過ぎても、その日のうちは記録できる（締切のまぎわに出して、戻ってきた人のために）。次の日からは、出した日が分からないので、付けさせない
-  const late = s.over && isTimeUp(p, today);
+  // 受付が終わったあとも、出したことを記録できる（締切のまぎわに出して、戻ってきた人のために）。締切の日のうちは、だれでも。
+  // 次の日からは、準備の記録がある人だけ（出した日は分からないので、日は記録しない：lib/apply.ts の doneMark）
+  const late = s.over && (isTimeUp(p, today) || !!apps[p.id]);
   return (
     <StepSection n={3} no={s.no} now={s.now} reached={s.line.reached(3)} side={<p className="k-cn">ご本人が行います</p>} acts={s.acts}>
       <div className={cls('k-end', a.done ? 'is-done' : s.todo?.at === 'submit' && 'is-next')} id="ap-end">
