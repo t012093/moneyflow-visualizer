@@ -12,6 +12,9 @@ import { pieces } from './format.ts';
 /** 市区町村の制度を断るときの、うしろの文（このサイトについて・制度をさがす・見つからなかったとき） */
 export const ASK_CITY = 'お住まいの市区町村のページで確かめてください。';
 
+/** 動きを集める時刻の決まり（リポジトリの .github/workflows/yukue-collect.yml。このサイトについてと、かんたん応答の「毎日更新される？」） */
+export const COLLECT_RULE = '動きは毎日2回（6:17と18:17）集める決まりですが、止まることがあります。';
+
 /* ---------- 節 ---------- */
 
 export const ABOUT_SECTIONS = [

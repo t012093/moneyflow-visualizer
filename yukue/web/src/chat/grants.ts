@@ -11,6 +11,7 @@ import { areaLabel, filterJGrants, nearArea } from '../lib/jgrants.ts';
 import { isHttps } from '../lib/updates.ts';
 import { deadlinePhrase, deadlineTile, jgrantKey } from '../lib/watch.ts';
 import type { JGrant, SourceLink } from '../types.ts';
+import { grantsSay } from './asOf.ts';
 import { clipChars } from './request.ts';
 import type { ChatContext, ReplyAction } from './types.ts';
 
@@ -126,7 +127,7 @@ export function grantNote(words: readonly string[], ctx: ChatContext, pref = '')
 /** 都道府県か全国が対象の受付中の補助金の数と、その一覧のボタン。まだ届いていない・読めなかったときは null */
 export function prefNote(pref: string, ctx: ChatContext): { line: string; act: ReplyAction } | null {
   const n = pref ? findGrants(pref, ctx)?.list.length : 0;
-  return n ? { line: `受付中の補助金（Jグランツ）で、${pref}か全国が対象のものは${n}件です。`, act: grantsAct('', pref) } : null;
+  return n ? { line: grantsSay(ctx, `${pref}か全国が対象のものは${n}件です。`), act: grantsAct('', pref) } : null;
 }
 
 /** 並べる数。残りは、ボタンで開く一覧で */

@@ -143,8 +143,14 @@ describe('答えの文とボタン（作ったデータ）', () => {
   });
   it('その地域に無ければ、ほかの地域の数。2つのことばの両方では無ければ、片方の数', () => {
     const a = reply('大阪の観光の補助金は？');
-    expect(lines(a)).toEqual(['名前に「観光」とある受付中の補助金（Jグランツ）で、大阪府か全国が対象のものはありません。', 'ほかの地域が対象のものは、1件あります。']);
-    expect(a.actions).toEqual([{ label: '受付中の補助金を「観光」でしぼって表示', run: { kind: 'programs', aud: 'jgrants', query: '観光' } }]);
+    expect(lines(a)).toEqual(['受付中の補助金（Jグランツ）で、名前に「観光」とある、大阪府か全国が対象のものはありません。', 'ほかの地域が対象のものは、1件あります。']);
+    const osaka = { label: '大阪府の受付中の補助金を表示', run: { kind: 'programs', aud: 'jgrants', area: nearArea('大阪府') } };
+    expect(a.actions).toEqual([{ label: '受付中の補助金を「観光」でしぼって表示', run: { kind: 'programs', aud: 'jgrants', query: '観光' } }, osaka]);
+    // どの地域にも無ければ、その都道府県の一覧のボタン。さがすボタンは、都道府県といっしょでは当たらないときは、それを外したことばで
+    const none = localAnswer('大阪の水車の補助金は？', ctx, w => w === '水車');
+    expect(lines(none)).toEqual(['受付中の補助金（Jグランツ）で、名前に「水車」とある、大阪府か全国が対象のものはありません。', '下のボタンで、政策の動きや国の事業を「水車」でさがせます。']);
+    expect(none.actions).toEqual([osaka, { label: '「水車」でさがす', run: { kind: 'search', query: '水車' } }]);
+    expect(reply('大阪の水車の補助金は？').actions).toEqual([osaka]);
     expect(lines(reply('介護の人手不足への支援は？'))).toEqual(['名前や説明に「介護」と「人手不足」とある制度や、受付中の補助金（Jグランツ）は、いまの一覧にはありません。', '受付中の補助金（Jグランツ）で、名前に「介護」とあるのは1件です。']);
   });
   it('名前や「使える人」にことばのある制度も並べる。立場を言っていれば、その立場の制度だけ', () => {
@@ -214,7 +220,7 @@ describe('実際のデータで：答えの数と並びは、ボタンで開く�
     }
   });
   it('事業の困りごとでも、都道府県を言っていれば、そこと全国が対象のものの数', () => {
-    for (const q of ['愛知県のDXの補助金は？', '沖縄で起業したい', '福岡で販路を広げたい']) {
+    for (const q of ['愛知県のDXの補助金は？', '沖縄で起業したい', '福岡で販路を広げたい', '東京でレジを買いたい。補助金はある？', '愛知でトラックを買いたい。補助金は？']) {
       const a = ask(q);
       const n = Number(/^受付中の補助金（Jグランツ）で、.*か全国が対象のものは(\d+)件です。$/m.exec(a.text)?.[1] ?? NaN);
       expect(n, `${q}：${a.text}`).toBe(page(a).length);

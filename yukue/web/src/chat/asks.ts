@@ -3,6 +3,7 @@
  * どれも、ほかのことを聞いた質問（「個人情報保護法の改正は？」「代理人が申請できる？」）に当たらないように、せまく読む
  */
 import { PREFS } from '../content.ts';
+import { fyFull, fyLabel, fyOf } from '../lib/dates.ts';
 
 /** まとめを聞くことば（「きょう」「まとめ」） */
 const DAY_RE = /きょう|今日|けさ|今朝|まとめ/;
@@ -170,3 +171,266 @@ const NOT_NOUN_RE =
 export const isNounLike = (s: string): boolean => !NOT_NOUN_RE.test(s);
 /** さがしても絞れない、日のことば（「今日の天気」は「天気」） */
 export const DAY_WORD = /^(?:今日|きょう|けさ|今朝|本日|いま|今)$/;
+
+/* ---------- いつのことか：年のことば ---------- */
+
+/** 質問の中の年 */
+export interface YearSaid {
+  /** 年度（2027 は令和9年度） */
+  fy: number;
+  /** どの年度かを添えて言うことば（「今年度」「来年度」）。「令和9年度」「2027年」のように、もう年を言っていれば '' */
+  word: string;
+  /** 西暦で言ったか（「2027年の予算」） */
+  west: boolean;
+  /** 1月から3月に「去年」と言ったとき。前の年度のことか、前の年（いまの年度の前半）のことか、決められない */
+  loose: boolean;
+}
+
+/** 画面の日の年度から数える、年のことば。「去年」「昨年度」は、くらべる相手（「去年より増えた？」「前年度の当初予算と」）のことが多いので、「の」「は」のつくものだけ */
+const YEAR_WORDS: readonly (readonly [RegExp, string, number])[] = [
+  [/再来年度?/g, '再来年度', 2],
+  [/(?<!再)来年度?/g, '来年度', 1],
+  [/今年度?|本年度/g, '今年度', 0],
+  [/(?<!一)(?:去年|昨年|前年)度?(?=の(?!当初予算と)|は|、)/g, '', -1],
+  [/(?:一昨年|おととし)度?(?=の|は|、)/g, '', -2]
+];
+const ERA_START: Readonly<Record<string, number>> = { 令和: 2018, 平成: 1988, 昭和: 1925 };
+const YEAR_WRITTEN = /(?:(令和|平成|昭和)(元|[0-9０-９]{1,2})|(?<![0-9０-９])([0-9０-９]{4}))(?:年度|年(?!度))(?!から|より|と|以降)/g;
+
+/** 質問が言っている年（出てくる順）。「今年」「来年」は、画面の日の年度から数える（「今年の予算は？」は、4月から新しい年度のこと） */
+export function yearsSaid(q: string, today: string): YearSaid[] {
+  const now = fyOf(today);
+  const out: (YearSaid & { at: number })[] = [];
+  if (now !== null) {
+    for (const [re, word, n] of YEAR_WORDS) {
+      for (const m of q.matchAll(re)) out.push({ at: m.index, fy: now + n, word, west: false, loose: n < 0 && !m[0].endsWith('度') && Number(today.slice(5, 7)) < 4 });
+    }
+  }
+  for (const m of q.matchAll(YEAR_WRITTEN)) {
+    const n = (m[2] ?? m[3]!).normalize('NFKC');
+    // 「2027年3月」は、前の年の4月に始まった年度
+    const early = !m[0].endsWith('度') && /^の?[1-3１-３]月/.test(q.slice(m.index + m[0].length)) ? 1 : 0;
+    out.push({ at: m.index, fy: (n === '元' ? 1 : Number(n)) + (m[1] ? ERA_START[m[1]]! : 0) - early, word: '', west: !m[1], loose: false });
+  }
+  return out.sort((a, b) => a.at - b.at).map(({ at: _, ...y }) => y);
+}
+
+/** 言われた年度の名前（「来年度（令和9年度）」「令和9年度（2027年度）」「令和9年度」） */
+export const yearName = (y: YearSaid): string => (y.word ? `${y.word}（${fyLabel(y.fy)}）` : y.west ? fyFull(y.fy) : fyLabel(y.fy));
+
+/** 質問の中の時期（「2027年」「来年度」「2029年4月から」） */
+export interface SpanSaid {
+  /** はじめの日と終わりの日（YYYY-MM-DD）。「4月から」のような始まりだけのもの（on）は、その日だけ */
+  from: string;
+  to: string;
+  on: boolean;
+  /** 文に入れることば（「2027年」「来年（2027年）」「来年度（令和9年度）」「2029年4月から」） */
+  said: string;
+}
+
+const YEAR_AT = /(?:(令和|平成|昭和)(元|\d{1,2})|(?<!\d)(\d{4}))年(度)?|(再来年|来年|今年|本年|一昨年|去年|昨年)(度)?/;
+const WORD_YEARS: Record<string, number> = { 再来年: 2, 来年: 1, 今年: 0, 本年: 0, 去年: -1, 昨年: -1, 一昨年: -2 };
+const YEARS_ON = /(?<!\d)(\d{1,2})年後/;
+const MONTH_AT = /(?<!\d)(\d{1,2})月(?:(\d{1,2})日)?(から|以降|以後)?/;
+const two = (n: number): string => String(n).padStart(2, '0');
+
+/** 質問が言っている時期。年を言わない「4月から」は、これから来る4月（いまが4月なら、いま）。「2年後」は、2年後の同じ日。時期を言っていない・ありえない月なら null */
+export function spanSaid(question: string, today: string): SpanSaid | null {
+  const q = question.normalize('NFKC');
+  const [ty = 0, tm = 0] = today.split('-').map(Number);
+  const on = YEARS_ON.exec(q);
+  if (on) {
+    const at = `${ty + Number(on[1])}${today.slice(4)}`;
+    return { from: at, to: at, on: false, said: `${on[0]}（${ty + Number(on[1])}年${tm}月）` };
+  }
+  const y = YEAR_AT.exec(q);
+  const after = y ? q.slice(y.index + y[0].length) : q;
+  const m = y ? new RegExp(`^の?${MONTH_AT.source}`).exec(after) : MONTH_AT.exec(after);
+  if (!y && !m) return null;
+  const word = y?.[5];
+  const fiscal = !!(y?.[4] ?? y?.[6]);
+  const year = !y ? 0 : word ? (fiscal ? fyOf(today)! : ty) + WORD_YEARS[word]! : y[3] ? Number(y[3]) : (y[2] === '元' ? 1 : Number(y[2])) + ERA_START[y[1]!]!;
+  if (m) {
+    const mo = Number(m[1]);
+    if (mo < 1 || mo > 12) return null;
+    // 「来年度の4月」「令和9年度の3月」は、その年度の中の月
+    const at = !y ? (mo >= tm ? ty : ty + 1) : fiscal && mo < 4 ? year + 1 : year;
+    const day = m[2] ? Number(m[2]) : 0;
+    const from = `${at}-${two(mo)}-${two(day || 1)}`;
+    const end = new Date(Date.UTC(at, mo, 0)).getUTCDate();
+    if (day > end) return null;
+    return { from, to: day || m[3] ? from : `${at}-${two(mo)}-${two(end)}`, on: !!m[3], said: `${at}年${mo}月${day ? `${day}日` : ''}${m[3] ? 'から' : ''}` };
+  }
+  const said = word ? `${y![0]}（${fiscal ? fyLabel(year) : `${year}年`}）` : y![0];
+  return fiscal ? { from: `${year}-04-01`, to: `${year + 1}-03-31`, on: false, said } : { from: `${year}-01-01`, to: `${year}-12-31`, on: false, said };
+}
+
+/* ---------- いつのことか：消費税の率 ---------- */
+
+/** 消費税の率の聞き方 */
+export interface VatAsk {
+  /** 率を聞くことば（「何%」「税率」「下がる」「いまの」）か、品目か、月がある。無ければ（「2027年の消費税は？」）、税収のことかもしれない */
+  sure: boolean;
+  /** 食べ物・飲み物の率か（データのことばでは「飲食料品」） */
+  food: boolean;
+  /** いつ・どう変わるかを聞いているか */
+  change: boolean;
+  /** どの率か、データに書いていない品目（「外食」「お酒」「新聞」）。無ければ '' */
+  goods: string;
+  /** 質問の中の率（「10%はいつから？」の10） */
+  pct: number | null;
+  when: SpanSaid | null;
+}
+
+/** 税収・使いみち・手続き・法案の話など、率ではないこと */
+const VAT_ELSE_RE =
+  /税収|収入|財源|歳入|予算|総額|合計|全体|内訳|推移|割合|何兆|何億|使(?:う|い|わ|っ)|つか(?:う|い|わ|っ)|(?:何|なに)に(?!なる)|どこ|だれ|誰|増え|ふえ|減[っるり]|増収|減収|動き|うごき|ニュース|発表|法案|法律案|国会|審議|可決|否決|賛成|反対|インボイス|申告|納[めぜ]|納税|納付|免税|還付|控除|なぜ|どうして|理由|仕組|しくみ|目的|影響|効果|特設サイト|海外|外国|世界|欧州|ウォッチ|通知/;
+const VAT_CHANGE_RE = /下[がげ]|さがる|上[がげ]|あがる|安く|やすく|高く|変わ|かわ[るらっ]|どう(?:な[るり]|する)|ゼロ|なくな|無くな|(?<!軽)減税|増税|\d%に|いつ|戻/;
+const VAT_RATE_RE = new RegExp(`${VAT_CHANGE_RE.source}|[%]|パーセント|率|いくらに|計算|税抜|税込|円の消費税|いま|現在|今(?![年後度週月回])`);
+const VAT_FOOD_RE = /飲食(?:料品|品|物)|食(?:料|品|費|べ物|べもの|材)|たべもの|飲み物|飲料|お?米(?=の|に|は|も|、)|野菜|果物|お?菓子|お?肉(?=の|に|は|も|、)|お?魚(?=の|に|は|も|、)/;
+const VAT_GOODS_RE =
+  /外食|飲食店|レストラン|食堂|居酒屋|イートイン|店内飲食|テイクアウト|持ち帰り|お?持ち帰り|出前|デリバリー|ケータリング|給食|お?弁当|(?:お|日本)?酒類?|ビール|ワイン|焼酎|アルコール|ノンアルコール|みりん|新聞|ペットフード|サプリ(?:メント)?|健康食品|栄養ドリンク|医薬品|お?薬|水道水?|お?水(?=の|に|は)/;
+
+/** 消費税の率（いま何%か・いつどう変わるか・ある品目やある年の率）を聞いているか。税収や使いみち・法案のこと、「地方消費税」のことなら null */
+export function vatAsk(question: string, today: string): VatAsk | null {
+  const q = question.normalize('NFKC');
+  if (!/(?<!地方)消費税|軽減税率/.test(q) || VAT_ELSE_RE.test(q)) return null;
+  const goods = VAT_GOODS_RE.exec(q)?.[0] ?? '';
+  const food = !goods && VAT_FOOD_RE.test(q);
+  const when = spanSaid(q, today);
+  // 「2027年4月から消費税は？」のように月まで言っていれば、税収（年度の額）のことではない
+  const sure = !!goods || food || VAT_RATE_RE.test(q) || (!!when && when.from.slice(0, 7) === when.to.slice(0, 7));
+  if (!sure && !when) return null;
+  const pct = /(?<!\d)(\d{1,2})(?:%|パーセント)/.exec(q)?.[1];
+  return { sure, food, change: VAT_CHANGE_RE.test(q), goods, pct: pct === undefined ? null : Number(pct), when };
+}
+
+/* ---------- いつのことか：国の予算・決算が、どうなったか ---------- */
+
+/** 「来年度の予算」「令和8年度の第2次補正予算案」「昨年度の決算」 */
+export interface BudgetSaid {
+  /** 言っていなければ null（「補正予算」） */
+  year: YearSaid | null;
+  kind: '予算' | '補正予算' | '決算';
+  /** 補正予算の回（「第2次」の2）。言っていなければ 0 */
+  nth: number;
+  /** その中のこと（「来年度の予算の規模」の「規模」）。無ければ '' */
+  part: string;
+}
+
+const OF_STATE = '(?:(?:国|政府|日本)の?)?';
+const BUDGET_RE = new RegExp(
+  `^${OF_STATE}(?:((?:令和|平成|昭和)(?:元|\\d{1,2})年度?|\\d{4}年度?|(?:再来|来|今|本|昨|去|前|一昨)年度?|おととし)の?)?${OF_STATE}(?:一般会計の?)?(?:当初|(?:第([1-9一二三四])[次号])?(補正))?(予算|決算)(?:の?(?:政府)?案)?(?:の(.+))?$`
+);
+
+/** 名前が、国の予算・補正予算・決算か。ほかのことば（「来年度の防衛予算」「令和9年度予算編成の基本方針」）があれば null */
+export function budgetSaid(name: string, today: string): BudgetSaid | null {
+  const m = BUDGET_RE.exec(name.normalize('NFKC').replace(/[\s「」]/g, ''));
+  if (!m) return null;
+  const year = m[1] ? yearsSaid(`${m[1]}の`, today)[0] : null;
+  if (year === undefined) return null;
+  return { year, kind: m[3] ? '補正予算' : m[4] === '決算' ? '決算' : '予算', nth: m[2] ? '一二三四'.indexOf(m[2]) + 1 || Number(m[2]) : 0, part: m[5] ?? '' };
+}
+
+const HOW_GOING = 'どうな(?:った|って(?:い)?る|る)';
+/** 進み具合を聞くことば（「どうなった」）と、済んだかを聞くことば（「もう成立した」「まだ決まっていない」：2つめのかっこ）。「決まったら」「成立したら」は、頼みごと */
+const BUDGET_STEP_RE = new RegExp(
+  `^(.+?)(?:の|は|って|が|も|を|、|もう|すでに|既に|まだ|結局|無事に?|国会[でにを]|閣議で|いま|今)*(?:その後(?:は|の)?(?:${HOW_GOING})?|続報|${HOW_GOING}|状況|段階|進み具合|((?:決|き|固)ま(?:った|って(?:い)?(?:る|ない)|りました)|(?:成立|可決|通過|閣議決定|提出)(?:済み|した|して(?:い)?(?:る|ない)|しました|され(?:た|て(?:い)?(?:る|ない)|ました))|通(?:った|って(?:い)?(?:る|ない)|りました)|でき(?:た|て(?:い)?る|ました)))(?:の|ん|か|です|かな|は|って|を?教えて|ください|を?知りたい)*$`
+);
+
+/**
+ * 国の予算・決算がどうなったか（決まったか・成立したか）を聞いているか。「予算はどうなった？」は、どの年度のことか決められないので null
+ * （「予算はもう成立した？」は、いちばん新しい予算のこと）
+ */
+export function budgetAsk(question: string, today: string): BudgetSaid | null {
+  const m = BUDGET_STEP_RE.exec(question.normalize('NFKC').replace(/[\s?!。]/g, '').replace(/^(?:じゃあ|では|それで|ところで|あと)、?/, ''));
+  const said = m && budgetSaid(m[1]!, today);
+  return said && (said.year || m[2]) ? said : null;
+}
+
+/* ---------- いつのことか：載せている情報そのもの ---------- */
+
+/** 載せている情報が、いつのものか・新しいかを聞いている質問 */
+export interface DataAsk {
+  /** どの情報か。all：どれとも言っていない（「最終更新はいつ？」）・news：動きと法案・grant：補助金・program：制度の説明・budget：予算の額・project：事業と支出先 */
+  of: 'all' | 'news' | 'grant' | 'program' | 'budget' | 'project';
+  /** 集める決まり（いつ・どのくらいの間をあけて）や、止まっていないかを聞いているか（「毎日更新される？」「更新が止まってる？」） */
+  often: boolean;
+}
+
+const INFO = '(?:データ|情報|内容|記録|中身|説明|数字|金額|額)';
+const THING = `(?:もの|の|分|動き|ニュース|${INFO})`;
+const GATHERED = '(?:(?:更新|収集|取得|確認)(?:した|して(?:い)?る|しました|され(?:た|て(?:い)?る|ました))|(?:集め|確かめ)(?:た|て(?:い)?る|ました|られた)|取り込んだ)';
+/** 何の情報か（「この情報は」「載せているデータは」「補助金の情報は」）。1：動き・法案、2：補助金、3：制度、4：予算、5：事業と支出先 */
+const DATA_OF = [
+  '(?:(?:この|その|ここの|いまの|今の|全部の|(?:サイト|ページ|画面)の|(?:いま|今)?(?:ここに)?(?:載せて|載って|のせて|のって|出て|見て|見えて|表示されて|集めて)い?る)*)',
+  `(?:((?:政策の|最近の)?(?:動き|ニュース)(?:の${INFO})?|(?:法律|法案|案件)の${INFO})`,
+  `|((?:受付中の)?(?:補助金|助成金|公募|Jグランツ)(?:の${INFO}|(?=の?(?:最終)?更新日)))`,
+  `|((?:制度|手当|給付金|支援)(?:の${INFO}|(?=の?(?:最終)?更新日|はいつ(?:確認|確かめ))))`,
+  `|((?:国の)?(?:予算|税収|お金の流れ)(?:の${INFO}|(?=はいつの))|(?:グラフ|図)(?:の${INFO})?)`,
+  `|((?:事業と支出先|事業|支出先|行政事業レビュー)の${INFO})`,
+  `|これ|それ|ここ|サイト|ページ|画面|ゆくえ|${THING})`
+].join('');
+const DATA_WHEN = [
+  // いつのもの・いつ時点の情報・いつまでの動きが入っている・何日の情報
+  `いつ(?:時点の?|の時点の?|現在の?|ごろの?|頃の?|の)(?:時点|${THING})?`,
+  `いつまでの${THING}(?:[がは](?:入って|載って|あ)(?:い?る|い?ます|ります))?`,
+  `(?:何日|何時|何月何日|何月|どの)(?:時点の?|の時点の?|の)${THING}?`,
+  // いつ集めた・いつ更新された情報
+  `(?:最後に)?いつ(?:最後に)?${GATHERED}${THING}?`,
+  // 最後に更新したのはいつ・集めた日は・更新日は・最終更新は・最新の情報はいつ
+  `(?:最後に${GATHERED}|(?:最後に)?${GATHERED}(?:の(?=[はが]?いつ)|日時?|日付|時刻|時期))(?:の|は|が)*(?:いつ)?`,
+  `(?:(?:最終|最後の|最新の?|直近の|前回の)更新(?:日時?|日付|時刻)?|(?:更新|収集|取得)(?:日時?|日付|時刻))(?:は|が)?(?:いつ)?`,
+  '更新(?:は|が)?いつ',
+  `(?:最新|(?:一番|いちばん)新しい)の?${THING}(?:は|が|って)いつ(?:の${THING}?)?`,
+  // 何日前の情報
+  `(?:何日|どのくらい|どれくらい|どのぐらい|どれぐらい)前(?:の${THING}?|に${GATHERED}${THING}?)`
+].join('|');
+/** 新しいか・古いか。「きょうの動き」「最新のニュース」は、動きの一覧のこと */
+const DATA_FRESH = [
+  `(?:(?:一番|いちばん)?(?:最新|新しい)|リアルタイム)(?:の?(?:状態|もの|の|${INFO}))?(?:じゃない|ではない|では|じゃ)?`,
+  '(?:どのくらい|どれくらい|どのぐらい|どれぐらい)(?:新しい|古い)',
+  `古(?:い(?:まま|${THING})?(?:じゃない|ではない|では|じゃ)?|く(?:ない|ありません|な(?:って(?:い)?(?:る|ない|ます|ません)|った|りました))|すぎ(?:る|ない)?)`,
+  '(?:今日|きょう|昨日|きのう|今朝|今週|最近|ちゃんと|きちんと|もう)?(?:は|も)?更新(?:は|が)?(?:され(?:た|て(?:い)?(?:る|ます)|ました)|して(?:い)?(?:る|ます)|した)'
+].join('|');
+/** 何の情報かを言っているときだけ（「データの日付は？」「情報の更新は？」「これは今日の情報？」） */
+const DATA_ONLY = `(?:(?<!動きの|ニュースの)日付|時点|鮮度|新しさ|古さ|更新(?:状況)?)(?:は|が)?(?:いつ|どう|どのくらい|どれくらい)?|(?:現在|いま|今|今日|きょう|本日|今朝|昨日|きのう)の(?:もの|${INFO})?(?:じゃない|ではない|では|じゃ)?`;
+const DATA_OFTEN = [
+  '(?:毎日|毎朝|毎週|毎月|毎回|常に|随時|定期的に|自動で|自動的に)(?:更新|収集|集め)(?:され(?:る|て(?:い)?(?:る|ます)|ます)|する|します|して(?:い)?(?:る|ます)|る|て(?:い)?(?:る|ます)|られる)',
+  '更新の?(?:頻度|間隔|回数|タイミング|時間|時刻|予定)(?:は|が)?(?:いつ|どのくらい|どれくらい)?',
+  '(?:どのくらい|どれくらい|どのぐらい|どれぐらい)の(?:頻度|間隔)で(?:更新|収集|集め).{0,6}',
+  '(?:何日|何時間)(?:ごと|おき|に1回)に?(?:更新|収集|集め).{0,6}',
+  '(?:1日|一日|週|1週間)に?何[回度](?:くらい|ぐらい)?(?:更新|収集|集め).{0,6}',
+  '(?:次|次回|今度)の?(?:更新|収集)(?:は|が)?(?:いつ)?',
+  '(?:次は|今度は)?(?:いつ|何時に?)(?:ごろ|頃)?(?:更新|集め)(?:され(?:る|ます)|する|します|る|られる)?',
+  '(?:なぜ|なんで|どうして)?(?:ずっと|もう|最近|全然)?更新(?:は|が)?(?:止ま(?:った|って(?:い)?(?:る|ない|ます|ません))|され(?:ない|ません|て(?:い)?(?:ない|ません))|して(?:い)?(?:ない|ません))'
+].join('|');
+const DATA_TAIL = '(?:の|ん)?(?:です|でしょう|だろう|だっけ|だ)?(?:かな|か|よね|よ|ね|っけ|の){0,3}(?:けど|けれど|が)?(?:を?(?:教えて|おしえて|知りたい)(?:ください|下さい|です)?)?';
+const DATA_RE = new RegExp(`^(?:${DATA_OF}(?:は|が|を|って|の|も){0,3}(?:(?:${DATA_WHEN}|${DATA_FRESH}|${DATA_ONLY})|(${DATA_OFTEN}))|(?:${DATA_WHEN}|${DATA_FRESH})|(${DATA_OFTEN}))${DATA_TAIL}$`);
+/** 予算の額が何年度のものか（「何年度の予算？」「この予算は何年度？」「この数字は去年のもの？」） */
+const BUDGET_OF = `(?:(?:この|その|ここの|いまの|今の|サイトの)*(?:これ|それ|(?:国の)?予算(?:の${INFO})?|${INFO}|お金の流れ|グラフ|図))`;
+const BUDGET_OF_RE = new RegExp(
+  `^(?:(?:${BUDGET_OF}(?:は|って)*)?(?:(?:いつ|何年度?|どの年度?)の(?:国の)?予算(?:の${INFO})?(?:の話)?|何年度(?:の${THING})?)|${BUDGET_OF}(?:は|って)+(?:(?:再来|来|今|本|昨|去)年度?|(?:令和|平成)(?:元|\\d{1,2})年度?|\\d{4}年度?)の?(?:もの|分|数字|金額|額|(?:国の)?予算)?)${DATA_TAIL}$`
+);
+
+/**
+ * 載せている情報が、いつのものか・新しいかを聞いているか（「最終更新はいつ？」「データは古くない？」「いつの情報？」）。
+ * 質問の全体が、その聞き方のときだけ。「最新の動きは？」「古い家の補助金は？」「免許の更新は？」「設備の更新の補助金は？」は、ちがう
+ */
+export function dataAsk(question: string): DataAsk | null {
+  const q = plainAsk(question);
+  if (latestAsk(q)) return null;
+  if (BUDGET_OF_RE.test(q)) return { of: 'budget', often: false };
+  const m = DATA_RE.exec(q);
+  if (!m) return null;
+  const [, news, grant, program, budget, project, often, oftenBare] = m;
+  const of = news || (/動き|ニュース/.test(q) && !budget) ? 'news' : grant ? 'grant' : program ? 'program' : project ? 'project' : budget ? 'budget' : 'all';
+  return { of, often: !!(often ?? oftenBare) };
+}
+
+const plainAsk = (q: string): string => q.normalize('NFKC').replace(/[\s?!。、「」]/g, '').replace(/^(?:じゃあ|では|それで|ところで|ちなみに|あと|すみません)/, '');
+const LATEST_RE =
+  /^(?:いま|今)?の?(?:(?:何か|なにか)?(?:(?:最新|新着|新しい|更新)の?情報|更新された(?:情報|内容|もの|ところ|所))(?:は|って|$|(?=あ[るり])|を?(?:教えて|おしえて|見せて|みせて|見たい|知りたい))(?:あ(?:る|ります)|教えて|おしえて|見せて|みせて|ください|下さい|何|なに|です|か|の)*|(?:何|なに)[かが](?:新しく)?更新され(?:た|ました|て(?:い)?る)(?:もの|こと)?(?:は|ある|の|か)*)$/;
+
+/** 新しい情報（動き）を見せてほしいと言っているか（「最新の情報は？」「新着情報を教えて」「何か更新された？」）。「最新の情報ですか？」は、dataAsk のほう */
+export const latestAsk = (question: string): boolean => LATEST_RE.test(plainAsk(question));
