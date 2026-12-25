@@ -5,7 +5,7 @@
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { SAVED } = require('../lib/visit.cjs');
-const { COL } = require('../lib/steps.cjs');
+const { COL, PHONES, STEP, widths } = require('../lib/steps.cjs');
 const { BASE, check, skip, listedGrants, getJson, fontsSettled } = require('../lib/kit.cjs');
 const { sameNames } = require('./shared/names.cjs');
 const { pagesOf, storageOf, savedOf, toPage, calm, still } = require('./shared/pages.cjs');
@@ -418,52 +418,103 @@ async function names(R) {
  * どれも同じ部品（Kit.tsx の Row）の行。画面ごとの決まりで形が変わっていないか、幅ごとにくらべる：
  *   ・1行の名前の高さ（名前が押せるウォッチの締切でも、押せない一覧と同じ。広げるのは、押せる範囲だけ）
  *   ・見出しが行の上にある幅では、節の数は、見出しのとなり。となりどうしに並ぶ数（マイページの「この設定でくらべた制度」）は、同じ高さ
+ *   ・金額が自分の列に無い幅（720〜1240px）では、金額は、だれのためかのすぐ下。状態・進みぐあい・リンクは、そのあと
+ *   ・どの幅でも、押すものは、目で見た順（上から下、同じ高さなら左から右。列に分かれる幅では、左の列から）に、Tab で進む
+ *   ・ボタンのことばは1行（「（依頼済みの人）」の付くものは2行まで）。右に「ウォッチする」があっても、保存できていなくて、それが長くなっても
  */
 const LISTS = [
   { name: '制度をさがす', hash: 'find', row: '#v-find .fd-row' },
   { name: 'マイページ', hash: 'me', row: '#v-me .k-row[data-app]' },
   { name: 'ウォッチの締切', hash: 'watch', row: '#v-watch .k-row.wd' },
-  { name: '申請の準備の記録', hash: 'apply', row: '#ap-mine .k-row' }
+  { name: '申請の準備の記録', hash: 'apply', row: '#ap-mine .k-row' },
+  { name: '受付中の補助金', hash: 'find', mode: '受付中の補助金', row: '#v-find .fd-jg' }
 ];
+/** いまの画面の行（sel）の形。columns は、行が列に分かれる幅か */
+const shapeOf = (page, sel, columns) =>
+  page.evaluate(
+    ([sel, columns]) => {
+      const box = e => e.getBoundingClientRect();
+      const seen = q => [...document.querySelectorAll(q)].filter(e => box(e).height);
+      const text = e => e.textContent.trim();
+      // 書いてあることばそのものの大きさ（箱が広げてあっても）
+      const ink = e => {
+        const g = document.createRange();
+        g.selectNodeContents(e);
+        return box(g);
+      };
+      const bad = { below: [], uneven: [], back: [], late: [], tall: [] };
+      // 数のまん中が、見出しのことばの高さの中にある（となりに入る幅があるときだけ見る）
+      for (const n of seen('#main .k-cnt')) {
+        const h2 = n.parentElement.querySelector('h2');
+        if (!h2) continue;
+        const [h, c] = [ink(h2), ink(n)];
+        const mid = (c.top + c.bottom) / 2;
+        if (h.width + c.width + 24 < box(n.parentElement).width && (mid < h.top || mid > h.bottom)) bad.below.push(`${text(h2)}：${text(n)}`);
+      }
+      // 同じ段の数（箱の下がそろっているもの）は、数の上もそろう
+      const steps = new Map();
+      for (const li of seen('#main .k-nums > li')) steps.set(Math.round(box(li).bottom), [...(steps.get(Math.round(box(li).bottom)) || []), Math.round(box(li.querySelector('.n')).top)]);
+      bad.uneven = [...steps.values()].filter(tops => Math.max(...tops) - Math.min(...tops) > 1);
+      for (const li of seen(sel)) {
+        const parts = q => [...li.querySelectorAll(q)].filter(e => box(e).height > 1);
+        const say = e => `${text(li.querySelector('h3')).slice(0, 14)}：${text(e).slice(0, 12)}`;
+        // 文書の順（Tab の順）で次のものが、上か、同じ高さの左にもどる。列に分かれる幅では、右の列へ移って、その上から読むのはよい
+        parts('a[href], button').forEach((b, i, all) => {
+          if (!i) return;
+          const [x, y] = [box(all[i - 1]), box(b)];
+          const level = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > Math.min(x.height, y.height) / 2;
+          if (level ? y.left < x.right - 1 : y.top < x.top && !(columns && y.left >= x.right - 1)) bad.back.push(`${say(all[i - 1])} → ${text(b).slice(0, 12)}`);
+        });
+        const [who, amt] = [parts('.k-sub')[0], parts('.k-amt')[0]];
+        if (who && amt) for (const e of parts('.k-prog, .k-state, .w-mid, .fd-why, .fd-same, .fd-cut, .fd-cutpast, .k-more-b')) if (box(e).top < box(amt).bottom - 1 || box(amt).top < box(who).bottom - 1) bad.late.push(say(e));
+        // ボタンの、見えていることば（読み上げだけの名前 .sr より前）の行の数
+        for (const b of parts('.k-act > .btn')) {
+          const word = [...b.childNodes].find(n => n.nodeType === Node.TEXT_NODE);
+          if (word && Math.round(ink(word).height / parseFloat(getComputedStyle(b).lineHeight)) > (word.data.includes('（') ? 2 : 1)) bad.tall.push(say(b));
+        }
+      }
+      return { rows: seen(sel).length, name: Math.min(...seen(`${sel} h3`).map(h => Math.round(box(h).height))), bad };
+    },
+    [sel, columns]
+  );
 async function rows(R) {
-  const saved = { ...savedOf(R), 'yukue.apps': people(R.data, R.today).apps };
-  for (const width of [390, 768, 1440]) {
+  const all = savedOf(R);
+  // 制度の締切は、1つだけウォッチする（「ウォッチ中」と「ウォッチする」の、両方の行がある）
+  const kept = all['yukue.watch'].deadlines.filter((d, i, ds) => ds.findIndex(x => x.key.startsWith('prog:')) === i || !d.key.startsWith('prog:'));
+  const saved = { ...all, 'yukue.watch': { ...all['yukue.watch'], deadlines: kept }, 'yukue.apps': people(R.data, R.today).apps };
+  for (const width of widths(...PHONES, 768, COL.side, STEP.dock, COL.widest)) {
     const where = `制度の行の形/${width}`;
     console.log(`\n== ${where} ==`);
     const { page, go, done } = await openSaved(R, where, { width, saved });
     const high = {};
-    for (const { name, hash, row } of LISTS) {
+    const judge = ({ rows: n, bad }, name) => {
+      if (width < COL.side) check(where, `${name}：節の数は、見出しのとなり`, bad.below.length === 0, bad.below);
+      check(where, `${name}：となりどうしの数は、同じ高さ`, bad.uneven.length === 0, bad.uneven);
+      if (width >= COL.rows && width < COL.amount) check(where, `${name}：金額は、だれのためかのすぐ下（状態・リンクより先）`, bad.late.length === 0, { rows: n, late: bad.late.slice(0, 4) });
+      check(where, `${name}：押すものは、目で見た順に Tab で進む`, n > 0 && bad.back.length === 0, { rows: n, back: bad.back.slice(0, 4), n: bad.back.length });
+      check(where, `${name}：ボタンのことばは1行`, bad.tall.length === 0, bad.tall.slice(0, 4));
+    };
+    for (const { name, hash, mode, row } of LISTS) {
       await go(hash);
+      if (mode) await page.locator('#v-find .fd-modes button', { hasText: mode }).click();
       await page.waitForSelector(row);
       await calm(page);
       await fontsSettled(page);
-      const at = await page.evaluate(sel => {
-        const box = e => e.getBoundingClientRect();
-        const seen = q => [...document.querySelectorAll(q)].filter(e => box(e).height);
-        // 書いてあることばそのものの大きさ（箱が広げてあっても）
-        const ink = e => {
-          const g = document.createRange();
-          g.selectNodeContents(e);
-          return box(g);
-        };
-        // 数のまん中が、見出しのことばの高さの中にある（となりに入る幅があるときだけ見る）
-        const below = seen('#main .k-cnt').flatMap(n => {
-          const h2 = n.parentElement.querySelector('h2');
-          if (!h2) return [];
-          const [h, c] = [ink(h2), ink(n)];
-          const mid = (c.top + c.bottom) / 2;
-          return h.width + c.width + 24 < box(n.parentElement).width && (mid < h.top || mid > h.bottom) ? [`${h2.textContent}：${n.textContent}`] : [];
-        });
-        // 同じ段の数（箱の下がそろっているもの）は、数の上もそろう
-        const steps = new Map();
-        for (const li of seen('#main .k-nums > li')) steps.set(Math.round(box(li).bottom), [...(steps.get(Math.round(box(li).bottom)) || []), Math.round(box(li.querySelector('.n')).top)]);
-        return { names: seen(`${sel} h3`).map(h => Math.round(box(h).height)), below, uneven: [...steps.values()].filter(tops => Math.max(...tops) - Math.min(...tops) > 1) };
-      }, row);
-      high[name] = Math.min(...at.names);
-      if (width < COL.side) check(where, `${name}：節の数は、見出しのとなり`, at.below.length === 0, at.below);
-      check(where, `${name}：となりどうしの数は、同じ高さ`, at.uneven.length === 0, at.uneven);
+      const shape = await shapeOf(page, row, width >= COL.rows);
+      high[name] = shape.name;
+      judge(shape, name);
     }
     check(where, '1行の名前の高さが、どの一覧でも同じ', new Set(Object.values(high)).size === 1, high);
+    // 保存できていないとき：「ウォッチ中（このタブだけ）」と、その下の知らせ
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException('いっぱい', 'QuotaExceededError');
+      };
+    });
+    await page.locator('#v-find .fd-modes button', { hasText: '合う制度' }).click();
+    await page.locator('#v-find .fd-row .tog[aria-pressed="false"]').first().click();
+    await page.waitForSelector('#v-find .fd-row .keep-note');
+    judge(await shapeOf(page, '#v-find .fd-row', width >= COL.rows), '制度をさがす（保存できていないとき）');
     await done();
   }
 }
