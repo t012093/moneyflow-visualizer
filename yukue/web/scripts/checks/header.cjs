@@ -31,7 +31,7 @@ async function headerHitAreas(page) {
   });
 }
 
-/** 上のメニュー：「いまここ」の印、虫めがねと「/」のキー、リンクの名前、「本文へ」 */
+/** 上のメニュー：「いまここ」の印、虫めがね、リンクの名前、「本文へ」 */
 async function walk(v) {
   const { where, size, deepViews, go, count, hashNow } = v;
   const page = await v.open();
@@ -62,19 +62,13 @@ async function walk(v) {
     check(where, `「いまここ」の印：#${h}`, Object.keys(want).every(k => got[k] === want[k]), got);
   }
 
-  // 「/」のキー：さがす画面はその画面の欄へ。ほかの画面は、さがす画面を開いて欄へ
+  // 1つの字だけのキーでは、画面を動かさない（声で操作する人・押しまちがえた人が、読んでいる所を失わないように）
   const onBox = () => page.waitForFunction(() => document.activeElement && document.activeElement.id === 'sxQ', null, { timeout: 4000 }).then(() => true, () => false);
-  const slash = async () => {
-    await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
-    await page.keyboard.press('/');
-    return onBox();
-  };
-  for (const from of ['home', 'flow', 'search']) {
-    await go(from);
-    if (from === 'flow') await page.waitForFunction(() => location.hash.startsWith('#flow'));
-    const there = await slash();
-    check(where, `「/」：${from === 'search' ? 'さがす画面では、その画面の欄へ' : `${from} からは、さがす画面を開いて欄へ`}（欄に「/」は打たない）`, there && (await hashNow()) === '#search' && (await page.inputValue('#sxQ')) === '', [await hashNow()]);
-  }
+  await go('me');
+  await page.evaluate(() => document.activeElement && document.activeElement.blur && document.activeElement.blur());
+  await page.keyboard.press('/');
+  await page.waitForTimeout(300);
+  check(where, '「/」のキーだけでは、画面もフォーカスも動かない', (await hashNow()) === '#me' && (await page.evaluate(() => document.activeElement === document.body)) && !(await page.locator('[aria-keyshortcuts]').count()), await hashNow());
   // 虫めがね：さがす画面を開くリンク。さがす画面では、その欄へ移るボタン
   await go('updates');
   const mag = page.locator('.hdr .hdr-mag');

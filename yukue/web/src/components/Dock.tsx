@@ -243,13 +243,9 @@ export function Dock() {
     to?.focus({ preventScroll: true });
   }, [modal, st.dock]);
 
-  /** かぶせて開いているあいだ、Tab は窓の中をめぐる（最後の次は最初、最初の前は最後）。「/」で、うしろの画面の検索へ行かない */
+  /** かぶせて開いているあいだ、Tab は窓の中をめぐる（最後の次は最初、最初の前は最後） */
   const onKeyDown = (e: KeyEvent<HTMLElement>): void => {
     if (!modal) return;
-    if (e.key === '/') {
-      e.stopPropagation();
-      return;
-    }
     const dock = dockRef.current;
     if (e.key !== 'Tab' || !dock) return;
     const items = [...dock.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(el => el.getClientRects().length > 0);

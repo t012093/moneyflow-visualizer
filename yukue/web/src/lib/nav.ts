@@ -2,7 +2,7 @@
  * ナビの決まりごと（画面を持たない部分）。
  *   ・どのナビの項目に「いまここ」の印を付けるか（事業と支出先・事業・支出先は「お金の流れ」の下、など）
  *   ・ページの題（ブラウザーのタブと履歴に出る）
- *   ・「/」のキーで、さがす欄へ移るかどうか
+ *   ・虫めがねが、さがす画面を開くか、その画面の欄へ移るか
  */
 import { SITE_TITLE, VIEW_NAMES, type ViewId } from '../content.ts';
 import { tidyText } from './text.ts';
@@ -49,46 +49,6 @@ export function docTitle(view: ViewId, detail?: string | null): string {
   return [short, VIEW_NAMES[view], SITE_TITLE].filter(Boolean).join(' ・ ');
 }
 
-/* ---------- 「/」で、さがす欄へ ---------- */
-
-/** 自分のさがす欄を持つ画面と、その欄の id（虫めがねと「/」は、画面を開く代わりに、この欄へ移る） */
+/** 自分のさがす欄を持つ画面と、その欄の id（虫めがねは、画面を開く代わりに、この欄へ移る） */
 const LOCAL_BOX: Partial<Record<ViewId, string>> = { search: 'sxQ' };
 export const localBoxId = (view: ViewId): string | null => LOCAL_BOX[view] ?? null;
-
-/** キーを押したところ（入力欄か） */
-export interface KeyTarget {
-  tagName?: string;
-  type?: string;
-  isContentEditable?: boolean;
-}
-
-/** 文字を打つ欄（ここで「/」を押したら、その欄に「/」を打つ。横取りしない） */
-const NOT_TEXT = new Set(['button', 'checkbox', 'radio', 'submit', 'reset', 'range', 'color', 'file', 'image']);
-export function isTypingTarget(t: KeyTarget | null | undefined): boolean {
-  if (!t) return false;
-  if (t.isContentEditable) return true;
-  const tag = (t.tagName ?? '').toUpperCase();
-  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  return tag === 'INPUT' && !NOT_TEXT.has((t.type ?? 'text').toLowerCase());
-}
-
-export interface SlashKey {
-  key: string;
-  ctrlKey?: boolean;
-  metaKey?: boolean;
-  altKey?: boolean;
-  isComposing?: boolean;
-  defaultPrevented?: boolean;
-}
-
-/**
- * 「/」を押したときにすること。
- *   'box'  … その画面のさがす欄へ移る（さがす画面。localBoxId）
- *   'open' … さがす画面を開く（欄はその画面で、はじめから入力できる）
- *   null   … 何もしない（ほかのキー、修飾キーつき、文字を打つ欄の中、日本語の変換中）
- */
-export function slashAction(e: SlashKey, target: KeyTarget | null, view: ViewId): 'box' | 'open' | null {
-  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return null;
-  if (isTypingTarget(target)) return null;
-  return localBoxId(view) ? 'box' : 'open';
-}

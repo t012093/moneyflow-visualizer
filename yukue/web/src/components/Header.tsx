@@ -4,12 +4,12 @@
  *   900px から    … お金の流れ・政策の動き・制度をさがす・ウォッチ・マイページ・虫めがね・AIに聞く
  *   680〜899px    … 同じ並びで、はじめの3つを短く（流れ・動き・制度。読み上げの名前は同じ）
  *   679px まで    … 上は、虫めがね・ウォッチ・マイページだけ。ホーム・流れ・動き・制度・AIに聞くは、下のメニュー（TabBar）
- * さがす：虫めがねで、さがす画面を開く（欄にすぐ打てる）。さがす画面では、その欄へ移る。「/」のキーも同じ。
+ * さがす：虫めがねで、さがす画面を開く（欄にすぐ打てる）。さがす画面では、その欄へ移る。
  * いちばん最初に Tab で止まるのは「本文へ」のリンク（フォーカスしたときだけ見える）。押すと、画面の見出しへフォーカスを移す（アドレスは変えない）。
  */
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { NAV_HOME, NAV_MAIN, NAV_SEARCH, type NavItem, type ViewId } from '../content.ts';
-import { countLabel, localBoxId, navCurrent, slashAction } from '../lib/nav.ts';
+import { countLabel, localBoxId, navCurrent } from '../lib/nav.ts';
 import { routeHref } from '../state/route.ts';
 import { Ic, Mark, TabIcon } from './Icons.tsx';
 import { focusQuietly, inBand, mainTarget } from './viewFocus.ts';
@@ -38,11 +38,11 @@ function focusBox(id: string): boolean {
 function SearchLink({ view }: { view: ViewId }) {
   const box = localBoxId(view);
   return box ? (
-    <button className="hdr-link hdr-mag" type="button" onClick={() => focusBox(box)} aria-label="この画面のさがす欄へ移る" aria-keyshortcuts="/" title="さがす欄へ（/）">
+    <button className="hdr-link hdr-mag" type="button" onClick={() => focusBox(box)} aria-label="この画面のさがす欄へ移る" title="さがす欄へ">
       <Ic name="search" />
     </button>
   ) : (
-    <a className="hdr-link hdr-mag" href={routeHref(NAV_SEARCH.view)} aria-label={NAV_SEARCH.label} aria-keyshortcuts="/" title="さがす（/）">
+    <a className="hdr-link hdr-mag" href={routeHref(NAV_SEARCH.view)} aria-label={NAV_SEARCH.label} title="さがす">
       <Ic name="search" />
     </a>
   );
@@ -76,22 +76,6 @@ function NavLink({ item, view, changes, className }: { item: NavItem; view: View
   );
 }
 
-/** 「/」のキーで、さがす欄へ（文字を打つ欄の中、修飾キーつき、変換中は何もしない） */
-function useSlashKey(view: ViewId): void {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      const act = slashAction(e, e.target instanceof HTMLElement ? e.target : null, view);
-      if (!act) return;
-      e.preventDefault();
-      const box = localBoxId(view);
-      if (act === 'box' && box) focusBox(box);
-      else window.location.hash = routeHref(NAV_SEARCH.view);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [view]);
-}
-
 /**
  * 「本文へ」：画面の見出し（画面が変わったときにフォーカスを移すのと同じ所。components/viewFocus.ts の mainTarget）へフォーカスを移す。
  * アドレスの # は画面の切り替えに使っているので、変えない。見出しが見えていなければ、見える所まで動かす
@@ -105,7 +89,6 @@ function skipToMain(e: MouseEvent<HTMLAnchorElement>): void {
 }
 
 export function Header({ view, dock, changes = 0, onToggleDock }: NavProps) {
-  useSlashKey(view);
   const ref = useRef<HTMLElement>(null);
 
   // ページのいちばん上では、下の線を引かない（すぐ下が帯か、白い地のままの画面）。動かしたら、本文と分ける線を出す
