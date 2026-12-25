@@ -175,7 +175,7 @@ async function walk(v) {
         [!!dl['名前について'] === !!(p.nameNote || (p.aka || []).length) && [p.nameNote, ...(p.aka || [])].every(x => has('名前について', x)), '名前について'],
         [has('金額', p.amt) && has('金額', p.amtNote), '金額'],
         [has('担当', p.by), '担当'],
-        [has('種類と分野', p.kind), '種類と分野'],
+        [has('種類と分野', `${p.kind}（分野：${(data.budget.themes[p.theme] || data.budget.themes.other).name}）`), '種類と分野'],
         [(p.criteria || []).every(c => has('公式ページに書かれている条件', c)), '公式ページに書かれている条件'],
         // 提出先の説明は、受付中の回だけに
         [p.apply ? has('申請のしかた', p.apply.where) && (!p.apply.whereNote || has('申請のしかた', p.apply.whereNote) !== isOverP(p)) : has('申請のしかた', '公式ページで確かめてください'), '申請のしかた'],

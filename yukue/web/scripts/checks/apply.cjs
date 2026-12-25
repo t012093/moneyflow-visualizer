@@ -333,12 +333,15 @@ async function agree(R, { page, go, apps, kind, where, mine }) {
   }
   const bad = Object.entries(want).filter(([, w]) => w.said !== headCount(w.done, w.all));
   check(where, '申請の準備：見出しの下の数は、付けた印の数', Object.keys(want).length > 0 && bad.length === 0, bad);
-  /** 行の進みぐあいの文：「書類は、4つのうち2つ」 */
-  const textOf = w => (w.done && w.done < w.all ? `${w.what}は、${tsu(w.all)}のうち${tsu(w.done)}` : w.done ? `${w.what}は、${w.what === '書類' ? 'そろいました' : 'すみました'}。` : `${w.what}は、${tsu(w.all)}あります。`);
-  const rowsOf = sel => page.locator(sel).evaluateAll(ls => ls.map(li => ({ id: (li.querySelector('[data-act]') || {}).dataset?.act, text: (li.querySelector('.k-prog') || { textContent: '' }).textContent, segs: li.querySelectorAll('.k-prog .k-seg > *').length, on: li.querySelectorAll('.k-prog .k-seg > .is-on, .k-prog .k-seg > .on').length })));
+  /** 行の進みぐあいの文：「書類は、4つのうち2つそろいました。」。電話の幅では、終わりのことばを出さない（「書類は、4つのうち2つ」） */
+  const wide = page.viewportSize().width >= 720;
+  const textOf = w => (w.done && w.done < w.all ? `${w.what}は、${tsu(w.all)}のうち${tsu(w.done)}${!wide ? '' : w.what === '書類' ? 'そろいました。' : 'すみました。'}` : w.done ? `${w.what}は、${w.what === '書類' ? 'そろいました' : 'すみました'}。` : `${w.what}は、${tsu(w.all)}あります。`);
+  // ぜんぶ済んだ行には、次にすることが続く
+  const same = (t, w) => (w.done >= w.all ? t.startsWith(textOf(w)) : t === textOf(w));
+  const rowsOf = sel => page.locator(sel).evaluateAll(ls => ls.map(li => ({ id: (li.querySelector('[data-act]') || {}).dataset?.act, text: (li.querySelector('.k-prog') || { innerText: '' }).innerText.replace(/\s+/g, ''), segs: li.querySelectorAll('.k-prog .k-seg > *').length, on: li.querySelectorAll('.k-prog .k-seg > .is-on, .k-prog .k-seg > .on').length })));
   const compare = (name, rows) => {
     const got = Object.fromEntries(rows.map(r => [r.id, r]));
-    const off = Object.entries(want).filter(([id, w]) => !got[id] || !got[id].text.startsWith(textOf(w)));
+    const off = Object.entries(want).filter(([id, w]) => !got[id] || !same(got[id].text, w));
     check(where, `${name}：どの申請も、申請の準備と同じ数を言う（${Object.keys(want).length}件）`, off.length === 0, off.slice(0, 3).map(([id, w]) => ({ id, want: textOf(w), got: got[id] })));
   };
   await go('me');

@@ -88,7 +88,9 @@ export function ProgramDetail({ p, m, today, nameId, onSetting }: { p: Program; 
         <Item term="担当">
           <P>{p.by}</P>
         </Item>
-        <Item term="種類と分野">{`${p.kind}・${model.themeName(p.theme)}`}</Item>
+        <Item term="種類と分野">
+          <P>{`${p.kind}（分野：${model.themeName(p.theme)}）`}</P>
+        </Item>
         {why.ok.length > 0 && (
           <Item term="合っている点">
             <List items={why.ok} />

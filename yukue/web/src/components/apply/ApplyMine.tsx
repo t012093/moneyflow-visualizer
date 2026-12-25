@@ -60,7 +60,10 @@ function StartedRow({ p }: { p: Program }) {
       mid={
         !rec?.done && prog ? (
           <Prog done={prog.done} all={prog.all}>
-            {prog.text}
+            <span className="sn">
+              {prog.text}
+              {prog.end && <span className="k-long">{prog.end}</span>}
+            </span>
           </Prog>
         ) : null
       }
