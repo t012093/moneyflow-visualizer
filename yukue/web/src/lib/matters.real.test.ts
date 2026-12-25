@@ -5,7 +5,7 @@ import { namesLaterDay as serverNamesLaterDay } from '../../../server/src/text.t
 import files from '../data/files.json';
 import { cleanMatters, cleanUpdates } from '../data/load.ts';
 import { namesLaterDay } from './dates.ts';
-import { hasStages, matterQa, nextSentence, NEXT_UNDATED, plainTitle } from './matters.ts';
+import { hasStages, matterQa, nextSentence, NEXT_DUE, NEXT_UNDATED, plainTitle } from './matters.ts';
 import { matterStop } from './updates.ts';
 
 /**
@@ -34,11 +34,14 @@ describe('人が書いた動きから引くもの（実際のデータの、す�
 
   it('「時期の記録は、まだありません」と言うのは、先の日を言う動きが無い案件だけ。過ぎた日だけの文は使わない', () => {
     for (const m of matters.filter(x => hasStages(x) && !matterStop(x) && !x.next)) {
-      const when = handOf([m.id, ...m.updateIds]).find(u => u.qa)?.qa?.when ?? '';
+      const hand = handOf([m.id, ...m.updateIds]).find(u => u.qa);
+      const when = hand?.qa?.when ?? '';
       const later = /\d{4}年\d{1,2}月/.test(when) && namesLaterDay(when, TODAY);
+      // 書いた日には先だった日が、もう来ている（期間が始まっている）
+      const due = !later && !!hand && namesLaterDay(when, hand.date);
       const s = nextSentence(m, TODAY, upById);
       if (m.steps[m.cur + 1] === '公布' || !m.steps[m.cur + 1]) continue;
-      expect(s, m.id).toBe(`次の段階は「${m.steps[m.cur + 1]}」です。${later ? when : `${NEXT_UNDATED}。`}`);
+      expect(s, m.id).toBe(`次の段階は「${m.steps[m.cur + 1]}」です。${later ? when : `${due ? NEXT_DUE : NEXT_UNDATED}。`}`);
     }
   });
 
@@ -50,7 +53,7 @@ describe('人が書いた動きから引くもの（実際のデータの、す�
   });
 
   it('先の日の読み方は、サーバーと同じ', () => {
-    for (const t of [...updates.map(u => u.qa?.when ?? ''), '2026年12月から', '2026年12月24日から', '2026年12月25日から', '2027年1月末に公布'])
+    for (const t of [...updates.map(u => u.qa?.when ?? ''), '2026年12月から', '2026年12月24日から', '2026年12月25日から', '2027年1月末に公布', '2026年11月1日から2027年4月2日まで', '2026年12月から2027年5月末まで', '2027年4月1日までに', '2027年4月1日から、2028年3月まで'])
       for (const day of [TODAY, '2026-11-01', '2027-04-01']) expect(namesLaterDay(t, day), `${day} ${t}`).toBe(serverNamesLaterDay(t, day));
   });
 });

@@ -198,7 +198,7 @@ export function planAsk(typed: string, today: string): { span: Span | null } | n
   if (!/予定|スケジュール/.test(q) && !(/日程/.test(q) && (m || /今後|これから|この先/.test(q)))) return null;
   const rest = m ? q.slice(0, m.index) + q.slice(m.index + m[0].length) : q;
   if (!only(rest, DUE, 'スケジュール', '日程', '今後', 'これから', 'この先', '次', '主な', 'おもな', '政策', '近い', 'や|・')) return null;
-  return { span: m ? spanOf(m[0], false, today) : null };
+  return { span: m ? spanOf(m[0], q.slice(m.index + m[0].length).startsWith('まで'), today) : null };
 }
 
 /* ---------- 締切の答え ---------- */
@@ -388,11 +388,11 @@ const inSpan = (r: HomeAgendaRow, span: Span, calendar: readonly CalendarEntry[]
 function ansPlans(span: Span | null, ctx: ChatContext): ChatReply {
   const { model, today } = ctx;
   const { rows, hidden } = homeAgenda(
-    { calendar: model.data.calendar, matters: model.matters, programs: model.programs, updates: model.updates, index: model.watchIndex, hasUpdate: id => model.upById.has(id) },
+    { calendar: model.calendar, matters: model.matters, programs: model.programs, updates: model.updates, index: model.watchIndex, hasUpdate: id => model.upById.has(id) },
     today,
     span ? { max: Infinity, maxAuto: Infinity, maxUndated: 0 } : { maxUndated: 3 }
   );
-  const list = span ? rows.filter(r => inSpan(r, span, model.data.calendar)) : rows;
+  const list = span ? rows.filter(r => inSpan(r, span, model.calendar)) : rows;
   const shown = list.slice(0, 8);
   // 並べきれないもの：政策の動きにある締切（意見募集）と、ほかの予定（ホームの「ほかの…の締切…件」と同じ数え方）
   const { updates, query, rest } = agendaRest([...list.slice(8), ...(span ? [] : hidden)], model.upById);
@@ -459,7 +459,7 @@ function ansCalendar(typed: string, ctx: ChatContext): ChatReply | null {
   const q = plain(typed)
     .replace(/税制(?:改正(?:の?大綱)?|大綱)/, '税制改正大綱')
     .replace('政府予算案', '政府案');
-  const hit = calendarSaid(q, model.data.calendar);
+  const hit = calendarSaid(q, model.calendar);
   if (!hit) return null;
   const rest = q.replace(hit.word, '');
   if (!only(rest, 'いつ(?:ごろ|頃)?', '時期', '日程', '何日', '決まった|決まる|決まり|きまる', 'もう', '出た|出る', '発表', '公表', '閣議決定', '(?:来|今)年度?', '令和\\d+年度', '与党', '政府', '国', '開かれ', '開催', '予算', 'どう(?:なった|なる)?', '制度', '検討会', '第\\d+回', '次')) return null;

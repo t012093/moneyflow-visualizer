@@ -367,7 +367,7 @@ export interface BudgetSaid {
 
 const OF_STATE = '(?:(?:国|政府|日本)の?)?';
 const BUDGET_RE = new RegExp(
-  `^${OF_STATE}(?:((?:令和|平成|昭和)(?:元|\\d{1,2})年度?|\\d{4}年度?|(?:再来|来|今|本|昨|去|前|一昨)年度?|おととし)の?)?${OF_STATE}(?:一般会計の?)?(?:当初|(?:第([1-9一二三四])[次号])?(補正))?(予算|決算)(?:の?(?:政府)?案)?(?:の(.+))?$`
+  `^(?:(?:新しい|次の|今度の)の?)?${OF_STATE}(?:((?:令和|平成|昭和)(?:元|\\d{1,2})年度?|\\d{4}年度?|(?:再来|来|今|本|昨|去|前|一昨)年度?|おととし)の?)?${OF_STATE}(?:一般会計の?)?(?:当初|(?:第([1-9一二三四])[次号])?(補正))?(予算|決算)(?:の?(?:政府)?案)?(?:の(.+))?$`
 );
 
 /** 名前が、国の予算・補正予算・決算か。ほかのことば（「来年度の防衛予算」「令和9年度予算編成の基本方針」）があれば null */
@@ -392,7 +392,7 @@ const BUDGET_STEP_RE = new RegExp(
 export function budgetAsk(question: string, today: string): BudgetSaid | null {
   const m = BUDGET_STEP_RE.exec(question.normalize('NFKC').replace(/[\s?!。]/g, '').replace(/^(?:じゃあ|では|それで|ところで|あと)、?/, ''));
   const said = m && budgetSaid(m[1]!, today);
-  return said && (said.year || m[2]) ? said : null;
+  return said && (said.year || said.nth || m[2]) ? said : null;
 }
 
 /* ---------- いつのことか：載せている情報そのもの ---------- */

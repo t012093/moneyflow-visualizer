@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { matter, update } from '../test/fixtures.ts';
 import type { Matter, UpdateItem } from '../types.ts';
-import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, matterQa, NEXT_PAST, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextPassed, nextSentence, nextStepName, nextWord, plainTitle, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT } from './matters.ts';
+import { buildMatterIndex, CABINET_PROMULGATION, deriveMatters, hasStages, isDeciding, isMoving, matterFromUpdate, matterQa, NEXT_DUE, NEXT_DUE_SHORT, NEXT_PAST, NEXT_UNDATED, NEXT_UNDATED_SHORT, nextPassed, nextSentence, nextStepName, nextWord, plainTitle, PROMULGATION_UNDATED, PROMULGATION_UNDATED_SHORT } from './matters.ts';
 import { matterStop } from './updates.ts';
 
 /** 審議が止まった案件の、その状態のことば。動いている案件は null */
@@ -345,11 +345,18 @@ describe('人が書いた動きから引くもの：3つの答え・次の段階
     };
     expect(say(FUTURE)).toBe(`次の段階は「施行」です。${FUTURE}`);
     expect(say('2027年1月末に公布の予定です。')).toBe('次の段階は「施行」です。2027年1月末に公布の予定です。');
-    for (const past of ['11月13日に成立、11月20日に公布されました。', '2026年12月14日に成立しました。', '2026年12月24日からです。', '2026年12月からです。', '12月からです。', '来年からです。']) expect(say(past), past).toBe(`次の段階は「施行」です。${NEXT_UNDATED}。`);
-    expect(say(FUTURE, '2029-03-31')).toBe(`次の段階は「施行」です。${NEXT_UNDATED}。`);
+    for (const past of ['11月13日に成立、11月20日に公布されました。', '2026年12月14日に成立しました。', '2026年12月からです。', '12月からです。', '来年からです。']) expect(say(past), past).toBe(`次の段階は「施行」です。${NEXT_UNDATED}。`);
+    // 書いた日には先だった日が来たら、その日のことは「これから」とも、記録が無いとも言わない。期間は、始まりの日で決める
+    expect(say(FUTURE, '2027-03-31')).toBe(`次の段階は「施行」です。${FUTURE}`);
+    for (const day of ['2027-04-01', '2029-03-31', '2029-04-01']) expect(say(FUTURE, day), day).toBe(`次の段階は「施行」です。${NEXT_DUE}。`);
+    expect(say('2026年12月24日からです。')).toBe(`次の段階は「施行」です。${NEXT_DUE}。`);
+    // 日が2つある文（公布と施行）は、あとの日が来るまで、そのまま
+    const TWO = '2027年1月末に公布、2027年4月1日に施行の予定です。';
+    expect([say(TWO, '2027-03-31'), say(TWO, '2027-04-01')]).toEqual([`次の段階は「施行」です。${TWO}`, `次の段階は「施行」です。${NEXT_DUE}。`]);
     // 行とかっこの中の、短い言い方（文の終わりの「。」だけを取る）
     const { m, by } = withHand(hand('curated:b', '2026-12-14', FUTURE));
     expect(nextWord(m, TODAY, by)).toEqual({ kind: 'step', dated: true, what: '施行', note: FUTURE, short: FUTURE.slice(0, -1) });
+    expect(nextWord(m, '2027-04-01', by)).toEqual({ kind: 'step', what: '施行', note: `${NEXT_DUE}。`, short: NEXT_DUE_SHORT });
     // 次の節目があれば、それを先に。公布を待つ法律は、いままでどおり、公布の日の記録のこと
     expect(nextWord({ ...m, next: { at: 2, when: '未定', what: '施行' } }, TODAY, by)).toMatchObject({ kind: 'next', when: '未定' });
     expect(nextWord({ ...m, steps: ['国会審議', '成立', '公布', '施行'] }, TODAY, by)).toMatchObject({ what: '公布', note: `${PROMULGATION_UNDATED}。` });

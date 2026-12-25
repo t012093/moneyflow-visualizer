@@ -1,4 +1,5 @@
 /** 読み込んだデータから、画面のあちこちで使う索引と書式をまとめて作る。 */
+import { calendarDone } from '../../../shared/calendar.ts';
 import { makeFormatters, type Formatters } from '../lib/format.ts';
 import { drillModel, rootModel, type FlowModel } from '../lib/flowModel.ts';
 import { buildMatterIndex } from '../lib/matters.ts';
@@ -38,6 +39,8 @@ export interface Model {
   matterIdOf: (updateId: string) => string;
   /** 待ち受けと締切のための索引 */
   watchIndex: WatchIndex;
+  /** 人が書いた予定。案件の記録から、もう済んだと分かるもの（calendarDone）は入れない */
+  calendar: AppData['calendar'];
 }
 
 /**
@@ -71,7 +74,8 @@ export function buildModel(data: AppData, prev?: Model, now?: number): Model {
       jgrants: data.jgrants.items,
       jgrantsAt: data.jgrants.generatedAt,
       programs
-    })
+    }),
+    calendar: data.calendar.filter(c => !calendarDone(c.title, matters.matters))
   };
 }
 

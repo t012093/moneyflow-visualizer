@@ -25,7 +25,7 @@ export function Agenda() {
     const band = new Set(data.jgrants.items.filter(g => isListedGrant(g, today)).map(g => jgrantKey(g.id)));
     return homeAgenda(
       {
-        calendar: data.calendar,
+        calendar: model.calendar,
         matters: model.matters,
         programs: model.programs,
         updates: model.updates,
@@ -35,7 +35,7 @@ export function Agenda() {
       today,
       { max: 5, skip: key => band.has(key) }
     );
-  }, [data.calendar, data.jgrants.items, model, today]);
+  }, [data.jgrants.items, model, today]);
   const unsure = fileWaits(data, FILES);
   if (!rows.length && !unsure.waiting.length && !unsure.failed.length) return null;
   return (

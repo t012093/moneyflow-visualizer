@@ -33,6 +33,22 @@ function withoutOptional<T>(fn: (d: ReturnType<typeof store>) => T): T {
   }
 }
 
+/** テスト用データを書きかえた一時フォルダーで試す */
+function withData<T>(edit: (file: (rel: string, change: (o: { items: Record<string, unknown>[] }) => void) => void) => void, fn: (d: ReturnType<typeof store>) => T): T {
+  const { dir, cleanup } = tempData();
+  try {
+    edit((rel, change) => {
+      const path = join(dir, rel);
+      const o = JSON.parse(readFileSync(path, 'utf8')) as { items: Record<string, unknown>[] };
+      change(o);
+      writeFileSync(path, JSON.stringify(o));
+    });
+    return fn(store(dir));
+  } finally {
+    cleanup();
+  }
+}
+
 describe('道具の定義', () => {
   test('名前は重ならず、説明は日本語、入力の形は object の JSON Schema', () => {
     assert.equal(new Set(TOOLS.map(t => t.name)).size, TOOLS.length);
@@ -271,6 +287,15 @@ describe('list_updates', () => {
     assert.ok(recent.items.every((u: { date: string }) => u.date >= '2026-11-25'));
     assert.ok(call('list_updates', { from: '2026-11-19', to: '2026-11-20' }).items.every((u: { date: string }) => u.date >= '2026-11-19' && u.date <= '2026-11-20'));
     assert.deepEqual(call('list_updates', { ministry: '財務' }).items.map((u: { id: string }) => u.id), ['curated:hosei2']);
+    // いっしょの発表は、あとの府省のほかの名前に「省」が付かない
+    withData(
+      file => file('updates/latest.json', o => void o.items.push({ ...o.items.find(u => u.id === 'curated:hosei2')!, id: 'x:joint', ministry: '厚生労働・財務省' })),
+      d => {
+        const has = (ministry: string): boolean => call('list_updates', { ministry }, d).items.some((u: { id: string }) => u.id === 'x:joint');
+        for (const m of ['厚生労働省', '厚労省', '財務省', '財務']) assert.ok(has(m), m);
+        for (const m of ['総務省', '労働省', '内閣府']) assert.ok(!has(m), m);
+      }
+    );
   });
 
   test('日本語のことば：かな・全角半角のちがいを吸収し、空白区切りは AND', () => {
@@ -462,21 +487,6 @@ describe('公募・意見募集の、きょうの状態', () => {
     return u;
   };
 
-  /** テスト用データを書きかえた一時フォルダーで試す */
-  function withData<T>(edit: (file: (rel: string, change: (o: { items: Record<string, unknown>[] }) => void) => void) => void, fn: (d: ReturnType<typeof store>) => T): T {
-    const { dir, cleanup } = tempData();
-    try {
-      edit((rel, change) => {
-        const path = join(dir, rel);
-        const o = JSON.parse(readFileSync(path, 'utf8')) as { items: Record<string, unknown>[] };
-        change(o);
-        writeFileSync(path, JSON.stringify(o));
-      });
-      return fn(store(dir));
-    } finally {
-      cleanup();
-    }
-  }
 
   test('公募：締切の日までは「公募中」、過ぎたら「公募は終了」。段階の名前では状態を言わない', () => {
     // curated:jizoku：収集したときの段階は「公募中」、締切は 2026-12-15
@@ -1029,7 +1039,8 @@ describe('集めた記録が古いこと（7日を過ぎたら note で）', () 
     ['get_update', { id: 'curated:jizoku' }],
     ['list_matters', {}],
     ['get_matter', { id: 'm:fy27' }],
-    ['get_calendar', { days: 366 }]
+    ['get_calendar', { days: 366 }],
+    ['search', { query: '補助金' }]
   ];
   for (const [name, input] of NAMES)
     test(name, () => {
@@ -1063,6 +1074,14 @@ describe('get_calendar', () => {
   test('日の決まっていない予定（「12月下旬」）は、その時期が終わるまで、これからの予定', () => {
     for (const day of ['2026-12-26', '2026-12-31']) assert.deepEqual(call('get_calendar', {}, data, day).items.map((c: { when: string }) => c.when), ['12月下旬'], day);
     assert.equal(call('get_calendar', {}, data, '2027-01-01').total, 0);
+    // 案件の記録から、もう済んだと分かれば、その時期が終わる前でも出さない（shared/calendar.ts）
+    const YEAR_END = '令和9年度予算の政府案、税制改正大綱';
+    assert.ok(call('get_calendar', {}).items.some((c: { title: string }) => c.title === YEAR_END));
+    for (const cur of [0, 1])
+      withData(
+        file => file('matters.json', o => void o.items.push({ ...o.items.find(m => m.id === 'm:fy27')!, id: 'm:done', title: '令和9年度予算', cur })),
+        d => assert.equal(call('get_calendar', {}, d, '2026-12-26').items.some((c: { title: string }) => c.title === YEAR_END), cur === 0, `cur ${cur}`)
+      );
   });
 
   test('先に予定がないとき・予定のファイルがないとき', () => {

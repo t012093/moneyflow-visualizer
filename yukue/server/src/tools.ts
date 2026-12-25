@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CalendarEntry, CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
+import { calendarDone } from '../../shared/calendar.ts';
 import { vatDescOn } from '../../shared/vatRate.ts';
-import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
+import { looselyIncludes, ministryName, ofMinistry, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
 import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, namesLaterDay, norm, pct, perPerson, score, staleNote, terms, YMD_RE, type Amountish } from './text.ts';
 
 /**
@@ -1003,7 +1004,7 @@ const listUpdates = tool({
       (!q.theme || q.theme === 'all' || u.theme === q.theme) &&
       (!from || u.date >= from) &&
       (!q.to || u.date <= q.to) &&
-      (!q.ministry || looselyIncludes(u.ministry, q.ministry));
+      (!q.ministry || ofMinistry(u.ministry, q.ministry));
     const hits = ts.length ? rank(idx.list, ts, byDateDesc, keep) : idx.list.map(x => x.item).filter(keep);
     const limit = capLimit(q.limit);
     const items = hits.slice(0, limit);
@@ -1232,7 +1233,7 @@ const search = tool({
       sources.push(...items.map(i => ({ name: i.title, url: i.url })));
     }
 
-    return { query, today, groups, sources: dedupeSources(sources) };
+    return { query, today, ...(up ? asOf(up.generatedAt, today) : {}), groups, sources: dedupeSources(sources) };
   }
 });
 
@@ -1521,7 +1522,9 @@ const getCalendar = tool({
       return u && u.deadline === c.date && callStage(u) === '公募' ? callProgram(data, u) : null;
     };
     const timeUp = (p: Prog | null): boolean => !!p && pastDeadline(p, { today, now });
-    const hits = cal.filter(c => calendarEndDate(c.date, c.when) >= today && c.date <= until && !timeUp(progOf(c)));
+    // 予定の題が言う案件が、題の言う段階に着いていれば、もう済んだ予定（画面の web/src/data/model.ts と同じ）
+    const matters = (data.matters()?.list ?? []).map(m => m.item);
+    const hits = cal.filter(c => calendarEndDate(c.date, c.when) >= today && c.date <= until && !timeUp(progOf(c)) && !calendarDone(c.title, matters));
     const n = capLimit(limit);
     const items = hits.slice(0, n).map(c => {
       const u = c.updateId ? up?.byId.get(c.updateId) : undefined;

@@ -95,6 +95,8 @@ describe('会話の進行（にせのクライアント）', () => {
     for (const t of Object.values(SITE_FACTS)) assert.ok(part.includes(`\n- ${t}\n`), t);
     assert.match(part, /AIだと答えます/);
     assert.match(part, /AIの会社（Anthropic）に送って/);
+    // 設定の要約も送ることがある（下の「データの扱い」と、画面の切りかえと同じ呼び名）
+    assert.match(part, /「設定の要約をAIに送る」をオンにしているときは、設定の要約も/);
   });
 
   test('道具を呼んでから答える：調べている表示、道具の結果、出典', async () => {

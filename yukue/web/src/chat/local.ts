@@ -354,7 +354,7 @@ function otherYear(q: string, ctx: ChatContext): string {
 const inYear = ({ model: { fy }, today }: ChatContext): string => ((fyOf(today) ?? fy.years.at(-1)) === fy.years.at(-1) ? '' : `${fy.label}の当初予算では、`);
 
 /** 開いている画面のことを、名前を言わずに聞いているか（「条件は？」「内訳は？」。前の答えで開いた制度・予算の項目の、続きの質問） */
-const BARE_PROGRAM_RE = /^(?:じゃあ|では|それで|あと)?、?(?:(?:自分|私|わたし|うち)[はも])?(?:(?:この制度|これ|それ|その)の?)?(?:対象になる|受けられる|申請できる)?(?:条件|要件|対象|(?:次の)?(?:締切|締め切り|しめきり|期限)|金額|担当|窓口|(?:必要な?|そろえる)書類|必要なもの|いくら(?:もらえる)?|いつまで|どうやって申請する|申請(?:の)?(?:方法|しかた|仕方))(?:の|は|って|を?教えて|を?知りたい|です|か|いつ|何|なに|どこ)*[?？。]*$/;
+const BARE_PROGRAM_RE = /^(?:じゃあ|では|それで|あと)?、?(?:(?:自分|私|わたし|うち)[はも])?(?:(?:この制度|これ|それ|その)の?)?(?:対象になる|受けられる|申請できる)?(?:条件|要件|対象|(?:次の)?(?:締切|締め切り|しめきり|期限)|金額|担当|窓口|(?:必要な?|そろえる)?書類|必要なもの|いくら(?:もらえる)?|いつまで|どうやって申請する|申請(?:の)?(?:方法|しかた|仕方))(?:の|は|って|を?教えて|を?知りたい|です|か|いつ|何|なに|どこ)*[?？。]*$/;
 const BARE_FLOW_RE = /^(?:じゃあ|では|それで|あと)?、?(?:(?:この|これ|それ|その)の?)?(?:税率|内訳|割合|推移|金額|いくら|(?:去年|昨年|前年度?)(?:より|から|と比べて)(?:増え|減っ)た|何に使われている|もっと(?:詳し|くわし)く|くわしく|詳しく)(?:の|は|って|を?教えて|を?見せて|です|か)*[?？。]*$/;
 
 /** 名前を言わずに、提出先・手続きのしかた・問い合わせ先を聞いているか（「どこに申請する？」「窓口はどこ？」「どうすればもらえる？」「問い合わせ先は？」） */
@@ -603,7 +603,7 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
     // 分野に関係のない一覧を答えにせず、そのことばでさがすボタンを先に
     const own = theme && !topic && aud === 'all' && !callQ ? (useName ? q.slice(useName.at, useName.at + useName.len) : themeWord(rest)) : undefined;
     // 「太陽光の補助金は？」「東京都の補助金は？」：そのことばのある制度と、受付中の補助金を並べる。人が書いた予定にあることば（「第3号被保険者制度は廃止される？」）は、その予定のこと（handOff）
-    const about = calendarSaid(topic, model.data.calendar) ? null : ansTopic(q, topic, aud, ctx, hits);
+    const about = calendarSaid(topic, model.calendar) ? null : ansTopic(q, topic, aud, ctx, hits);
     if (about) return about;
     if (town) {
       // 町の名前を除いた話題（「札幌の省エネの補助金は？」の「省エネ」）。「横浜市の手当は？」のように、制度のことばが無ければ、どんなときのことかをたずねる
@@ -1109,7 +1109,7 @@ function handOff(words: string, list: ChatReply, hits: SiteHits, instead: 'progr
   if (found) return ansSearch(words, list.action);
   const ws = topicParts(words);
   const about = ws.length === 1 ? `「${words}」ということばは、` : `${ws.map(w => `「${w}」`).join('')}の${ws.length === 2 ? '両方' : 'すべて'}が入ったものは、`;
-  const plan = calendarSaid(words, ctx.model.data.calendar);
+  const plan = calendarSaid(words, ctx.model.calendar);
   const lead = plan ? calendarLine(plan.c, ctx.today) : `${about}${found === null ? 'いま調べきれませんでした' : 'このサイトのデータには見つかりませんでした'}。`;
   const late = lateReply(list);
   const search: ReplyAction[] = found === null ? [{ label: searchLabel(words), run: { kind: 'search', query: words } }] : [];

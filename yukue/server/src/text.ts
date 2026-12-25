@@ -231,12 +231,15 @@ export function calendarEndDate(date: string, when: string): string {
   return m >= 1 && m <= 12 && day >= 1 && day <= 31 && end > date ? end : date;
 }
 
+/** 期間の終わりの日（「2027年4月1日から2029年3月31日まで」の2つめ） */
+const SPAN_END = /(\d{4}年\d{1,2}月(?:\d{1,2}日)?から)\d{4}年\d{1,2}月(?:\d{1,2}日)?(?=まで)/g;
+
 /**
- * 文が、きょうより先の日か月（「2027年4月1日」「2027年1月末」）を言っているか。年の無い日付は数えない。
+ * 文が、きょうより先の日か月（「2027年4月1日」「2027年1月末」）を言っているか。年の無い日付は数えない。期間は、始まりの日だけを見る。
  * 画面の web/src/lib/dates.ts の namesLaterDay と同じ（そろっていることは画面のテストで確かめる）
  */
 export function namesLaterDay(text: string, today: string): boolean {
-  return [...text.matchAll(/(\d{4})年(\d{1,2})月(?:(\d{1,2})日)?/g)].some(([, y, m, d]) => {
+  return [...text.replace(SPAN_END, '$1').matchAll(/(\d{4})年(\d{1,2})月(?:(\d{1,2})日)?/g)].some(([, y, m, d]) => {
     const ymd = [y, m!.padStart(2, '0'), ...(d ? [d.padStart(2, '0')] : [])].join('-');
     return ymd > today.slice(0, ymd.length);
   });

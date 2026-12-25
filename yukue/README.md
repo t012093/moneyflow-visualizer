@@ -7,7 +7,7 @@
 
 ```
 yukue/
-  shared/           データの形（types.ts）、「AIに聞く」のやりとりの形（chat.ts）、府省や公的な団体の略した名前（offices.ts）、同じことばのほかの書き方（spellings.ts）、命・暴力・詐欺などの相談先の電話（helplines.ts。公式ページで確かめた日つき）、消費税の率がその日に何%か（vatRate.ts。予算データの説明の文から読む）、このサイトそのもののこと（siteFacts.ts。無料か・アプリはあるか・だれが作っているか など）。収集システム・画面・サーバーが共有する約束ごと
+  shared/           データの形（types.ts）、「AIに聞く」のやりとりの形（chat.ts）、府省や公的な団体の略した名前（offices.ts）、同じことばのほかの書き方（spellings.ts）、命・暴力・詐欺などの相談先の電話（helplines.ts。公式ページで確かめた日つき）、消費税の率がその日に何%か（vatRate.ts。予算データの説明の文から読む）、このサイトそのもののこと（siteFacts.ts。無料か・アプリはあるか・だれが作っているか など）、これからの予定のうち、もう起きたもの（calendar.ts）。収集システム・画面・サーバーが共有する約束ごと
   data/             画面とサーバーが読むデータ（JSON）。収集システムが毎日書きかえる
   collector/        収集システム（RSS・公開API・ページの巡回、まとまったデータの取り込み）
   web/              画面（React）
@@ -210,7 +210,7 @@ npm run typecheck
 | `updates/curated.json` | 人 | 人が確かめて書いた動き。収集分より優先して表示する。直したら `reclassify` で一覧（`updates/latest.json`）へ映す |
 | `programs/curated.json` | 人 | 個人・事業者・団体向けの主な制度（金額、公式の条件、設定と見くらべる条件、そろえるもの、一覧の行に出す短い言い方、ホームの「使える制度をさがす」に出すときの組と順 `home`）。出典は [`docs/programs-sources.md`](docs/programs-sources.md) |
 | `matters/curated.json` | 人 | ウォッチで追う案件（補正予算、来年度予算など）の定義。段階の決め方は [`docs/derive.md`](docs/derive.md) |
-| `calendar.json` | 人 | これからの予定 |
+| `calendar.json` | 人 | これからの予定。題に案件の題と段階の名前がある予定（「令和9年度予算の政府案、税制改正大綱」）は、その案件がその段階に着いた記録があれば、画面でもAIの道具でも出しません（`shared/calendar.ts`） |
 | `matters.json` | 収集システム | 案件ごとの、いまの段階・出来事・まだ決まっていないこと（動きから組み立てる） |
 | `rs/index.json`、`rs/detail/*.json`、`rs/payees.json` | 収集システム | 行政事業レビュー：国の事業ごとの予算・執行・支出先（約5,800事業） |
 | `catalog/datasets.json` | 収集システム | 国の機関が公開しているデータセットの目録（e-Govデータポータル） |

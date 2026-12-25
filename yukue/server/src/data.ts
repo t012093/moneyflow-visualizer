@@ -790,3 +790,10 @@ export function ministryName(idx: RsIdx, id: string): string {
 
 /** 名前の比べ方（府省庁・機関の名前を、ことばの一部でも、略した名前（「国交省」）でも当てる） */
 export const looselyIncludes = (hay: string, needle: string): boolean => wordForms(norm(needle)).some(x => holdsWord(norm(hay), x));
+
+/**
+ * 発表元の欄に、その府省があるか。いっしょの発表では、あとの府省のほかは「省」を書かない（「厚生労働・財務省」）ので、その書き方の名前も見る。
+ * 画面の web/src/chat/office.ts の isOf と同じ数になる
+ */
+export const ofMinistry = (field: string, said: string): boolean =>
+  looselyIncludes(field, said) || wordForms(norm(said)).some(n => n.endsWith('省') && norm(field).split('・').includes(n.slice(0, -1)));

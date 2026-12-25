@@ -13,7 +13,7 @@ import { ctx, store } from './helpers.ts';
 type Up = ReadonlyMap<string, UpdateItem>;
 interface Web {
   matterQa(m: Matter, upById?: Up): { qa: { what: string; who: string; when: string }; from: UpdateItem | null } | null;
-  nextWord(m: Matter, today: string, upById?: Up): { kind: 'next'; what: string; when: string } | { kind: 'step'; what: string; note: string } | null;
+  nextWord(m: Matter, today: string, upById?: Up): { kind: 'next'; what: string; when: string } | { kind: 'step'; what: string; note: string; dated?: true } | null;
 }
 // 型は、画面の設定（JSX など）で確かめるもの。ここでは、動かすだけ
 const { matterQa, nextWord } = (await import(new URL('../../web/src/lib/matters.ts', import.meta.url).href)) as Web;
@@ -28,8 +28,8 @@ const run = (name: string, input: Record<string, unknown>, today: string): Recor
 };
 
 describe('案件の3つの答えと次の段階は、画面と同じ（実際のデータ）', () => {
-  // いまと、ずっと先（どの日も過ぎたあと）
-  for (const today of ['2026-12-24', '2040-01-01'])
+  // いま、書いてある日の来た日（期間の途中）、ずっと先（どの日も過ぎたあと）
+  for (const today of ['2026-12-24', '2027-04-01', '2040-01-01'])
     test(today, () => {
       assert.ok(matters.length > 0);
       const rows = run('list_matters', { limit: 50 }, today).items as { id: string; next?: { when: string } }[];
@@ -40,8 +40,7 @@ describe('案件の3つの答えと次の段階は、画面と同じ（実際の
         assert.equal((one.answersFrom as { id: string } | undefined)?.id, got?.from?.id, m.id);
         const w = nextWord(m, today, upById);
         // 時期の記録が無い次の段階は、サーバーは返さない（人が書いた動きに先の日があるときだけ）
-        const dated = w?.kind === 'step' && w.note !== (nextWord(m, today) as typeof w).note;
-        const want = w?.kind === 'next' ? { what: w.what, when: w.when } : dated ? { what: w.what, when: w.note } : null;
+        const want = w?.kind === 'next' ? { what: w.what, when: w.when } : w?.dated ? { what: w.what, when: w.note } : null;
         const next = one.next as { what: string; when: string } | undefined;
         assert.deepEqual(next ? { what: next.what, when: next.when } : null, want, m.id);
         const row = rows.find(x => x.id === m.id);

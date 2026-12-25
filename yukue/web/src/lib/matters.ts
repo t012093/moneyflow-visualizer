@@ -49,6 +49,10 @@ export { CABINET_PROMULGATION };
 /** 時期の記録が無い次の段階に添える一文（ウォッチの案件を開いた中。文の終わりの「。」は nextWord が付ける） */
 export const NEXT_UNDATED = '時期の記録は、まだありません';
 
+/** 次の段階について、人が書いた動きの言う日がもう来ているのに、進んだ記録が無いときの一文（起きたとも、まだとも言わない）と、その短い言い方 */
+export const NEXT_DUE = 'この段階の記録は、まだありません';
+export const NEXT_DUE_SHORT = 'まだ記録がありません';
+
 /** 公布の日の記録が無い法律に添える一文（ウォッチの案件を開いた中） */
 export const PROMULGATION_UNDATED = '公布の日の記録は、まだありません';
 
@@ -100,11 +104,14 @@ export function plainTitle(m: Matter, upById: UpById): string | null {
 
 /**
  * 時期の記録の無い次の段階に、代わりに言えること：人が書いたいちばん新しい動きの「いつから」の文が、きょうより先の日か月を言っていれば、その文のまま
- * （「税率の引き下げは、2027年4月1日から2029年3月31日までの2年間です。」）。段階の日だとは言わない。過ぎた日だけの文は使わない
+ * （「税率の引き下げは、2027年4月1日から2029年3月31日までの2年間です。」）。段階の日だとは言わない。過ぎた日だけの文は使わない。
+ * 書いた日には先だった日が、もう来ていれば due（「時期の記録は、まだありません」とは言わない：記録に、その日がある）
  */
-function datedLine(m: Matter, upById: UpById | undefined, today: string): string | null {
-  const when = handWritten(m, upById, u => !!u.qa)?.qa?.when.trim() ?? '';
-  return when && namesLaterDay(when, today) ? when : null;
+function datedLine(m: Matter, upById: UpById | undefined, today: string): { line: string } | 'due' | null {
+  const by = handWritten(m, upById, u => !!u.qa);
+  const when = by?.qa?.when.trim();
+  if (!by || !when) return null;
+  return namesLaterDay(when, today) ? { line: when } : namesLaterDay(when, by.date) ? 'due' : null;
 }
 
 /**
@@ -120,7 +127,7 @@ export type NextWord = { kind: 'next'; what: string; when: string; note: string 
  * 案件の次の節目・次の段階の言い方。ウォッチの案件の「次の節目」の欄（components/watch/MatterMore.tsx。note）、かんたん応答の答え（chat/watch.ts。short）、
  * ウォッチの「これからのこと」の行とホームの「ウォッチ中の動き」の行（lib/watch.ts。short）は、どれもこれで言う。
  * 審議が止まった案件・最後の段階まで進んだ案件・段階の無い案件は null（それぞれの言い方は、呼ぶ側）。
- * 次の節目（Matter.next）が無く、次の段階の時期が記録に無いときは、人が書いた動きに先の日があればその文（datedLine）、無ければ、記録に無いとだけ言う
+ * 次の節目（Matter.next）が無く、次の段階の時期が記録に無いときは、人が書いた動きに先の日があればその文、その日がもう来ていれば段階の記録が無いこと（datedLine）、無ければ、記録に無いとだけ言う
  * （「示されていない」とは言わない：公表されていても、集めた記録に無いだけのことがある）。upById は、案件の動きを引く索引。成立して公布を待つ法律は、公布の日の記録が無いことと、記録にある閣議で公布を決めた日
  * （CABINET_PROMULGATION の出来事。公布の日ではない）を言う：開いた中では2つの文（「公布の日の記録は、まだありません。12月4日（金）の閣議で、公布が決定されました。」）、
  * 行とかっこでは1つの句（「日付は未記録・12月4日（金）に閣議で公布を決定」）
@@ -136,7 +143,8 @@ export function nextWord(m: Matter, today: string, upById?: UpById): NextWord | 
   if (!nx || !isMoving(m)) return null;
   const what = stepLabel(nx);
   const dated = nx === '公布' ? null : datedLine(m, upById, today);
-  if (dated) return { kind: 'step', dated: true, what, note: /。$/.test(dated) ? dated : `${dated}。`, short: dated.replace(/。$/, '') };
+  if (dated === 'due') return { kind: 'step', what, note: `${NEXT_DUE}。`, short: NEXT_DUE_SHORT };
+  if (dated) return { kind: 'step', dated: true, what, note: /。$/.test(dated.line) ? dated.line : `${dated.line}。`, short: dated.line.replace(/。$/, '') };
   if (nx !== '公布') return { kind: 'step', what, note: `${NEXT_UNDATED}。`, short: NEXT_UNDATED_SHORT };
   const decided = m.events
     .filter(e => e.text === CABINET_PROMULGATION && /^\d{4}-\d{2}-\d{2}$/.test(e.date))

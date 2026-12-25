@@ -65,7 +65,7 @@ import { budgetAsk, budgetSaid, yearName, yearsSaid, type BudgetSaid } from './a
 import { nearAsk, nearDues } from './dues.ts';
 import type { ChatContext, ChatReply, ReplyAction } from './types.ts';
 
-const WHEN_NEW = /出たら|でたら|始まったら/;
+const WHEN_NEW = /出たら|でたら|始まったら|発表されたら|公表されたら|発表になったら|公開されたら/;
 const WHEN_SET = /決まったら|きまったら|分かったら|わかったら|進んだら|動いたら|動きがあったら|成立したら|施行されたら|変わったら|変更されたら|改正されたら|再開したら|再開されたら/;
 
 /** いま見ているもののことだけを言った頼み（「この法案」「いま見てる案件」「こっち」）。何も開いていなければ、題のことば（「こ」）の待ち受けにはしない */
@@ -1289,16 +1289,17 @@ function passedLine({ model: { fy, budget }, today }: ChatContext): string {
 }
 
 /**
- * 聞かれた予算の案件（m）と、その前に言う1文（lead）。年度を言っていなければ、いちばん新しいもの。
+ * 聞かれた予算の案件（m）と、その前に言う1文（lead）。年度を言っていなければ、いちばん新しいもの（記録の無い回だけを言ったら：「第3次補正予算」、今年度のものとして読む）。
  * 当初予算の案件が無い年度は、補正予算か決算の案件で答える（予算データの年度なら、当初予算が成立した日を先に）。
  * その年度の記録が無ければ（none）、無いことを言って、いちばん新しい予算の案件。似た名前（「令和9年度及び令和10年度の飲食料品に…」）から、ちがうものをえらばない。
  * 答えられる案件が無ければ null
  */
-function budgetMatter({ year, kind, nth }: BudgetSaid, ctx: ChatContext): { m: Matter; lead: string; none: boolean } | null {
+function budgetMatter({ year, kind, nth }: Omit<BudgetSaid, 'part'>, ctx: ChatContext): { m: Matter; lead: string; none: boolean } | null {
   const rows = budgetRows(ctx);
   const own = rows.find(r => (!year || r.fy === year.fy) && r.kind === kind && (!nth || r.nth === nth));
   if (own) return { m: own.m, lead: '', none: false };
-  if (!year) return null;
+  const thisYear = yearsSaid('今年度の', ctx.today)[0];
+  if (!year) return nth && thisYear ? budgetMatter({ year: thisYear, kind, nth }, ctx) : null;
   const passed = kind === '予算' && year.fy === ctx.model.fy.years.at(-1) ? passedLine(ctx) : '';
   const near = kind === '予算' ? rows.find(r => r.fy === year.fy) : undefined;
   if (near) return { m: near.m, lead: passed, none: false };
@@ -1310,10 +1311,19 @@ function budgetMatter({ year, kind, nth }: BudgetSaid, ctx: ChatContext): { m: M
   return { m: last.m, lead: passed || (yet ? `${name}の記録は、まだありません。` : `${name}の動きは、記録にありません。`), none: true };
 }
 
-/** ウォッチに足す頼みで、その年度の予算の記録が無いとき：足していないことと、まだ出ていないものを待つ言い方（待ち受け）。過ぎた年度なら、足していないことだけ */
-function noBudgetYet(fy: number, { kind, nth }: BudgetSaid, { today }: ChatContext): string {
-  const name = `${fyLabel(fy)}${nth ? `の第${nth}次` : ''}${kind}`;
-  return `ウォッチには足していません。${fy >= (fyOf(today) ?? 0) ? `「${name}が出たら教えて」のようにここに入れると、待ち受けに足します。` : ''}`;
+/** ウォッチに足す頼みで、その予算の記録が無いとき：足していないこと。これからの年度なら、いつ足せるかも（待ち受けは補助金と制度を待つものなので、すすめない） */
+const noBudgetYet = (late: boolean): string => `ウォッチには足していません。${late ? '' : '記録ができたら、足せるようになります。'}`;
+
+/** 予算の中のことのうち、予算そのものの額や案のこと（「来年度の予算の規模」）。ほか（「予算の補助金」）は、予算を待つ頼みではない */
+const BUDGET_PART = /^(?:政府案|案|規模|総額|金額|額|中身|内容|大枠|閣議決定)$/;
+
+/**
+ * 国の予算を待つ頼みの、その予算（「来年度の予算が決まったら教えて」「予算案が出たら教えて」「第3次補正予算をウォッチして」）。かぎかっこの名前は、そのことばのまま。
+ * stand は「出たら」の頼み。待ち受けは補助金と制度を待つものなので、予算なら「決まったら」と同じく、予算の案件を足す
+ */
+function budgetWish(typed: string, stand: boolean, { today }: ChatContext): BudgetSaid | null {
+  const said = /「/.test(typed) ? null : budgetSaid(standPhrase(askedPart(typed)), today);
+  return said && stand && said.part && !BUDGET_PART.test(said.part) ? null : said;
 }
 
 /** 案件のファイルを待っている・読めなかったとき。無いとは言わない */
@@ -1382,19 +1392,19 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
       : /^(.*?[^のはがをにも、])[のはがをにも、]*(?:締め?切り?日?|〆切り?|しめきり|期限)$/.exec(standPhrase(q).replace(NEAR_ASK, ''))?.[1];
   const topic = dueOf && readCond(dueOf, state.pf).words.length ? dueOf : null;
 
-  if ((set || follow) && !next && !topic) {
+  const wish = set || follow || stand ? budgetWish(typed, stand && !set && !follow, ctx) : null;
+  if ((set || follow || wish) && !next && !topic) {
     // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件を、動き1件だけの代わりとして足し直さない（中身がまだ無いと言う）
     const late = mattersLate(ctx);
     const saved = late ? laterWatched(q, ctx) : null;
     if (saved && late) return laterAnswer(saved, late);
-    // 「来年度の予算が決まったら教えて」：その年度の予算の案件。記録が無ければ、似た名前のものを足さず、そう言う
-    const said = /「/.test(typed) ? null : budgetSaid(standPhrase(askedPart(typed)), today);
-    const year = said?.year ? budgetMatter(said, ctx) : null;
-    if (said?.year && (!year || year.none)) {
+    // 国の予算の頼み：その予算の案件。記録が無ければ、似た名前のものを足さず、そう言う
+    const year = wish && budgetMatter(wish, ctx);
+    if (wish && (!year || year.none)) {
       if (late) return budgetLater(late);
-      if (year) return { text: [year.lead, noBudgetYet(said.year.fy, said, ctx)].join('\n') };
+      if (year) return { text: [year.lead, noBudgetYet(!!wish.year && wish.year.fy < (fyOf(today) ?? 0))].join('\n') };
     }
-    const a = matterAnswer(year && !said?.part ? q.replace(standPhrase(q), `「${year.m.title}」`) : q, ctx);
+    const a = matterAnswer(year && !wish?.part ? q.replace(standPhrase(q), `「${year.m.title}」`) : q, ctx);
     if (a) return year?.lead ? { ...a, text: `${year.lead}\n${a.text}`, ...(a.unstored ? { unstored: `${year.lead}\n${a.unstored}` } : {}) } : a;
   }
   if (set || follow || stand || next || topic) {

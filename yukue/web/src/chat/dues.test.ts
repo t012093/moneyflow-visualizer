@@ -3,6 +3,7 @@ import files from '../data/files.json';
 import { cleanCalendar, DATA_FILES, LOAD_TEXT } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
 import { grantProgram } from '../lib/callProgram.ts';
+import { calendarDone } from '../../../shared/calendar.ts';
 import { dayText } from '../lib/dates.ts';
 import { deadlineTime } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
@@ -103,6 +104,9 @@ describe('いつの締切を聞いているか', () => {
     expect(planAsk('来月の予定は？', DAY)?.span).toMatchObject({ from: '2027-01-01', to: '2027-01-31' });
     for (const q of ['今後の日程を教えて', 'これからの日程は？', 'この先のスケジュールは？']) expect(planAsk(q, DAY), q).toEqual({ span: null });
     expect(planAsk('来月の日程は？', DAY)?.span).toMatchObject({ from: '2027-01-01', to: '2027-01-31' });
+    // 「まで」があれば、締切と同じく、きょうからその日まで
+    const UNTIL = { 年末: '2026-12-31', 来週: '2027-01-03', '1月15日': '2027-01-15', '1月末': '2027-01-31', 来月: '2027-01-31', 年度末: '2027-03-31', '3月': '2027-03-31' };
+    for (const [w, to] of Object.entries(UNTIL)) expect(planAsk(`${w}までの予定は？`, DAY)?.span, w).toMatchObject({ from: DAY, to });
     for (const q of ['日程は？', '国会の日程は？', '補助金の予定は？', '国会の予定は？', '子育ての予定は？', '今後はどうなる？']) expect(planAsk(q, DAY), q).toBeNull();
     const ms = [
       matter({ id: 'm:1', type: 'budget', title: '令和8年度 補正予算（第1号）', steps: ['国会に提出', '成立', '執行'], cur: 2, events: [{ date: '2026-06-05', at: 1, text: '成立' }] }),
@@ -252,6 +256,27 @@ describe('人が書いた予定（calendar.json）のことば', () => {
     // 載せていないことばは、これまでどおり、見つからなかったと言う
     expect(ask('防衛増税の動きは？').text).toContain('「防衛増税」ということばは、このサイトのデータには見つかりませんでした。');
   });
+
+  it('予定の題が言う案件が、題の言う段階に着いたら、済み：予定の一覧からも、答えからも外れ、動きで答える', () => {
+    const STEPS = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
+    const at = (cur: number, title = '令和9年度予算') => [{ title, steps: STEPS, cur }];
+    expect([0, 1, 2].map(n => calendarDone(YEAR_END.title, at(n)))).toEqual([false, true, true]);
+    expect(calendarDone(YEAR_END.title, at(1, '令和8年度予算'))).toBe(false);
+    // 段階を2つ言う題は、先のほう。段階を言わない題は、案件の段階からは分からない
+    expect([1, 2].map(n => calendarDone('令和9年度予算の政府案の国会審議', at(n)))).toEqual([false, true]);
+    expect(calendarDone('令和9年度予算の説明会', at(5))).toBe(false);
+    const items = [update({ id: 'k', type: 'tax', sourceId: 'kakugi', title: '令和9年度税制改正の大綱について', date: '2026-12-25', stage: { steps: ['税制調査会', '与党大綱', '閣議決定', '国会審議', '成立', '施行'], index: 2, label: '閣議決定' } })];
+    const data = (cur: number) => appData({ calendar: [YEAR_END], updates: { generatedAt: '2026-12-25T21:17:00.000Z', items }, matters: { generatedAt: '2026-12-25T21:17:00.000Z', items: [matter({ id: 'm:r9', title: '令和9年度予算', steps: STEPS, cur })] } });
+    const [before, after] = [0, 1].map(n => asker(data(n), '2026-12-26T10:00'));
+    const LINE = calendarLine(YEAR_END, '2026-12-26');
+    for (const q of ['税制改正はどうなった？', '税制改正大綱は決まった？']) {
+      expect(before!(q).text, q).toContain(LINE);
+      expect(after!(q).text, q).not.toContain('日程は未定');
+      expect(after!(q).text, q).toContain('令和9年度税制改正の大綱について');
+    }
+    expect(before!('年末までの予定は？').text).toContain('令和9年度予算の政府案、税制改正大綱');
+    expect(after!('年末までの予定は？').text).not.toContain('令和9年度予算の政府案、税制改正大綱');
+  });
 });
 
 describe('実際のデータで', () => {
@@ -288,15 +313,17 @@ describe('実際のデータで', () => {
 
   it('予定にあることばを、データに無いとは言わない', () => {
     const ask = asker(real, `${realDay}T10:00`);
-    for (const c of calendar) {
-      const word = calendarSaid(c.title, calendar)?.word;
+    // 案件の記録から済んだと分かる予定は、もう予定として答えない（data/model.ts の calendar）
+    const ahead = buildModel(real).calendar;
+    for (const c of ahead) {
+      const word = calendarSaid(c.title, ahead)?.word;
       if (!word) continue;
       for (const q of [`${word}はいつ？`, `${word}の動きは？`, `${word}の法律は？`]) {
         expect(ask(q).text, q).not.toContain('見つかりませんでした');
         expect(ask(q).text, q).toContain(calendarLine(c, realDay));
       }
     }
-    expect(calendar.some(c => calendarSaid(c.title, calendar))).toBe(true);
+    expect(ahead.some(c => calendarSaid(c.title, ahead))).toBe(true);
   });
 
   it('「今後の予定は？」：ホームの「締切と予定」と同じもの。どの行も日付か時期から', () => {
