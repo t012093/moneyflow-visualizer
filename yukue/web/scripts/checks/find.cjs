@@ -171,6 +171,8 @@ async function walk(v) {
       const forMe = r.lv !== 'no' || !/が対象$/.test((dl['合わない点'] || { text: '' }).text);
       return [
         [has('対象', p.who), '対象'],
+        // 名前についての説明と、ほかの呼び方（どちらも無い制度には、項目を出さない）
+        [!!dl['名前について'] === !!(p.nameNote || (p.aka || []).length) && [p.nameNote, ...(p.aka || [])].every(x => has('名前について', x)), '名前について'],
         [has('金額', p.amt) && has('金額', p.amtNote), '金額'],
         [has('担当', p.by), '担当'],
         [has('種類と分野', p.kind), '種類と分野'],

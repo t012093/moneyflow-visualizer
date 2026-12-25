@@ -470,6 +470,16 @@ export function reasonsOf(p: Pick<Program, 'whenNote'>, m: Match | null): Reason
   return out;
 }
 
+/**
+ * 「名前について」の文：前の名前・似た名前のちがう制度などの説明（nameNote）と、ほかの呼び方（aka）。
+ * 説明が、どの呼び方ももう言っていれば（「「IT導入補助金」から、名前が変わりました」）、呼び方はくり返さない
+ */
+export function nameLines(p: Pick<Program, 'aka' | 'nameNote'>): string[] {
+  const aka = p.aka ?? [];
+  const more = aka.some(a => !p.nameNote?.includes(`「${a}」`));
+  return [...(p.nameNote ? [p.nameNote] : []), ...(more ? [`ほかの呼び方：${aka.join('、')}`] : [])];
+}
+
 /** 公式ページのリンク：もとにしたページと、案内のページ。https だけ・同じページは1つ */
 export function sourcesOf(p: Pick<Program, 'sources' | 'link'>): SourceLink[] {
   const seen = new Set<string>();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { program, programs } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
-import { askFields, byActDay, cardChecks, confirmNow, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fitAnswer, fitList, groupAll, groupPrograms, isCutPast, isOpenNow, isOver, namesDate, orderMatches, programsFor, reasonsOf, sourcesOf, statusLine, statusWord, type Stay } from './find.ts';
+import { askFields, byActDay, cardChecks, confirmNow, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fitAnswer, fitList, groupAll, groupPrograms, isCutPast, isOpenNow, isOver, nameLines, namesDate, orderMatches, programsFor, reasonsOf, sourcesOf, statusLine, statusWord, type Stay } from './find.ts';
 import { matchPrograms, type Match, type ProgramMatch } from './match.ts';
 import { PF0, type Profile } from './profile.ts';
 import { dayText } from './dates.ts';
@@ -510,6 +510,14 @@ describe('設定とくらべた理由（reasonsOf）と、公式ページ（sour
   it('いまの設定では合わない見込みの制度では、合わない条件を「合わない点」に', () => {
     const m = mt('maybe', { checks: [{ field: 'work', state: 'ng', text: '学生が対象', lv: 'maybe' }, { field: 'income', state: 'cap', text: '年金収入が一定以下', lv: 'maybe' }] });
     expect(reasonsOf({}, m)).toEqual({ ok: [], no: ['学生が対象'], cond: ['年金収入が一定以下'], asks: [] });
+  });
+
+  it('名前について：説明の文と、ほかの呼び方。説明が、どの呼び方ももう言っていれば、くり返さない', () => {
+    expect(nameLines({})).toEqual([]);
+    expect(nameLines({ aka: ['子ども手当', 'こども手当'] })).toEqual(['ほかの呼び方：子ども手当、こども手当']);
+    expect(nameLines({ nameNote: '「失業手当」とも呼ばれる給付です。', aka: ['失業保険', '失業手当'] })).toEqual(['「失業手当」とも呼ばれる給付です。', 'ほかの呼び方：失業保険、失業手当']);
+    expect(nameLines({ nameNote: '「IT導入補助金」から、名前が変わりました。', aka: ['IT導入補助金'] })).toEqual(['「IT導入補助金」から、名前が変わりました。']);
+    expect(nameLines({ nameNote: '「ものづくり補助金」とは、別の補助金です。' })).toEqual(['「ものづくり補助金」とは、別の補助金です。']);
   });
 
   it('公式ページは、https のものだけ・同じページは1つ', () => {

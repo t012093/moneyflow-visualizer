@@ -1,12 +1,12 @@
 /**
- * 制度の行の「くわしく」で開く中身。上から：対象・金額・受付・担当・分野 → 設定とくらべた理由 → 自分で確かめること →
+ * 制度の行の「くわしく」で開く中身。上から：対象・名前について（あれば）・金額・受付・担当・分野 → 設定とくらべた理由 → 自分で確かめること →
  * 公式ページに書かれている条件 → 申請のしかた → 公式ページと、確かめた日。
  * 行に出す短い言い方ではなく、いつも元の文を出す
  */
 import type { ReactNode } from 'react';
 import { condAskLabel } from '../chat/texts.ts';
 import { dayText } from '../lib/dates.ts';
-import { confirmNow, fieldLabel, isOver, reasonsOf, sourcesOf, statusLine } from '../lib/find.ts';
+import { confirmNow, fieldLabel, isOver, nameLines, reasonsOf, sourcesOf, statusLine } from '../lib/find.ts';
 import type { Match } from '../lib/match.ts';
 import type { ProfileField } from '../lib/profile.ts';
 import { useApp, useUi } from '../state/context.ts';
@@ -62,6 +62,7 @@ export function ProgramDetail({ p, m, today, nameId, onSetting }: { p: Program; 
   const { chat, model } = useApp();
   const { pf } = useUi();
   const why = reasonsOf(p, m);
+  const names = nameLines(p);
   // 設定があれば、その人に出すものだけ（ほかの立場の人に向けたもの・設定で答えが出ているものは除く）。締切を過ぎたら、締切までに出せるかは聞かない
   const confirm = confirmNow(p, pf, today);
   return (
@@ -70,6 +71,13 @@ export function ProgramDetail({ p, m, today, nameId, onSetting }: { p: Program; 
         <Item term="対象">
           <P>{p.who}</P>
         </Item>
+        {names.length > 0 && (
+          <Item term="名前について">
+            {names.map(x => (
+              <P key={x}>{x}</P>
+            ))}
+          </Item>
+        )}
         <Item term="金額">
           <P>{p.amt}</P>
           {p.amtNote && <P>{p.amtNote}</P>}
