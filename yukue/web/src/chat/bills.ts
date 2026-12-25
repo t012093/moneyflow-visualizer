@@ -19,7 +19,7 @@ import { fileUnsure } from '../data/fileState.ts';
 import type { Matter } from '../types.ts';
 import { retryAct, searchLabel } from './actions.ts';
 import type { SiteHits } from './local.ts';
-import { only, plain } from './only.ts';
+import { only, plain, shortFor } from './only.ts';
 import type { ChatContext, ChatReply, ReplyAction } from './types.ts';
 import { watchAnswer } from './watch.ts';
 
@@ -121,8 +121,7 @@ function stopRow(b: Bill, ctx: ChatContext): string {
 /** 略した名前（「公選法」「警職法」「個人情報保護法」）にあたる、題の中の法律の名前：同じ字で始まり、字が同じ順にあるもの。1つに決まるときだけ */
 function fullName(short: string, bills: readonly Bill[]): string | null {
   if (short.length < 3) return null;
-  const inOrder = (name: string): boolean => name[0] === short[0] && [...name].reduce((i, c) => (c === short[i] ? i + 1 : i), 0) === short.length;
-  const names = new Set(bills.map(b => plain(b.l.title).replace(/の一部を改正する.*$/, '')).filter(inOrder));
+  const names = new Set(bills.map(b => plain(b.l.title).replace(/の一部を改正する.*$/, '')).filter(name => shortFor(short, name)));
   return names.size === 1 ? [...names][0]! : null;
 }
 

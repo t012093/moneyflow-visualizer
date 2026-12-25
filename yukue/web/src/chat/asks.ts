@@ -140,6 +140,8 @@ export function townIn(q: string): string {
 export const TOWN_AID_RE = /手当|奨学金|祝い?金|見舞金|商品券|クーポン|保育料|医療費|給食費/;
 /** townIn のうち、市区町村だけ（都道府県の補助金は、Jグランツにたくさんある） */
 export const cityIn = (q: string): string => /[市区町村]$/.exec(townIn(q))?.input ?? '';
+/** 市区町村か都道府県の名前を言っているか（「東京の補助金」の「東京」も） */
+export const saysPlace = (q: string): boolean => !!townIn(q) || PREFS.some(p => q.includes(p.replace(/[都府県]$/, '')));
 
 /* ---------- 自分がしたいこと ---------- */
 

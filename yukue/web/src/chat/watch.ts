@@ -931,10 +931,32 @@ function progNames(p: Program): Set<string> {
   return new Set([...full, ...full.map(x => x.replace(PROG_TURN, '')), ...inside, ...(p.aka ?? []).map(progKey)]);
 }
 
+/** 制度の、ことばとくらべる形（progKey の形）。質問の中のことばを1つずつ試すので（chat/sides.ts）、制度ごとに一度だけ作る */
+interface NameForms {
+  name: string;
+  /** 名前から、回・年度・かっこ書きを外したもの。同じ名前の、回や型のちがう制度は、同じ */
+  bare: string;
+  /** 呼ばれる名前（progNames） */
+  said: ReadonlySet<string>;
+  /** ほかの呼び方（aka） */
+  aka: readonly string[];
+  /** 前の名前・まちがえやすい名前（noteNames） */
+  noted: readonly string[];
+}
+const FORMS = new WeakMap<Program, NameForms>();
+export function nameForms(p: Program): NameForms {
+  let f = FORMS.get(p);
+  if (!f) {
+    const name = progKey(p.name);
+    FORMS.set(p, (f = { name, bare: name.replace(PROG_TURN, ''), said: progNames(p), aka: (p.aka ?? []).map(progKey), noted: noteNames(p).map(progKey) }));
+  }
+  return f;
+}
+
 /** ことば（body）が、制度の名前に何かを付けたもの（「児童手当の改正」）なら、その制度の名前（progKey の形。いちばん長いもの）。ちがえば '' */
 function progStart(body: string, ctx: ChatContext): string {
   const b = progKey(body);
-  const names = ctx.model.programs.flatMap(p => [...progNames(p)]).filter(n => n.length > 2 && b !== n && b.startsWith(n));
+  const names = ctx.model.programs.flatMap(p => [...nameForms(p).said]).filter(n => n.length > 2 && b !== n && b.startsWith(n));
   return names.sort((x, y) => y.length - x.length)[0] ?? '';
 }
 
@@ -947,15 +969,15 @@ export function progsNamed(said: string, ctx: ChatContext): Program[] {
   // 型・枠・回だけが、名前から「の」で離れているときは、残りの名前でさがして、その型・枠・回のものだけに
   const part = progPart(said);
   const body = progSaid(said);
-  if (part) return progsNamed(body, ctx).filter(p => progKey(p.name).includes(progKey(part)));
+  if (part) return progsNamed(body, ctx).filter(p => nameForms(p).name.includes(progKey(part)));
   const b = progKey(body);
-  const exact = ctx.model.programs.filter(p => progNames(p).has(b));
+  const exact = ctx.model.programs.filter(p => nameForms(p).said.has(b));
   if (exact.length) return exact;
   // ほかの呼び方（aka）は、字の間に「の」があっても同じ（「子どもの手当」「高校の無償化」）
-  const called = ctx.model.programs.filter(p => p.aka?.some(w => progKey(w).replaceAll('の', '') === b.replaceAll('の', '')));
+  const called = ctx.model.programs.filter(p => nameForms(p).aka.some(w => w.replaceAll('の', '') === b.replaceAll('の', '')));
   if (called.length) return called;
   // 前の名前・まちがえやすい名前（制度のデータの nameNote が引く「中小企業新事業進出補助金」）
-  const noted = ctx.model.programs.filter(p => noteNames(p).some(w => progKey(w) === b));
+  const noted = ctx.model.programs.filter(p => nameForms(p).noted.includes(b));
   if (noted.length) return noted;
   const turns = b.match(PROG_TURN) ?? [];
   const plain = b.replace(PROG_TURN, '');
@@ -963,7 +985,7 @@ export function progsNamed(said: string, ctx: ChatContext): Program[] {
   const stem = kind ? plain.slice(0, -kind.length) : '';
   if (!kind || stem.length < 2 || stem === '支援' || stem.endsWith('の')) return [];
   return ctx.model.programs.filter(p => {
-    const n = progKey(p.name);
+    const n = nameForms(p).name;
     return turns.every(t => n.includes(t)) && (n.includes(plain) || (stem.length > 2 && n.includes(stem) && n.includes(kind)));
   });
 }
@@ -972,14 +994,14 @@ export function progsNamed(said: string, ctx: ChatContext): Program[] {
  * 略した名前（「休眠預金」「出産一時金」「雇調金」「もの補助」。3字以上。「デジタル化」のような話題と、「一時金」「新制度」のような種類は、ちがう）の制度：字が、この順で、1つの制度の名前にだけ出てくるもの。
  * 話題のことばにも当たりうるので、ほかの読み方（案件・待ち受け）が無いときと、締切と言われたときだけ使う
  */
-export function progLike(body: string, ctx: ChatContext): Program[] {
+function progLike(body: string, ctx: ChatContext): Program[] {
   const b = [...progKey(progSaid(body)).replace(/費$/, '')];
   if (b.length < 3 || /化$|^新?制度$/.test(b.join('')) || !b.join('').replace(PROG_KIND, '')) return [];
   const has = (name: string): boolean => {
     let at = 0;
     return b.every(c => (at = name.indexOf(c, at) + 1) > 0);
   };
-  const found = ctx.model.programs.filter(p => has(progKey(p.name)));
+  const found = ctx.model.programs.filter(p => has(nameForms(p).name));
   return found.length === 1 ? found : [];
 }
 
