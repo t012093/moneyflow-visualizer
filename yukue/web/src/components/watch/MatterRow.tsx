@@ -21,7 +21,10 @@ import { MatterMore } from './MatterMore.tsx';
 import { StageTrack } from './StageTrack.tsx';
 import type { WatchPart } from './types.ts';
 
-/** 行のいちばん左：公募・意見募集なら、きょうの状態と締切。ほかは、いまの段階（段階の無い発表は種類）と、いちばん新しい動きの日 */
+/**
+ * 行のいちばん左：公募・意見募集なら、きょうの状態と締切。ほかは、いまの段階（段階の無い発表は種類）と、いちばん新しい動きの日。
+ * 朱は、締切まで14日以内の公募・意見募集（状態と「あと○日」）と、「前回から動きました」のことばだけ。動いただけの案件の、段階のことばは墨のまま
+ */
 function MatterWhen({ m, call, moved }: { m: Matter; call: CallState | null; moved: boolean }) {
   const { model } = useApp();
   const { today } = useUi();
@@ -96,7 +99,6 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
     <Row
       wide
       className="wm"
-      soon={moved}
       id={`${preview ? 'wa' : 'wm'}-${m.id}`}
       tabIndex={-1}
       nameId={`wmt-${m.id}`}

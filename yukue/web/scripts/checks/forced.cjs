@@ -239,13 +239,13 @@ function paintsOf({ quiet, pale }) {
   return { marks, red };
 }
 
-/** 朱でよいわけ。もうすぐ：14日以内の「あとN日」・きょう・あした。いま動いた：新しい・前回から・動きました・合ったものの件数。えらんだ流れ：ホームとお金の流れの、えらんだ使いみち・法案と、その中身（.f2-story）・その分（.fl-yo） */
+/** 朱でよいわけ。もうすぐ：14日以内の「あとN日」・きょう・あした。いま動いた：新しい・前回から・動きました（そう言うことばだけ。同じ行の数や段階のことばは、墨のまま）。えらんだ流れ：ホームとお金の流れの、えらんだ使いみち・法案と、その中身（.f2-story）・その分（.fl-yo） */
 function whyRed(x, view) {
   const text = x.row + ' ' + x.near;
   const left = [...text.matchAll(/あと(\d+)日/g)].map(m => Number(m[1]));
   if (x.brand) return '名前の印';
   if (/きょう|あした/.test(text) || left.some(n => n <= 14)) return 'もうすぐ';
-  if (/新しい|新$|前回から|動きました|新/.test(x.near) || /前回から/.test(text)) return 'いま動いた';
+  if (/前回から|動きました|新/.test(x.near)) return 'いま動いた';
   if ((view === 'home' || view === 'flow') && (x.on || x.svg)) return 'えらんだ流れ';
   return null;
 }
