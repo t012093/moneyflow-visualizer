@@ -10,7 +10,7 @@ import { useUi } from '../../state/context.ts';
 import type { SourceStatus } from '../../types.ts';
 import { NewTab } from '../Bits.tsx';
 import { KeepDates } from '../KeepDates.tsx';
-import { P } from '../Kit.tsx';
+import { Ja, P } from '../Kit.tsx';
 import { LOG_LABEL } from './words.ts';
 
 export const LOG_ID = 'about-log';
@@ -94,7 +94,7 @@ function SourceRow({ s, listed, more, routine }: LogRow) {
           {listed}
           {more.map(m => (
             <span key={m} className="ab-sub">
-              {m}
+              <Ja text={m} />
             </span>
           ))}
         </>

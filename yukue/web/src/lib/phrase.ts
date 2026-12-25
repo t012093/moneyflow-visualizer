@@ -45,7 +45,7 @@ const KEEP = [
   '社会福祉協議会', 'ハローワーク', '全日制', 'こども家庭庁', '翌月分', '事業活動', '生産活動', '日本民間公益活動連携機構', '出生後休業支援給付金', '1人につき',
   '希望どおり', '学生かどうか', '休業支援', '受動喫煙', '次世代自動車', '電気自動車', '燃料電池自動車', 'ふるさと納税', '電波遮へい対策', '全体最適化', '当初予算', '補正予算',
   '病気やけがで', 'ものづくり', '決まって', '集めて', '聞いて', '受け取', 'その他', 'パブリック・コメント', '消費生活', '労働者災害補償保険法', '公正取引委員会',
-  'どおり', '両立支援', '点線', '半日', '集められませんでした', '下書き', '切り詰め', 'エネルギー', '行政事業レビュー', '見える化'
+  'どおり', '両立支援', '点線', '半日', '集められませんでした', '下書き', '切り詰め', 'エネルギー', '行政事業レビュー', '見える化', '社会課題', 'このサイト'
 ];
 
 /** 数と単位・日付・年度は、ひとまとまり。短い範囲（「45〜75％」「1万〜3万円」）も */
@@ -157,7 +157,7 @@ function wide(s: string): number {
 
 /** これより長いまとまりは、電話の1行や細い列に入らないで、ことばの途中で折れることがある */
 const LONG = 11;
-/** 細い列（ホームの補助金の列は、162px に10字）に入る長さ。これより長いまとまりは、列が細いときに折る所を持つ（folds） */
+/** 細い列（ホームの補助金の列は、162px に10字）に入る長さ。これ以上のまとまりは、列が細いときに折る所を持つ（folds） */
 const LONG_NARROW = 10;
 /** 「に」と離さない、うしろのことば。長さをくらべるときは、数えない（「GX戦略地域制度における」は「GX戦略地域制度に」の長さ） */
 const TAIL = /(?<=に)(?:関する|関して|つい[てた]|おけ|おい[てた]|よっ[てた]|よ[るり]|対し[てた]?|対する|係[るり]|伴[いう]|基づ[きくい]|向け[たて])[^一-龥]*$/;
@@ -169,26 +169,26 @@ const WEAK: readonly RegExp[] = [
   // 区切りの記号と、ならべることばのあと
   /(?<=[・：:／/_,，×＋]|及び|並びに|又は|若しくは|および|または|もしくは)/g,
   // 年度・回・日付のあと、会や機関の名前のあと、「第○回」と、役所の文によく出ることばの前
-  /(?<=[0-9０-９]年度|[0-9０-９][回次号期]|審議会|委員会|分科会|部会|協議会|調査会|検討会|懇談会|審査会|機構|法人|会社|大臣(?!政務官)|補正|当初|(?<=[一-龥ァ-ヴー]{2})等)(?=[一-龥々ァ-ヴA-Za-z第])|(?<=[一-龥々ァ-ヴー]{2})(?=第[0-9０-９]|補助金|助成金|奨励金|支援金|交付金|給付金|事業(?!者|主|所|化|承継)|支援|促進|推進|導入|整備|対策|(?<!研究)開発|(?<!共同)研究|構築|強化|改善|改修|活用|普及|制度|計画|基準|認定|試験|検討|実施|管理|設備|施設|申請|届出|報告|調査|講習|研修|訓練|表彰|会議|会合|審査|技術|システム|プロジェクト|センター|ネットワーク|ガイドライン|プラットフォーム|サービス|ワーキンググループ|サミット|メッセージ|アワード)/g,
+  /(?<=[0-9０-９]年度|[0-9０-９][回次号期]|審議会|委員会|分科会|部会|協議会|調査会|検討会|懇談会|審査会|機構|法人|会社|大臣(?!政務官)|補正|当初|(?<=[一-龥ァ-ヴー]{2})等)(?=[一-龥々ァ-ヴA-Za-z第])|(?<=[一-龥々ァ-ヴー]{2})(?=第[0-9０-９]|補助金|助成金|奨励金|支援金|交付金|給付金|事業(?!者|主|所|化|承継)|支援|促進|推進|導入|整備|対策|(?<!研究)開発|(?<!共同)研究|構築|強化|改善|改修|活用|普及|制度|計画|基準|認定|試験|検討|実施|管理|設備|施設|申請|届出|報告|調査|講習|研修|訓練|表彰|会議|会合|審査|技術|システム|プロジェクト|センター|ネットワーク|ガイドライン|プラットフォーム|サービス|ワーキンググループ|サミット|メッセージ|アワード|解決)/g,
   // 長いカタカナのことばと、そのあとの漢字のことばのあいだ（「インキュベーション｜施設」）
   /(?<=[ァ-ヴー]{6})(?=[一-龥々]{2})/g,
   // 字の種類が変わる所
   /(?<=[一-龥々])(?=[ァ-ヴA-Za-z])|(?<=[ァ-ヴーA-Za-z])(?=[一-龥々])|(?<=[ぁ-ん])(?=[一-龥々ァ-ヴA-Za-z])/g
 ];
 
-/** まとまり p を分ける位置。無ければ 0。good は、よい切れ目だけ（漢字の並びの途中などでは分けない） */
-function weakest(p: string, paren: RegExp, good = false): number {
+/** まとまり p を分ける位置。無ければ 0。upTo は、WEAK の何番めまでを使うか（言わなければ、ぜんぶと、漢字の並びの途中も） */
+function weakest(p: string, paren: RegExp, upTo?: number): number {
   const no = held(p, paren);
   const half = wide(p) / 2;
   const off = (i: number): number => Math.abs(wide(p.slice(0, i)) - half);
   // かたほうが1字だけになる所や、行のはじめ・終わりに来てはいけない字の所では、分けない
   const fits = (i: number): boolean => !no.has(i) && wide(p.slice(0, i)) >= 2 && wide(p.slice(i)) >= 2 && !joined(p.slice(0, i), p.slice(i));
   // 同じよさの所がいくつもあれば、まん中に近い所
-  for (const re of good ? WEAK.slice(0, 4) : WEAK) {
+  for (const re of WEAK.slice(0, upTo)) {
     const at = [...p.matchAll(re)].map(m => m.index).filter(fits);
     if (at.length) return at.reduce((best, i) => (off(i) < off(best) ? i : best));
   }
-  return good ? 0 : kanjiCut(p, fits, off);
+  return upTo ? 0 : kanjiCut(p, fits, off);
 }
 
 /** 漢字だけの長い並びを分ける位置（前もうしろも、知っていることばになる所）。無ければ 0 */
@@ -209,8 +209,9 @@ function kanjiCut(p: string, fits: (i: number) => boolean, off: (i: number) => n
 
 /** 長いまとまりを、もう一段分ける */
 function fit(p: string, paren: RegExp): string[] {
-  if (wide(p.replace(TAIL, '')) <= LONG) return [p];
-  const i = weakest(p, paren);
+  if (wide(p) <= LONG_NARROW) return [p];
+  // 少しだけ長いものは、かっこ・記号・「及び」などの所だけで（ほかは、列が細いときに folds で折る）
+  const i = weakest(p, paren, wide(p.replace(TAIL, '')) <= LONG ? 2 : undefined);
   return i ? [...fit(p.slice(0, i), paren), ...fit(p.slice(i), paren)] : [p];
 }
 
@@ -233,20 +234,24 @@ function split(text: string, title: boolean, paren = PAREN): string[] {
 
 /**
  * かっこ書きのまとまり（「（出生時両立支援コースほか）」）が、置いた列（ホームの補助金の列など）より長いときにだけ、折ってよい所で分けた並び。
- * 10字より長いまとまり（「GX戦略地域制度における」）も。ほかは、分けずに1つのまま。つなげると、もとのまとまりにもどる
+ * 10字以上のまとまり（「GX戦略地域制度における」）も。ほかは、分けずに1つのまま。つなげると、もとのまとまりにもどる
  */
 export function folds(p: string): string[] {
-  for (const m of p.matchAll(PAREN))
-    if (m[0].length > 8)
-      return split(p, true, PAREN_SHORT).flatMap(q => {
-        // 「（パブリックコメント）について」：とじるかっこのあとで折れないと、列に入らないとき、ことばの途中で折れる
-        const [, a, b] = /^(.*[）】」』])([^）】」』、。]{3,})$/.exec(q) ?? [];
-        return a && b && wide(q) > SHORT ? [a, b] : [q];
-      });
-  if (wide(p) <= LONG_NARROW) return [p];
-  // 長めのまとまりは、よい切れ目で。「に」と離さないことばがうしろにあって長いものは、どの切れ目でも
-  const i = weakest(p, PAREN_SHORT, wide(p) <= LONG);
+  for (const m of p.matchAll(PAREN)) if (m[0].length > 8) return split(p, true, PAREN_SHORT).flatMap(afterClose);
+  // 「このサイトについて」：大きな字の見出しで、「このサイト」だけなら入るとき
+  const about = /^(.{5,})(について.{0,2})$/.exec(p);
+  if (wide(p) < LONG_NARROW) return about?.[1] && about[2] ? [about[1], about[2]] : [p];
+  const closed = afterClose(p);
+  if (closed.length > 1) return closed;
+  // 長めのまとまりは、よい切れ目で。「に」と離さないことばがうしろにあるものは、どの切れ目でも
+  const i = weakest(p, PAREN_SHORT, wide(p) <= LONG && !TAIL.test(p) ? 4 : undefined);
   return i ? [p.slice(0, i), p.slice(i)] : [p];
+}
+
+/** 「（パブリックコメント）について」：とじるかっこのあとで折れないと、列に入らないとき、ことばの途中で折れる */
+function afterClose(p: string): string[] {
+  const [, a, b] = /^(.*[）】」』])([^）】」』、。]{3,})$/.exec(p) ?? [];
+  return a && b && wide(p) > SHORT ? [a, b] : [p];
 }
 
 /** 中で折らない、短いまとまり（字の数）。これより長いものまで折らないと、細い列からはみ出す */
@@ -270,7 +275,9 @@ export function tie(p: string): number {
   if (wide(p) <= SHORT) return 0;
   const end = /.{1,2}(?:[）」』】〕］》＞)～〜][ぁ-ん、。）」』】]*(?:(?<=に)[関対係伴基向][ぁ-ん]*)?|\s[・／]\s*)$/.exec(p)?.index ?? p.length;
   const day = DAY.exec(p)?.index ?? end;
-  return day < end && wide(p.slice(day)) <= DAY_ROOM ? day : end;
+  if (day < end && wide(p.slice(day)) <= DAY_ROOM) return day;
+  // 「政令(案)」に関する」：ひらくかっこの前でも折れるので、その前の2字から
+  return /[（「『【〔［(]/.test(p.charAt(end)) ? Math.max(0, end - 2) : end;
 }
 
 const cache = new Map<string, string[]>();

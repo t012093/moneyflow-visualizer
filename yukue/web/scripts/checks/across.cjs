@@ -5,7 +5,7 @@
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { SAVED } = require('../lib/visit.cjs');
-const { BASE, check, skip, listedGrants, getJson } = require('../lib/kit.cjs');
+const { BASE, check, skip, listedGrants, getJson, fontsSettled } = require('../lib/kit.cjs');
 /*
  * ---------- 受付中の補助金の数は、どの画面でも1つ（AIのサーバーの決まりと同じ） ----------
  * ホームの数・「制度をさがす」の帯と一覧の件数・さがすの「制度・補助金」の行・「このサイトについて」の行が、同じ数で、
@@ -319,4 +319,59 @@ async function hour(R) {
   await late.close();
 }
 
-module.exports = { grantCounts, newTab, hour };
+/*
+ * ---------- 文節のまとまり：外のサイトの矢印は終わりの字のとなり。まとまり（<ja-t>・<ja-b>）が、ます目（grid・flex）の1つずつにならない ----------
+ * リンクの名前が2行になると、矢印だけが離れたり、次の行に落ちたりしていた。まとまりを grid・flex にじかに置くと、文がばらばらのます目になる。
+ * 長いまとまり（<ja-b>）の中にも、囲むリンクの下線が引かれていること
+ */
+async function phrases(R) {
+  const { browser } = R;
+  for (const width of [1440, 1024, 390, 320]) {
+    const where = `文節のまとまり/${width}`;
+    console.log(`\n== ${where} ==`);
+    const context = await browser.newContext({ viewport: { width, height: 900 }, locale: 'ja-JP', reducedMotion: 'reduce' });
+    await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const page = await context.newPage();
+    for (const view of ['home', 'flow/social', 'updates', 'find/all', 'projects', 'about']) {
+      await page.goto(BASE + '#' + view);
+      await page.waitForSelector(`section.view[data-view="${view.split('/')[0]}"]`);
+      await fontsSettled(page);
+      await page.waitForTimeout(300);
+      const r = await page.evaluate(() => {
+        const say = e => (e.closest('a, button, p, li, h1, h2, h3') || e).textContent.trim().slice(0, 30);
+        const bad = { away: [], cells: [], line: [] };
+        let arrows = 0;
+        const g = document.createRange();
+        for (const svg of document.querySelectorAll('ja-t > .ext')) {
+          const t = svg.previousSibling;
+          if (!svg.getClientRects().length || !t || t.nodeType !== Node.TEXT_NODE) continue;
+          arrows++;
+          g.setStart(t, t.length - 1);
+          g.setEnd(t, t.length);
+          const [a, z] = [g.getBoundingClientRect(), svg.getBoundingClientRect()];
+          if (Math.abs((a.top + a.bottom - z.top - z.bottom) / 2) > a.height / 2 || Math.abs(z.left - a.right) > 14) bad.away.push(say(svg));
+        }
+        for (const e of document.querySelectorAll('ja-t, ja-b')) if (/grid|flex/.test(getComputedStyle(e.parentElement).display)) bad.cells.push(say(e));
+        for (const e of document.querySelectorAll('a ja-b')) {
+          // 名前に下線のあるリンクで、箱の中にだけ下線が無い
+          const beside = e.parentElement.querySelector(':scope > ja-t');
+          const drawn = x => {
+            for (let n = x; n && n.tagName !== 'JA-B'; n = n.parentElement) {
+              if (getComputedStyle(n).textDecorationLine.includes('underline')) return true;
+              if (n.tagName === 'A') return false;
+            }
+            return false;
+          };
+          if (drawn(beside || e.parentElement) && !getComputedStyle(e).textDecorationLine.includes('underline')) bad.line.push(say(e));
+        }
+        return { arrows, bad };
+      });
+      check(where, `${view}：矢印は、名前の終わりの字のとなり`, r.bad.away.length === 0, { n: r.arrows, bad: r.bad.away.slice(0, 3) });
+      check(where, `${view}：まとまりが、ます目に分かれない`, r.bad.cells.length === 0, r.bad.cells.slice(0, 3));
+      check(where, `${view}：長いまとまりにも、リンクの下線が続く`, r.bad.line.length === 0, r.bad.line.slice(0, 3));
+    }
+    await context.close();
+  }
+}
+
+module.exports = { grantCounts, newTab, hour, phrases };
