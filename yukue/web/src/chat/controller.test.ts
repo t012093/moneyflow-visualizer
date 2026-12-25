@@ -413,7 +413,7 @@ describe('会話の進行（かんたん応答）', () => {
   });
 
   describe('答えが届いたときの画面の動き：聞いたときと同じ画面（同じアドレス）にいるときだけ。待つ長さを過ぎた答えは、ボタンだけ', () => {
-    const Q = '半導体の補助金は？';
+    const Q = '半導体の支援は？';
     /** 届かない大きなファイル（止まった通信） */
     const stalled = () => new Promise<never>(() => undefined);
     const make = (provider: ChatProvider) => {

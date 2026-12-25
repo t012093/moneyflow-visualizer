@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { CLOSED_WINDOWS } from '../src/sources/jgrants.ts';
+import { CLOSED_WINDOWS, EARLIER_ENDS } from '../src/sources/jgrants.ts';
 import { allSources } from '../src/sources/registry.ts';
 
 // 文書（README.md・docs・web/README.md）が、いまのコードと設定に合っているか：
@@ -145,4 +145,24 @@ test('文書：受付が終わったと確かめたJグランツの窓口は、�
   const part = doc.slice(at, doc.indexOf('<a id="', at + 5));
   const rows = [...part.matchAll(/^\| `([A-Za-z0-9]+)` \| [^|]+ \| 「[^|]+」[^|]*\| [^|]+ \|$/gm)].map(m => m[1]);
   assert.deepEqual(rows.sort(), [...CLOSED_WINDOWS].sort());
+});
+
+test('文書：公式の説明のほうが早く締め切る補助金は、文・読んだ日・説明の締切・Jグランツの日が、docs/programs-sources.md の表と同じ', () => {
+  const doc = read(`${YUKUE}docs/programs-sources.md`);
+  const at = doc.indexOf('<a id="earlier"></a>');
+  assert.ok(at >= 0);
+  const part = doc.slice(at, doc.indexOf('<a id="', at + 5));
+  const read_ = /取得 (\d{4}-\d{2}-\d{2})/.exec(part)?.[1];
+  const rows = [...part.matchAll(/^\| `([A-Za-z0-9]+)` \| [^|]+ \| 「([^|]+)」 \| ([\d-]+) \| ([\d-]+) \|$/gm)].map(m => ({ id: m[1], quote: m[2], end: m[3], listed: m[4], read: read_ }));
+  const kept = [...EARLIER_ENDS].map(([id, e]) => ({ id, quote: e.quote, end: e.end, listed: e.listed, read: e.read }));
+  assert.ok(kept.length > 0);
+  assert.deepEqual(rows, kept);
+  for (const e of EARLIER_ENDS.values()) {
+    assert.ok(e.end < e.listed, `${e.end} は ${e.listed} より前`);
+    // 締切の日は、公式の文に書いてある日（日付の写しまちがいを見つける）
+    const [y, m, d] = e.end.split('-').map(Number) as [number, number, number];
+    assert.ok(e.quote.normalize('NFKC').includes(`令和${y - 2018}年${m}月${d}日`), `${e.quote} に ${e.end}`);
+  }
+  // 受付が終わったものの表とは重ならない
+  assert.deepEqual(kept.filter(e => CLOSED_WINDOWS.has(e.id)), []);
 });

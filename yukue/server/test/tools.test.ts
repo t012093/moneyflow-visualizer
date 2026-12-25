@@ -318,11 +318,51 @@ describe('get_update', () => {
 });
 
 describe('find_programs', () => {
+  test('前の名前（aka）でも見つかり、名前が変わったことと、そのことを書いた公式のページを渡す。前の名前の無い制度には、欄が無い', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'programs/curated.json');
+      const progs = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>[];
+      const src = { name: '事務局', url: 'https://example.go.jp/' };
+      // 読めないものがまじっていても、読めるものは残る（画面の load.ts と同じ）
+      const aka = [{ name: '出典なし', now: 'いまの補助金' }, { name: 'むかしの補助金', now: 'いまの補助金', src }, null];
+      writeFileSync(file, JSON.stringify(progs.map((p, i) => (i === 0 ? { ...p, aka } : i === 1 ? { ...p, aka: [{ name: '出典なし' }] } : p))));
+      const items = call('find_programs', { source: 'curated', query: 'むかしの補助金' }, store(dir)).curated.items as Record<string, unknown>[];
+      assert.deepEqual(items.map(x => x.id), [progs[0]!.id]);
+      assert.deepEqual(items[0]!.formerNames, [{ name: 'むかしの補助金', now: 'いまの補助金', source: src }]);
+      // 出典の無い前の名前は読まない（制度は、これまでどおり出す）
+      const second = (call('find_programs', { source: 'curated', limit: 50 }, store(dir)).curated.items as Record<string, unknown>[]).find(x => x.id === progs[1]!.id);
+      assert.ok(second && !('formerNames' in second));
+    } finally {
+      cleanup();
+    }
+  });
+
   test('立場で絞り込む（Jグランツは立場の情報がないので絞らず、そう伝える）', () => {
     const r = call('find_programs', { audience: 'family' });
     assert.deepEqual(r.curated.items.map((p: { id: string }) => p.id), ['jidou']);
     assert.equal(r.jgrants.total, 3, '締切を過ぎたものは既定で外す');
     assert.ok(r.notes.some((n: string) => n.includes('立場')));
+  });
+
+  test('Jグランツ：締切を公式の説明の日にした補助金は、もとの文とJグランツに載っている日を添える。ほかの補助金には、欄が無い', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'programs/jgrants.json');
+      const f = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      const open = (call('find_programs', { source: 'jgrants' }).jgrants.items as { id: string }[]).map(g => g.id);
+      const told = { quote: '申請期限 令和９年２月26日', read: '2026-12-24', listed: '2027-03-31' };
+      writeFileSync(file, JSON.stringify({ ...f, items: f.items.map(g => (g.id === open[0] ? { ...g, end: '2027-02-26', told } : g.id === open[1] ? { ...g, told: { quote: '日付なし' } } : g)) }));
+      const items = call('find_programs', { source: 'jgrants', limit: 50 }, store(dir)).jgrants.items as Record<string, unknown>[];
+      const got = items.find(g => g.id === open[0])!;
+      assert.equal(got.end, '2027-02-26');
+      assert.match(String(got.endNote), /^Jグランツの説明の文に「申請期限 令和９年２月26日」とあります（.*12月24日（木）に確認）。受付の終わりとして載っている日は、.*3月31日（水）です。$/);
+      // 読めない told は使わず、補助金は出す
+      assert.deepEqual(items.filter(g => 'endNote' in g).map(g => g.id), [open[0]]);
+      assert.ok(items.some(g => g.id === open[1]));
+    } finally {
+      cleanup();
+    }
   });
 
   test('Jグランツ：締切を過ぎたものは既定で外し、項目ごとに受付の状態を付ける', () => {

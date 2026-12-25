@@ -14,6 +14,8 @@
 .fd-why{margin-top:2px;font-size:17px;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
 .fd-part{display:inline-block;margin-right:1em}
 .fd-same{display:inline-block;margin-top:6px}
+/* 締切を公式の説明の日にした補助金の、もとの文（たたんである） */
+.fd-told .k-fold-t{font-weight:400}
 
 /* 立場の札は、その下の一覧と、ひとつながりに */
 .fd-pick{align-items:center;padding-top:50px}
@@ -47,7 +49,7 @@
 
 /* 金額を名前の下へ置く幅：行の中の1行も、名前の列へ */
 @container main (max-width:1240px){
-  .fd-row :is(.fd-why,.fd-same){grid-column:var(--nc);order:3}
+  .fd-row :is(.fd-why,.fd-same,.fd-told){grid-column:var(--nc);order:3}
   .fd-row .fd-same{order:5;justify-self:start}
 }
 @container main (max-width:1023.98px){
@@ -62,7 +64,8 @@
   .fd-wide{display:none}
   .fd-pick{padding-top:18px}
   .fd-pick+.k-sec{padding-top:26px}
-  .fd-row :is(.fd-why,.fd-same){grid-column:1/-1;font-size:16px}
+  .fd-row :is(.fd-why,.fd-same,.fd-told){grid-column:1/-1;font-size:16px}
+  .fd-told :is(.k-fold-t,.k-fold-b){font-size:16px}
   /* 補助金の行には「くわしく」が無いので、ボタンを幅いっぱいまで */
   .fd-jg .btn{grid-column:1/-1}
   .fd-other .sel{flex:1;min-width:0;max-width:none}

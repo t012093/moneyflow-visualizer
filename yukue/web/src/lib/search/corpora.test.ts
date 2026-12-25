@@ -460,6 +460,13 @@ describe('結果の形（種類ごと）', () => {
     expect(searchCorpus(c, parseQuery('医療DX'), 9).hits.map(h => h.id)).toEqual(['dx']);
   });
 
+  it('前の名前（Program.aka）でも当たり、どの名前で当たったかを見せる。題は、いまの名前', () => {
+    const p = { ...programs[0]!, id: 'dx', name: 'デジタル化・AI導入補助金2026', aka: [{ name: 'IT導入補助金', now: 'デジタル化・AI導入補助金', src: { name: '事務局', url: 'https://example.go.jp/' } }] };
+    const hit = first(programsCorpus([p], grants), 'IT導入補助金');
+    expectUniform(hit);
+    expect(hit).toMatchObject({ id: 'dx', title: 'デジタル化・AI導入補助金2026', excerpt: '前の名前：IT導入補助金' });
+  });
+
   it('同じとされた補助金が一覧に無い（受付が終わった）ときは、制度だけを出す', () => {
     const c = programsCorpus([programs[0]!], grants, { grantOf: () => 'gone' });
     expect(c.docs).toHaveLength(4);

@@ -297,6 +297,14 @@ describe('制度をさがす・申請の準備', () => {
     store.showJGrantList();
     expect(env.hash).toBe('find');
     expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit: PAGE_SIZE });
+    // 話題や地域で聞かれた答えのボタンは、答えが数えたことばと地域に絞って開く（前に入れたものは残さない）
+    store.setJgQuery('観光');
+    store.setJgArea('東京都');
+    store.go('home');
+    store.showJGrantList('省エネ', '大阪府');
+    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '省エネ', jgArea: '大阪府', jgLimit: PAGE_SIZE });
+    store.showJGrantList('省エネ');
+    expect(store.getState()).toMatchObject({ jgQuery: '省エネ', jgArea: '' });
   });
 
   it('申請の準備：記録を作り、段階と入力を残す', () => {

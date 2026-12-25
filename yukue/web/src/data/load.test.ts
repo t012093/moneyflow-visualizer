@@ -90,12 +90,23 @@ describe('読み込んだデータの形を確かめる', () => {
     expect(programs?.[0]?.apply?.draft?.parts).toEqual([{ id: 'x', name: '概要' }]);
     expect(programs?.[1]).toMatchObject({ aud: [], theme: 'other', status: 'always', link: { name: '', url: '' }, apply: undefined });
     expect(cleanPrograms({})).toBeNull();
+    // 前の名前：名前・いまの名前・https の公式のページがそろったものだけ。無ければ欄ごと無し
+    const src = { name: '事務局', url: 'https://example.go.jp/' };
+    const aka = cleanPrograms([
+      { id: 'a', name: '新しい名前2026', aka: [{ name: ' 前の名前 ', now: '新しい名前', src }, { name: '出典なし', now: '新しい名前' }, { name: 'http', now: '新しい名前', src: { ...src, url: 'http://example.go.jp/' } }, { name: '', now: '新しい名前', src }, { name: 'いまの名前なし', now: ' ', src }, '名前だけ'] },
+      { id: 'b', name: '読めない', aka: 'IT' }
+    ]);
+    expect(aka?.map(p => p.aka)).toEqual([[{ name: '前の名前', now: '新しい名前', src }], undefined]);
 
     const grants = cleanJGrants({ generatedAt: 't', items: [{ id: 'g', title: '補助金', area: '全国', maxAmount: 2000000, start: '2026-11-01', end: '2026-12-14', employees: '20名以下', url: 'https://www.jgrants-portal.go.jp/subsidy/g' }, { id: 'h', title: '最小' }, { title: 'IDなし' }] });
     expect(grants?.items).toEqual([
       { id: 'g', title: '補助金', area: '全国', maxAmount: 2000000, start: '2026-11-01', end: '2026-12-14', employees: '20名以下', url: 'https://www.jgrants-portal.go.jp/subsidy/g' },
       { id: 'h', title: '最小', area: '', maxAmount: null, start: null, end: null, employees: null, url: '' }
     ]);
+    // 締切を、公式の説明の日にした補助金の、もとの文とJグランツに載っている日は残す。文と2つの日付がそろわなければ付けない（補助金は残す）
+    const told = { quote: '申請期限 令和９年２月26日', read: '2026-12-24', listed: '2027-03-31' };
+    const early = cleanJGrants({ generatedAt: 't', items: [{ id: 'a', title: '補助金', told }, { id: 'b', title: '補助金', told: { ...told, listed: '3月末' } }, { id: 'c', title: '補助金', told: { ...told, quote: '' } }, { id: 'd', title: '補助金', told: '申請期限' }] });
+    expect(early?.items.map(g => g.told)).toEqual([told, undefined, undefined, undefined]);
     // 新しい申請を受け付けていない窓口の印（収集システムが付ける）は残す。true でなければ付けない
     const procs = cleanJGrants({ generatedAt: 't', items: [{ id: 'p', title: '［第十回］事業再構築補助金（交付申請等）', procedure: true }, { id: 'q', title: '公募', procedure: 'yes' }] });
     expect(procs?.items.map(g => g.procedure)).toEqual([true, undefined]);

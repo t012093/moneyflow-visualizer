@@ -24,6 +24,18 @@ export function areaParts(area: string | null | undefined): string[] {
 }
 
 /**
+ * 対象地域の記録に出てくる、地域の名前。収集システムは、いくつもの地域を「東京都・神奈川県」「北海道・宮城県・茨城県など15地域」と書く
+ * （5つ以上は、はじめの3つの名前だけが残る）ので、都道府県が並んだものは1つずつに分ける。「関東・甲信越地方」のような1つの名前は、そのまま。
+ * 地域で絞るとき（filterJGrants・jgrantAreas）と、地域で聞かれたときの答え（chat/grantTopic.ts）が使う
+ */
+export function areaNames(area: string | null | undefined): string[] {
+  return areaParts(area).flatMap(part => {
+    const names = part.replace(/など\d+地域$/, '').split('・');
+    return names.every(n => PREFS.includes(n)) ? names : [part];
+  });
+}
+
+/**
  * 対象地域を短く書く。地域がたくさん並ぶ補助金があるので（47都道府県を並べたものもある）、
  * 「全国」を含めば「全国」、多いときは max 件までを並べて「ほかN地域」とする。
  */
@@ -38,7 +50,7 @@ export function areaLabel(area: string | null | undefined, max = 2): string {
 /** データに出てくる地域の一覧。「全国」、都道府県（北から）、それ以外の順 */
 export function jgrantAreas(items: readonly JGrant[]): string[] {
   const set = new Set<string>();
-  for (const g of items) for (const a of areaParts(g.area)) set.add(a);
+  for (const g of items) for (const a of areaNames(g.area)) set.add(a);
   const rank = (a: string): number => {
     if (a === '全国') return -1;
     const i = PREFS.indexOf(a);
@@ -115,12 +127,10 @@ export const areaNow = (area: string, pref: string): string => (area.startsWith(
 /** 絞りこんだ地域の、画面に出す名前（すべての地域なら ''） */
 export const areaName = (area: string): string => (area.startsWith(NEAR) ? `全国と${area.slice(NEAR.length)}` : area);
 
-/** 地域で絞る：全国と〈県〉は、「北海道・宮城県など15地域」のように「・」で並べた中の県も見る */
+/** 地域で絞る：記録に出てくる地域の名前（areaNames。「北海道・宮城県など15地域」の中の県も）で見る */
 function inArea(g: Pick<JGrant, 'area'>, area: string): boolean {
-  const parts = areaParts(g.area);
-  if (!area.startsWith(NEAR)) return parts.includes(area);
-  const pref = area.slice(NEAR.length);
-  return parts.includes('全国') || parts.some(p => p.split('・').some(x => x === pref || x.startsWith(`${pref}など`)));
+  const names = areaNames(g.area);
+  return area.startsWith(NEAR) ? names.includes('全国') || names.includes(area.slice(NEAR.length)) : names.includes(area);
 }
 
 /** 受付中と受付前の公募だけを残し（締切を過ぎたもの、新しい申請を受け付けていない窓口は外す）、キーワード（題・地域）と地域で絞る。締切の近い順 */
@@ -141,4 +151,13 @@ export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: 
       return ea < eb ? -1 : ea > eb ? 1 : a.i - b.i;
     })
     .map(x => x.g);
+}
+
+/**
+ * 締切を、Jグランツに載っている日ではなく、公式の説明に書いてある、もっと早い日にした補助金（JGrant.told）の、そのわけ：
+ * もとの文と読んだ日、Jグランツに載っている日。ほかの補助金は null。行の中にたたんで出す（components/GrantList.tsx）
+ */
+export function toldText(g: Pick<JGrant, 'told'>, today: string): string | null {
+  const t = g.told;
+  return t ? `Jグランツの説明の文に「${t.quote}」とあります（${dayText(t.read, today)}に確認）。受付の終わりとして載っている日は、${dayText(t.listed, today)}です。` : null;
 }

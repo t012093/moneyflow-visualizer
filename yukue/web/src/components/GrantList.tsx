@@ -9,7 +9,7 @@ import { dataName } from '../lib/about.ts';
 import { grantProgram } from '../lib/callProgram.ts';
 import { collectedText, farDeadline } from '../lib/dates.ts';
 import { grantAmt, grantSub, grantWhen } from '../lib/grantRow.ts';
-import { areaName, areaNow, filterJGrants, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, nearArea } from '../lib/jgrants.ts';
+import { areaName, areaNow, filterJGrants, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, nearArea, toldText } from '../lib/jgrants.ts';
 import { jgrantsState, type JGrantsState } from '../lib/jgrantsFile.ts';
 import { isHttps } from '../lib/updates.ts';
 import { jgrantKey } from '../lib/watch.ts';
@@ -89,6 +89,7 @@ export function GrantSearch() {
 
 /**
  * 補助金の行。同じ公募の、人が確かめた制度があれば、締切より前の手順の期限を制度の行と同じ文で言い、その制度のくわしい内容へのリンクを添える。
+ * 締切を公式の説明に書いてある日にした補助金（JGrant.told）は、開いたJグランツのページと日付がちがって見えるので、もとの文と、載っている日を、たたんで添える。
  * anchor が false なら、アドレスで指す id（jg-ID）を付けない（同じ補助金を「この補助金」に出しているとき、一覧の側の行）
  */
 function GrantRow({ g, anchor = true }: { g: JGrant; anchor?: boolean }) {
@@ -96,6 +97,7 @@ function GrantRow({ g, anchor = true }: { g: JGrant; anchor?: boolean }) {
   const { today } = useUi();
   const nameId = `${useId()}-n`;
   const prog = grantProgram(g, model);
+  const told = toldText(g, today);
   return (
     <Row
       {...dueRow(grantWhen(g, today, prog))}
@@ -112,15 +114,22 @@ function GrantRow({ g, anchor = true }: { g: JGrant; anchor?: boolean }) {
       amount={grantAmt(g)}
       noAmount="上限額の記載なし"
       mid={
-        prog && (
-          <>
-            <CutChip p={prog} today={today} />
-            <CutPast p={prog} today={today} />
-            <a className="lnk fd-same" href={routeHref('find', textArg(prog.id))} aria-describedby={nameId}>
-              制度のくわしい内容を見る
-            </a>
-          </>
-        )
+        <>
+          {prog && (
+            <>
+              <CutChip p={prog} today={today} />
+              <CutPast p={prog} today={today} />
+              <a className="lnk fd-same" href={routeHref('find', textArg(prog.id))} aria-describedby={nameId}>
+                制度のくわしい内容を見る
+              </a>
+            </>
+          )}
+          {told && (
+            <Fold label="公式の説明にある締切" className="fd-told">
+              <P>{told}</P>
+            </Fold>
+          )}
+        </>
       }
       act={
         <>

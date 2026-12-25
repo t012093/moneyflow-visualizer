@@ -26,6 +26,7 @@ import type {
   MattersFile,
   OpenPoint,
   Program,
+  ProgramAka,
   ProgramApply,
   ProgramCutoff,
   ProgramHome,
@@ -554,6 +555,17 @@ function cleanShort(v: unknown): ProgramShort | undefined {
   return Object.keys(out).length ? out : undefined;
 }
 
+/** 制度の前の名前。名前・いまの名前・公式のページ（https）がそろっているものだけを残し、1つもなければ undefined */
+function cleanAka(v: unknown): ProgramAka[] | undefined {
+  const out: ProgramAka[] = [];
+  for (const a of Array.isArray(v) ? v : []) {
+    if (!isObj(a) || !isStr(a.name) || !a.name.trim() || !isStr(a.now) || !a.now.trim()) continue;
+    const [src] = cleanLinks([a.src]).filter(l => isHttpsUrl(l.url));
+    if (src) out.push({ name: a.name.trim(), now: a.now.trim(), src });
+  }
+  return out.length ? out : undefined;
+}
+
 function cleanProgram(v: unknown): Program | null {
   if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.name)) return null;
   const aud: Audience[] = [];
@@ -577,6 +589,7 @@ function cleanProgram(v: unknown): Program | null {
   return {
     id: v.id,
     name: v.name,
+    aka: cleanAka(v.aka),
     kind: strOr(v.kind, ''),
     aud,
     theme: isStr(v.theme) && isThemeId(v.theme) ? v.theme : 'other',
@@ -657,6 +670,8 @@ export function cleanJGrants(v: unknown): JGrantsFile | null {
       end: isStr(g.end) && g.end ? g.end : null,
       employees: isStr(g.employees) && g.employees ? g.employees : null,
       url: strOr(g.url, ''),
+      // 締切を、公式の説明に書いてある、もっと早い日にした補助金の、もとの文とJグランツに載っている日（収集システムが付ける）
+      ...(isObj(g.told) && isStr(g.told.quote) && g.told.quote && isDay(g.told.read) && isDay(g.told.listed) ? { told: { quote: g.told.quote, read: g.told.read, listed: g.told.listed } } : {}),
       // 新しい申請を受け付けていない窓口の印（収集システムが付ける）。公募として数えない（lib/jgrants.ts の jgrantPhase）
       ...(g.procedure === true ? { procedure: true } : {})
     });

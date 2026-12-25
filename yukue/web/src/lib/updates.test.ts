@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { matter, program, update } from '../test/fixtures.ts';
 import type { JGrant, Matter, Program, UpdateItem } from '../types.ts';
 import { callProgram, grantProgram } from './callProgram.ts';
-import { areaLabel, areaParts, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount } from './jgrants.ts';
+import { areaLabel, areaNames, areaParts, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, toldText } from './jgrants.ts';
 import {
   AI_MARK_TEXT,
   aiTitle,
@@ -262,6 +262,21 @@ describe('Jグランツの受付中の補助金', () => {
     expect(areaParts(null)).toEqual([]);
   });
 
+  it('都道府県が並んだ記録（収集システムが縮めたものも）は、名前のあるものを1つずつに分ける。地域で絞ると、そのどれでも出る', () => {
+    expect(areaNames('東京都・神奈川県')).toEqual(['東京都', '神奈川県']);
+    expect(areaNames('北海道・宮城県・茨城県など15地域')).toEqual(['北海道', '宮城県', '茨城県']);
+    expect(areaNames('東京都')).toEqual(['東京都']);
+    // 「・」の入った1つの名前は、分けない
+    expect(areaNames('関東・甲信越地方')).toEqual(['関東・甲信越地方']);
+    expect(areaNames('指定なし')).toEqual(['指定なし']);
+    expect(areaNames(null)).toEqual([]);
+    const wide = [...list, g({ id: 'many', title: '15の地域の補助金', area: '北海道・宮城県・茨城県など15地域', end: '2026-12-25' })];
+    expect(ids(filterJGrants(wide, { query: '', area: '宮城県' }, '2026-11-24'))).toEqual(['many']);
+    expect(ids(filterJGrants(wide, { query: '', area: '北海道' }, '2026-11-24'))).toEqual(['many', 'two']);
+    expect(ids(filterJGrants(wide, { query: '', area: '埼玉県' }, '2026-11-24'))).toEqual([]);
+    expect(jgrantAreas(wide)).toEqual(['全国', '北海道', '青森県', '宮城県', '茨城県', '東京都', '大阪府', 'その他の地域']);
+  });
+
   it('対象地域を短く書く（たくさん並ぶときは「ほかN地域」）', () => {
     expect(areaLabel('東京都')).toBe('東京都');
     expect(areaLabel('北海道 / 青森県')).toBe('北海道、青森県');
@@ -293,6 +308,14 @@ describe('Jグランツの受付中の補助金', () => {
     expect(ids(filterJGrants(list, { query: '補助金', area: '大阪府' }, '2026-11-24'))).toEqual([]);
   });
 
+  it('公式の説明の日を締切にした補助金（told）：もとの文・読んだ日・Jグランツに載っている日を言う。ほかの補助金は null', () => {
+    const told = { quote: '交付申請は令和８年12月28日（月）締め切りです。', read: '2026-12-24', listed: '2027-03-19' };
+    expect(toldText({ told }, '2026-12-25')).toBe('Jグランツの説明の文に「交付申請は令和８年12月28日（月）締め切りです。」とあります（12月24日（木）に確認）。受付の終わりとして載っている日は、2027年3月19日（金）です。');
+    // 年が変わっても、読んだ日と締切の年が分かる（docs/dates.md）
+    expect(toldText({ told }, '2027-01-05')).toContain('（2026年12月24日（木）に確認）。受付の終わりとして載っている日は、3月19日（金）です。');
+    expect(toldText({}, '2026-12-25')).toBeNull();
+  });
+
   it('新しい申請を受け付けていない窓口（procedure）は、受付中として並べず、数えない。締切を過ぎていないものの数だけを言う', () => {
     const procs = [
       g({ id: 'p-report', title: '［第十回］事業再構築補助金（交付申請等）', start: '2023-09-22', end: '2031-01-21', procedure: true }),
@@ -314,6 +337,7 @@ describe('Jグランツの受付中の補助金', () => {
     expect(grantUntil('2026-12-17', today)).toBe('12月17日（木）・きょうまで');
     // 2026年12月の記録にある、遠い仮の締切（data/programs/jgrants.json）
     expect(grantUntil('2124-03-31', today)).toBe('定めなし（Jグランツの記載は2124年3月31日（金））');
+    expect(grantUntil('2042-05-07', today)).toBe('定めなし（Jグランツの記載は2042年5月7日（水））');
     // 過ぎた締切・締切の無いもの・日付として読めないものは null
     expect(grantUntil('2026-12-16', today)).toBeNull();
     expect(grantUntil(null, today)).toBeNull();

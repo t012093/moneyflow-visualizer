@@ -688,6 +688,8 @@ function programLite(p: Prog, clock: Clock) {
   return {
     id: p.id,
     name: p.name,
+    // 前の名前で聞かれたとき、名前が変わったことを出典といっしょに伝えられるように
+    ...(p.aka?.length ? { formerNames: p.aka.map(a => ({ name: a.name, now: a.now, source: a.src })) } : {}),
     kind: p.kind,
     audience: p.aud.map(a => AUD_NAMES[a] ?? a),
     who: p.who,
@@ -736,6 +738,10 @@ function jgrantLite(g: JGrant, today: string) {
     openNow: jgrantOpen(g, today),
     start: g.start,
     end: g.end,
+    // 締切が、Jグランツのページに出る日付とちがう補助金：そのわけ（画面のカードの、たたんだ文と同じ。web の src/lib/jgrants.ts の toldText）
+    ...(g.told
+      ? { endNote: `Jグランツの説明の文に「${g.told.quote}」とあります（${dayText(g.told.read, today)}に確認）。受付の終わりとして載っている日は、${dayText(g.told.listed, today)}です。` }
+      : {}),
     ...(g.employees ? { employees: g.employees } : {}),
     url: g.url
   };

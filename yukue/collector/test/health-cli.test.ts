@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { Briefing, JGrantsFile, MattersFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
+import type { Briefing, JGrant, JGrantsFile, MattersFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { stageOf } from '../src/classify.ts';
+import { EARLIER_ENDS } from '../src/sources/jgrants.ts';
 import { kakugiToItems, parseKakugiMeeting } from '../src/sources/kakugi.ts';
 import { entriesToItems } from '../src/sources/rss.ts';
 import { allSources, classifyDefs, knownFailures, LIST_PAGES, RSS_FEEDS } from '../src/sources/registry.ts';
@@ -386,7 +387,8 @@ test('reclassify --check：保存した一覧と補助金の印が、いまの�
   assert.equal(check.code, 1, check.out);
   assert.match(check.out, /1件の分類が変わりました（全2件）/);
   assert.match(check.out, /1件は、いまの規則では一覧に載せないので外します/);
-  assert.match(check.out, /新しい申請を受け付けていない窓口の印が1件変わります/);
+  assert.match(check.out, /補助金の一覧：新しい申請を受け付けていない印を付ける {3}［第十回］事業再構築補助金（交付申請等）/);
+  assert.match(check.out, /補助金の一覧（programs\/jgrants\.json）で、.+が変わるものが、1件あります/);
   assert.deepEqual(JSON.parse(readFileSync(join(check.dir, 'updates/latest.json'), 'utf8')), stale, '--check では書き出さない');
   // 当て直したあとは、--check が通る
   const real = runCli(['reclassify'], undefined, {}, stale, grants);
@@ -400,6 +402,26 @@ test('reclassify --check：保存した一覧と補助金の印が、いまの�
   // 3件のまとめは、作った日のままで選び直す（当て直しで日付が進んで、空にならない）
   const briefing = JSON.parse(readFileSync(join(real.dir, 'briefing.json'), 'utf8')) as { date: string };
   assert.equal(briefing.date, '2026-11-25');
+});
+
+test('reclassify：公式の説明のほうが早く締め切る補助金は、保存した一覧の締切を説明の日に直し、締切の近い順に並べ直す。どれがどう変わるかを言う', () => {
+  const [id, early] = [...EARLIER_ENDS][0]!;
+  const grant = (over: Partial<JGrant>): JGrant => ({ id: 'a0W1', title: '補助金', area: '全国', maxAmount: null, start: '2026-10-01', end: '2027-01-15', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/a0W1', ...over });
+  const other = grant({});
+  const late = grant({ id, title: '説明のほうが早く締め切る補助金', end: early.listed, url: `https://www.jgrants-portal.go.jp/subsidy/${id}` });
+  const latest: UpdatesFile = { generatedAt: '2026-11-24T22:00:00.000Z', items: [reclassify([item({ id: 'soumu:fine' })], classifyDefs()).items[0]!] };
+  const grants: JGrantsFile = { generatedAt: '2026-11-24T22:00:00.000Z', items: [other, late] };
+  const check = runCli(['reclassify', '--check'], undefined, {}, latest, grants);
+  assert.equal(check.code, 1, check.out);
+  assert.ok(check.out.includes(`補助金の一覧：締切 ${early.listed} → ${early.end}   説明のほうが早く締め切る補助金`), check.out);
+  assert.deepEqual(JSON.parse(readFileSync(join(check.dir, 'programs/jgrants.json'), 'utf8')), grants, '--check では書き出さない');
+  const real = runCli(['reclassify'], undefined, {}, latest, grants);
+  assert.equal(real.code, 0, real.out);
+  const written = JSON.parse(readFileSync(join(real.dir, 'programs/jgrants.json'), 'utf8')) as JGrantsFile;
+  assert.deepEqual(written.items, [{ ...late, end: early.end, told: { quote: early.quote, read: early.read, listed: early.listed } }, other]);
+  assert.equal(written.generatedAt, grants.generatedAt);
+  const after = spawnSync(process.execPath, [CLI, 'reclassify', '--check'], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: real.dir } });
+  assert.equal(after.status, 0, after.stdout + after.stderr);
 });
 
 test('reclassify：月ごとの保管用ファイルの、一覧から外れた項目にも当て直し、--check はずれた保管用ファイルも知らせる', () => {

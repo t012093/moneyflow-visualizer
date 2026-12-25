@@ -264,10 +264,21 @@ export interface ProgramCutoff {
   what: string;
 }
 
+/** 制度の前の名前（名前が変わったあとも、前の名前で聞かれ、さがされる） */
+export interface ProgramAka {
+  name: string;
+  /** いまの名前（年度や枠を付けない、公式のページの言い方） */
+  now: string;
+  /** 名前が変わったことを書いている公式のページ */
+  src: SourceLink;
+}
+
 /** 人が整えた制度。設定に合うかどうかは、rules を web 側（src/lib/match.ts）が読んで決める。出典は yukue/docs/programs-sources.md */
 export interface Program {
   id: string;
   name: string;
+  /** 前の名前。公式のページが「旧：…」のように書いているものだけ */
+  aka?: ProgramAka[];
   kind: string;
   aud: Audience[];
   theme: ThemeId;
@@ -363,17 +374,32 @@ export interface JGrant {
   area: string;
   /** 補助上限額（円）。不明なら null */
   maxAmount: number | null;
-  /** 受付の始まりの日と、申し込める最後の日（日本時間、YYYY-MM-DD）。終わりがちょうど0時の窓口は、前の日を最後の日にする */
+  /**
+   * 受付の始まりの日と、申し込める最後の日（日本時間、YYYY-MM-DD）。終わりがちょうど0時の窓口は、前の日を最後の日にする。
+   * 公式の説明に、もっと早い締切が書いてあると確かめたものは、end はその日（told に、もとの文と、Jグランツに載っている日）
+   */
   start: string | null;
   end: string | null;
   /** 対象の従業員規模（APIの表記のまま） */
   employees: string | null;
   url: string;
+  /** 締切を、Jグランツに載っている日ではなく、公式の説明に書いてある、もっと早い日にしたとき：そのもとの文と、Jグランツに載っている日 */
+  told?: GrantTold;
   /**
    * 新しい申請を受け付けていない窓口：採択のあとの手続き（交付申請・実績報告・各種の報告や届・請求）、公募が終わった補助金の窓口、練習用など。
    * 題の言葉と、確かめた窓口の一覧から、収集システムが付ける（collector/src/sources/jgrants.ts）。ないときは公募として扱ってよい
    */
   procedure?: boolean;
+}
+
+/** Jグランツの公式の説明（公開APIの、1件ずつの記録の説明）に書いてある、申請の締切。収集システムが付ける（collector/src/sources/jgrants.ts の EARLIER_ENDS） */
+export interface GrantTold {
+  /** 説明の文（そのまま） */
+  quote: string;
+  /** 読んだ日（日本時間、YYYY-MM-DD） */
+  read: string;
+  /** Jグランツに載っている、受付の終わりの日（YYYY-MM-DD） */
+  listed: string;
 }
 
 export interface JGrantsFile {

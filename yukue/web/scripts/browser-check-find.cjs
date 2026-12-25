@@ -1451,7 +1451,9 @@ async function run() {
     const bodies = {
       ok: real,
       empty: { ...real, items: [] },
-      closed: { ...real, items: real.items.map(g => ({ ...g, start: '2019-12-01', end: '2020-01-01' })) }
+      closed: { ...real, items: real.items.map(g => ({ ...g, start: '2019-12-01', end: '2020-01-01' })) },
+      // 締切を公式の説明の日にした補助金（JGrant.told）。日々のデータに無い日もあるので、受付中の1件にもとの文を付けて作る
+      told: { ...real, items: [{ ...real.items.find(g => !g.procedure), id: 'yukueCheckTold', title: '締切を公式の説明の日にした補助金', start: addDays(today, -30), end: addDays(today, 30), told: { quote: '交付申請の受付は、令和の、ある月の、ある日の17時で締め切ります。', read: addDays(today, -1), listed: addDays(today, 90) } }] }
     };
     for (const size of SIZES) {
       const where = `Jグランツ/${size.name}`;
@@ -1524,6 +1526,26 @@ async function run() {
       await go(page, 'find');
       await openJg();
       check(where, 'ほかの画面からもどっても、読めたものを使う', (await count('#v-find .fd-jg-state')) === 0 && (await shown()), undefined);
+      // 締切を公式の説明の日にした補助金：もとの文は行の中にたたみ、押すと、名前の列の幅いっぱいに読める
+      mode = 'told';
+      await page.goto('about:blank');
+      await start(page, BASE, 'find');
+      await openJg();
+      const fold = page.locator('#fd-grants .fd-jg .fd-told button:has-text("公式の説明にある締切")');
+      const before = { n: await fold.count(), open: await fold.first().getAttribute('aria-expanded').catch(() => null) };
+      await fold.first().click({ timeout: 3000 }).catch(() => {});
+      const told = await page.evaluate(() => {
+        const p = document.querySelector('#fd-grants .fd-jg .fd-told p');
+        return p && { text: p.textContent, wide: p.getBoundingClientRect().width / p.closest('.k-row').querySelector('h3').getBoundingClientRect().width, seen: !p.closest('[hidden]') };
+      });
+      const quote = bodies.told.items[0].told.quote;
+      check(
+        where,
+        '締切を公式の説明の日にした補助金：もとの文とJグランツに載っている日を、行の中にたたんで持ち、押すと、名前の列の幅いっぱいに出る',
+        before.n === 1 && before.open === 'false' && !!told && told.seen && told.wide > 0.8 && told.text.startsWith(`Jグランツの説明の文に「${quote}」とあります（`) && /受付の終わりとして載っている日は、.+です。$/.test(told.text),
+        { before, told }
+      );
+      await noOverflow(page, check, where, 'Jグランツ（公式の説明にある締切をひらく）', '#v-find');
       await context.close();
       // わざと返した 404・503 の「読み込めなかった」は除く
       const unexpected = errors.filter(e => !/Failed to load resource/.test(e));

@@ -1556,10 +1556,13 @@ async function runOne(browser, c, size, scheme, where) {
      *     設定がまだなら「すべての制度」でその立場を押した一覧。設定の立場が同じなら（子育て世帯は「個人」）「あなたに合う制度」（段階も同じ）。
      *     設定の立場がちがえば、立場を押した一覧で、カードに「対象外の見込み」と出ることを言う（「立場だけで見ています」とは言わない）
      *   答えられない質問（半導体・三菱重工業・物価高・令和9年度予算）：画面は動かさず、そう1行と、さがすボタン。押すと #search/<ことば> で、当たりがある
-     *   規則の知らない話題と、制度・動きを聞くことば（「半導体の補助金は？」）、制度に使うお金（「児童手当の予算は？」）、支出先への支出（「電通への支出は？」）：
+     *   規則の知らない話題と、制度・動きを聞くことば（「半導体の支援は？」）、制度に使うお金（「児童手当の予算は？」）、支出先への支出（「電通への支出は？」）：
      *     一覧や制度の説明を答えにせず、画面は動かさない。話題のことばでさがすボタンを先に、一覧を開くボタンを2つめに。「の」「は？」には、さがすボタンを出さない。
      *     「国の支出は？」は「国 支出」で、「NTTデータへの支払いは？」は「NTTデータ」でさがす
-     *   話題が、打ったままのひとつながりのことばでないとき（今週・人気・働き方改革・買い物弱者）と、制度の「いくら出る？」：
+     *   話題や地域で補助金を聞く（「省エネの補助金は？」「大阪府の補助金は？」）：答えの数と行は、開いた「受付中の補助金（Jグランツ）」の一覧
+     *     （同じことば・同じ地域で絞ったもの）と同じ数・同じ並び。1件も無い話題では、無いと言い、画面は動かさず、話題を外した一覧を答えにしない
+     *   前の名前（「IT導入補助金」）で聞くと、いまの名前を先に言い、その制度で答える
+     *   話題が、打ったままのひとつながりのことばでないとき（今週・人気・働き方改革）と、制度の「いくら出る？」：
      *     いままでどおりの答え（答えられないとは言わず、さがすボタンも出さない）
      *   手元のデータに当たらない話題で、事業の一覧（rs/index.json）を待っているあいだ：「止める」で待つのをやめ、短い知らせ「止めました。」だけ
      *     （答えの文は出ていないので「ここまでの答えです」とは言わない）。届かないままなら、決まった長さで待つのをやめ、いままでどおりの答え（制度の一覧）。
@@ -1915,7 +1918,7 @@ async function runOne(browser, c, size, scheme, where) {
         await visit('home', 'ホーム');
         const n = await count('.dock .msg.ai');
         const sent = page.waitForRequest(r => BIG.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
-        await ask('半導体の補助金は？');
+        await ask('半導体の支援は？');
         const waiting = await sent;
         // 待っているあいだは、何を待っているかを1行で言う（「考えています…」のままにしない。読み上げの欄にも同じ1行）
         const waitLine = page.locator('.dock .msg.ai').nth(n).locator('.ch-act');
@@ -1925,7 +1928,7 @@ async function runOne(browser, c, size, scheme, where) {
         );
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧を待っているあいだは、「事業・支出先・国のデータを調べています」と1行で言う（「考えています…」は出さない。読み上げの欄にも同じ1行）',
+          'かんたん応答「半導体の支援は？」：事業の一覧を待っているあいだは、「事業・支出先・国のデータを調べています」と1行で言う（「考えています…」は出さない。読み上げの欄にも同じ1行）',
           waitNote.line === '事業・支出先・国のデータを調べています' && waitNote.thinking === 0 && waitNote.status === waitNote.line,
           waitNote
         );
@@ -1940,19 +1943,19 @@ async function runOne(browser, c, size, scheme, where) {
         const stopped = { waiting, back, held: held.length, note: await stopMsg.locator('.ch-note[data-kind="stopped"]').innerText().catch(() => ''), text: await stopMsg.locator('.bub').count(), line: await stopMsg.locator('.ch-act').count(), acts: await stopMsg.locator('.ch-acts .act').allInnerTexts(), hash: await hash(), focus: await focusInDock() };
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧が届かないあいだに「止める」を押すと、待つのをやめて、短い知らせ「止めました。」だけ（「ここまでの答えです」と言わず、調べている1行も消える）。送信のボタンにもどり（ファイルは届いていないまま）、画面は動かさず、フォーカスは「AIに聞く」の中',
+          'かんたん応答「半導体の支援は？」：事業の一覧が届かないあいだに「止める」を押すと、待つのをやめて、短い知らせ「止めました。」だけ（「ここまでの答えです」と言わず、調べている1行も消える）。送信のボタンにもどり（ファイルは届いていないまま）、画面は動かさず、フォーカスは「AIに聞く」の中',
           waiting && back && held.length === 1 && stopped.note === '止めました。' && stopped.text === 0 && stopped.line === 0 && stopped.acts.length === 0 && stopped.hash === '#home' && stopped.focus,
           stopped
         );
         await shot('chat-stopped');
         // 届かないまま、もう一度聞く
-        const late = await asked('半導体の補助金は？');
+        const late = await asked('半導体の支援は？');
         const lateMsg = page.locator('.dock .msg.ai').nth(n + 1);
         const lateFocus = await focusInDock();
         const dockOpen = (await count('#shell.dock-open')) === 1;
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧が届かないままなら、決まった長さで待つのをやめ、前の回と同じ答え（制度の一覧。さがすボタンを出さない）。画面は動かさず（「AIに聞く」も開いたまま、フォーカスもその中）、答えの下に一覧を開くボタン',
+          'かんたん応答「半導体の支援は？」：事業の一覧が届かないままなら、決まった長さで待つのをやめ、前の回と同じ答え（制度の一覧。さがすボタンを出さない）。画面は動かさず（「AIに聞く」も開いたまま、フォーカスもその中）、答えの下に一覧を開くボタン',
           held.length === 1 &&
             late.t.startsWith('制度の一覧で、') &&
             !late.t.includes('決まった規則では答えられません') &&
@@ -1968,7 +1971,7 @@ async function runOne(browser, c, size, scheme, where) {
         // 一覧のボタンを押すと、「制度をさがす」のすべての制度
         await lateMsg.locator('.ch-acts .act', { hasText: '制度をさがす を表示' }).first().click().catch(() => undefined);
         await page.waitForSelector('section.view[data-view="find"]', { timeout: 5000 }).catch(() => undefined);
-        check(where, 'かんたん応答「半導体の補助金は？」（待つ長さを過ぎた答え）：「制度をさがす を表示」を押すと、「制度をさがす」のすべての制度', (await hash()) === '#find' && (await pressedMode()) === 'すべての制度', await hash());
+        check(where, 'かんたん応答「半導体の支援は？」（待つ長さを過ぎた答え）：「制度をさがす を表示」を押すと、「制度をさがす」のすべての制度', (await hash()) === '#find' && (await pressedMode()) === 'すべての制度', await hash());
         await visit('home', 'ホーム');
         // 止めていた事業の一覧を届けてから、止める決まりをはずす（先にはずすと、止めていた通信は、もう届けられない：Route is already handled）
         const arrived = page.waitForResponse(r => BIG.test(r.url()), { timeout: 15000 }).then(
@@ -1978,11 +1981,11 @@ async function runOne(browser, c, size, scheme, where) {
         for (const r of held.splice(0)) await r.continue();
         await page.unroute(BIG);
         // 事業の一覧を使う答えが出たときには、届いたファイルは読み終わっている（そのあとで、前の答えが画面を動かしていないかを見る）
-        const now = await asked('半導体の補助金は？');
+        const now = await asked('半導体の支援は？');
         const lateAfter = { acts: await lateMsg.locator('.ch-acts .act').allInnerTexts(), t: (await lateMsg.locator('.bub').last().textContent()) || '' };
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧が届いたあとは、さがすボタンを先に。止めた答えは止めたまま、待つ長さを過ぎた答えもそのまま（あとから画面を動かさない）',
+          'かんたん応答「半導体の支援は？」：事業の一覧が届いたあとは、さがすボタンを先に。止めた答えは止めたまま、待つ長さを過ぎた答えもそのまま（あとから画面を動かさない）',
           (await arrived) &&
             now.acts[0] === '「半導体」で探す' &&
             now.hash === '#home' &&
@@ -2028,7 +2031,7 @@ async function runOne(browser, c, size, scheme, where) {
 
       // 規則の知らない話題と、制度・動きを聞くことば：一覧を答えにせず、話題のことばでさがすボタンを先に、一覧を開くボタンを2つめに。画面は動かさない
       for (const [q, w, second] of [
-        ['半導体の補助金は？', '半導体', '制度をさがす を表示'],
+        ['半導体の支援は？', '半導体', '制度をさがす を表示'],
         ['半導体に関する最近の動きは？', '半導体', '政策の動きを表示'],
         ['児童手当の予算は？', '児童手当', '制度をさがす を表示'],
         ['電通への支出は？', '電通', null]
@@ -2061,6 +2064,87 @@ async function runOne(browser, c, size, scheme, where) {
           check(where, `「「${w}」で探す」を押すと、さがすの画面（#search/${w}）で、当たりがある`, (await hash()) === `#search/${w}` && hits > 0, { hash: await hash(), hits });
         }
       }
+      // 話題や地域で補助金を聞く（chat/grantTopic.ts）：答えの数と行は、答えといっしょに開いた「受付中の補助金（Jグランツ）」の一覧
+      // （同じことば・同じ地域で絞ったもの）と同じ。ことばと地域は、いまのデータにあるものから
+      {
+        const rowsIn = t => t.split('\n').filter(l => l.startsWith('・'));
+        const jgList = async () => ({
+          mode: await pressedMode(),
+          q: await page.inputValue('#jgQ').catch(() => null),
+          area: await page.inputValue('#jgArea').catch(() => null),
+          n: await jgCount(),
+          names: await page.$$eval('#v-find .progs > article .prog-name', es => es.map(e => e.textContent.trim()))
+        });
+        const byArea = {};
+        for (const g of (dataJson('programs/jgrants.json') || { items: [] }).items) if (/^(?:北海道|東京都|京都府|大阪府|.{2,3}県)$/.test(g.area) && !g.procedure) byArea[g.area] = (byArea[g.area] || 0) + 1;
+        const pref = Object.keys(byArea).sort((a, b) => byArea[b] - byArea[a] || (a < b ? -1 : 1))[0];
+        let topics = 0;
+        for (const [w, area] of [['省エネ', ''], ['設備', ''], ['観光', ''], ['導入', ''], ...(pref ? [[pref, pref]] : [])]) {
+          if (!area && topics === 2) continue;
+          await visit('home', 'ホーム');
+          const a = await asked(`${w}の補助金は？`);
+          // 1件も無いとき・答えの数えたものだけが並ぶ絞り方が無いときは、一覧を開かない
+          if (!area && a.hash !== '#find') continue;
+          if (!area) topics++;
+          await page.waitForSelector('#v-find .progs > article', { timeout: 5000 }).catch(() => undefined);
+          const l = await jgList();
+          const said = Number(((/(?:は|が)([\d,]+)件です（/.exec(a.t.split('\n')[0]) || [])[1] || '').replace(/,/g, '')) || 0;
+          const rows = rowsIn(a.t);
+          // 一覧に並ばない「このサイトで確かめた制度」もあれば、その内わけを言う。行にも、締切の順で入る
+          const [, inList = '', ownN = '0'] = /このうち([\d,]+)件は受付中の補助金（Jグランツ）、([\d,]+)件はこのサイトで確かめた制度です。/.exec(a.t) || [];
+          let k = 0;
+          for (const r of rows) if (r.startsWith(`・${l.names[k]}`)) k++;
+          check(
+            where,
+            `かんたん応答「${w}の補助金は？」：数と行は、開いた「受付中の補助金（Jグランツ）」の一覧（${area ? '同じ地域' : '同じことば'}で絞ったもの）と同じ数・同じ並び。ほかの一覧を答えにしない`,
+            a.hash === '#find' && l.mode === '受付中の補助金（Jグランツ）' && l.q === (area ? '' : w) && l.area === area && said > 0 && (inList ? Number(inList.replace(/,/g, '')) : said) === l.n && said === l.n + Number(ownN) && rows.length === Math.min(5, said) && rows.length - k <= Number(ownN) && !a.t.includes('制度の一覧で'),
+            { t: a.t.slice(0, 400), hash: a.hash, said, inList, ownN, k, mode: l.mode, q: l.q, area: l.area, n: l.n, names: l.names.slice(0, 5) }
+          );
+          await noOverflow(`話題の答え（${w}）`);
+          if (topics === 1 && !area) await shot('chat-topic');
+        }
+        if (!topics) skip(where, 'かんたん応答：話題で補助金を聞いたときの数と一覧', '受付中の補助金（Jグランツ）に、題に「省エネ」「設備」「観光」「導入」のどれかが入ったものだけの答えが無い');
+        if (!pref) skip(where, 'かんたん応答：地域で補助金を聞いたときの数と一覧', '1つの都道府県だけが対象の、受付中の補助金（Jグランツ）が無い');
+        // 1件も無い話題：無いと言い、画面は動かさず、話題を外した一覧を答えにしない。サイトのほかの所に当たれば、さがすボタンを先に
+        let none = 0;
+        for (const w of ['買い物弱者', '半導体', '宇宙']) {
+          await visit('home', 'ホーム');
+          const a = await asked(`${w}の補助金は？`);
+          if (!a.t.split('\n')[0].includes('このサイトのデータにありません')) continue;
+          none++;
+          const find = a.acts[0] === `「${w}」で探す`;
+          check(
+            where,
+            `かんたん応答「${w}の補助金は？」（題や対象に「${w}」の入った補助金が無い）：無いと言い、画面は動かさない。話題を外した一覧は、押したときだけ`,
+            a.hash === '#home' && !rowsIn(a.t).length && !a.t.includes('制度の一覧で') && a.acts.length === (find ? 2 : 1) && a.acts[a.acts.length - 1] === '制度をさがす を表示' && a.t.includes('の出てくるものは、下のボタンで、サイトの中をさがせます。') === find,
+            a
+          );
+          if (!find) continue;
+          await inLast('.ch-acts .act').first().click();
+          await page.waitForSelector('section.view[data-view="search"]', { timeout: 5000 }).catch(() => undefined);
+          await page
+            .waitForFunction(w => ((document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || '').startsWith(w + '：') && !document.querySelector('#v-search .sx-chip.is-loading, #v-search .sx-chip.is-part-loading'), w, { timeout: 15000 })
+            .catch(() => undefined);
+          const hits = await page.evaluate(() => Number(((document.querySelector('#v-search .sx-chip .sx-cn') || {}).textContent || '').replace(/[^\d]/g, '')) || 0);
+          check(where, `「「${w}」で探す」を押すと、さがすの画面（#search/${w}）で、当たりがある`, (await hash()) === `#search/${w}` && hits > 0, { hash: await hash(), hits });
+        }
+        if (!none) skip(where, 'かんたん応答：1件も無い話題で補助金を聞いたとき', '「買い物弱者」「半導体」「宇宙」のどれも、題や対象に入った補助金がある');
+        // 前の名前で聞く：いまの名前を先に言い、その制度で答える。名前が変わったことを書いた公式のページも、出典に
+        const old = progs.find(x => (x.aka || []).length);
+        if (!old) skip(where, 'かんたん応答：前の名前で制度を聞いたとき', '前の名前（aka）のある制度がデータに無い');
+        else {
+          const k = old.aka[0];
+          await visit('home', 'ホーム');
+          const a = await asked(`${k.name}はいくら？`);
+          const srcs = await inLast('.ch-src a').evaluateAll(as => as.map(x => x.getAttribute('href')));
+          check(
+            where,
+            `かんたん応答「${k.name}はいくら？」：いまの名前（${k.now}）を先に言い、その制度で答える。名前が変わったことを書いた公式のページを、出典に出す`,
+            a.t.startsWith(`「${k.name}」は、いまは「${k.now}」という名前です。\n${old.name}は、`) && srcs.includes(k.src.url),
+            { t: a.t.slice(0, 200), srcs }
+          );
+        }
+      }
       // さがすことばが2字に満たないときは、さがすボタンを出さない
       for (const q of ['の', 'は？']) {
         await visit('home', 'ホーム');
@@ -2073,7 +2157,6 @@ async function runOne(browser, c, size, scheme, where) {
         ['今週の動きは？', '最近の動きです。'],
         ['人気の補助金は？', '制度の一覧で、'],
         ['働き方改革の動きは？', '最近の動きです。'],
-        ['買い物弱者の補助金は？', '制度の一覧で、'],
         ['児童手当はいくら出る？', '児童手当は、'],
         ['出産育児一時金はいくら出ますか？', '出産育児一時金は、']
       ]) {

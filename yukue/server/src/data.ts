@@ -160,9 +160,21 @@ const Day = Ymd.refine(v => {
 });
 /** 締切より前に済ませる手順の期限（shared/types.ts の ProgramCutoff）。読めないものは捨てずに、制度ごと外す（画面の load.ts と同じ） */
 const CutoffS = z.object({ date: Day, what: z.string().trim().min(1) });
+/** 制度の前の名前（公式のページが「旧：…」と書いているもの）。読めないものがあれば、それだけを外す（画面の load.ts と同じ） */
+const AkaS = z.object({ name: z.string().trim().min(1), now: z.string().trim().min(1), src: Link });
+const AkaListS = z
+  .array(z.unknown())
+  .optional()
+  .catch(undefined)
+  .transform(xs => {
+    const read = (xs ?? []).flatMap(x => AkaS.safeParse(x).data ?? []);
+    return read.length ? read : undefined;
+  });
+
 const ProgramS = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
+  aka: AkaListS,
   kind: z.string().catch(''),
   aud: z.array(z.enum(AUDIENCES)).catch([]),
   theme: ThemeS,
@@ -194,6 +206,8 @@ const JGrantS = z.object({
   end: Ymd.nullable().catch(null),
   employees: z.string().nullable().catch(null),
   url: z.string().refine(isHttps),
+  // 締切を、公式の説明に書いてある、もっと早い日にした補助金の、もとの文とJグランツに載っている日（収集システムが付ける）
+  told: z.object({ quote: z.string().min(1), read: Ymd, listed: Ymd }).optional().catch(undefined),
   // 採択のあとの手続きや練習用の窓口に、収集システムが付ける印（公募として数えない・並べない）
   procedure: z.boolean().optional().catch(undefined)
 });
@@ -465,7 +479,7 @@ const parseCurated: Parser<Indexed<Prog>[]> = (raw, log) => {
   if (!Array.isArray(arr)) return null;
   return each(arr, ProgramS, 'programs/curated.json', log).map(p => ({
     item: p,
-    fields: [field(p.name, 3), field(p.kind, 1.5), field(p.who, 1.5), field(p.by, 1.2), field(p.amt + ' ' + p.amtNote, 1), field((p.criteria ?? []).join('\n'), 1), field(p.statusText, 0.5)]
+    fields: [field([p.name, ...(p.aka ?? []).map(a => a.name)].join('\n'), 3), field(p.kind, 1.5), field(p.who, 1.5), field(p.by, 1.2), field(p.amt + ' ' + p.amtNote, 1), field((p.criteria ?? []).join('\n'), 1), field(p.statusText, 0.5)]
   }));
 };
 
