@@ -49,6 +49,11 @@ describe('文節の切れ目（phrases）', () => {
     }
   });
 
+  it('「障がい」の途中では切らない（支出先と事業の名前、さがすの案内にある）', () => {
+    expect(phrases('（「障害」と「障がい」は別のことば）。')).toEqual(['（「障害」と', '「障がい」は', '別の', 'ことば）。']);
+    expect(phrases('障がい者スポーツの支援')).toEqual(['障がい者スポーツの', '支援']);
+  });
+
   it('短いかっこ書きは、途中で切らない（前では切ってよい）', () => {
     for (const w of ['（その一）', '（大企業）', '（創業型）']) {
       for (const title of [false, true]) expect(phrases(`長い名前の事業の例${w}`, title).at(-1), cut(`長い名前の事業の例${w}`, title)).toContain(w);
