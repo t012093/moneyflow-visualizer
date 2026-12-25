@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { isOver, programsFor, statusWord } from '../lib/find.ts';
+import { filterJGrants } from '../lib/jgrants.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
-import { doItForMeAsk, notifyAsk, ownDataAsk, saysThing, sentAsk, thingToBuy, townIn, watchHelpAsk } from './asks.ts';
+import { cityIn, doItForMeAsk, notifyAsk, ownDataAsk, saysThing, sentAsk, thingToBuy, townIn, watchHelpAsk } from './asks.ts';
 import { ansSelf, nounWords } from './local.ts';
 
 // 聞き方の見分け（chat/asks.ts）と、その答え。答えは実際のデータ（yukue/data）で確かめ、件数・額・題はデータから読む
@@ -254,5 +255,85 @@ describe('聞かれたことに答える：近いことばの、ほかのこと�
     }
     // 話題のない「情報」は、これまでどおり
     expect(ask('補助金の情報は？').text).toMatch(/^制度の一覧で/);
+  });
+});
+
+describe('市の名前：市区町村の制度は、ほとんど載せていないと先に言う', () => {
+  const CITY = (town: string): string => `${town}の制度は、ほとんど載せていません。お住まいの市区町村のページで確かめてください。`;
+  /** 受付中の補助金（Jグランツ）のうち、題にその名前があるもの */
+  const grantsOf = (town: string): number => filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today).filter(g => g.title.includes(town)).length;
+  const BIG = ['札幌', '仙台', 'さいたま', '横浜', '川崎', '相模原', '浜松', '名古屋', '堺', '神戸', '北九州', '盛岡', '水戸', '宇都宮', '前橋', '甲府', '金沢', '大津', '松江', '高松', '松山', '那覇'];
+
+  it('見分け：大きな市は「市」がなくても。都道府県と同じ名前と、東京の区は、「市」「区」が付いたときだけ', () => {
+    for (const w of BIG) {
+      expect(townIn(`${w}の補助金は？`), w).toBe(`${w}市`);
+      expect(townIn(`${w}市の補助金は？`), w).toBe(`${w}市`);
+      expect(cityIn(`${w}で使える給付金は？`), w).toBe(`${w}市`);
+    }
+    for (const w of ['福岡', '京都', '大阪', '広島', '千葉', '新潟', '静岡', '岡山', '熊本']) {
+      expect(townIn(`${w}の補助金は？`), w).toBe('');
+      expect(cityIn(`${w}市の補助金は？`), w).toBe(`${w}市`);
+    }
+    expect(cityIn('渋谷の補助金は？')).toBe('');
+    expect(cityIn('渋谷区の補助金は？')).toBe('渋谷区');
+    for (const [q, w] of [['神奈川県横浜市の補助金は？', '横浜市'], ['東京都渋谷区の補助金は？', '渋谷区'], ['京都府京都市の補助金は？', '京都市'], ['太宰府市の補助金は？', '太宰府市'], ['都城市の補助金は？', '都城市'], ['みやま市の補助金は？', 'みやま市'], ['今治市の補助金は？', '今治市'], ['住田町の補助金は？', '住田町'], ['じゃあ横浜市の補助金は？', '横浜市']] as const) expect(cityIn(q), q).toBe(w);
+    expect(cityIn('高山村の補助金は？')).toBe('高山村');
+    for (const q of ['うちの市の補助金は？', 'この町の支援は？', '市の補助金は？', '市役所の給付金は？', '市区町村の補助金は？', '国や市の補助金は？', '東京23区の補助金は？', '住んでいる町の支援は？', '今住んでいる市の補助金は？', 'お住まいの市の補助金は？', '私の町の補助金は？']) expect(cityIn(q), q).toBe('市区町村');
+    // 市の名前で始まる、ほかの名前。都道府県。市区町村の名前ではないことば
+    for (const q of ['横浜国立大学の補助金は？', '川崎重工の補助金は？', '新横浜の補助金は？', '松山さんの補助金は？', '東京都の補助金は？', '北海道の補助金は？', '大阪府の補助金は？', '農村の補助金は？', '都市の補助金は？', '特区の補助金は？', '被災地区の支援は？', '私道の補助金は？', '国道の補助金は？', '補助金は？', '児童手当は？', '補助金の使い道は？', '税金の使い道で多いのは？']) expect(cityIn(q), q).toBe('');
+  });
+  it('補助金や支援：先に言ってから、制度の一覧。画面は動かさない', () => {
+    for (const [q, town, aud] of [['横浜の補助金は？', '横浜市', '制度の一覧で'], ['横浜市の補助金は？', '横浜市', '制度の一覧で'], ['名古屋の子育て支援は？', '名古屋市', '子育て世帯が対象の制度は'], ['仙台で使える給付金は？', '仙台市', '制度の一覧で'], ['渋谷区の補助金は？', '渋谷区', '制度の一覧で'], ['市の補助金は？', '市区町村', '制度の一覧で']] as const) {
+      const a = ask(q);
+      expect(a.text.startsWith(`${CITY(town)}\nかわりに、制度の一覧から答えます。\n${aud}`), `${q}：${a.text}`).toBe(true);
+      expect(a.action, q).toBeUndefined();
+      expect(a.actions?.[0]?.run, q).toMatchObject({ kind: 'programs' });
+      expect(acts(a).some(x => x.run.kind === 'search'), q).toBe(false);
+    }
+  });
+  it('受付中の補助金（Jグランツ）に、その市のものがあれば、その数と、さがすボタン', () => {
+    const towns = ['さいたま市', '堺市', '久留米市', '川越市', '都城市'].filter(t => grantsOf(t));
+    expect(towns.length).toBeGreaterThan(0);
+    for (const town of towns) {
+      const a = ask(`${town}の補助金は？`);
+      expect(a.text, town).toBe(`${CITY(town)}\n受付中の補助金（Jグランツ）には、名前に「${town}」が入ったものが${grantsOf(town)}件あります。下のボタンでさがせます。`);
+      expect(a.action, town).toBeUndefined();
+      expect(a.actions?.[0], town).toEqual({ label: `「${town}」でさがす`, run: { kind: 'search', query: town } });
+    }
+  });
+  it('数えるのもさがすのも、質問で言ったことば（「松山」は、松山市のほかの「松山港」の補助金にも当たる）', () => {
+    for (const w of BIG.filter(x => grantsOf(x))) {
+      const a = ask(`${w}の補助金は？`);
+      expect(a.text, w).toBe(`${CITY(`${w}市`)}\n受付中の補助金（Jグランツ）には、名前に「${w}」が入ったものが${grantsOf(w)}件あります。下のボタンでさがせます。`);
+      expect(a.actions?.[0]?.run, w).toEqual({ kind: 'search', query: w });
+    }
+  });
+  it('ほかの話題もあれば、先に言ってから、その話題の答え', () => {
+    const a = ask('札幌の省エネの補助金は？');
+    expect(a.text.startsWith(`${CITY('札幌市')}\n${ask('省エネの補助金は？').text}`), a.text).toBe(true);
+    expect(acts(a)[0]?.run).toEqual({ kind: 'search', query: '省エネ' });
+  });
+  it('手当・商品券など、市区町村がよく行うもの：先に言ってから、どんなときのことかをたずねる', () => {
+    for (const q of ['横浜市の手当は？', '横浜市の奨学金は？', '横浜の商品券は？', '横浜市の出産祝い金は？']) {
+      const a = ask(q);
+      expect(a.text.startsWith(`${CITY('横浜市')}\nどんなときのことかを入れると、そのときに使える制度を答えます。`), `${q}：${a.text}`).toBe(true);
+      expect(a.action, q).toBeUndefined();
+    }
+  });
+  it('ふだんの呼び名の制度と、困りごと', () => {
+    expect(ask('札幌の子ども手当は？').text).toMatch(/^札幌市が独自に行う手当は、このサイトには載せていません。国の制度の児童手当は、次のとおりです。\n/);
+    expect(ask('大阪の子ども手当は？').text).toMatch(/^「子ども手当」にあたる国の制度は/);
+    expect(ask('松山の失業保険は？').text).toMatch(/^「失業保険」にあたる国の制度は/);
+    for (const [q, town] of [['札幌で家賃が払えない', '札幌市'], ['那覇の創業支援は？', '那覇市'], ['横浜市でお店を始めたい', '横浜市']] as const) expect(ask(q).text.startsWith(`${CITY(town)}\n`), q).toBe(true);
+    expect(ask('お店を始めたい').text).not.toContain('ほとんど載せていません');
+    // 都道府県の補助金は、Jグランツにたくさんあるので、「ほとんど載せていません」とは言わない
+    expect(ask('東京都で家賃が払えない').text).toMatch(/^東京都が個人に向けて行う制度は、載せていません。都道府県や市区町村のページで確かめてください。\n/);
+    expect(ask('東京都の補助金は？').text.startsWith(UNKNOWN)).toBe(true);
+  });
+  it('名前で言った制度は、その制度。設定のある人の「うちの市の補助金は？」は、先に言ってから、合う制度', () => {
+    expect(ask('横浜市の児童手当は？').text).toMatch(/^児童手当は、/);
+    const a = ask('うちの市の補助金は？', open('home', 'biz'));
+    expect(a.text.startsWith(`${CITY('市区町村')}\nいまの設定（`), a.text).toBe(true);
+    expect(ask('うちの市の補助金は？').text.startsWith(`${CITY('市区町村')}\n`)).toBe(true);
   });
 });
