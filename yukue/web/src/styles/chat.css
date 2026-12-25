@@ -136,6 +136,14 @@
   .dock-h{padding-top:6px;padding-bottom:0}
   .ai-sw-c .ai-sw-what{max-height:2.4em}
 }
+/* とても低い窓（400% に大きくした表示、横にした電話）：会話の欄だけを動かすと、題と入力欄で窓がうまり、答えが見えない。題も欄も、会話といっしょに流す
+   （動く要素は、components/Dock.tsx の boxOf が見分ける。高さは LOW_QUERY と同じ） */
+@media (max-height:400px){
+  .dock{overflow-y:auto;overscroll-behavior:contain}
+  .msgs{flex:none;overflow:visible}
+  .dock .ctx{display:block}
+  .ai-sw-c .ai-sw-what{max-height:none;overflow:visible}
+}
 /* 指で押すところは、狭い画面と指で操作する端末では 44px 以上にする */
 @media (max-width:1023.98px),(pointer:coarse){
   .dock .ch-chip,.ch-more{min-height:44px;padding-top:9px;padding-bottom:9px}

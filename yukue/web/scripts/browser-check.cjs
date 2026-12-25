@@ -70,6 +70,7 @@
  *   ・「AIに聞く」は、どこから開いて、どう閉じても、開いた所へフォーカスがもどり、ページは動いていない。かぶさっているあいだは、うしろに
  *     Tab でもポインターでも読み上げでも届かない。ブラウザーの「戻る」では、閉じて、もどった画面を見せる（chat.inPlace）。
  *     小さい電話・キーボードの出た電話・200%の拡大でも、欄と「送信」が見えていて、答えを送って読める（chat.small）。
+ *     とても低い窓（400%の拡大・横にした電話）では窓ごと動き、聞いたら答えのはじめが見える（chat.low）。
  *     打ちかけのことばは、閉じても、画面が変わっても、データが遅れて届いても、質問の例を押しても残る（chat.typed）
  *   ・政策の動き（キーワード、定例の発表も出す、もっと見る、締切、正式な名前、リンク、資料と資料のポイント）と、Jグランツの一覧。
  *     段階はデータにあるときだけ（段階の無い制度の発表には札も並びも出さない。閣議で決めた制度の案件は、決める前の段階を言わない。
@@ -179,7 +180,7 @@ const REST = [
   'watch.draft', 'header.sizes', 'header.room', 'home.figures', 'home.askBrief', 'home.manyBills',
   'states.crash', 'keep.saving', 'keep.again', 'keep.tabs', 'keep.typing', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'header.edges', 'header.low', 'header.rows', 'watch.cutoffDays',
   'fonts.fallback', 'fonts.afterData', 'fonts.weights', 'fonts.firstVisit', 'states.boot', 'states.failed', 'states.everyMain', 'find.failed', 'about.failed', 'states.silent',
-  'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'home.even', 'chat.late', 'chat.panel', 'chat.examples', 'chat.inPlace', 'chat.small', 'chat.typed', 'about.late',
+  'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'home.even', 'chat.late', 'chat.panel', 'chat.examples', 'chat.inPlace', 'chat.small', 'chat.low', 'chat.typed', 'about.late',
   'updates.numbers', 'updates.hidden', 'updates.sameStep', 'updates.marks', 'updates.matters', 'updates.fit',
   'updates.address', 'updates.firstScreen', 'updates.pointed', 'updates.place', 'updates.wheel', 'find.reveal', 'find.lists', 'updates.reveal', 'watch.reveal',
   'find.acts', 'find.facts', 'find.sizes', 'me.undo', 'me.states', 'apply.order',

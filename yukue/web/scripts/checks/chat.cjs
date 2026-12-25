@@ -749,8 +749,7 @@ async function panel(R) {
   for (const [width, height, room] of [
     [1440, 900, 300],
     [1280, 620, 160],
-    [390, 844, 260],
-    [844, 390, 80]
+    [390, 844, 260]
   ]) {
     const where = `AIに聞く：答えの出し方/${width}×${height}`;
     const context = await browser.newContext({ viewport: { width, height }, locale: 'ja-JP', reducedMotion: 'reduce' });
@@ -790,7 +789,7 @@ async function panel(R) {
     check(where, `会話の欄に、読む所が ${room}px 以上ある`, one.h >= room, one);
     const two = await ask('きょうの動きをまとめて教えて');
     // 質問がいちばん上（欄に収まる短い答えなら、いちばん下まで）。答えのはじめの行が、欄の中に見える
-    check(where, '質問が欄のいちばん上に来て（収まれば、いちばん下まで）、答えのはじめの行が見える', (Math.abs(two.q) <= 24 || two.top >= two.max - 1) && two.first.t >= -1 && (two.first.b <= 1 || two.h < 120), two);
+    check(where, '質問が欄のいちばん上に来て（収まれば、いちばん下まで）、答えのはじめの行が見える', (Math.abs(two.q) <= 24 || two.top >= two.max - 1) && two.first.t >= -1 && two.first.b <= 1, two);
     // 答えの中の一覧：続く「・」の行は、本物の一覧（読み上げで件数が分かる）。折れた行は印の右にそろい、行は「：」やとじるかっこで始まらない
     const form = await page.evaluate(() => {
       const bub = [...document.querySelectorAll('.dock .msg.ai .bub')].pop();
@@ -1230,8 +1229,7 @@ async function small(R) {
   for (const [name, width, height, scale] of [
     ['小さい電話', 320, 568, 2],
     ['電話でキーボードが出ている', 390, 430, 3],
-    ['1440×900 の窓を200%に拡大', 720, 450, 2],
-    ['1280×720 の窓を200%に拡大', 640, 360, 2]
+    ['1440×900 の窓を200%に拡大', 720, 450, 2]
   ]) {
     const at = `${name}（${width}×${height}）`;
     const { context, page, errors, settled, answered, top } = await askPage(browser, { width, height, scale, hash: 'home', saved: { 'yukue.profile': SAVED.biz } });
@@ -1323,6 +1321,123 @@ async function small(R) {
   }
 }
 
+/* ---------- とても低い窓（400%に拡大・横にした電話）：窓ごと動き、聞いたら答えのはじめが見える ---------- */
+async function low(R) {
+  const { browser, data } = R;
+  const where = 'AIに聞く：とても低い窓';
+  console.log(`\n== ${where} ==`);
+  const matters = data.matters ? data.matters.items : [];
+  const longest = matters.reduce((a, m) => (a && a.title.length >= m.title.length ? a : m), null);
+  for (const [name, width, height, scale] of [
+    ['1280×1024 の窓を400%に拡大', 320, 256, 4],
+    ['横にした小さい電話', 667, 375, 2],
+    ['横にした電話', 844, 390, 3],
+    ['1280×720 の窓を200%に拡大', 640, 360, 2]
+  ]) {
+    const at = `${name}（${width}×${height}）`;
+    const { context, page, errors, settled, answered, top } = await askPage(browser, { width, height, scale, hash: 'home', saved: { 'yukue.profile': SAVED.biz } });
+    await page.click(top);
+    await settled(true);
+    await page.waitForFunction(() => document.activeElement.id === 'q');
+    /** 窓に見えているもの。答えは、はじめの2行の上の端と下の端（だれが答えたかの印は、その上） */
+    const look = () =>
+      page.evaluate(() => {
+        const dock = document.getElementById('dock');
+        const box = el => el.getBoundingClientRect();
+        const seen = el => {
+          const r = box(el);
+          const mid = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return r.width > 0 && r.top >= -0.5 && r.bottom <= innerHeight + 0.5 && r.left >= -0.5 && r.right <= innerWidth + 0.5 && !!mid && (el === mid || el.contains(mid));
+        };
+        const g = document.createRange();
+        const walk = document.createTreeWalker([...dock.querySelectorAll('.msg.ai .bub')].pop(), NodeFilter.SHOW_TEXT);
+        const [tops, ends] = [[], []];
+        for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+          g.selectNodeContents(t);
+          for (const r of g.getClientRects()) {
+            if (r.width < 2) continue;
+            if (!tops.length || r.top > tops[tops.length - 1] + 8) tops.push(r.top), ends.push(r.bottom);
+          }
+        }
+        const parts = [...dock.children].filter(e => e.getClientRects().length && !e.classList.contains('sr'));
+        return {
+          first: [Math.round(tops[0]), Math.round(ends[Math.min(1, ends.length - 1)])], win: innerHeight, scroll: Math.round(dock.scrollTop), end: Math.round(dock.scrollHeight - dock.clientHeight),
+          field: seen(document.getElementById('q')), send: seen(dock.querySelector('.send')), close: seen(dock.querySelector('.icon-btn')), place: seen(dock.querySelector('.ctx')),
+          // 中に、べつに縦に動く所を作らない（打つ欄は、長く打ったときだけ）
+          inner: [...dock.querySelectorAll('*')].filter(e => e.id !== 'q' && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1).map(e => e.className),
+          clash: parts.flatMap((a, i) => (i && box(a).top < box(parts[i - 1]).bottom - 0.5 ? [`${parts[i - 1].className}/${a.className}`] : [])),
+          side: Math.max(dock.scrollWidth - dock.clientWidth, document.documentElement.scrollWidth - innerWidth), focus: document.activeElement.id
+        };
+      });
+    const s0 = await look();
+    check(where, `${at}：開くと、欄と「送信」が見えていて、欄にフォーカスがある。重ならず、横にはみ出さない`, s0.field && s0.send && s0.focus === 'q' && !s0.clash.length && !s0.inner.length && s0.side <= 0, s0);
+    await page.evaluate(() => (document.getElementById('dock').scrollTop = 0));
+    const s1 = await look();
+    check(where, `${at}：上へ送ると、題・「とじる」・いま見ている画面がある`, s1.close && s1.place, s1);
+    for (const [q, what] of [
+      ['防衛費は？', '短い質問'],
+      ['私に合う制度は？', '長い答え'],
+      longest && [`「${longest.title}」は、その後どうなった？`, `${longest.title.length}字の題を引いた質問`]
+    ].filter(Boolean)) {
+      const n = await page.locator('.dock .msg.ai').count();
+      await page.fill('#q', q);
+      await page.keyboard.press('Enter');
+      await answered(n);
+      await page.waitForTimeout(150);
+      const s = await look();
+      check(where, `${at}：${what}のあと、答えのはじめの2行が、窓の中に見える`, s.first[0] >= 0 && s.first[1] <= s.win, s);
+      check(where, `${at}：${what}のあと、題も欄も、答えの上に残らない。重ならず、横にはみ出さない`, !s.close && !s.inner.length && !s.clash.length && s.side <= 0, s);
+      // 終わりまで送ると、欄がある（つぎの質問は、そこから。答えのはじめへ、上へもどる）
+      await page.evaluate(() => {
+        const d = document.getElementById('dock');
+        d.scrollTop = d.scrollHeight;
+      });
+      const e = await look();
+      check(where, `${at}：${what}のあと、終わりまで送ると、欄と「送信」がある`, e.field && e.send, e);
+    }
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `panel-low-${width}x${height}.png`) });
+    check(where, `${at}：コンソールにエラーや警告がない`, errors.length === 0, errors.slice(0, 5));
+    await context.close();
+  }
+
+  // 答えを読んでいる途中で電話を横にしても、読んでいた行が、窓のいちばん上のまま。縦にもどしても、もとの行
+  const { context, page, settled, answered, top } = await askPage(browser, { width: 390, height: 844, scale: 2, hash: 'about', saved: { 'yukue.profile': SAVED.biz } });
+  await page.click(top);
+  await settled(true);
+  for (const q of ['私に合う制度は？', 'きょうの動きをまとめて教えて']) {
+    const n = await page.locator('.dock .msg.ai').count();
+    await page.fill('#q', q);
+    await page.keyboard.press('Enter');
+    await answered(n);
+  }
+  /** 動く所のいちばん上に見えている行の番号 */
+  const line = () =>
+    page.evaluate(() => {
+      const m = document.querySelector('.dock .msgs');
+      const b = (getComputedStyle(m).overflowY === 'visible' ? m.parentElement : m).getBoundingClientRect();
+      const all = [...m.querySelectorAll('.bub-l, .msg.user')];
+      const i = all.findIndex(x => x.getBoundingClientRect().bottom > b.top + 2);
+      return { i, of: all.length, words: all[i] ? all[i].textContent.slice(0, 20) : '' };
+    });
+  await page.evaluate(() => {
+    const m = document.querySelector('.dock .msgs');
+    const all = [...m.querySelectorAll('.bub-l')];
+    m.scrollTop += all[Math.round(all.length * 0.6)].getBoundingClientRect().top - m.getBoundingClientRect().top;
+  });
+  await page.waitForTimeout(100);
+  const l0 = await line();
+  for (const [w, h, to] of [
+    [844, 390, '横にする'],
+    [390, 844, '縦にもどす']
+  ]) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.waitForTimeout(300);
+    const l = await line();
+    check(where, `答えを読んでいる途中で電話を${to}：読んでいた行のまま`, l0.i > 3 && Math.abs(l.i - l0.i) <= 1, { l0, l });
+  }
+  await context.close();
+}
+
 /* ---------- 打ったことばは、消えない：閉じて開いても、画面が変わっても、データがあとから届いても ---------- */
 async function typed(R) {
   const { browser } = R;
@@ -1391,4 +1506,4 @@ async function typed(R) {
   }
 }
 
-module.exports = { walk, walkNames, made, calls, cutoffs, late, panel, examples, inPlace, small, typed };
+module.exports = { walk, walkNames, made, calls, cutoffs, late, panel, examples, inPlace, small, low, typed };

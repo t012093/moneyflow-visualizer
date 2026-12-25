@@ -9,7 +9,7 @@
  * だれが答えるか（AI か、決まった規則の「かんたん応答」か）は、見出しの札・入力欄の下の1行・答えのいちばん上の印で、いつも本当のことを言う。
  * 答えの下には、画面を動かすボタン、出典のリンク（新しいタブで開く）、知らせ（上限・止めた・待ち時間 など）を出す。
  */
-import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode, type UIEvent as ScrollEvent } from 'react';
 import { replyButtons, type ChatMessage } from '../chat/controller.ts';
 import { profileForAi } from '../chat/request.ts';
 import { screenAi, screenLabel, suggestions } from '../chat/screen.ts';
@@ -17,7 +17,7 @@ import { BY_LABEL, whoAnswers } from '../chat/texts.ts';
 import { AI_PROFILE_LOCAL, AI_PROFILE_SWITCH } from '../content.ts';
 import { aiProfileSummary } from '../lib/aiProfile.ts';
 import { entryValueOf } from '../lib/entryState.ts';
-import { followAfter, followTo, type Follow, type Pane } from '../lib/follow.ts';
+import { askedAt, followAfter, followTo, type Follow, type Pane } from '../lib/follow.ts';
 import { fmtCho } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
 import { imeWatch } from '../lib/ime.ts';
@@ -52,12 +52,34 @@ function Figure({ figure }: { figure: NonNullable<ChatMessage['figure']> }) {
   );
 }
 
-/** 会話の欄のいまの形（lib/follow.ts）。いちばん新しい質問は、上に欄の内側の余白ぶんの間をあけて出す */
-const paneOf = (el: HTMLElement): Pane => {
-  const asked = el.querySelectorAll<HTMLElement>('.msg.user');
+/** とても低い窓（400% に大きくした表示、横にした電話）。「AIに聞く」の中身は、題も入力欄もいっしょに動く（styles/chat.css の同じ高さの節） */
+const LOW_QUERY = '(max-height:400px)';
+
+/** 会話を読むときに動く要素：会話の欄（.msgs）。とても低い窓では、窓ごと（.dock） */
+const boxOf = (msgs: HTMLElement): HTMLElement => (getComputedStyle(msgs).overflowY === 'visible' && msgs.parentElement) || msgs;
+
+/** 答えのはじめの2行ぶんの高さ（px） */
+const TWO_LINES = 64;
+
+/** 動く要素のいまの形（lib/follow.ts）。いちばん上に出すもの（質問か答え）の上には、欄の内側の余白ぶんの間をあける */
+const paneOf = (msgs: HTMLElement): Pane => {
+  const { scrollTop, scrollHeight, clientHeight, offsetTop } = boxOf(msgs);
+  const asked = msgs.querySelectorAll<HTMLElement>('.msg.user');
   const q = asked[asked.length - 1];
-  const pad = parseFloat(getComputedStyle(el).paddingTop) || 0;
-  return { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, question: q ? q.offsetTop - el.offsetTop - pad : null };
+  const from = offsetTop + (parseFloat(getComputedStyle(msgs).paddingTop) || 0);
+  const a = q?.nextElementSibling;
+  const head = a?.querySelector<HTMLElement>('.bub') ?? a;
+  const answer = a instanceof HTMLElement && head instanceof HTMLElement ? { top: a.offsetTop - from, first: head.offsetTop + Math.min(head.offsetHeight, TWO_LINES) - from } : null;
+  return { scrollTop, scrollHeight, clientHeight, question: q ? askedAt(q.offsetTop - from, answer, clientHeight) : null };
+};
+
+/** 動く要素の上の端に見えている行（終わりより下にいれば、いちばん下のもの）と、上の端からの位置 */
+const topLine = (msgs: HTMLElement): { el: Element; at: number } | null => {
+  const top = boxOf(msgs).getBoundingClientRect().top;
+  const under = (el: Element): boolean => el.getBoundingClientRect().bottom > top + 1;
+  const m = [...msgs.children].find(under) ?? msgs.lastElementChild;
+  const el = m && ([...m.querySelectorAll('.bub-l,.fig,.act,.ch-chip')].find(under) ?? m);
+  return el ? { el, at: el.getBoundingClientRect().top - top } : null;
 };
 
 /** 窓の中で、Tab で移れるもの */
@@ -190,17 +212,48 @@ export function Dock() {
   /** 直前に見た位置（上へ戻したのが利用者かどうかを見分ける） */
   const lastTop = useRef(0);
   const count = useRef(cs.messages.length);
+  /** 送ったばかりの質問へ、まだ送っていない */
+  const asked = useRef(false);
+  /** 上の端に見えている行（topLine） */
+  const reading = useRef<ReturnType<typeof topLine>>(null);
+  const low = useMediaQuery(LOW_QUERY);
 
-  // 会話が進んだら、新しい質問を欄のいちばん上に出すところまで送る（長い答えも、はじめの文から読めるように）
+  // 会話が進んだら、新しい質問を欄のいちばん上に出すところまで送る（長い答えも、はじめの文から読めるように）。あいさつだけのときは、動かさない
   useLayoutEffect(() => {
     const el = msgsRef.current;
     if (cs.messages.length !== count.current) {
       count.current = cs.messages.length;
       follow.current = 'question';
+      asked.current = true;
     }
-    const to = el && followTo(follow.current, paneOf(el));
-    if (el && to != null) el.scrollTop = to;
+    // 閉じているあいだは、測れない（開いたときに送る）
+    if (!el || !st.dock) return;
+    const pane = paneOf(el);
+    const to = pane.question === null ? null : followTo(follow.current, pane, asked.current);
+    asked.current = false;
+    if (to !== null) boxOf(el).scrollTop = to;
   }, [cs.messages, st.dock]);
+
+  /** 読む人（か、上の送り）が動かした：ついていき方と、いま見えている所を覚える */
+  const onScroll = (e: ScrollEvent<HTMLElement>): void => {
+    const el = msgsRef.current;
+    if (!el || boxOf(el) !== e.currentTarget) return;
+    follow.current = followAfter(follow.current, paneOf(el), lastTop.current);
+    lastTop.current = e.currentTarget.scrollTop;
+    reading.current = topLine(el);
+  };
+
+  // 電話を横にした・大きく表示したなどで、動く要素が変わったら（boxOf）、読んでいた行を、窓の同じ所に出す。打ちかけの人には、その欄を見せる
+  useLayoutEffect(() => {
+    const el = msgsRef.current;
+    const line = reading.current;
+    if (!el || !line?.el.isConnected) return;
+    const box = boxOf(el);
+    box.scrollTop += line.el.getBoundingClientRect().top - box.getBoundingClientRect().top - line.at;
+    lastTop.current = box.scrollTop;
+    const t = inputRef.current;
+    if (t?.value && t === document.activeElement) t.scrollIntoView({ block: 'nearest' });
+  }, [low]);
 
   // ボタンで開いたときは、入力欄にフォーカスを移す
   useEffect(() => {
@@ -348,6 +401,7 @@ export function Dock() {
       // いつも同じ値にする（となり⇔かぶせる が変わったときに外すと、窓そのものにあるフォーカスが body へ落ちる）
       tabIndex={-1}
       onKeyDown={onKeyDown}
+      onScroll={onScroll}
     >
       <header className="dock-h">
         <div className="dock-t">
@@ -383,11 +437,7 @@ export function Dock() {
         role="log"
         aria-live="polite"
         aria-busy={cs.busy}
-        onScroll={e => {
-          const el = e.currentTarget;
-          follow.current = followAfter(follow.current, paneOf(el), lastTop.current);
-          lastTop.current = el.scrollTop;
-        }}
+        onScroll={onScroll}
       >
         {cs.messages.map(m =>
           m.role === 'user' ? (
