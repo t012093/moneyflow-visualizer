@@ -23,6 +23,7 @@ import type {
   UpdateItem,
   UpdateType
 } from '../../shared/types.ts';
+import { holdsTerm } from '../../shared/words.ts';
 import { field, isHttps, norm, YMD_RE, type Field } from './text.ts';
 
 /**
@@ -797,5 +798,5 @@ export function ministryName(idx: RsIdx, id: string): string {
   return idx.ministries.get(id)?.name ?? id;
 }
 
-/** 名前の比べ方（府省庁・機関の名前を、ことばの一部でも当てる） */
-export const looselyIncludes = (hay: string, needle: string): boolean => norm(hay).includes(norm(needle));
+/** 名前の比べ方（府省庁・機関の名前を、ことばの一部でも、「厚労省」のような短い言い方でも当てる） */
+export const looselyIncludes = (hay: string, needle: string): boolean => holdsTerm(norm(hay), norm(needle));

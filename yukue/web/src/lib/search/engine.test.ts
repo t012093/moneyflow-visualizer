@@ -67,8 +67,9 @@ describe('文字のそろえ方（さがす側）', () => {
     expect(titles(c, 'gx')).toEqual(['ＧＸ推進']);
   });
 
-  it('かなと漢字のちがいまでは、そろえない', () => {
-    expect(titles(c, '子供')).toEqual([]);
+  it('かなと漢字のちがいは、同じことばだと決めた組（shared/words.ts）だけを、ほかの書き方として当てる', () => {
+    expect(titles(c, '子供')).toEqual(['こども家庭庁の予算']);
+    expect(titles(c, 'よさん')).toEqual([]);
   });
 
   it('かなの終わりの長音（ー）は、あってもなくても同じ（コンピューター ⇔ コンピュータ、データー ⇔ データ）', () => {
@@ -177,6 +178,67 @@ describe('文字のそろえ方（さがす側）', () => {
     expect(r.hits[0]?.score).toBe(W.text);
     expect(r.strength).toBe(0);
     expect(r.hits[0]?.excerpt).toBe('説明：エコカー減税の案内');
+  });
+});
+
+describe('ほかの書き方（shared/words.ts）', () => {
+  const via = (c: Corpus, q: string): string[] => [...searchCorpus(c, parseQuery(q), 10).via].map(w => w.text);
+
+  it('ことばごとに、ほかの書き方を持つ。長音を外したことばでも引ける', () => {
+    const q = parseQuery('厚労省 予算');
+    expect(q.terms).toEqual(['厚労省', '予算']);
+    expect([...q.ways].map(([t, ws]) => [t, ws.map(w => w.text)])).toEqual([['厚労省', ['厚生労働省']]]);
+    expect(q.wholes).toEqual(['厚労省 予算', '厚生労働省 予算']);
+    expect(q.whole).toBe(q.wholes[0]);
+    expect(parseQuery('ケアマネジャー').ways.get('けあまねじゃ')?.map(w => w.text)).toContain('介護支援専門員');
+    expect(parseQuery('医療').ways.size).toBe(0);
+  });
+
+  it('打ったままのものと、ほかの書き方のものは、同じ点数。どちらも残る', () => {
+    const c = plain([{ t: '厚労省の発表', rank: 1 }, { t: '厚生労働省の発表', rank: 2 }, { t: '総務省の発表', rank: 3 }]);
+    const r = searchCorpus(c, parseQuery('厚労省'), 10);
+    expect(r.hits.map(h => h.title)).toEqual(['厚生労働省の発表', '厚労省の発表']);
+    expect(new Set(r.hits.map(h => h.score)).size).toBe(1);
+  });
+
+  it('名前がほかの書き方とぴったり同じなら、ぴったり同じ。その書き方で始まるなら、始まりの加点', () => {
+    const c = plain([{ t: '資源エネルギー庁' }, { t: '資源エネルギー庁の予算' }, { t: '令和8年度の資源エネルギー庁' }]);
+    const r = searchCorpus(c, parseQuery('エネ庁'), 10);
+    expect(r.hits.map(h => [h.title, h.exact, h.score])).toEqual([
+      ['資源エネルギー庁', true, W.title + BONUS.exact],
+      ['資源エネルギー庁の予算', false, W.title + BONUS.prefix],
+      ['令和8年度の資源エネルギー庁', false, W.title]
+    ]);
+    expect(r).toMatchObject({ exact: true, strength: 2 });
+  });
+
+  it('英字の書き方は、英字の続きの途中には当てない（始まりの加点も同じ）', () => {
+    const c = plain([{ t: 'EVENT の記録' }, { t: 'EV の充電' }, { t: '電気自動車の充電' }]);
+    expect(titles(c, '電気自動車').sort()).toEqual(['EV の充電', '電気自動車の充電'].sort());
+    expect(searchCorpus(c, parseQuery('電気自動車'), 10).hits.map(h => h.score)).toEqual([W.title + BONUS.prefix, W.title + BONUS.prefix]);
+  });
+
+  it('使った書き方（via）：打ったままでは当たらなかったものの分だけ。数えない定例の発表の分は入れない', () => {
+    const c = plain([{ t: '厚労省の発表' }, { t: '厚労省と厚生労働省' }]);
+    expect(via(c, '厚労省')).toEqual([]);
+    expect(via(plain([{ t: '厚労省の発表' }, { t: '会議', meta: '厚生労働省' }]), '厚労省')).toEqual(['厚生労働省']);
+    expect(via(plain([{ t: '厚労省の発表' }, { t: '厚生労働省の人事', noise: true }]), '厚労省')).toEqual([]);
+    expect(via(plain([{ t: 'こどもの居場所' }, { t: '厚生労働省' }]), '子ども')).toEqual(['こども']);
+    // すべてのことばに当たらないものの分も入れない
+    expect(via(plain([{ t: '厚生労働省の予算' }]), '厚労省 決算')).toEqual([]);
+  });
+
+  it('抜き出しと印も、ほかの書き方の所に', () => {
+    const c = plain([{ t: '会議の資料', desc: '障害者の雇用を進めるための資料です。' }]);
+    const hit = searchCorpus(c, parseQuery('障がい者'), 1).hits[0];
+    expect(hit?.excerpt).toBe('説明：障害者の雇用を進めるための資料です。');
+    const marks = (text: string, words: string): string[] =>
+      markQuery(text, parseQuery(words))
+        .filter(p => p.hit)
+        .map(p => p.text);
+    expect(marks('こども家庭庁と子ども・子育て支援、子供の貧困', '子ども')).toEqual(['こども', '子ども', '子供']);
+    expect(marks('EVENT と EV', '電気自動車')).toEqual(['EV']);
+    expect(marks('厚生労働省の発表', '厚労省 発表')).toEqual(['厚生労働省', '発表']);
   });
 });
 
@@ -373,7 +435,7 @@ describe('当たった所の抜き出し', () => {
   });
 
   it('抜き出してよくない欄（府省など、説明の行に出るもの）だけに当たったときは、抜き出さない', () => {
-    expect(excerptOf(c.docs[0]!, c.fields, c.raw(0), parseQuery('財務省').terms)).toBeUndefined();
+    expect(excerptOf(c.docs[0]!, c.fields, c.raw(0), parseQuery('財務省'))).toBeUndefined();
   });
 
   it('題に無いことばが2つ以上あれば、そのどれもが見えるまで、同じ欄の離れた所・ほかの欄からも抜き出す', () => {
@@ -384,8 +446,7 @@ describe('当たった所の抜き出し', () => {
     ];
     const at = (title: string, names: string, desc: string, words: string): string | undefined => {
       const raw = [title, names, desc];
-      const q = parseQuery(words);
-      return excerptOf(makeDoc(raw, 0), fields, raw, q.terms, q.cut);
+      return excerptOf(makeDoc(raw, 0), fields, raw, parseQuery(words));
     };
     // 題にある「年金」ではなく、題に無い「介護」の前後を出す
     expect(at('年金の話', '', `年金の${'あ'.repeat(50)}介護のこと`, '年金 介護')).toBe(`説明：…${'あ'.repeat(14)}介護のこと`);
@@ -537,6 +598,13 @@ describe('府省・機関の名前でさがしたとき', () => {
     expect(part.strength).toBe(1);
     expect(searchCorpus(c, parseQuery('国土交通省 道路'), 10).hits.map(h => h.title)).toEqual(['道路整備事業']);
     expect(searchCorpus(c, parseQuery('国土交通省 道路'), 10).strength).toBe(0);
+  });
+
+  it('短い言い方（「国交省」）でも、正式な名前でさがしたときと同じ並びと点数', () => {
+    const [full, short] = ['国土交通省', '国交省'].map(w => searchCorpus(c, parseQuery(w), 10));
+    expect(short?.hits.map(h => [h.title, h.score])).toEqual(full?.hits.map(h => [h.title, h.score]));
+    expect(short).toMatchObject({ total: 4, strength: 2, exact: false });
+    expect([...(short?.via ?? [])].map(w => w.text)).toEqual(['国土交通省']);
   });
 
   it('名前が府省と同じ支出先が1件あっても、その府省の事業より先には来ない（どちらも強さ2。決まった順で事業が先）', () => {

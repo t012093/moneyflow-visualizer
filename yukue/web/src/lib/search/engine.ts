@@ -2,7 +2,9 @@
  * 「さがす」の中心。そろえておいた項目（Corpus）を、ことばでさがして点数をつけ、種類ごとに上から返す。
  *
  * 決まり：
- *   ・全角と半角、大文字と小文字、カタカナとひらがなのちがいは気にしない（lib/text.ts の foldText）
+ *   ・全角と半角、大文字と小文字、カタカナとひらがなのちがいは気にしない（shared/words.ts の foldText）
+ *   ・ほかの書き方（「障がい」と「障害」、「厚労省」と「厚生労働省」。shared/words.ts の表）でも当てる。点数は、打ったことばに当たったときと同じ。
+ *     打ったままでは当たらず、ほかの書き方で当たったものがあれば、その書き方を返す（KindResult.via）。画面はそれを言う（view.ts の waysNote）
  *   ・空白で区切ったことばは、すべてを含むものだけが当たる（どの欄に含まれていてもよい）
  *   ・点数は、ことばごとに「いちばん重い欄」の重みを足したもの。題に当たれば、説明に当たるより高い
  *   ・名前がことば全体とぴったり同じなら大きく加点し、ことばで始まるなら少し加点する
@@ -16,7 +18,8 @@
  *   ・ことばは QUERY_MAX 文字まで。それより長いことばは、はじめの QUERY_MAX 文字でさがし、切ったことを Query.clipped で伝える
  * 種類ごとの並べ方とは別に、種類（まとまり）の並べ方は orderKinds に書く。
  */
-import { foldText, markTerms, queryTerms, type TextPart } from '../text.ts';
+import { hasWay, wayEnd, waysOf, type Way } from '../../../../shared/words.ts';
+import { foldText, markTerms, typedWords, type TextPart } from '../text.ts';
 import { BONUS, SEARCH_KINDS, type Corpus, type Doc, type FieldSpec, type KindResult, type SearchHit, type SearchKind, type SearchOptions, type Strength } from './types.ts';
 
 /** 1つの種類について、はじめに出す件数 */
@@ -59,8 +62,12 @@ export interface Query {
   terms: string[];
   /** terms のうち、終わりの長音を外したもの（別のことばの途中で切れている所には当てない。hasTerm） */
   cut: ReadonlySet<string>;
+  /** terms のそれぞれの、ほかの書き方（あるものだけ） */
+  ways: ReadonlyMap<string, readonly Way[]>;
   /** そろえたことばを、1つの空白でつないだもの（名前とくらべる） */
   whole: string;
+  /** whole と、それをほかの書き方にしたもの（先頭が whole。「厚労省」なら、そのあとに「厚生労働省」） */
+  wholes: readonly string[];
   /** 13桁の法人番号として読めるとき、その数字 */
   corp: string | null;
   /** 6桁の事業IDとして読めるとき、その数字 */
@@ -144,17 +151,27 @@ export function hasTerm(text: string, term: string, cut: boolean): boolean {
   return false;
 }
 
+/** ことばのまとまり（whole）の、ほかの書き方の数の上限 */
+const MAX_WHOLES = 24;
+
 export function parseQuery(input: string): Query {
   // 長すぎることばは、そろえる前に切る（そろえるのも、くらべるのも、切ったあとのことばだけ）
   const { text, clipped } = clipQuery(input);
-  // 終わりの長音を外したことばは、長音のある書き方にも、ない書き方にも含まれる（部分一致でさがすので）
-  const typed = queryTerms(text);
+  const terms: string[] = [];
   const cut = new Set<string>();
-  for (const t of typed) {
-    const s = trimLongVowel(t);
-    if (s !== t) cut.add(s);
+  const ways = new Map<string, readonly Way[]>();
+  let wholes = [''];
+  for (const word of typedWords(text)) {
+    const folded = foldText(word);
+    // 終わりの長音を外したことばは、長音のある書き方にも、ない書き方にも含まれる（部分一致でさがすので）
+    const t = trimLongVowel(folded);
+    if (t !== folded) cut.add(t);
+    if (terms.includes(t)) continue;
+    terms.push(t);
+    const more = waysOf(word);
+    if (more.length) ways.set(t, more);
+    wholes = wholes.flatMap(w => [t, ...more.map(m => m.fold)].map(f => (w ? `${w} ${f}` : f))).slice(0, MAX_WHOLES);
   }
-  const terms = [...new Set(typed.map(trimLongVowel))];
   const folded = foldText(text);
   // 全角の数字やハイフンは foldText（NFKC）で半角になる。区切りを取って、数字だけかを見る
   const compact = folded.replace(NUMBER_SEPARATORS, '');
@@ -162,7 +179,9 @@ export function parseQuery(input: string): Query {
     text,
     terms,
     cut,
+    ways,
     whole: terms.join(' '),
+    wholes,
     corp: /^\d{13}$/.test(compact) ? compact : null,
     projectId: /^\d{6}$/.test(folded) ? folded : null,
     clipped
@@ -181,42 +200,52 @@ export interface Scored {
   org: boolean;
   /** 題に、すべてのことばを含む */
   titled: boolean;
+  /** 打ったままでは当たらなかったことばの、当たった書き方（あるときだけ） */
+  via?: Way[];
 }
 
 /** 名前の終わりの長音も、ことばと同じように外してくらべる（「データー」という名前は「データ」とぴったり同じ） */
 const trimNameLong = (name: string): string => (name.includes(' ') ? name.split(' ').map(trimLongVowel).join(' ') : trimLongVowel(name));
 
 /**
- * 名前の欄（複数の名前は改行でつないである）が、ことば全体とぴったり同じか（2）、ことばで始まるか（1）。
+ * 名前の欄（複数の名前は改行でつないである）が、ことば全体（wholes：打ったままのものと、ほかの書き方）とぴったり同じか（2）、ことばで始まるか（1）。
  * cutEnd（終わりのことばが、長音を外したもの）のときは、名前が別のことばの途中で切れる所で始まりとはみなさない
  */
-function nameMatch(value: string, whole: string, cutEnd: boolean): 0 | 1 | 2 {
-  if (!value || !whole) return 0;
+function nameMatch(value: string, wholes: Query['wholes'], cutEnd: boolean): 0 | 1 | 2 {
+  if (!value || !wholes[0]) return 0;
   let best: 0 | 1 | 2 = 0;
   for (const name of value.includes('\n') ? value.split('\n') : [value]) {
-    if (name === whole || trimNameLong(name) === whole) return 2;
-    if (name.startsWith(whole) && !(cutEnd && MID_WORD.test(name[whole.length] ?? ''))) best = 1;
+    if (wholes.includes(name) || wholes.includes(trimNameLong(name))) return 2;
+    if (wholes.some((w, i) => name.startsWith(w) && (i ? wayEnd(name, 0, { fold: w }) > 0 : !(cutEnd && MID_WORD.test(name[w.length] ?? ''))))) best = 1;
   }
   return best;
 }
+
+/** text が、ことば term を、打ったままか、ほかの書き方で含むか */
+const holds = (text: string, term: string, q: MarkQuery): boolean => hasTerm(text, term, q.cut.has(term)) || !!q.ways?.get(term)?.some(w => hasWay(text, w));
 
 /** 当たらなければ null */
 export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scored | null {
   if (doc.code && (doc.code === q.corp || doc.code === q.projectId)) return { score: BONUS.exact * 2, exact: true, org: false, titled: true };
   if (!q.terms.length) return null;
   const { cut } = q;
-  for (const t of q.terms) if (!hasTerm(doc.all, t, cut.has(t))) return null;
+  const via: Way[] = [];
+  for (const t of q.terms) {
+    if (hasTerm(doc.all, t, cut.has(t))) continue;
+    const found = q.ways.get(t)?.filter(w => hasWay(doc.all, w)) ?? [];
+    if (!found.length) return null;
+    via.push(...found);
+  }
   let score = 0;
   const title = doc.f[0] ?? '';
   let titled = true;
   for (const t of q.terms) {
-    const c = cut.has(t);
-    if (titled && !hasTerm(title, t, c)) titled = false;
+    if (titled && !holds(title, t, q)) titled = false;
     let best = 0;
     for (let k = 0; k < fields.length; k++) {
       const spec = fields[k];
       const v = doc.f[k];
-      if (spec && v && spec.w > best && hasTerm(v, t, c)) best = spec.w;
+      if (spec && v && spec.w > best && holds(v, t, q)) best = spec.w;
     }
     score += best;
   }
@@ -225,16 +254,17 @@ export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scor
   const cutEnd = cut.size > 0 && cut.has(q.terms[q.terms.length - 1] ?? '');
   for (let k = 0; k < fields.length; k++) {
     const spec = fields[k];
-    if (spec?.org && !org && doc.f[k] === q.whole) org = true;
+    const v = doc.f[k] ?? '';
+    if (spec?.org && !org && v && q.wholes.includes(v)) org = true;
     if (!spec?.name || named === 2) continue;
-    const m = nameMatch(doc.f[k] ?? '', q.whole, cutEnd);
+    const m = nameMatch(v, q.wholes, cutEnd);
     if (m > named) named = m;
   }
   if (named === 2) score += BONUS.exact;
   // 府省・機関の名前でさがしたときは、その府省・機関のものをみな同じ点数にする（題の書き出しで差をつけない）
   else if (org) score = BONUS.org;
   else if (named === 1) score += BONUS.prefix;
-  return { score, exact: named === 2, org, titled };
+  return { score, exact: named === 2, org, titled, ...(via.length ? { via } : {}) };
 }
 
 /* ---------- 当たった所の抜き出し ---------- */
@@ -248,14 +278,18 @@ const NO_CUT: ReadonlySet<string> = new Set();
 export interface MarkQuery {
   terms: readonly string[];
   cut: ReadonlySet<string>;
+  ways?: Query['ways'];
 }
 
 /**
- * さがしたことばに当たった所に、印を付けるための区切り（lib/text.ts の markTerms）。当たり方は hasTerm と同じ：終わりの長音を外したことばは、
- * 別のことばの途中で切れている所には付けず、長音が続いていれば、そこまで付ける（「コンピューター」とさがして、最後の「ー」だけを残さない）
+ * さがしたことばに当たった所に、印を付けるための区切り（lib/text.ts の markTerms）。当たり方は holds と同じ：ほかの書き方にも付ける。
+ * 終わりの長音を外したことばは、別のことばの途中で切れている所には付けず、長音が続いていれば、そこまで付ける
+ * （「コンピューター」とさがして、最後の「ー」だけを残さない）
  */
 export function markQuery(text: string, q: MarkQuery): TextPart[] {
-  return markTerms(text, q.terms, (folded, at, term) => {
+  const ways = q.ways?.size ? q.terms.flatMap(t => q.ways?.get(t)?.map(w => w.fold) ?? []).filter(f => !q.terms.includes(f)) : [];
+  return markTerms(text, ways.length ? [...q.terms, ...ways] : q.terms, (folded, at, term) => {
+    if (ways.includes(term)) return wayEnd(folded, at, { fold: term });
     let end = at + term.length;
     if (!q.cut.has(term)) return end;
     if (MID_WORD.test(folded[end] ?? '')) return -1;
@@ -264,12 +298,12 @@ export function markQuery(text: string, q: MarkQuery): TextPart[] {
   });
 }
 
-/** text の中の、ことば terms の前後。1か所に入りきらないことばは、そのことばの前後をあとに続ける */
-function aroundTerms(text: string, terms: readonly string[], cut: ReadonlySet<string>): string {
+/** text の中の、さがしたことばの前後。1か所に入りきらないことばは、そのことばの前後をあとに続ける */
+function aroundTerms(text: string, q: MarkQuery): string {
   let out = '';
-  let left = terms;
+  let left = q.terms;
   while (left.length) {
-    const parts = markQuery(text, { terms: left, cut });
+    const parts = markQuery(text, { ...q, terms: left });
     const at = parts.findIndex(p => p.hit);
     if (at < 0) break;
     const before = parts.slice(0, at).map(p => p.text).join('');
@@ -277,9 +311,10 @@ function aroundTerms(text: string, terms: readonly string[], cut: ReadonlySet<st
     const piece = (before.length > BEFORE ? '…' + before.slice(before.length - BEFORE) : before) + (after.length > AFTER ? after.slice(0, AFTER) + '…' : after);
     out += out.endsWith('…') && piece.startsWith('…') ? piece.slice(1) : piece;
     // はじめに当たったことばは、必ず入っている（入っていなくても、くり返さない）
-    const first = left.find(t => hasTerm(foldText(parts[at]?.text ?? ''), t, false));
+    const hit = foldText(parts[at]?.text ?? '');
+    const first = left.find(t => holds(hit, t, { ...q, cut: NO_CUT }));
     const seen = foldText(piece);
-    left = left.filter(t => t !== first && !hasTerm(seen, t, cut.has(t)));
+    left = left.filter(t => t !== first && !holds(seen, t, q));
   }
   return out;
 }
@@ -287,20 +322,19 @@ function aroundTerms(text: string, terms: readonly string[], cut: ReadonlySet<st
 /**
  * 題にないことばが当たったとき、どこに当たったかを短く抜き出す（「説明：…年金・医療・介護…」）。
  * 抜き出してよい欄（FieldSpec.ex）だけを見る。題にすべてのことばがあれば undefined。題に無いことばが2つ以上あれば、そのどれもが見えるまで、
- * 同じ欄のほかの所・ほかの欄からも抜き出す（「 ／ 」でつなぐ）。
- * cut は Query.cut（長音を外したことばは、別のことばの途中で切れている所には当てない）
+ * 同じ欄のほかの所・ほかの欄からも抜き出す（「 ／ 」でつなぐ）。当たり方は、さがすときと同じ（holds）
  */
-export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly string[], terms: readonly string[], cut: ReadonlySet<string> = NO_CUT): string | undefined {
+export function excerptOf(doc: Doc, fields: readonly FieldSpec[], raw: readonly string[], q: MarkQuery): string | undefined {
   const title = doc.f[0] ?? '';
-  let missing = terms.filter(t => !hasTerm(title, t, cut.has(t)));
+  let missing = q.terms.filter(t => !holds(title, t, q));
   const out: string[] = [];
   for (let k = 1; k < fields.length && missing.length; k++) {
     const spec = fields[k];
     const v = doc.f[k];
     const text = raw[k];
     if (!spec?.ex || !v || !text) continue;
-    const here = missing.filter(t => hasTerm(v, t, cut.has(t)));
-    const piece = here.length ? aroundTerms(text.replace(/\s+/g, ' ').trim(), here, cut) : '';
+    const here = missing.filter(t => holds(v, t, q));
+    const piece = here.length ? aroundTerms(text.replace(/\s+/g, ' ').trim(), { ...q, terms: here }) : '';
     if (!piece) continue;
     out.push(`${spec.label ? spec.label + '：' : ''}${piece}`);
     missing = missing.filter(t => !here.includes(t));
@@ -330,6 +364,7 @@ export function searchCorpus(corpus: Corpus, q: Query, limit: number = FIRST_LIM
   let hidden = 0;
   let exact = false;
   let strength: Strength = 0;
+  const via = new Set<Way>();
   const { docs, fields } = corpus;
   const cap = Math.max(0, Math.floor(limit));
   for (let i = 0; i < docs.length; i++) {
@@ -342,6 +377,7 @@ export function searchCorpus(corpus: Corpus, q: Query, limit: number = FIRST_LIM
       continue;
     }
     total++;
+    for (const w of s.via ?? []) via.add(w);
     if (s.exact) exact = true;
     if (s.exact || s.org) strength = 2;
     else if (s.titled && strength < 1) strength = 1;
@@ -364,11 +400,11 @@ export function searchCorpus(corpus: Corpus, q: Query, limit: number = FIRST_LIM
   const hits: SearchHit[] = top.map(c => {
     const doc = docs[c.i] as Doc;
     const hit: SearchHit = { ...corpus.hit(c.i), score: c.score, exact: c.exact };
-    const excerpt = q.terms.length ? excerptOf(doc, fields, corpus.raw(c.i), q.terms, q.cut) : undefined;
+    const excerpt = q.terms.length ? excerptOf(doc, fields, corpus.raw(c.i), q) : undefined;
     if (excerpt) hit.excerpt = excerpt;
     return hit;
   });
-  return { kind: corpus.kind, total, hidden, hits, exact, strength };
+  return { kind: corpus.kind, total, hidden, hits, exact, strength, via };
 }
 
 export type Corpora = Partial<Record<SearchKind, Corpus>>;

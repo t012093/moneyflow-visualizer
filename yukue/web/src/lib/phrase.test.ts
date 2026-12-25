@@ -47,6 +47,11 @@ describe('文節の切れ目（phrases）', () => {
       const text = `あなたの${w}を確かめます`;
       expect(phrases(text).some(p => p.includes(w)), cut(text)).toBe(true);
     }
+    // 府省の名前と「障がい」は、かっこの中でも、長いまとまりの中でも
+    for (const w of ['厚生労働省', '文部科学省', '農林水産省', '経済産業省', '国土交通省', '障がい']) {
+      const text = `ほかの書き方の「${w}」でもさがしました。`;
+      expect(phrases(text).some(p => p.includes(w)), cut(text)).toBe(true);
+    }
   });
 
   it('短いかっこ書きは、途中で切らない（前では切ってよい）', () => {

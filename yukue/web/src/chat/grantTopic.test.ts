@@ -250,6 +250,22 @@ describe('話題で補助金を聞かれたときの答え', () => {
     expect(rows(ask('住宅の補助金は？'))).toHaveLength(1);
   });
 
+  it('略した言い方は、「さがす」と同じ表（shared/words.ts）で読む（ケアマネ＝介護支援専門員、原発＝原子力発電）', () => {
+    const { ask, model, store } = setup({
+      programs: [],
+      jgrants: { generatedAt: '', items: [jgrant({ id: 'care', title: '介護支援専門員の資格の更新にかかる費用の補助金' }), jgrant({ id: 'plant', title: '原子力発電施設等の周辺地域の企業立地支援事業' }), jgrant({ id: 'other', title: '展示会の出展の補助金' })] }
+    });
+    const care = ask('ケアマネの補助金は？');
+    expect(care.text).toMatch(/^題や対象に「ケアマネ」に近い「介護支援専門員」が入っている補助金・助成金は1件です/);
+    expect(rows(care)).toEqual([expect.stringContaining('介護支援専門員の資格の更新')]);
+    // 届いたときに開く一覧も、同じ1件（題に見えている書き方で絞る）
+    runViewAction(store, care.action!.run);
+    const st = store.getState();
+    expect(st.jgQuery).toBe('介護支援専門員');
+    expect(filterJGrants(model.data.jgrants.items, { query: st.jgQuery, area: st.jgArea }, TODAY).map(g => g.id)).toEqual(['care']);
+    expect(ask('原発の補助金は？').text).toMatch(/^題や対象に「原発」に近い「原子力発電」が入っている補助金・助成金は1件です/);
+  });
+
   it('語の途中に同じ字が入っているだけのものは、数えず、その数と例を言う（「久留米」の「米」、「駐車場」の「車」）', () => {
     const { ask } = setup();
     const rice = ask('お米の補助金は？');

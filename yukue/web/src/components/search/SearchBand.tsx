@@ -23,13 +23,15 @@ interface Props {
   found: SearchResults | null;
   counts: KindTally[];
   hidden: number;
+  /** ほかの書き方でもさがしたこと（lib/search/view.ts の waysNote） */
+  ways: string;
   /** 長すぎることばを切ったこと */
   note: string;
   onSubmit: (e: FormEvent<HTMLFormElement>) => void;
   onClear: () => void;
 }
 
-export function SearchBand({ words, data, found, counts, hidden, note, onSubmit, onClear }: Props) {
+export function SearchBand({ words, data, found, counts, hidden, ways, note, onSubmit, onClear }: Props) {
   const say = found && bandSay(found.query.text, counts, words.arg.kind, hidden);
   return (
     <Band
@@ -62,6 +64,11 @@ export function SearchBand({ words, data, found, counts, hidden, note, onSubmit,
                 {t}
               </P>
             ))}
+            {ways && (
+              <P className="k-sup" id="sx-ways">
+                {ways}
+              </P>
+            )}
             {note && (
               <P className="k-sup" id="sx-clip">
                 {note}

@@ -1,22 +1,27 @@
 /**
  * 日本語の文字合わせと、金額・日付の書き方。どれも純粋な関数。
  */
+import { foldText, hasWay, waysOf, waysSaid, type Way } from '../../shared/words.ts';
 
 /**
- * 比べるための形にそろえる：全角・半角（NFKC）、大文字・小文字、カタカナ・ひらがな。
+ * 比べるための形にそろえる：全角・半角（NFKC）、大文字・小文字、カタカナ・ひらがな、前の字体といまの字体（画面の「さがす」と同じ shared/words.ts）。
  * 「ﾎｼﾞｮｷﾝ」「ほじょきん」「ホジョキン」は同じになる。
  */
-export function norm(s: string): string {
-  return s
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+export const norm = foldText;
+
+/** 検索のことば1つ */
+export interface Term {
+  /** 比べるための形（norm） */
+  text: string;
+  /** ほかの書き方（「厚労省」の「厚生労働省」。shared/words.ts の表）。どれかで合えば、合ったとする */
+  ways: readonly Way[];
 }
 
 /** 検索のことばを、空白（全角も）と読点で区切る。すべてを含むものを探す（AND） */
-export function terms(query: string | undefined | null): string[] {
-  if (!query) return [];
-  return [...new Set(norm(query).split(/[\s,、，]+/).filter(Boolean))];
+export function terms(query: string | undefined | null): Term[] {
+  const words = (query ?? '').normalize('NFKC').split(/[\s,、，]+/).filter(Boolean);
+  const all = words.map(w => ({ text: norm(w), ways: waysOf(w) }));
+  return all.filter((t, i) => all.findIndex(x => x.text === t.text) === i);
 }
 
 /**
@@ -24,16 +29,9 @@ export function terms(query: string | undefined | null): string[] {
  * 「防衛費」「社会保障費」のような「〇〇費」は、予算の名前では「防衛」「社会保障関係費」と書かれることが多いので、
  * 終わりの「費」を外す（外したあとが2字以上のときだけ）。ゆるめられることばがなければ null。
  */
-export function looserTerms(ts: readonly string[]): string[] | null {
-  let changed = false;
-  const out = ts.map(t => {
-    if (t.length >= 3 && t.endsWith('費')) {
-      changed = true;
-      return t.slice(0, -1);
-    }
-    return t;
-  });
-  return changed ? [...new Set(out)] : null;
+export function looserTerms(ts: readonly Term[]): Term[] | null {
+  const out = ts.map(t => (t.text.length >= 3 && t.text.endsWith('費') ? { text: t.text.slice(0, -1), ways: [] } : t));
+  return out.some((t, i) => t !== ts[i]) ? out.filter((t, i) => out.findIndex(x => x.text === t.text) === i) : null;
 }
 
 /** 探す対象の欄。text は norm() したもの、w はその欄の重み */
@@ -46,16 +44,17 @@ export const field = (text: string | null | undefined, w: number): Field => ({ t
 
 /**
  * どれだけ合っているか。どれかのことばがどの欄にもなければ 0。
- * ことばごとに、含んでいる欄の重みのうち大きいものを足す。欄がそのことばで始まるときは少し上げる。
+ * ことばごとに、含んでいる欄の重みのうち大きいものを足す。欄がそのことばで始まるときは少し上げる。ほかの書き方で合ったときも、同じ点数にする。
  */
-export function score(fields: readonly Field[], ts: readonly string[]): number {
+export function score(fields: readonly Field[], ts: readonly Term[]): number {
   if (!ts.length) return 1;
   let total = 0;
   for (const t of ts) {
     let best = 0;
     for (const f of fields) {
-      if (!f.text.includes(t)) continue;
-      const w = f.text.startsWith(t) ? f.w * 1.2 : f.w;
+      const way = f.text.includes(t.text) ? t.text : t.ways.find(w => hasWay(f.text, w))?.fold;
+      if (way === undefined) continue;
+      const w = f.text.startsWith(way) ? f.w * 1.2 : f.w;
       if (w > best) best = w;
     }
     if (best === 0) return 0;
@@ -63,6 +62,14 @@ export function score(fields: readonly Field[], ts: readonly string[]): number {
   }
   return total;
 }
+
+/** 欄に、ことばがそのままでは無く、ほかの書き方で合っているときの、その書き方 */
+export const waysIn = (fields: readonly Field[], ts: readonly Term[]): Way[] =>
+  ts.flatMap(t => (t.ways.length && !fields.some(f => f.text.includes(t.text)) ? t.ways.filter(w => fields.some(f => hasWay(f.text, w))) : []));
+
+/** ほかの書き方で合ったものがあるときの1文（「「厚労省」は「厚生労働省」でもさがしました。」）。無ければ ''。言う順は、ことばの順 */
+export const saidWays = (query: string | undefined, ts: readonly Term[], used: ReadonlySet<Way>): string =>
+  used.size ? waysSaid(query ?? '', ts.flatMap(t => t.ways.filter(w => used.has(w)))) : '';
 
 /** 件数の上限：既定10件、最大30件 */
 export function capLimit(limit: number | undefined, def = 10, max = 30): number {

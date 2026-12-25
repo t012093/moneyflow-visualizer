@@ -166,8 +166,8 @@ export default defineConfig(({ mode }) => {
     },
     server: {
       host: '127.0.0.1',
-      // 画面のフォルダーの外では、コネクターの道具の一覧（サーバーが書き出した JSON）と、サイトの名前だけを読ませる
-      fs: { allow: [here, resolve(here, '../server/connector-tools.json'), resolve(here, '../shared/site.ts')] }
+      // 画面のフォルダーの外では、コネクターの道具の一覧（サーバーが書き出した JSON）と、サイトの名前、ことばのさがし方の決まりだけを読ませる
+      fs: { allow: [here, resolve(here, '../server/connector-tools.json'), resolve(here, '../shared/site.ts'), resolve(here, '../shared/words.ts')] }
     },
     preview: { host: '127.0.0.1' },
     test: {

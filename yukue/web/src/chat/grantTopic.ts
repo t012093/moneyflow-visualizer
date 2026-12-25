@@ -9,6 +9,7 @@
  * 「今月締切の」「100万円以上の」「新しい家の」などを外して答えると、聞かれたこととちがう答えになる。
  * 人の立場や暮らしのこと（子育て・高齢者・病気・家賃など）も読まない：Jグランツの補助金は、事業者や団体が申し込むもので、その人がもらうお金ではない。
  */
+import { foldText, waysOf } from '../../../shared/words.ts';
 import { PREFS } from '../content.ts';
 import { fileUnsure } from '../data/fileState.ts';
 import { grantProgram } from '../lib/callProgram.ts';
@@ -371,7 +372,7 @@ function topicOf(head: string, noun: string, also: readonly string[], { isTopic,
       if (at && /局$/.test(said)) return null;
       const w = plain(said);
       if (HOW.test(w)) return null;
-      if ([...w].length === 1 ? !SAME.has(w) : !isTopic(w)) return null;
+      if ([...w].length === 1 ? !hasForms(w) : !isTopic(w)) return null;
       const last = topics.at(-1);
       if (or || !last) topics.push([w]);
       else last.push(w);
@@ -397,23 +398,19 @@ function topicOf(head: string, noun: string, also: readonly string[], { isTopic,
 
 /* ---------- 題や対象の中を見る ---------- */
 
-/** 同じものの、ほかの書き方と言い方。どれで聞かれても、どれも見る。ほかの字とつながった語でも、書きかえて見る（「省エネ診断」→「省エネルギー診断」） */
+/**
+ * 補助金の話題で、同じものとして見る言い方。どれで聞かれても、どれも見る。ほかの字とつながった語でも、書きかえて見る（「リフォーム工事」→「改修工事」）。
+ * だれが読んでも同じことばの、書き方のちがい（「省エネ」と「省エネルギー」、「空き家」と「空家」）は、ここには書かない：
+ * 「さがす」や一覧と同じ表（shared/words.ts）で見る
+ */
 const TWINS: readonly string[] = [
-  '省エネ 省エネルギー',
-  '再エネ 再生可能エネルギー',
-  'EV 電気自動車',
   'PHEV プラグインハイブリッド',
-  'AI 人工知能',
-  '空き家 空家',
-  '障がい 障害',
-  '子ども こども 子供',
   '熊 クマ',
   'ごみ ゴミ 廃棄物',
   '起業 創業 開業',
   'リフォーム 改修',
   'テレワーク 在宅勤務 リモートワーク',
   '脱炭素 カーボンニュートラル ゼロカーボン 低炭素',
-  '知財 知的財産',
   '海外進出 海外展開'
 ];
 /** 左で聞かれたら、右を見る（右のことばで聞かれても、左は見ない） */
@@ -476,8 +473,11 @@ function formsOf(word: string): readonly string[] {
     const at = [...ws].sort((a, b) => b.length - a.length).find(w => partOf(word, w));
     if (at) return [word, ...ws.filter(w => w !== at).map(w => word.replace(at, w))];
   }
-  return [word];
+  return [word, ...waysOf(word).map(w => w.text)];
 }
+
+/** 語 word そのものに、決まったほかの書き方や言い方があるか（「空き家」と「空家」。語の中を書きかえて作った「空き家対策」は、ちがう） */
+const hasForms = (word: string): boolean => SAME.has(fold(word)) || waysOf(word).some(w => w.swaps.some(s => foldText(s.said) === foldText(word)));
 
 /** 語の途中に同じ字が入っているだけの語（「がんばる」の「がん」、「久留米」の「米」、「職場環境」の「環境」）。当たったと数えない */
 const INSIDE: Readonly<Record<string, RegExp>> = {
@@ -875,7 +875,7 @@ export function grantTopicAnswer(question: string, ctx: ChatContext, tools: Topi
   /** 「題や対象に「省エネ」が入っている」 */
   const holding = (words: readonly string[], forms: readonly (readonly string[])[]): string => `題や対象に${together(words.map((w, i) => said(w, forms[i]!)))}が入っている`;
   /** 見つからなかったときに言う書き方：決まった組（「空き家」か「空家」）だけ。語の中を書きかえて作った語（「空家対策」）は言わない */
-  const asked = (words: readonly string[]): (readonly string[])[] => words.map(w => (SAME.has(fold(w)) ? formsOf(w) : [w]));
+  const asked = (words: readonly string[]): (readonly string[])[] => words.map(w => (hasForms(w) ? formsOf(w) : [w]));
   /** そのままでは1件も無いときに、言いかえて見る組 */
   const looserThan = (words: readonly string[]): string[][] => looser(words, tools.isTopic, kanaRuns([...open.map(g => g.title), ...kept.map(p => `${p.name} ${p.who}`)]));
 

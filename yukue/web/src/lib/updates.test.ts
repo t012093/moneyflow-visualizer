@@ -133,6 +133,12 @@ describe('政策の動き：並べ方と絞り込み', () => {
     expect(matchesQuery(update({ id: 'x', title: '題', originalTitle: '正式な名前' }), '正式')).toBe(false);
   });
 
+  it('キーワードは「さがす」と同じ当て方：カタカナとひらがな、ほかの書き方（shared/words.ts）でも', () => {
+    const u = update({ id: 'x', title: '障害者の雇用と、ものづくりの支援', ministry: '厚生労働省' });
+    for (const q of ['モノヅクリ', '厚労省', '障がい者', '障がい者 厚労省']) expect(matchesQuery(u, q), q).toBe(true);
+    for (const q of ['国交省', '障がい者 国交省']) expect(matchesQuery(u, q), q).toBe(false);
+  });
+
   it('日付ごとにまとめる', () => {
     const groups = groupByDay(filterUpdates(sortUpdates(items), ALL));
     expect(groups.map(g => [g.date, ids(g.items)])).toEqual([
@@ -306,6 +312,10 @@ describe('Jグランツの受付中の補助金', () => {
     expect(ids(filterJGrants(list, { query: '', area: '青森県' }, '2026-11-24'))).toEqual(['two']);
     expect(ids(filterJGrants(list, { query: '', area: '全国' }, '2026-11-24'))).toEqual(['all']);
     expect(ids(filterJGrants(list, { query: '補助金', area: '大阪府' }, '2026-11-24'))).toEqual([]);
+    // 「さがす」と同じ当て方：カタカナとひらがな、ほかの書き方（shared/words.ts）でも
+    const more = [g({ id: 'hire', title: '障害者の雇用促進補助金', end: '2027-01-29' }), g({ id: 'mono', title: 'ものづくり補助金', end: '2027-01-30' })];
+    expect(ids(filterJGrants(more, { query: '障がい者', area: '' }, '2026-11-24'))).toEqual(['hire']);
+    expect(ids(filterJGrants(more, { query: 'モノヅクリ', area: '' }, '2026-11-24'))).toEqual(['mono']);
   });
 
   it('公式の説明の日を締切にした補助金（told）：もとの文・読んだ日・Jグランツに載っている日を言う。ほかの補助金は null', () => {

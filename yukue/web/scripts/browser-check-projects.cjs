@@ -66,17 +66,16 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
-const { BASE, SHOTS, SIZES, SCHEMES, LIVE, check, inPart, tally, failures, skipped, spyLive, liveLog, useFaces, fontsSettled, getJson } = require('./lib/kit.cjs');
+const { BASE, SHOTS, SIZES, SCHEMES, LIVE, check, inPart, tally, failures, skipped, spyLive, liveLog, useFaces, fontsSettled, getJson, holds } = require('./lib/kit.cjs');
 const { STEP, MORE_WIDTHS } = require('./lib/steps.cjs');
 
 const DEV = process.env.YUKUE_DEV_URL || '';
 const ABSENT = process.env.YUKUE_ABSENT_URL || '';
 
 /* ---------- 画面と同じ決まり（src/lib/text.ts・projects.ts・project.ts） ---------- */
-const toHira = s => s.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
-const fold = s => toHira(s.normalize('NFKC').toLowerCase()).replace(/\s+/g, ' ').trim();
 const tidy = s => s.replace(/[\s　]+/g, ' ').trim();
-const terms = q => [...new Set(fold(q).split(' ').filter(Boolean))];
+/** ことばの欄の q に、名前（と番号）text が合うか：空白で区切ったことばが、どれもあること。1つずつの当て方は、画面と同じ（lib/kit.cjs の holds） */
+const fits = (text, q) => q.split(/\s+/).filter(Boolean).every(w => holds(text, w));
 const num = n => n.toLocaleString('ja-JP');
 const fmtRate = p => p.toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
 /** 金額の書き方（lib/yen.ts の fmtYen と同じ決まりを、こちらで別に書いたもの）：1兆円から兆（10兆円まで小数2桁、から1桁）、1億円から億（100億円まで小数1桁）、1万円から万 */
@@ -546,14 +545,14 @@ async function typing(v) {
   const before = await page.evaluate(() => ({ len: history.length, y: scrollY }));
   await page.keyboard.type('保育', { delay: 40 });
   await page.waitForFunction(() => /q=/.test(location.hash));
-  await listed(page, rows.filter(r => terms('保育').every(t => r.folded.includes(t))).length);
+  await listed(page, rows.filter(r => fits(r.text, '保育')).length);
   await still(page);
   const after = await page.evaluate(() => ({ len: history.length, y: scrollY, focus: document.activeElement && document.activeElement.id, hash: location.hash }));
   check(where, '打っても入力欄のフォーカスはそのまま', after.focus === 'pjQ', after);
   check(where, '打つとアドレスが変わる', after.hash === '#projects/' + paramsArg({ q: '保育' }), after.hash);
   check(where, '打っても履歴は積まない', after.len === before.len, { before, after });
   check(where, '打ってもスクロール位置はそのまま', Math.abs(after.y - before.y) <= 2, { before, after });
-  const want = rows.filter(r => terms('保育').every(t => r.folded.includes(t))).length;
+  const want = rows.filter(r => fits(r.text, '保育')).length;
   check(where, 'ことばに合う事業の数', (await sumCount()) === want, { shown: await sumCount(), want });
   const names = await page.locator('.pj-list .pj-row-n').allInnerTexts();
   check(where, '並んだ事業は、どれもことばを含む', names.length > 0 && names.every(n => n.includes('保育')), names.slice(0, 3));
@@ -748,7 +747,7 @@ async function sorting(v) {
   const tabHeads = await titleOnly(page, '#v-projects', ['支出額の大きい支出先']);
   check(where, '支出先のタブ：見出しの名前は題だけ（並べ方の一言は見出しの横に）', tabHeads.ok && (await flat(page.locator('#pjList .k-side > .k-note'))).startsWith('記載された支出額の合計の大きい順。'), tabHeads);
   await page.locator('#pjQ').fill('三菱重工');
-  await listed(page, corps.filter(c => fold(tidy(c.n)).includes(fold('三菱重工'))).length);
+  await listed(page, corps.filter(c => fits(tidy(c.n), '三菱重工')).length);
   const corpNames = await page.locator('.pj-list .pj-row-n').allInnerTexts();
   check(where, '支出先：名前でさがす', corpNames.includes('三菱重工業株式会社'), corpNames.slice(0, 5));
   const mhi = corps.find(c => c.n === '三菱重工業株式会社');
@@ -1761,7 +1760,7 @@ async function entries() {
     check(where, '変換しているあいだは、絞り込まず、アドレスも読み上げも変えない', steps.every(x => x.hash === imeBefore.hash && x.sum === imeBefore.sum && x.said === 0), steps);
     await cdp.send('Input.insertText', { text: '子育て' });
     await page.waitForFunction(() => location.hash === '#projects/' + 'q=' + encodeURIComponent('子育て'));
-    const wantIme = rows.filter(r => terms('子育て').every(t => r.folded.includes(t))).length;
+    const wantIme = rows.filter(r => fits(r.text, '子育て')).length;
     await page.waitForFunction(() => (window.__said || []).filter(Boolean).length > 0, null, { timeout: 10000 }).catch(() => undefined);
     const imeAfter = { len: await page.evaluate(() => history.length), sum: await sumNow(), said: await saidOn(page), focus: await page.evaluate(() => document.activeElement && document.activeElement.id) };
     check(where, '変換を決めたら1回で絞り込み、履歴は積まず、フォーカスは欄のまま', imeAfter.sum === wantIme && imeAfter.len === imeBefore.len && imeAfter.focus === 'pjQ', { imeAfter, wantIme });
@@ -2508,7 +2507,7 @@ const eachPair = fn => async () => {
 };
 /** 部分の名前（YUKUE_ONLY）→ 行うこと */
 // データとくらべる確かめ（scripts/checks/shared/projects-data.cjs）。データは run() で入るので、使うときに受け取る
-const dataChecks = require('./checks/shared/projects-data.cjs')({ BASE, check, getJson, newPage, fontsSettled, tidy, fold, terms, num, fmtRate, yenText, paramsArg, data: () => ({ index, lite, rows, ministryRank, corps }) });
+const dataChecks = require('./checks/shared/projects-data.cjs')({ BASE, check, getJson, newPage, fontsSettled, tidy, fits, num, fmtRate, yenText, paramsArg, data: () => ({ index, lite, rows, ministryRank, corps }) });
 
 const PARTS = {
   overview: walk(overview),
@@ -2553,7 +2552,7 @@ async function run() {
   picks = await pickProjects(index);
   payPicks = await pickPayees(index, payees);
   lite = index.projects.filter(p => p.id);
-  rows = lite.map(p => ({ p, name: tidy(p.n), folded: `${p.id} ${fold(tidy(p.n))}` }));
+  rows = lite.map(p => ({ p, name: tidy(p.n), text: `${p.id} ${tidy(p.n)}` }));
   ministryRank = [...index.ministries].sort((a, b) => b.general + b.special - (a.general + a.special) || (a.id < b.id ? -1 : 1));
   corps = [...payees.items].sort((a, b) => b.a - a.a || (a.id < b.id ? -1 : 1));
   console.log(

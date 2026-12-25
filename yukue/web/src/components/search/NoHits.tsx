@@ -38,7 +38,7 @@ export function NoHits({ results, data, onClear }: ResultsProps) {
           </Line>
         )}
         <Line name="書き方を変える">
-          <P>ひらがなとカタカナ、全角と半角は区別しません。漢字とかなは区別します（「子ども」と「子供」は別のことば）。</P>
+          <P>ひらがなとカタカナ、全角と半角は区別しません。「子ども」と「子供」、「厚労省」と「厚生労働省」のような、よくある書き方のちがいは、両方をさがします。ほかの言い方も、ためしてください。</P>
         </Line>
         <Line name="さがしたもの">
           <P>{`${names.join('、')}（${searched.length}種類）`}</P>

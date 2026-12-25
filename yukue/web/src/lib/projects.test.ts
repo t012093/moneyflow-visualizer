@@ -110,6 +110,13 @@ describe('事業の絞り込み', () => {
     expect(filterProjects(rows, { terms: queryTerms('年金 デジタル'), m: '', c: '' })).toEqual([]);
   });
 
+  it('ほかの書き方でも（shared/words.ts。「DX」と「デジタルトランスフォーメーション」）', () => {
+    const more = projectRows([lite('000011', { n: '障害者の就労の支援' }), lite('000012', { n: 'デジタルトランスフォーメーションの推進' }), lite('000013', { n: 'ＤＸ人材の育成' })]);
+    const ids = (q: string): string[] => filterProjects(more, { terms: queryTerms(q), m: '', c: '' }).map(r => r.p.id);
+    expect(ids('障がい者')).toEqual(['000011']);
+    expect(ids('dx')).toEqual(['000012', '000013']);
+  });
+
   it('予算事業ID でもさがせる', () => {
     expect(filterProjects(rows, { terms: queryTerms('000002'), m: '', c: '' }).map(r => r.p.id)).toEqual(['000002']);
   });
@@ -369,6 +376,11 @@ describe('支出先（法人）の検索', () => {
     expect(filterCorps(rows, queryTerms('三菱')).map(r => r.c.id)).toEqual(['8010401050387']);
     expect(filterCorps(rows, queryTerms('けんこう')).map(r => r.c.id)).toEqual([]);
     expect(filterCorps(rows, queryTerms('健康保険')).map(r => r.c.id)).toEqual(['7010005013337']);
+  });
+
+  it('会社の種類の書き方と、短い言い方でも（shared/words.ts）', () => {
+    expect(filterCorps(rows, queryTerms('三菱重工業（株）')).map(r => r.c.id)).toEqual(['8010401050387']);
+    expect(filterCorps(rows, queryTerms('協会けんぽ')).map(r => r.c.id)).toEqual(['7010005013337']);
   });
 
   it('法人番号：途中まで、全角数字、ハイフンや空白で区切っても', () => {

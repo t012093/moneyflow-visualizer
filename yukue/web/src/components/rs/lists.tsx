@@ -1,16 +1,16 @@
 /** 事業の一覧と、支出先（法人）の一覧の行。行のどこを押しても、その事業・支出先の画面へ */
 import { barPct, count, orderLine, projectWords, rateBar, type CorpRow, type ProjectRow, type ProjectsSort } from '../../lib/projects.ts';
-import { markTerms } from '../../lib/text.ts';
+import { markWords } from '../../lib/text.ts';
 import { routeHref } from '../../state/route.ts';
 import { Go, Ja, P, Row } from '../Kit.tsx';
 import { ACCOUNT_COLOR, Bar, Yen } from '../RsBits.tsx';
 
-/** 名前。さがしたことばに当たった部分には印を付ける */
+/** 名前。さがしたことば（ほかの書き方も）に当たった部分には印を付ける */
 function Name({ text, terms }: { text: string; terms: readonly string[] }) {
   if (!terms.length) return <Ja text={text} title />;
   return (
     <>
-      {markTerms(text, terms).map((part, i) =>
+      {markWords(text, terms).map((part, i) =>
         part.hit ? (
           <mark key={i} className="pj-hit">
             {part.text}

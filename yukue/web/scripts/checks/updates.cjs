@@ -7,7 +7,7 @@ const path = require('path');
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const {
-  BASE, SHOTS, SIZES, check, skip, LIVE, spyLive, liveLog, settleSay, upOpen, upFill, STOPPED, stopOf, agoAt, norm, fontsSettled
+  BASE, SHOTS, SIZES, check, skip, LIVE, spyLive, liveLog, settleSay, upOpen, upFill, STOPPED, stopOf, agoAt, holds, fontsSettled
 } = require('../lib/kit.cjs');
 const { STEP, COL, under, widths, PHONES } = require('../lib/steps.cjs');
 const { NOW_WORDS, openCalls } = require('./shared/calls.cjs');
@@ -111,7 +111,7 @@ async function walk(v) {
   const sample = visible.find(u => u.ministry && u.ministry.length >= 3) || visible[0];
   const kw = sample.ministry || sample.title.slice(0, 4);
   await upFill(page, kw);
-  const expected = visible.filter(u => norm(`${u.title}\n${u.summary}\n${u.ministry}`).includes(norm(kw))).length;
+  const expected = visible.filter(u => holds(`${u.title}\n${u.summary}\n${u.ministry}`, kw)).length;
   check(where, `キーワード「${kw}」で絞る`, (await count('.up')) === Math.min(60, expected), { got: await count('.up'), expected });
   if (pinned != null) await spyLive(page);
   await upFill(page, 'このことばはどこにもないはず');
@@ -244,7 +244,7 @@ async function walk(v) {
     );
     const listed = rows.filter(r => r.shown);
     // 「閣議で」で絞ると、60件より多くなければ、どれも並ぶ
-    const matching = visible.filter(u => norm(`${u.title}\n${u.summary}\n${u.ministry}`).includes(norm('閣議で'))).length;
+    const matching = visible.filter(u => holds(`${u.title}\n${u.summary}\n${u.ministry}`, '閣議で')).length;
     check(where, '閣議で決めた制度の案件：「閣議で」で絞ると並ぶ', matching > 60 ? listed.length > 0 : listed.length === cabinet.length, { listed: listed.length, cabinet: cabinet.length, matching });
     const early = listed.filter(r => !r.label || /^(検討|意見募集)/.test(r.label) || r.cur < 2);
     check(where, `閣議で決めた制度の案件：行の段階は、決めた段階かそのあと（${listed.length}件）`, listed.length > 0 && early.length === 0, early);
@@ -939,7 +939,7 @@ async function address(R) {
   const where = '政策の動きのアドレスと件数';
   console.log(`\n== ${where} ==`);
   const n = x => x.toLocaleString('ja-JP');
-  const hits = (list, q) => list.filter(u => norm(`${u.title}\n${u.summary}\n${u.ministry}`).includes(norm(q)));
+  const hits = (list, q) => list.filter(u => holds(`${u.title}\n${u.summary}\n${u.ministry}`, q));
   const laws = visible.filter(u => u.type === 'law');
   // ことば：法律の動きの府省の名前（法律だけの一覧で、1件以上に合う）
   const lawWord = (laws.find(u => u.ministry) || {}).ministry || '';
@@ -1548,7 +1548,7 @@ async function numbers(R) {
     const word = (visible.find(u => u.ministry && u.ministry.length >= 3) || visible[0]).ministry;
     for (const [name, arg, list] of [
       ['分野', { theme: theme[0] }, visible.filter(u => u.theme === theme[0])],
-      ['ことば', { q: word }, visible.filter(u => norm(`${u.title}\n${u.summary}\n${u.ministry}`).includes(norm(word)))]
+      ['ことば', { q: word }, visible.filter(u => holds(`${u.title}\n${u.summary}\n${u.ministry}`, word))]
     ]) {
       const s = await openFeed(R, where, frame, { hash: '#updates/' + new URLSearchParams(arg).toString() });
       const b = await bandOf(s.page);
@@ -1605,7 +1605,7 @@ async function hidden(R) {
     const themeName = data.budget.themes[theme].name || data.budget.themes[theme].n || data.budget.themes[theme].label;
     const args = { type: 'news', theme, q: 'の', all: '1' };
     const r = await openFeed(R, where, frame, { hash: '#updates/' + new URLSearchParams(args).toString() });
-    const match = { type: u => kindOf(u) === 'news', theme: u => u.theme === theme, q: u => norm(`${u.title}\n${u.summary}\n${u.ministry}`).includes('の'), all: () => true };
+    const match = { type: u => kindOf(u) === 'news', theme: u => u.theme === theme, q: u => holds(`${u.title}\n${u.summary}\n${u.ministry}`, 'の'), all: () => true };
     const words = { type: '発表', theme: themeName, q: '「の」', all: 'すべての発表' };
     let on = ['type', 'theme', 'q', 'all'];
     for (;;) {

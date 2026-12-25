@@ -10,7 +10,7 @@ import { PREFS } from '../content.ts';
 import type { JGrant, Program } from '../types.ts';
 import { dayText, farDeadline, untilLabel } from './dates.ts';
 import { isCutPast, isOver, type Dated } from './find.ts';
-import { normalizeText } from './updates.ts';
+import { foldText, hasAllTerms, queryTerms } from './text.ts';
 
 /** 補助金と同じ公募の、人が確かめた制度のうち、きょうの状態と、締切の時刻を読むところ（無ければ null） */
 export type GrantProgram = Dated & Partial<Pick<Program, 'statusText'>>;
@@ -144,14 +144,12 @@ function inArea(g: Pick<JGrant, 'area'>, area: string): boolean {
 
 /** 受付中と受付前の公募だけを残し（締切を過ぎたもの、新しい申請を受け付けていない窓口は外す）、キーワード（題・地域）と地域で絞る。締切の近い順 */
 export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: string): JGrant[] {
-  const terms = normalizeText(f.query).split(/\s+/).filter(Boolean);
+  const terms = queryTerms(f.query);
   return items
     .filter(g => {
       if (!isListedGrant(g, today)) return false;
       if (f.area && !inArea(g, f.area)) return false;
-      if (!terms.length) return true;
-      const hay = normalizeText(`${g.title}\n${g.area}`);
-      return terms.every(t => hay.includes(t));
+      return !terms.length || hasAllTerms(foldText(`${g.title}\n${g.area}`), terms);
     })
     .map((g, i) => ({ g, i }))
     .sort((a, b) => {

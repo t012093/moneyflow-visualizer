@@ -2,6 +2,7 @@
  * 「さがす」で使う型。どの種類のものも、同じ形の結果（SearchHit）にそろえて返す。
  * 画面は、この形だけを見ればよい（種類ごとの中身を知らなくてよい）。
  */
+import type { Way } from '../../../../shared/words.ts';
 import type { DueView } from '../due.ts';
 import type { Stage } from '../../types.ts';
 import type { CallProgram, RowStage } from '../updates.ts';
@@ -169,6 +170,8 @@ export interface KindResult {
   exact: boolean;
   /** 当たり方の強さ（Strength） */
   strength: Strength;
+  /** 打ったままでは当たらず、ほかの書き方で当たったものがあるときの、その書き方（数えたもの全部の分） */
+  via: ReadonlySet<Way>;
 }
 
 export interface SearchOptions {

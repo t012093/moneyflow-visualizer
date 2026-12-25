@@ -1,8 +1,9 @@
 import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
+import type { Way } from '../../shared/words.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
-import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
+import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, saidWays, score, terms, waysIn, YMD_RE, type Amountish, type Term } from './text.ts';
 
 /**
  * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
@@ -196,25 +197,42 @@ const limitArg = z.number().min(1).max(MAX.limit).optional().describe('返す件
 const daysArg = (d: string) => z.number().min(0).max(MAX.days).optional().describe(d);
 const ymdArg = (d: string) => z.string().max(10).regex(YMD_RE).optional().describe(d);
 
-/**
- * 検索の結果を、点数の高い順（同点は tie の順）に並べる。
- * ひとつも合わなかったときは、「〇〇費」を「〇〇」にゆるめて探し直す（looserTerms）。
- */
-function rank<T>(list: readonly Indexed<T>[], ts: string[], tie: (a: T, b: T) => number, keep: (x: T) => boolean = () => true, boost: (x: T) => number = () => 1): T[] {
-  const run = (words: string[]) => {
-    const hits: { x: T; s: number }[] = [];
-    for (const { item, fields } of list) {
-      if (!keep(item)) continue;
-      const s = score(fields, words) * boost(item);
-      if (s > 0) hits.push({ x: item, s });
-    }
-    return hits;
-  };
-  let hits = run(ts);
-  const looser = hits.length ? null : looserTerms(ts);
-  if (looser) hits = run(looser);
-  return hits.sort((a, b) => b.s - a.s || tie(a.x, b.x)).map(h => h.x);
+/** 道具の1回の検索 */
+interface Finder {
+  /** ことばがあるか（無い・空白だけなら、さがさない） */
+  any: boolean;
+  /**
+   * 検索の結果を、点数の高い順（同点は tie の順）に並べる。
+   * ひとつも合わなかったときは、「〇〇費」を「〇〇」にゆるめて探し直す（looserTerms）。
+   */
+  rank: <T>(list: readonly Indexed<T>[], tie: (a: T, b: T) => number, keep?: (x: T) => boolean, boost?: (x: T) => number) => T[];
+  /** rank のあとで：打ったままのことばが無く、ほかの書き方（「厚労省」の「厚生労働省」）で合ったものがあれば、それを言う1文。無ければ '' */
+  said: () => string;
 }
+
+function finder(query: string | undefined): Finder {
+  const ts = terms(query);
+  const used = new Set<Way>();
+  return {
+    any: ts.length > 0,
+    rank: (list, tie, keep = () => true, boost = () => 1) => {
+      const run = (words: readonly Term[]) =>
+        list.flatMap(({ item, fields }) => {
+          const s = keep(item) ? score(fields, words) * boost(item) : 0;
+          if (s > 0) for (const w of waysIn(fields, words)) used.add(w);
+          return s > 0 ? [{ item, s }] : [];
+        });
+      let hits = run(ts);
+      const looser = hits.length ? null : looserTerms(ts);
+      if (looser) hits = run(looser);
+      return hits.sort((a, b) => b.s - a.s || tie(a.item, b.item)).map(h => h.item);
+    },
+    said: () => saidWays(query, ts, used)
+  };
+}
+
+/** 結果に添える、さがし方のひとこと（無ければ何も足さない） */
+const noteOf = (find: Finder): { note?: string } => (find.said() ? { note: find.said() } : {});
 
 const byDateDesc = (a: { date: string }, b: { date: string }): number => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
 
@@ -832,9 +850,9 @@ const getBudgetItem = tool({
     if (!b) return { ...unavailable('予算'), found: false };
     let e = id ? b.entries.find(x => x.item.id === id)?.item : undefined;
     if (!e && (name || id)) {
-      const ts = terms(name ?? id);
+      const find = finder(name ?? id);
       // 空白だけの名前では探さない（すべてに合ってしまうため）
-      if (ts.length) e = rank(b.entries, ts, (x, y) => y.v - x.v)[0];
+      if (find.any) e = find.rank(b.entries, (x, y) => y.v - x.v)[0];
     }
     if (!e) return { found: false, note: '予算のデータに、その項目は見つかりません。show_flow で全体の一覧を見てください。', sources: [] };
     return budgetEntryResult(data, b, e);
@@ -865,7 +883,7 @@ const listUpdates = tool({
   handler: (q, { data, today }) => {
     const idx = data.updates();
     if (!idx) return unavailable('政策の動き');
-    const ts = terms(q.query);
+    const find = finder(q.query);
     const from = q.from ?? (q.days != null ? addDays(today, -Math.max(0, Math.round(q.days))) : undefined);
     const keep = (u: UpdateItem) =>
       (q.includeNoise || !u.noise) &&
@@ -874,12 +892,13 @@ const listUpdates = tool({
       (!from || u.date >= from) &&
       (!q.to || u.date <= q.to) &&
       (!q.ministry || looselyIncludes(u.ministry, q.ministry));
-    const hits = ts.length ? rank(idx.list, ts, byDateDesc, keep) : idx.list.map(x => x.item).filter(keep);
+    const hits = find.any ? find.rank(idx.list, byDateDesc, keep) : idx.list.map(x => x.item).filter(keep);
     const limit = capLimit(q.limit);
     const items = hits.slice(0, limit);
     return {
       generatedAt: idx.generatedAt,
       today,
+      ...noteOf(find),
       total: hits.length,
       limit,
       items: items.map(u => updateLite(data, u, today)),
@@ -962,7 +981,7 @@ const findPrograms = tool({
   }),
   handler: (q, { data, today, now }) => {
     const clock = { today, now };
-    const ts = terms(q.query);
+    const find = finder(q.query);
     const limit = capLimit(q.limit);
     const until = q.deadlineWithinDays != null ? addDays(today, Math.max(0, Math.round(q.deadlineWithinDays))) : null;
     const notes: string[] = [];
@@ -977,7 +996,7 @@ const findPrograms = tool({
           (!q.audience || p.aud.includes(q.audience)) &&
           (!q.openNow || curatedOpen(p, clock)) &&
           (!until || ((d => !!d && d <= until)(actBy(p, clock))));
-        const hits = ts.length ? rank(curated, ts, () => 0, keep) : curated.map(x => x.item).filter(keep);
+        const hits = find.any ? find.rank(curated, () => 0, keep) : curated.map(x => x.item).filter(keep);
         const items = hits.slice(0, limit);
         out.curated = { total: hits.length, items: items.map(p => programLite(p, clock)) };
         sources.push(...items.flatMap(p => [p.link, ...(p.sources ?? [])]));
@@ -1000,7 +1019,7 @@ const findPrograms = tool({
         const rankOf = (g: JGrant) => ['受付中', '受付前', '締切済み'].indexOf(jgrantStatus(g, today));
         const soonest = (a: JGrant, b: JGrant) =>
           rankOf(a) - rankOf(b) || ((a.end ?? '9999') < (b.end ?? '9999') ? -1 : (a.end ?? '9999') > (b.end ?? '9999') ? 1 : 0);
-        const hits = ts.length ? rank(jg.list, ts, soonest, keep) : jg.list.map(x => x.item).filter(keep).sort(soonest);
+        const hits = find.any ? find.rank(jg.list, soonest, keep) : jg.list.map(x => x.item).filter(keep).sort(soonest);
         const items = hits.slice(0, limit);
         out.jgrants = { generatedAt: jg.generatedAt, total: hits.length, items: items.map(g => jgrantLite(g, today)) };
         sources.push(...items.map(g => ({ name: `Jグランツ：${g.title}`, url: g.url })));
@@ -1010,6 +1029,7 @@ const findPrograms = tool({
         if (procedures) notes.push(`Jグランツには、このほかに、新しい申請を受け付けていない窓口（採択されたあとの手続き・公募が終わった補助金・練習用など）が${procedures}件載っています。受付中の補助金ではないので、除いています。`);
       }
     }
+    if (find.said()) notes.unshift(find.said());
     if (notes.length) out.notes = notes;
     return { ...out, sources: dedupeSources(sources) };
   }
@@ -1022,14 +1042,14 @@ const search = tool({
   label: 'データ全体から探しています',
   description:
     'ことばで、政策の動き・制度と補助金・案件・予算の項目・行政事業レビューの事業・国のデータの目録をまとめて検索し、種類ごとに返します。' +
-    '何について聞かれているか、どの道具で調べればよいかが分からないときに、最初に使います。空白で区切ると、すべてを含むものを探します（カタカナとひらがな、全角と半角は区別しません）。' +
+    '何について聞かれているか、どの道具で調べればよいかが分からないときに、最初に使います。空白で区切ると、すべてを含むものを探します（カタカナとひらがな、全角と半角、「厚労省」と「厚生労働省」のような書き方のちがいは区別しません）。' +
     CALL_RULE,
   input: z.object({
     query: queryArg('探すことば'),
     limit: z.number().min(1).max(MAX.limit).optional().describe('種類ごとに返す件数（既定5、最大10）')
   }),
   handler: ({ query, limit }, { data, today, now }) => {
-    const ts = terms(query);
+    const find = finder(query);
     const n = capLimit(limit, 5, 10);
     const groups: Record<string, unknown> = {};
     const sources: SourceLink[] = [];
@@ -1038,7 +1058,7 @@ const search = tool({
     if (!up) groups.updates = unavailable('政策の動き');
     else {
       // 定型の発表は下げる
-      const hits = rank(up.list, ts, byDateDesc, () => true, u => (u.noise ? 0.4 : 1));
+      const hits = find.rank(up.list, byDateDesc, () => true, u => (u.noise ? 0.4 : 1));
       groups.updates = { total: hits.length, items: hits.slice(0, n).map(u => updateLite(data, u, today)) };
       sources.push(...hits.slice(0, n).flatMap(u => u.links.slice(0, 1)));
     }
@@ -1047,7 +1067,7 @@ const search = tool({
     let programTotal = 0;
     const cur = data.curated();
     if (cur) {
-      const hits = rank(cur, ts, () => 0);
+      const hits = find.rank(cur, () => 0);
       programTotal += hits.length;
       programs.push(...hits.slice(0, n).map(p => ({ from: '主な制度', ...programLite(p, { today, now }) })));
       sources.push(...hits.slice(0, n).map(p => p.link));
@@ -1055,7 +1075,7 @@ const search = tool({
     const jg = data.jgrants();
     if (jg) {
       // 締切を過ぎた補助金と、新しい申請を受け付けていない窓口は出さない
-      const hits = rank(jg.list, ts, () => 0, g => jgrantIsCall(g) && jgrantNotClosed(g, today));
+      const hits = find.rank(jg.list, () => 0, g => jgrantIsCall(g) && jgrantNotClosed(g, today));
       programTotal += hits.length;
       programs.push(...hits.slice(0, Math.max(0, n - programs.length)).map(g => ({ from: 'Jグランツ', ...jgrantLite(g, today) })));
     }
@@ -1064,7 +1084,7 @@ const search = tool({
     const mt = data.matters();
     if (!mt) groups.matters = unavailable('案件');
     else {
-      const hits = rank(mt.list, ts, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+      const hits = find.rank(mt.list, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
       groups.matters = { total: hits.length, items: hits.slice(0, n).map(m => matterLite(data, m, today)) };
       sources.push(...hits.slice(0, n).flatMap(m => m.links.slice(0, 1)));
     }
@@ -1072,7 +1092,7 @@ const search = tool({
     const b = data.budget();
     if (!b) groups.budget = unavailable('予算');
     else {
-      const hits = rank(b.entries, ts, (x, y) => y.v - x.v);
+      const hits = find.rank(b.entries, (x, y) => y.v - x.v);
       groups.budget = {
         unit: '兆円',
         total: hits.length,
@@ -1088,7 +1108,7 @@ const search = tool({
     const rs = data.rsIndex();
     if (!rs) groups.projects = unavailable('行政事業レビュー');
     else {
-      const hits = rank(rs.list, ts, (x, y) => y.b - x.b);
+      const hits = find.rank(rs.list, (x, y) => y.b - x.b);
       groups.projects = { total: hits.length, items: hits.slice(0, n).map(p => projectLite(rs, p)), caveats: RS_CAVEATS };
       if (hits.length) sources.push(rsSource(rs));
     }
@@ -1096,13 +1116,13 @@ const search = tool({
     const cat = data.catalog();
     if (!cat) groups.datasets = unavailable('国のデータの目録');
     else {
-      const hits = rank(cat.list, ts, (x, y) => (x.m < y.m ? 1 : x.m > y.m ? -1 : 0));
+      const hits = find.rank(cat.list, (x, y) => (x.m < y.m ? 1 : x.m > y.m ? -1 : 0));
       const items = hits.slice(0, n).map(c => datasetLite(c, cat.orgs.get(c.o)?.name ?? c.o));
       groups.datasets = { total: hits.length, items };
       sources.push(...items.map(i => ({ name: i.title, url: i.url })));
     }
 
-    return { query, today, groups, sources: dedupeSources(sources) };
+    return { query, today, ...noteOf(find), groups, sources: dedupeSources(sources) };
   }
 });
 
@@ -1125,12 +1145,12 @@ const listMatters = tool({
   handler: (q, { data, today }) => {
     const mt = data.matters();
     if (!mt) return unavailable('案件');
-    const ts = terms(q.query);
+    const find = finder(q.query);
     const keep = (m: Matter) => (!q.type || m.type === q.type) && (!q.theme || m.theme === q.theme) && (!q.active || !!m.top);
-    const hits = ts.length ? rank(mt.list, ts, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1), keep) : mt.list.map(x => x.item).filter(keep);
+    const hits = find.any ? find.rank(mt.list, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1), keep) : mt.list.map(x => x.item).filter(keep);
     const limit = capLimit(q.limit);
     const items = hits.slice(0, limit);
-    return { generatedAt: mt.generatedAt, today, total: hits.length, limit, items: items.map(m => matterLite(data, m, today)), sources: dedupeSources(items.flatMap(m => m.links.slice(0, 1))) };
+    return { generatedAt: mt.generatedAt, today, ...noteOf(find), total: hits.length, limit, items: items.map(m => matterLite(data, m, today)), sources: dedupeSources(items.flatMap(m => m.links.slice(0, 1))) };
   }
 });
 
@@ -1213,17 +1233,18 @@ const searchProjects = tool({
   handler: (q, { data }) => {
     const idx = data.rsIndex();
     if (!idx) return { ...unavailable('行政事業レビュー'), caveats: RS_CAVEATS };
-    const ts = terms(q.query);
+    const find = finder(q.query);
     const keep = (p: RsProjectLite) =>
       (!q.ministry || looselyIncludes(ministryName(idx, p.m), q.ministry)) && (!q.category || looselyIncludes(p.c, q.category));
     const byBudget = (a: RsProjectLite, b: RsProjectLite) => b.b - a.b;
-    let hits = ts.length ? rank(idx.list, ts, byBudget, keep) : idx.list.map(x => x.item).filter(keep).sort(byBudget);
-    if (q.sort === 'budget' && ts.length) hits = [...hits].sort(byBudget);
+    let hits = find.any ? find.rank(idx.list, byBudget, keep) : idx.list.map(x => x.item).filter(keep).sort(byBudget);
+    if (q.sort === 'budget' && find.any) hits = [...hits].sort(byBudget);
     const limit = capLimit(q.limit);
     return {
       sheetYear: idx.sheetYear,
       asOf: idx.asOf,
       unit: '円',
+      ...noteOf(find),
       total: hits.length,
       limit,
       items: hits.slice(0, limit).map(p => projectLite(idx, p)),
@@ -1305,10 +1326,12 @@ const searchPayees = tool({
     const p = data.payees();
     if (!p) return { ...unavailable('支出先'), caveats: RS_CAVEATS };
     const q = query.normalize('NFKC').replace(/[\s-]/g, '');
-    const hits = /^\d{13}$/.test(q) ? (p.byCorp.get(q) ? [p.byCorp.get(q)!] : []) : rank(p.list, terms(query), (a, b) => b.a - a.a);
+    const find = finder(query);
+    const hits = /^\d{13}$/.test(q) ? (p.byCorp.get(q) ? [p.byCorp.get(q)!] : []) : find.rank(p.list, (a, b) => b.a - a.a);
     const n = capLimit(limit);
     return {
       unit: '円',
+      ...noteOf(find),
       total: hits.length,
       limit: n,
       items: hits.slice(0, n).map(c => ({
@@ -1341,17 +1364,18 @@ const searchDatasets = tool({
   handler: (q, { data }) => {
     const cat = data.catalog();
     if (!cat) return unavailable('国のデータの目録');
-    const ts = terms(q.query);
+    const find = finder(q.query);
     const fmt = q.format ? q.format.normalize('NFKC').trim().toUpperCase() : null;
     const orgName = (c: CatalogItem) => cat.orgs.get(c.o)?.name ?? c.o;
     const keep = (c: CatalogItem) => (!fmt || c.f.some(f => f.toUpperCase() === fmt)) && (!q.org || looselyIncludes(orgName(c), q.org));
     const newest = (a: CatalogItem, b: CatalogItem) => (a.m < b.m ? 1 : a.m > b.m ? -1 : 0);
-    const hits = ts.length ? rank(cat.list, ts, newest, keep) : cat.list.map(x => x.item).filter(keep).sort(newest);
+    const hits = find.any ? find.rank(cat.list, newest, keep) : cat.list.map(x => x.item).filter(keep).sort(newest);
     const n = capLimit(q.limit);
     const items = hits.slice(0, n).map(c => datasetLite(c, orgName(c)));
     return {
       generatedAt: cat.generatedAt,
       catalogTotal: cat.total,
+      ...noteOf(find),
       total: hits.length,
       limit: n,
       items,

@@ -6,6 +6,7 @@
  *   ・読み上げる文、見つからなかったときの次の手
  *   ・行の日付・締切と金額、金額の線の長さ、題の折れ目と印、まとまりのひとことと出典
  */
+import { waysSaid } from '../../../../shared/words.ts';
 import { paramsArg, routeHref } from '../../state/route.ts';
 import { dayText, parseYmd } from '../dates.ts';
 import { dueView, type DueView } from '../due.ts';
@@ -194,6 +195,15 @@ export function noHitHelp(q: Query, states: KindStates, grants: PartState = null
     loading: SEARCH_KINDS.filter(k => states[k] === 'loading'),
     ...part
   };
+}
+
+/**
+ * 打ったままでは当たらず、ほかの書き方で当たったものがあるときの1行（「「厚労省」は「厚生労働省」でもさがしました。」）。無ければ ''。
+ * 絞っている種類に関わらず、さがしたもの全部で言う（種類を切りかえても、帯の行が増えたり減ったりしない）
+ */
+export function waysNote(results: SearchResults): string {
+  const used = new Set(SEARCH_KINDS.flatMap(k => [...(results.kinds[k]?.via ?? [])]));
+  return used.size ? waysSaid(results.query.text, [...results.query.ways.values()].flat().filter(w => used.has(w))) : '';
 }
 
 /** 帯の答え：1文（大きな数 n があれば、そのあとに「件。」が続く）と、支える文（2行まで） */

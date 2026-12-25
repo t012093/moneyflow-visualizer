@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addDays, amountText, calendarWhenText, capLimit, choOf, dayText, dedupeSources, field, fmtCho, fmtOku, fmtYen, looserTerms, norm, perPerson, score, terms, todayJst } from '../src/text.ts';
+import { addDays, amountText, calendarWhenText, capLimit, choOf, dayText, dedupeSources, field, fmtCho, fmtOku, fmtYen, looserTerms, norm, perPerson, saidWays, score, terms, todayJst, waysIn, type Term } from '../src/text.ts';
+
+const texts = (ts: readonly Term[] | null): string[] | null => ts && ts.map(t => t.text);
 
 test('文字合わせ：全角・半角、大文字・小文字、カタカナ・ひらがなをそろえる', () => {
   assert.equal(norm('ﾎｼﾞｮｷﾝ'), norm('ほじょきん'));
@@ -12,8 +14,8 @@ test('文字合わせ：全角・半角、大文字・小文字、カタカナ�
 });
 
 test('検索のことば：空白（全角も）と読点で区切り、重なりを除く', () => {
-  assert.deepEqual(terms('子育て　補助金'), ['子育て', '補助金']);
-  assert.deepEqual(terms('消費税、法案 消費税'), ['消費税', '法案']);
+  assert.deepEqual(texts(terms('子育て　補助金')), ['子育て', '補助金']);
+  assert.deepEqual(texts(terms('消費税、法案 消費税')), ['消費税', '法案']);
   assert.deepEqual(terms('  '), []);
   assert.deepEqual(terms(undefined), []);
 });
@@ -22,9 +24,23 @@ test('合い方の点数：すべてのことばを含むときだけ点が付�
   const fields = [field('飲食料品の消費税率を1%に下げる法案', 3), field('内閣提出の法案', 1)];
   assert.ok(score(fields, terms('消費税 法案')) > 0);
   assert.equal(score(fields, terms('消費税 存在しないことば')), 0);
-  assert.ok(score([field('消費税', 3)], ['消費税']) > score([field('消費税', 1)], ['消費税']));
+  assert.ok(score([field('消費税', 3)], terms('消費税')) > score([field('消費税', 1)], terms('消費税')));
   // ことばがなければ、すべて合う
   assert.equal(score(fields, []), 1);
+});
+
+test('ほかの書き方（画面の「さがす」と同じ表）でも合い、点数は同じ。そのままのことばが無いときだけ、その書き方を言う', () => {
+  const mhlw = [field('手引きの改定について', 3), field('厚生労働省', 1.2)];
+  const both = [field('厚労省と厚生労働省', 3)];
+  const ts = terms('厚労省');
+  assert.equal(score(mhlw, ts), score(mhlw, terms('厚生労働省')));
+  assert.ok(score(mhlw, ts) > 0);
+  assert.equal(saidWays('厚労省', ts, new Set(waysIn(mhlw, ts))), '「厚労省」は「厚生労働省」でもさがしました。');
+  assert.deepEqual(waysIn(both, ts), []);
+  assert.equal(saidWays('厚労省', ts, new Set()), '');
+  // 英字は、英字の続きの途中には当てない（「電気自動車」の「EV」を「EVENT」に）
+  assert.equal(score([field('EVENT 2026', 3)], terms('電気自動車')), 0);
+  assert.ok(score([field('EV の充電', 3)], terms('電気自動車')) > 0);
 });
 
 test('件数の上限：既定10、最大30、1より小さくしない', () => {
@@ -99,9 +115,9 @@ test('出典：同じURLは1つにまとめ、https でないものは外す', (
 });
 
 test('ゆるめた探し直し：終わりの「費」を外す', () => {
-  assert.deepEqual(looserTerms(['防衛費']), ['防衛']);
-  assert.deepEqual(looserTerms(['社会保障費', '年金']), ['社会保障', '年金']);
-  assert.equal(looserTerms(['年金']), null, 'ゆるめられることばがない');
-  assert.equal(looserTerms(['経費'.slice(1)]), null, '「費」だけは外さない');
-  assert.equal(looserTerms(['旅費']), null, '外すと1字になるものは外さない');
+  assert.deepEqual(texts(looserTerms(terms('防衛費'))), ['防衛']);
+  assert.deepEqual(texts(looserTerms(terms('社会保障費 年金'))), ['社会保障', '年金']);
+  assert.equal(looserTerms(terms('年金')), null, 'ゆるめられることばがない');
+  assert.equal(looserTerms(terms('費')), null, '「費」だけは外さない');
+  assert.equal(looserTerms(terms('旅費')), null, '外すと1字になるものは外さない');
 });

@@ -2,6 +2,7 @@
 import type { Briefing, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
 import { dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
 import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, statusWord, type Dated } from './find.ts';
+import { foldText, hasAllTerms, queryTerms } from './text.ts';
 
 /** 新しい日付が先。同じ日のなかでは、重要度の高い順（同じなら元の順） */
 export function sortUpdates(items: readonly UpdateItem[]): UpdateItem[] {
@@ -14,15 +15,10 @@ export function sortUpdates(items: readonly UpdateItem[]): UpdateItem[] {
 /** 既定の一覧に出す分（人事・入札・会見などを外したもの） */
 export const withoutNoise = (items: readonly UpdateItem[]): UpdateItem[] => items.filter(u => !u.noise);
 
-/** 全角・半角、大文字・小文字のちがいをそろえる */
-export const normalizeText = (s: string): string => s.normalize('NFKC').toLowerCase();
-
-/** キーワード（空白で区切ると、すべてを含むもの）。題・要約・発表元を見る */
+/** キーワード（空白で区切ると、すべてを含むもの）。題・要約・発表元を見る。文字のそろえ方と、ほかの書き方は「さがす」と同じ（lib/text.ts） */
 export function matchesQuery(u: UpdateItem, query: string): boolean {
-  const terms = normalizeText(query).split(/\s+/).filter(Boolean);
-  if (!terms.length) return true;
-  const hay = normalizeText(`${u.title}\n${u.summary}\n${u.ministry}`);
-  return terms.every(t => hay.includes(t));
+  const terms = queryTerms(query);
+  return !terms.length || hasAllTerms(foldText(`${u.title}\n${u.summary}\n${u.ministry}`), terms);
 }
 
 export interface UpdateFilter {

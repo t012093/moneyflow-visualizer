@@ -36,6 +36,7 @@ import {
   totalOf,
   unsureOf,
   waitBlocks,
+  waysNote,
   yenLine,
   type BandSay,
   type KindStates,
@@ -248,6 +249,25 @@ describe('読み上げる文', () => {
   it('件数は3けたごとに区切る', () => {
     const t = tallies(null, ALL_READY).map(x => (x.kind === 'datasets' ? { ...x, total: 12345 } : x));
     expect(announce(parseQuery('の'), t)).toBe('の：1種類で 12,345件見つかりました。');
+  });
+});
+
+describe('ほかの書き方でもさがしたことを言う1行', () => {
+  const news = [
+    update({ id: 'a', title: '障害者の雇用について', ministry: '厚生労働省' }),
+    update({ id: 'b', title: '手引きの改定', ministry: '厚生労働省' }),
+    update({ id: 'c', title: '子どもの居場所', ministry: 'こども家庭庁' })
+  ];
+  const note = (q: string): string => waysNote(searchAll({ updates: updatesCorpus(news), programs: programsCorpus(programs, grants) }, q));
+
+  it('打ったままでは当たらず、ほかの書き方で当たったものがあるときだけ。打った順に、読みかえた所だけを言う', () => {
+    expect(note('厚労省')).toBe('「厚労省」は「厚生労働省」でもさがしました。');
+    expect(note('厚労省 障がい者')).toBe('「厚労省」は「厚生労働省」、「障がい」は「障害」でもさがしました。');
+    expect(note('障がい者 厚労省')).toBe('「障がい」は「障害」、「厚労省」は「厚生労働省」でもさがしました。');
+  });
+
+  it('打ったままで当たったもの、何も当たらなかったとき、ほかの書き方の無いことばでは、言わない', () => {
+    for (const q of ['厚生労働省', '子どもの', '国交省', '障害', '居場所', '']) expect(note(q), q).toBe('');
   });
 });
 

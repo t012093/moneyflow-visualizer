@@ -8,7 +8,7 @@ const cases = require('../lib/cases.cjs');
 const { setField } = require('../lib/settings.cjs');
 const { COL, MORE_WIDTHS, widths } = require('../lib/steps.cjs');
 const { SAVED } = require('../lib/visit.cjs');
-const { SHOTS, SIZES, DAY_MS, check, skip, LIVE, spyLive, liveLog, settleSay, listedGrants, norm, progRules } = require('../lib/kit.cjs');
+const { SHOTS, SIZES, DAY_MS, check, skip, LIVE, spyLive, liveLog, settleSay, listedGrants, holds, progRules } = require('../lib/kit.cjs');
 const { openCalls } = require('./shared/calls.cjs');
 const { openNoGrants } = require('./shared/late.cjs');
 const { openMade } = require('./shared/made.cjs');
@@ -297,7 +297,7 @@ async function walk(v) {
     await page.selectOption('#jgArea', '');
     const word = open[0].title.replace(/[【】「」（）()\[\]［］]/g, ' ').split(/\s+/).filter(w => w.length >= 3)[0] || open[0].title.slice(0, 3);
     await page.fill('#jgQ', word);
-    const hit = open.filter(g => norm(`${g.title}\n${g.area}`).includes(norm(word))).length;
+    const hit = open.filter(g => holds(`${g.title}\n${g.area}`, word)).length;
     check(where, `Jグランツ：キーワード「${word}」で絞る`, (await count(LISTED)) === Math.min(60, hit), { got: await count(LISTED), hit });
     if (pinned != null) await spyLive(page);
     await page.fill('#jgQ', 'このことばはどこにもないはず');

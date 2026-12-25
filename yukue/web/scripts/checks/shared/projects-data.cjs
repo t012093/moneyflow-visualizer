@@ -18,7 +18,7 @@ const byIdOf = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const fy = y => (y >= 2019 ? `令和${y === 2019 ? '元' : y - 2018}年度` : `平成${y === 1989 ? '元' : y - 1988}年度`);
 
 module.exports = ctx => {
-  const { BASE, check, getJson, newPage, fontsSettled, tidy, fold, terms, num, fmtRate, yenText, paramsArg } = ctx;
+  const { BASE, check, getJson, newPage, fontsSettled, tidy, fits, num, fmtRate, yenText, paramsArg } = ctx;
   const minus = v => (v < 0 ? '−' + yenText(-v) : yenText(v));
   const money = v => (v == null ? '—' : minus(v));
 
@@ -47,8 +47,7 @@ module.exports = ctx => {
   };
   const find = o => {
     const { rows } = ctx.data();
-    const ts = terms(o.q || '');
-    return rows.filter(r => (!o.m || r.p.m === o.m) && (!o.c || r.p.c === o.c) && ts.every(t => r.folded.includes(t))).map(r => r.p);
+    return rows.filter(r => (!o.m || r.p.m === o.m) && (!o.c || r.p.c === o.c) && fits(r.text, o.q || '')).map(r => r.p);
   };
 
   /** 「もっと見る」を、無くなるまで押す。出てきた行の行き先を、出た順に（上から外した行も数える） */
@@ -172,7 +171,7 @@ module.exports = ctx => {
     const corpTerms = ['大学', '三菱', corps[0].id.slice(0, 5)];
     for (const q of [...corpTerms, 'この名前の法人は無い']) {
       const digits = /^\d+$/.test(q);
-      const want = corps.filter(c => (digits && c.id.includes(q)) || fold(tidy(c.n)).includes(fold(q)));
+      const want = corps.filter(c => (digits && c.id.includes(q)) || fits(tidy(c.n), q));
       const where = `件数 支出先「${q}」`;
       await goTo(page, 'projects/' + paramsArg({ tab: 'payees', q }));
       await page

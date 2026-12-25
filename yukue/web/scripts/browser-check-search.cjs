@@ -109,6 +109,20 @@ let NOW = null;
 const numOf = t => Number(String(t).replace(/[^\d]/g, ''));
 const yen = n => n.toLocaleString('ja-JP');
 
+/**
+ * ほかの書き方でもさがすことば（そろえた形）と、足して見る書き方。画面の表（shared/words.ts）を読まずに、ここに手で書く：
+ * 確かめに使うことばに、画面が知っているはずのもの
+ */
+const OTHER_FORMS = {
+  子ども: ['こども', '子供'],
+  dx: ['デジタルトランスフォーメーション', 'デジタル・トランスフォーメーション'],
+  '(国研)': ['国立研究開発法人'],
+  公取委: ['公正取引委員会'],
+  障がい者: ['障害者', '障碍者']
+};
+/** 府省の短い言い方（打ったままではほとんど当たらず、正式な名前で当たる）。行を全部広げないところで使う（当たる行が数千ある） */
+const SHORT = '厚労省';
+
 /** 画面と同じそろえ方（全角・半角、大文字・小文字、カタカナ・ひらがな） */
 const fold = s => String(s || '').normalize('NFKC').toLowerCase().replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
 
@@ -1061,13 +1075,16 @@ async function run() {
   /*
    * ---------- いろいろなことば：帯の数・種類の数・さわれる行の数、印、アドレス ----------
    * 帯の数は、種類の数の合計で、行を全部広げたときの数。種類の数は、その種類だけにしたときの節の数と、広げた行の数。
-   * 印（mark）は、打ったことばに当たる所の全部で、それだけ（下の expectedMarks：画面の関数とは別に書いたもの）。
+   * 印（mark）は、打ったことば（ほかの書き方も）に当たる所の全部で、それだけ（下の expectedMarks：画面の関数とは別に書いたもの）。
    * どの行にも、打ったことばの全部が見えている（題に無ければ、題の下に、当たった所の前後が出る）。
-   * データの題に打ったことばの全部がある1件は、1つも落ちない
+   * データの題に打ったことばの全部がある1件は、1つも落ちない。
+   * ほかの書き方で当たったものがあれば、帯がそれを1行で言い、無ければ言わない
    */
   if (want('words')) {
     const orgs = new Map(catalog.orgs.map(o => [o.id, o.name]));
     const ministries = new Map(index.ministries.map(m => [m.id, m.name]));
+    /** そろえたことばの、見る書き方の全部（そろえた形） */
+    const formsOf = t => [t, ...(OTHER_FORMS[t] || []).map(fold)];
     /** そろえたことばの、もとの文の中の場所（[始まり, 終わり) の並び。となり合うもの・重なるものはつなぐ） */
     const expectedMarks = (text, terms) => {
       const units = text.match(/[\s\S][\u3099\u309a\uff9e\uff9f]?/gu) || [];
@@ -1130,7 +1147,7 @@ async function run() {
     };
     /** データのほうで、題にことばの全部がある1件の行き先（種類ごと。受付の終わる補助金のある「制度・補助金」は、まとめた行があるので見ない） */
     const inData = terms => {
-      const has = t => terms.every(x => fold(t).includes(x));
+      const has = t => terms.every(x => formsOf(x).some(f => fold(t).includes(f)));
       return {
         updates: updates.items.filter(u => !u.noise && has(u.title)).map(u => `#updates/${encodeURIComponent(u.id)}`),
         matters: matters.items.filter(m => has(m.title)).map(m => `#watch/${encodeURIComponent(m.id)}`),
@@ -1153,7 +1170,9 @@ async function run() {
       { q: 'でじたる', note: 'ひらがな', same: 'デジタル' },
       { q: 'コンピューター', note: '終わりの長音', same: 'コンピュータ' },
       { q: '補助金', note: '多くの動きに当たる' },
-      { q: '（株）', note: 'かっこ' },
+      { q: '（国研）', note: 'かっこ', said: '「（国研）」は「国立研究開発法人」でもさがしました。' },
+      { q: '公取委', note: '役所の短い言い方', said: '「公取委」は「公正取引委員会」でもさがしました。' },
+      { q: '障がい者', note: 'かなと漢字', said: '「障がい」は「障害」でもさがしました。' },
       { q: '2026', note: '数字' },
       { q: someProject.id, note: '事業ID', code: `#project/${someProject.id}` },
       ...(corp ? [{ q: CORP_TYPED, note: '法人番号', code: `#payee/${CORP}` }] : []),
@@ -1225,6 +1244,9 @@ async function run() {
           continue;
         }
         check(where, '見つかるはずのことばで、見つかる', !w.none, seen);
+        const said = (await page.locator('#sx-ways').count()) ? (await page.locator('#sx-ways').innerText()).replace(/\s/g, '') : '';
+        const others = !w.code && fold(tidy).split(' ').some(t => OTHER_FORMS[t]);
+        check(where, 'ほかの書き方で当たったものがあれば、帯の下の1行が、その書き方を言う（無ければ、言わない）', w.said ? said === w.said : others ? /^「.+」は「.+」でもさがしました。$/.test(said) : said === '', said);
         // 種類ごとに：その種類だけになり、件数・節の件数・広げた行の数が同じ。ほかの種類の件数は、そのまま見える
         const terms = w.code ? [] : [...new Set(fold(tidy).split(' ').filter(Boolean).map(t => (/[ぁ-ゖ]ー+$/.test(t) && t.replace(/ー+$/, '').replace(/[ぁぃぅぇぉゃゅょゎ]/g, '').length >= 3 ? t.replace(/ー+$/, '') : t)))];
         const typed = w.code ? [] : fold(tidy).split(' ').filter(Boolean);
@@ -1253,10 +1275,10 @@ async function run() {
           const rows = await readRows(page);
           if (new Set(rows.map(r => r.href)).size !== rows.length) bad.twice.push(k.id);
           for (const r of rows) {
-            const wantM = expectedMarks(r.title.t, [...typed, ...terms]);
+            const wantM = expectedMarks(r.title.t, [...typed, ...terms.flatMap(formsOf)]);
             if (JSON.stringify(wantM) !== JSON.stringify(r.title.m)) bad.mark.push({ k: k.id, t: r.title.t.slice(0, 60), got: r.title.m, want: wantM });
             if (r.ex && !r.ex.m.length) bad.ex.push({ k: k.id, ex: r.ex.t });
-            const missing = terms.filter(t => !fold(r.all).includes(t));
+            const missing = terms.filter(t => !formsOf(t).some(f => fold(r.all).includes(f)));
             if (missing.length) bad.why.push({ k: k.id, t: r.title.t.slice(0, 40), missing });
           }
           if (w.code) {
@@ -1291,6 +1313,7 @@ async function run() {
         for (const [label, h] of [
           ['何も打っていないとき', '#search'],
           [`「${WORD}」`, '#search/' + encodeURIComponent(WORD)],
+          [`「${SHORT}」（ほかの書き方を言う1行）`, '#search/' + encodeURIComponent(SHORT)],
           ['1つの種類', '#search/q=' + encodeURIComponent(WORD) + '&k=datasets'],
           ['見つからないとき', '#search/' + encodeURIComponent(NOTHING)]
         ]) {

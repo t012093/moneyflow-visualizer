@@ -135,6 +135,8 @@ describe('get_budget_item', () => {
   test('「〇〇費」の言い方でも見つける（防衛費 → 防衛、社会保障費 → 社会保障）', () => {
     assert.equal(call('get_budget_item', { name: '防衛費' }).id, 'defense');
     assert.equal(call('get_budget_item', { name: '社会保障費' }).id, 'social');
+    // 表（shared/words.ts）で「防衛費」と読みかえてから、「費」を外す
+    assert.equal(call('get_budget_item', { name: '国防費' }).id, 'defense');
     // そのままの名前で合うものがあれば、ゆるめない
     assert.equal(call('get_budget_item', { name: '国債費' }).id, 'debt');
     assert.ok(call('search', { query: '防衛費' }).groups.budget.items.some((b: { id: string }) => b.id === 'defense'));
@@ -279,6 +281,30 @@ describe('list_updates', () => {
     assert.deepEqual(ids('消費税 防衛'), [], 'どちらも含むものはない');
   });
 
+  test('ほかの書き方（画面の「さがす」と同じ表 shared/words.ts）でも当て、当たったら、その書き方を note で言う', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'updates/latest.json');
+      const j = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      j.items.push({ ...j.items[0], id: 'mhlw:1', title: '障害者の雇用の手引き', originalTitle: '障害者の雇用の手引き', summary: '手引きを改めました。', ministry: '厚生労働省', noise: false });
+      writeFileSync(file, JSON.stringify(j));
+      const d = store(dir);
+      const r = call('list_updates', { query: '厚労省 障がい者' }, d);
+      assert.deepEqual(r.items.map((u: { id: string }) => u.id), ['mhlw:1']);
+      assert.equal(r.note, '「厚労省」は「厚生労働省」、「障がい」は「障害」でもさがしました。');
+      // 打ったままで当たるときは、言わない
+      assert.equal(call('list_updates', { query: '厚生労働省 障害者' }, d).note, undefined);
+      // 発表元を絞る欄も、短い言い方で
+      assert.deepEqual(call('list_updates', { ministry: '厚労省' }, d).items.map((u: { id: string }) => u.id), ['mhlw:1']);
+      const all = call('search', { query: '障がい者 厚労省' }, d);
+      assert.equal(all.groups.updates.items[0].id, 'mhlw:1');
+      assert.equal(all.note, '「障がい」は「障害」、「厚労省」は「厚生労働省」でもさがしました。');
+      assert.equal(call('search', { query: '障害者' }, d).note, undefined);
+    } finally {
+      cleanup();
+    }
+  });
+
   test('件数の上限と、ないとき', () => {
     const r = call('list_updates', { limit: 1 });
     assert.equal(r.items.length, 1);
@@ -415,6 +441,15 @@ describe('find_programs', () => {
     assert.equal(call('find_programs', { source: 'jgrants', query: 'ぜろえみっしょん' }).jgrants.total, 2);
     assert.equal(call('find_programs', { source: 'jgrants', query: 'ｾﾞﾛｴﾐｯｼｮﾝ 東京都' }).jgrants.total, 1);
     assert.equal(call('find_programs', { query: '存在しないことば' }).curated.total, 0);
+  });
+
+  test('ほかの書き方で合った制度があれば、notes のはじめに、その書き方を言う', () => {
+    const r = call('find_programs', { source: 'curated', query: '厚労省' });
+    assert.ok(r.curated.total > 0);
+    assert.equal(r.notes[0], '「厚労省」は「厚生労働省」でもさがしました。');
+    const full = call('find_programs', { source: 'curated', query: '厚生労働省' });
+    assert.deepEqual(r.curated.items, full.curated.items);
+    assert.ok(!(full.notes ?? []).some((n: string) => n.includes('でもさがしました')));
   });
 
   test('Jグランツのファイルがないとき', () => {
@@ -1018,6 +1053,10 @@ describe('search_projects・get_project・search_payees', () => {
     assert.deepEqual(byCorp.items[0].projects, [{ id: '000001', name: '内閣人事局経費（研修事業）' }]);
     assert.deepEqual(byCorp.caveats, RS_CAVEATS);
     assert.equal(call('search_payees', { query: '存在しない法人' }).total, 0);
+    // 会社の種類の書き方（「（株）」と「株式会社」）
+    const kk = call('search_payees', { query: '（株）トーガシ' });
+    assert.equal(kk.items[0].name, '株式会社トーガシ');
+    assert.equal(kk.note, '「（株）」は「株式会社」でもさがしました。');
     assert.equal(withoutOptional(d => call('search_payees', { query: 'トーガシ' }, d)).available, false);
   });
 });

@@ -1,24 +1,22 @@
 /**
- * ことばでさがすときの、文字のそろえ方。
- * 全角と半角、大文字と小文字、カタカナとひらがなのちがいを気にせずにさがせるようにする。
+ * ことばでさがすときの、ことばの区切り方と、当たった所の印。
+ * 文字のそろえ方と、同じことばとして当てる、ほかの書き方（「厚労省」と「厚生労働省」）の決まりは、AIの道具と同じ shared/words.ts
  */
+import { foldChars, foldText, holdsTerm, wayEnd, waysOf } from '../../../shared/words.ts';
 
-/** カタカナ（ァ〜ヶ）を、ひらがなにする */
-const toHiragana = (s: string): string => s.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+export { foldText };
 
-/** 全角・半角、大文字・小文字、カタカナ・ひらがなをそろえる。空白の並びは1つの空白にし、前後の空白は取る */
-export function foldText(s: string): string {
-  return toHiragana(s.normalize('NFKC').toLowerCase()).replace(/\s+/g, ' ').trim();
-}
+/** さがすことばを、空白で区切る（打ったままの形。全角と半角だけをそろえる） */
+export const typedWords = (query: string): string[] => query.normalize('NFKC').split(/\s+/).filter(Boolean);
 
 /** さがすことばを、空白で区切る（そろえた形で返す。同じことばは1つにまとめる） */
 export function queryTerms(query: string): string[] {
   return [...new Set(foldText(query).split(' ').filter(Boolean))];
 }
 
-/** そろえた文字列 folded が、ことばをすべて含むか。ことばが1つもなければ true */
+/** そろえた文字列 folded が、ことばをすべて含むか（ほかの書き方で入っているものも数える）。ことばが1つもなければ true */
 export function hasAllTerms(folded: string, terms: readonly string[]): boolean {
-  return terms.every(t => folded.includes(t));
+  return terms.every(t => holdsTerm(folded, t));
 }
 
 /** 題などの文字列を、画面に出すために整える（改行や全角の空白の並びを、1つの空白にする） */
@@ -52,7 +50,7 @@ export function markTerms(
   let folded = '';
   const owner: number[] = [];
   units.forEach((unit, i) => {
-    const f = toHiragana(unit.normalize('NFKC').toLowerCase()).replace(/\s/g, ' ');
+    const f = foldChars(unit).replace(/\s/g, ' ');
     for (let k = 0; k < f.length; k++) owner.push(i);
     folded += f;
   });
@@ -80,4 +78,11 @@ export function markTerms(
     else parts.push({ text: unit, hit: h });
   });
   return parts;
+}
+
+/** markTerms と同じ。ことばの、ほかの書き方で当たった所にも印を付ける（terms は queryTerms の結果） */
+export function markWords(text: string, terms: readonly string[]): TextPart[] {
+  const ways = new Set(terms.flatMap(t => waysOf(t).map(w => w.fold)));
+  for (const t of terms) ways.delete(t);
+  return markTerms(text, [...terms, ...ways], (folded, at, term) => (ways.has(term) ? wayEnd(folded, at, { fold: term }) : at + term.length));
 }
