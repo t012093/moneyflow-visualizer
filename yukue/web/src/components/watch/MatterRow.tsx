@@ -6,7 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { AI_MARK_TEXT } from '../../lib/aiMark.ts';
 import { callProgram } from '../../lib/callProgram.ts';
 import { dayText, eventDateLabel, leftText } from '../../lib/dates.ts';
-import { useMediaQuery } from '../../lib/hooks.ts';
+import { useStacked } from '../../lib/hooks.ts';
 import { hasStages, nextSentence, plainTitle } from '../../lib/matters.ts';
 import { lastRecorded, matterAiTitle, matterCall, matterStage, matterStageWord, type CallState } from '../../lib/updates.ts';
 import { freshEvents, matterMoved, NEAR_DAYS, type MatterView } from '../../lib/watch.ts';
@@ -57,9 +57,6 @@ function MatterWhen({ m, call, moved }: { m: Matter; call: CallState | null; mov
   );
 }
 
-/** 行を1列に積む幅（styles/kit.css の 719.98px。窓がこれより狭ければ、本文もかならず1列） */
-const STACKED_QUERY = '(max-width:719.98px)';
-
 interface Props extends WatchPart {
   v: MatterView & { m: Matter };
   seen: string;
@@ -88,9 +85,9 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
     setOpen(true);
     focusLater(id);
   };
-  // 段階の線は、1列に積む幅ではボタンの上に、広い幅では（名前の横にある）ボタンの下に見える。タブで進む順・読み上げの順も見える順と同じになるように、
+  // 段階の線は、1列に積む幅ではボタンの上に、広い幅では（名前の横にある）ボタンの下に見える。Tab で進む順・読み上げの順も見える順と同じになるように、
   // 文書でも、幅に合わせてボタンの前かあとに置く（見える場所は、どちらに置いても styles が決める）
-  const stacked = useMediaQuery(STACKED_QUERY);
+  const stacked = useStacked();
   const track = hasStages(m) && <StageTrack m={m} fresh={fresh} today={today} onEvent={i => showIn(`wev-${m.id}-${i}`)} onOpen={() => showIn(`wo-${m.id}`)} />;
   const quoted = `${ai ? AI_MARK_TEXT : ''}「${m.title}」`;
   const watchActs = preview && (

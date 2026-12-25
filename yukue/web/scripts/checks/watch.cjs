@@ -3,6 +3,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const { chromium } = require('playwright');
 /** 日付の書き方の決まり（docs/dates.md）を、確かめの側で別に書いたもの */
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
@@ -3771,6 +3772,31 @@ async function tabOrder(R) {
     const bad = got.filter(([, s]) => !s.some(x => x.name === '段階の線') || !s.some(x => x.name === 'ボタン') || new Set(s.map(x => x.name)).size !== s.length || s.some((x, i) => i > 0 && !after(s[i - 1], x)));
     check(where, '追っている案件：Tab で進む順は、見える順と同じ（段階の線・ボタン・開いた中身。1つの所へ、2回は行かない）', got.length === pick.length + 1 && bad.length === 0, got);
     await done();
+  }
+
+  // 縦のスクロールバーが場所を取る窓（いつもの確かめのブラウザーは、消している）：窓が720px でも、本文はそれよりせまく、行は1列に積まれる
+  const bars = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
+  try {
+    const page = await bars.newPage({ viewport: { width: COL.rows, height: 900 }, locale: 'ja-JP' });
+    await page.addInitScript(w => localStorage.setItem('yukue.watch', w), JSON.stringify({ conds: [], deadlines: [], follow: [], ...watch }));
+    await page.goto(BASE + '#watch');
+    await page.waitForSelector(`[id="wm-${pick[0].id}"] ol.life`);
+    for (const width of [COL.rows, COL.rows + 40]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(300);
+      const g = await page.evaluate(id => {
+        const row = document.getElementById(id);
+        const [life, btn] = [row.querySelector('.w-life'), row.querySelector('.k-act .btn')];
+        return {
+          main: document.querySelector('#main').clientWidth,
+          above: life.getBoundingClientRect().bottom <= btn.getBoundingClientRect().top + 1,
+          before: !!(life.compareDocumentPosition(btn) & Node.DOCUMENT_POSITION_FOLLOWING)
+        };
+      }, `wm-${pick[0].id}`);
+      check(`ウォッチの約束：Tab の順/${width}（スクロールバーのある窓）`, '段階の線がボタンの上に見えるときは、文書でもボタンの前', g.main < width && g.above === (g.main < COL.rows) && g.before === g.above, g);
+    }
+  } finally {
+    await bars.close();
   }
 }
 

@@ -8,7 +8,7 @@
      1241〜1439px   … 列のあいだだけ 36px に
      1024〜1240px   … 左の列を 200px に。金額は名前の下へ
      720〜1023px    … 見出しを行の上に。行の形は同じ
-     719px まで     … 1列。ボタンは左から大きく、ことばのボタンはその右どなり */
+     719px まで     … 1列。ボタンは左から大きく、ことばのボタンはその右どなり（lib/hooks.ts の useStacked も同じ数） */
 
 /* ---------- 2列の入れ物 ---------- */
 .k-g{--b:208px;display:grid;grid-template-columns:248px minmax(0,1fr);column-gap:52px;max-width:1440px;margin:0 auto;padding:0 var(--m)}
