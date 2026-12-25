@@ -6,6 +6,7 @@ import { cleanCatalog, cleanRsIndex, cleanRsPayees } from '../data/lazy.ts';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
 import { buildModel, type Model } from '../data/model.ts';
 import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
+import { dayText, jstDayOf } from '../lib/dates.ts';
 import { fitList, groupPrograms, isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { matchPrograms, type Match } from '../lib/match.ts';
@@ -16,6 +17,7 @@ import type { Corpus } from '../lib/search/types.ts';
 import { isHttps, resolveBriefing } from '../lib/updates.ts';
 import { AppStore, findModeOf, type Env } from '../state/store.ts';
 import { runViewAction, searchLabel } from './actions.ts';
+import { billAsk } from './bills.ts';
 import { budgetWhenAsk, dueAsk } from './dues.ts';
 import { budgetNamesIn, localAnswer, wholeRuns } from './local.ts';
 import { localAnswer as round1Answer } from './local.round1.ts';
@@ -637,7 +639,10 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     [/^(?:予算|日本の予算は？)$/, `国の予算（${model.fy.label}の一般会計・当初予算）は122.3兆円です。`],
     [/^(?:定額減税はまだ|防衛増税の動きは|減税の動きは)？$/, '税の動きです。'],
     [/^(?:令和9年度予算|来年度の予算は？)$/, `下の額は、${model.fy.label}の当初予算です。聞かれた年度や、補正予算の額ではありません。`],
-    [/^(?:(?:話題|通常国会|今国会|審議中|提出中|検討中)の|提出された|可決された|可決した)法案は？$|^法案の(?:賛否|提出者|審議状況|採決|成立時期|内容と目的)は？$/, '法律と法案の動きです。'],
+    // 段階で聞かれた法案は、さらにあとの回から、その段階のものだけ（chat/bills.ts。中身は bills.test.ts が確かめる）
+    [/^通常国会の法案は？$|^法案の(?:賛否|提出者|採決|成立時期|内容と目的)は？$/, '法律と法案の動きです。'],
+    [/^(?:可決された|可決した)法案は？$/, '最近、成立・公布された法律です。'],
+    [/^(?:(?:話題|今国会|審議中|提出中|検討中)の|(?:国会に)?提出された)法案は？$|^法案の審議状況は？$/, `${dayText(jstDayOf(data.matters.generatedAt)!, today)}までの記録で、審議中の法案は`],
     // ふだんの呼び名の制度・申請を代わりにすること・買いたいもの（車）を、制度の一覧で答えていた
     [/^補助金の申請代行は？$/, 'このサイトから申請を送ることはしません。提出は、本人が公式の窓口で行います。'],
     [/^車の補助金は？$/, '事業者・中小企業が対象の制度のうち、対象や条件の説明に「車」と書かれたものはありません。'],
@@ -800,7 +805,8 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       if (t && !names.has(t)) for (const w of t.split(' ')) expect(occursWhole(q, w, true), `${q}：「${w}」`).toBe(true);
       // いまの答えの、どのさがすボタンも：語の途中で切っていない（決まりで答えられない質問の、質問のことばでさがすボタンも）
       for (const a of [...(now(q).actions ?? []), ...(localAnswer(q, ctx(), () => true).actions ?? [])]) {
-        if (a.run.kind !== 'search') continue;
+        // 「審議中」でさがすボタンは、審議中の法案を並べた答えの、段階のことば（chat/bills.ts）
+        if (a.run.kind !== 'search' || (billAsk(q) && a.run.query === '審議中')) continue;
         // ふだんの呼び名で聞かれた制度の、予算や動きは、その制度の名前でさがす（質問の中には、その名前は無い）
         const called = model.programs.some(p => p.name.replace(/（[^（）]*）$/, '') === (a.run.kind === 'search' ? a.run.query : ''));
         if (called && !q.includes(a.run.query)) {
@@ -939,9 +945,9 @@ describe('かんたん応答（実際のデータ）：聞かれたことに答�
     check('教育訓練給付金の使い方は？', '教育訓練給付金は、', { kind: 'program', id: 'kunren' });
   });
 
-  it('「法案は？」は、種類が「法律」の動きだけ。「閣議決定は？」は、そのことばでさがす', () => {
-    check('法案は？', '法律と法案の動きです。\n', { kind: 'updates', type: 'law' });
-    for (const l of ask('法案は？').text.split('\n').slice(1)) expect(l).toContain('（法律');
+  it('「法案は？」は、国会の法案だけ（審議中のものと、ほかの法案の数）。「閣議決定は？」は、そのことばでさがす', () => {
+    check('法案は？', /^\d+月\d+日（.）までの記録で、審議中の法案は(?:\d+件です|ありません)。/, { kind: 'updates', type: 'law' });
+    for (const l of ask('法案は？').text.split('\n').filter(x => x.startsWith('・'))) expect(l).toMatch(/：[衆参]議院で/);
     for (const q of ['閣議決定は？', '閣議決定されたものは？']) check(q, /閣議決定」/, null);
   });
 });

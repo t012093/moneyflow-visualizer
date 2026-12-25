@@ -34,6 +34,7 @@ import { applyProgramOf, currentFlow } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
 import { aboutMe, briefAsk, CHANNEL_RE, DAY_WORD, dayAsk, doItForMeAsk, isNounLike, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, plainNews, saysThing, sentAsk, thingToBuy, toolLike, townIn, USE_RE, watchHelpAsk, whoAsk } from './asks.ts';
+import { billAnswer } from './bills.ts';
 import { budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
 import { absentIn, needsIn, whichAsk, withoutNeeds, type Absent } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
@@ -417,8 +418,9 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   const { model, state } = ctx;
   const self = ansSelf(q);
   if (self) return self;
-  // 締切と予定（「きょうが締切の補助金は？」「今月の締切は？」「今後の予定は？」「税制改正大綱はいつ？」：chat/dues.ts）。ウォッチの締切の規則より先に見る
-  const due = dueAnswer(q, ctx);
+  // 締切と予定（「きょうが締切の補助金は？」「今月の締切は？」「今後の予定は？」「税制改正大綱はいつ？」：chat/dues.ts）と、
+  // 段階で聞かれた国会の法案（「審議中の法案は？」「否決された法案は？」：chat/bills.ts）。どちらもせまく読むので、ウォッチの規則より先に見る
+  const due = dueAnswer(q, ctx) ?? billAnswer(q, ctx, () => ansUpdates(undefined, true, ctx));
   if (due) return due;
   // 「令和9年度予算はいつ決まる？」は、その予算の案件の答え（いまの段階と、次の節目の時期）
   const when = budgetWhenAsk(q, model.matters);

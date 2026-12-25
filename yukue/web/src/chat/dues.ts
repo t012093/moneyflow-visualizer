@@ -6,7 +6,7 @@
  *   ・「今後の予定は？」：ホームの「締切と予定」と同じ集め方で
  *   ・「税制改正大綱はいつ？」：人が書いた予定（calendar.json）のことばで
  *
- * せまく読む：期間・締切・補助金を言うことばのほかに何か（「東京都」「省エネ」「持続化補助金」「ウォッチして」）があれば、ここでは答えない（null）。
+ * せまく読む（only.ts）：期間・締切・補助金を言うことばのほかに何か（「東京都」「省エネ」「持続化補助金」「ウォッチして」）があれば、ここでは答えない（null）。
  * 「きょう」は引数で受け取り、締切の時刻を過ぎた制度は、データの印（lib/timeUp.ts）で外す
  */
 import { AI_MARK_TEXT } from '../lib/aiMark.ts';
@@ -23,6 +23,7 @@ import { deadlinePhrase, deadlineTile, jgrantKey, programKey, updateKey, type De
 import { fileUnsure } from '../data/fileState.ts';
 import type { CalendarEntry, Matter, Program, SourceLink, UpdateItem } from '../types.ts';
 import { retryAct, searchLabel } from './actions.ts';
+import { only, plain } from './only.ts';
 import { clipChars } from './request.ts';
 import type { ChatContext, ChatReply, ReplyAction } from './types.ts';
 
@@ -141,13 +142,6 @@ const NEAR = '(?:近い|近く|ちかい|近づいて|もうすぐ|そろそろ|
 /** 近づいたら知らせてほしい頼み（「締切が近づいたら教えて」） */
 const NEARING = '(?:近づいたら|ちかづいたら|近くなったら|間近になったら|(?:迫|せま)ったら)(?:教えて|おしえて|知らせて|しらせて)(?:ほしい|欲しい|くれる|もらえる)?';
 const NEAR_RE = new RegExp(NEAR);
-/** 期間・締切・補助金のほかに、あってもよいことば（たずねることば・助詞） */
-const FILL =
-  '(?:いる|いく|くる|来る|なる|する|される|られる|迎える|むかえる|終わる|おわる|終了|もの|やつ|件|一覧|リスト|予定|(?:いま|今)(?=受付|の|$)|受付中|募集中|ありますか|ある|あり|ますか|ます|教えて|おしえて|知りたい|見せて|みせて|ください|下さい|お願い|何件|何時|いくつ|何|なに|どれ|どんな|どの|全部|ぜんぶ|すべて|順番?|並べて|ですか|です|まで|から|は|が|の|を|に|で|も|と|って|か|ね|よ|な|日)';
-/** words と FILL のことばだけか */
-const only = (rest: string, ...words: string[]): boolean => !rest.replace(new RegExp([...words, FILL].join('|'), 'g'), '');
-/** 質問を、空白と記号の無い半角の形に */
-const plain = (typed: string): string => typed.normalize('NFKC').replace(/[\s?!。、,]/g, '');
 
 export interface DueAsk {
   what: 'grants' | 'all' | 'comments';
