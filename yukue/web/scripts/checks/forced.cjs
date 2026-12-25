@@ -196,9 +196,10 @@ function paintsOf({ quiet, pale }) {
     }
     return parse(getComputedStyle(document.body).backgroundColor).slice(0, 3);
   };
-  // 狭い画面で全面に開いた「AIに聞く」や、下のメニューの下になって、見えていないものは見ない
+  // 狭い画面で全面に開いた「AIに聞く」や、下のメニューの下になって、見えていないものは見ない（それより下の層のもの：「AIに聞く」のうしろの幕は、かくさない）
   const lids = [...document.querySelectorAll('.dock,.scrim,.tabbar,.keep-float')].filter(e => e.getClientRects().length && getComputedStyle(e).position === 'fixed');
-  const covered = (el, r) => lids.some(e => !e.contains(el) && ((o => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top)(e.getBoundingClientRect())));
+  const layer = e => Number(getComputedStyle(e).zIndex) || 0;
+  const covered = (el, r) => lids.some(e => !e.contains(el) && layer(e) > Math.max(-1, ...lids.filter(x => x.contains(el)).map(layer)) && ((o => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top)(e.getBoundingClientRect())));
   const marks = [];
   window.__marks = [];
   window.__covered = covered;
