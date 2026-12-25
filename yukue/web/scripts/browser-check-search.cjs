@@ -123,6 +123,8 @@ const OTHER_FORMS = {
 };
 /** 関係のない語の途中に、たまたま同じ字が入っている所（数えない）。これも、確かめに使うことばのぶんを、ここに手で書く */
 const UNRELATED = { 京都: ['東京都'] };
+/** 大文字だけの名前の途中にあっても、そのことばである英字（語の切れ目が、字からは分からない。そろえた形） */
+const IN_CAPITALS = { dx: ['japandx', 'dxhub', 'dxtrl'] };
 /** 府省の短い言い方（打ったままではほとんど当たらず、正式な名前で当たる）。行を全部広げないところで使う（当たる行が数千ある） */
 const SHORT = '厚労省';
 
@@ -1091,7 +1093,8 @@ async function run() {
     /**
      * もとの文 text の中の、そろえたことば t に当たる所（もとの文の [始まり, 終わり) の並び）。
      * 関係のない語の途中（UNRELATED）と、2字までの英字が英語のつづりの途中にある所（「DX」の「…dxy…」）は数えない。
-     * 大文字ではじまる所（「DXSaaS」の「S」）は語の切れ目で、複数の「s」（「EVs」）は続きに数えない
+     * 大文字ではじまる所（「DXSaaS」の「S」）は語の切れ目で、複数の「s」（「EVs」）は続きに数えない。
+     * 大文字だけの名前（「ＪＡＰＡＮＤＸ」：IN_CAPITALS）の中は、つづりの途中でも数える
      */
     const placesOf = (text, t) => {
       const units = text.match(/[\s\S][\u3099\u309a\uff9e\uff9f]?/gu) || [];
@@ -1107,17 +1110,21 @@ async function run() {
         folded += f;
         at += u.length;
       });
-      const other = (UNRELATED[t] || []).flatMap(w => {
-        const out = [];
-        for (let i = folded.indexOf(w); i >= 0; i = folded.indexOf(w, i + 1)) out.push([i, i + w.length]);
-        return out;
-      });
+      const spansOf = words =>
+        (words || []).flatMap(w => {
+          const out = [];
+          for (let i = folded.indexOf(w); i >= 0; i = folded.indexOf(w, i + 1)) out.push([i, i + w.length]);
+          return out;
+        });
+      const other = spansOf(UNRELATED[t]);
+      const known = spansOf(IN_CAPITALS[t]);
+      const inside = (spans, i, end) => spans.some(([a, b]) => a <= i && end <= b);
       const letter = i => /[a-z]/.test(folded[i] || '');
       const out = [];
       for (let i = folded.indexOf(t); i >= 0; i = folded.indexOf(t, i + 1)) {
         const end = i + t.length;
-        if (other.some(([a, b]) => a <= i && end <= b)) continue;
-        if (/^[a-z]{1,2}$/.test(t) && ((letter(i - 1) && !starts.has(i)) || (letter(end) && !starts.has(end) && !(folded[end] === 's' && !letter(end + 1))))) continue;
+        if (inside(other, i, end)) continue;
+        if (/^[a-z]{1,2}$/.test(t) && !inside(known, i, end) && ((letter(i - 1) && !starts.has(i)) || (letter(end) && !starts.has(end) && !(folded[end] === 's' && !letter(end + 1))))) continue;
         out.push([from[i][0], from[end - 1][1]]);
       }
       return out;
