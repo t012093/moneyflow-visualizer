@@ -17,6 +17,7 @@ import {
   eventDateLabel,
   fyFull,
   fyLabel,
+  fyOf,
   fyWest,
   isUsableIso,
   isUsableTime,
@@ -267,6 +268,13 @@ describe('年度：「令和8年度」、西暦を添えて「令和8年度（20
     // 元号で書けない年・整数でない年は、西暦のまま
     expect(fyLabel(1900)).toBe('1900年度');
     expect(fyLabel(2026.5)).toBe('2026.5年度');
+  });
+
+  it('その日の年度は、4月から。読めない日は null', () => {
+    const day = (d: string) => fyOf(d);
+    expect(['2026-04-01', '2026-12-17', '2027-01-01', '2027-03-31'].map(day)).toEqual([2026, 2026, 2026, 2026]);
+    expect(['2027-04-01', '2029-04-01'].map(day)).toEqual([2027, 2029]);
+    expect([null, undefined, '', '2027-04', 'きょう'].map(x => fyOf(x))).toEqual([null, null, null, null, null]);
   });
 
   it('西暦を添えた形', () => {

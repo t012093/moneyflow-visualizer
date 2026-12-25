@@ -6,6 +6,7 @@ import { cleanCatalog, cleanRsIndex, cleanRsPayees } from '../data/lazy.ts';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
 import { buildModel, type Model } from '../data/model.ts';
 import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
+import { fyLabel, fyOf } from '../lib/dates.ts';
 import { fitList, groupPrograms, isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { matchPrograms, type Match } from '../lib/match.ts';
@@ -635,7 +636,9 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     [/^(?:このサイトは誰が作っているの|データはどこから)？$/, '集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。'],
     [/^(?:予算|日本の予算は？)$/, `国の予算（${model.fy.label}の一般会計・当初予算）は122.3兆円です。`],
     [/^(?:定額減税はまだ|防衛増税の動きは|減税の動きは)？$/, '税の動きです。'],
-    [/^(?:令和9年度予算|来年度の予算は？)$/, `下の額は、${model.fy.label}の当初予算です。聞かれた年度や、補正予算の額ではありません。`],
+    // まだ予算データに無い年度は、どの年度のことかと、まだ入っていないことを言う（前は「聞かれた年度や、補正予算の額ではありません」とだけ）
+    [/^令和9年度予算$/, `令和9年度の予算は、まだこのサイトに入っていません。下の額は、${model.fy.label}の当初予算です。`],
+    [/^来年度の予算は？$/, `来年度（${fyLabel(fyOf(today)! + 1)}）の予算は、まだこのサイトに入っていません。下の額は、${model.fy.label}の当初予算です。`],
     [/^(?:(?:話題|通常国会|今国会|審議中|提出中|検討中)の|提出された|可決された|可決した)法案は？$|^法案の(?:賛否|提出者|審議状況|採決|成立時期|内容と目的)は？$/, '法律と法案の動きです。'],
     // ふだんの呼び名の制度・申請を代わりにすること・買いたいもの（車）を、制度の一覧で答えていた
     [/^補助金の申請代行は？$/, 'このサイトから申請を送ることはしません。提出は、本人が公式の窓口で行います。'],
@@ -876,7 +879,9 @@ describe('かんたん応答（実際のデータ）：聞かれたことに答�
     check('国の収入は？', '財源', { kind: 'view', view: 'flow' });
     const lead = `下の額は、${model.fy.label}の当初予算です。聞かれた年度や、補正予算の額ではありません。\n`;
     check('補正予算はいくら', lead + total, { kind: 'view', view: 'flow' });
-    for (const q of ['防衛費の補正予算は？', '令和5年度の防衛費は？', '来年度の防衛費は？']) check(q, `${lead}防衛関係費は`, { kind: 'flow', id: 'defense' });
+    for (const q of ['防衛費の補正予算は？', '令和5年度の防衛費は？']) check(q, `${lead}防衛関係費は`, { kind: 'flow', id: 'defense' });
+    // まだ無い年度は、どの年度かを言う（chat/when.test.ts）
+    check('来年度の防衛費は？', `来年度（${fyLabel(fyOf(today)! + 1)}）の予算は、まだこのサイトに入っていません。下の額は、${model.fy.label}の当初予算です。\n防衛関係費は`, { kind: 'flow', id: 'defense' });
     for (const q of [`${model.fy.label}の防衛費は？`, '防衛費は去年より増えた？', '防衛費は令和7年度より増えた？']) check(q, '防衛関係費は', { kind: 'flow', id: 'defense' });
   });
 

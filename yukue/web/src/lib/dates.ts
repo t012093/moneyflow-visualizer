@@ -271,6 +271,12 @@ export function fyLabel(year: number): string {
   return `${era[0] as string}${n === 1 ? '元' : n}年度`;
 }
 
+/** その日の年度（4月はじまり：2027年3月31日は2026、2027年4月1日は2027）。読めない日は null */
+export function fyOf(ymd: string | null | undefined): number | null {
+  const p = parseYmd(ymd);
+  return p && (p.m >= 4 ? p.y : p.y - 1);
+}
+
 /** 年度に添える西暦：「（2026年度）」。元号で書けない年は、年度がもう西暦なので空 */
 export function fyWest(year: number): string {
   return fyLabel(year) === `${year}年度` ? '' : `（${year}年度）`;

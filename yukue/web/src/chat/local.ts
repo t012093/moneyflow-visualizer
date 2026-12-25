@@ -12,7 +12,7 @@ import { apiBase } from '../lib/api.ts';
 import { APPLY_HELPS, applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { dayText, daysBetween, fyLabel, jstDayOf, parseYmd } from '../lib/dates.ts';
+import { dayText, daysBetween, fyFull, fyLabel, fyOf, jstDayOf, parseYmd } from '../lib/dates.ts';
 import { rowWho } from '../lib/due.ts';
 import { cutNextText, cutoffOf, fitList, groupPrograms, isOpenNow, isOver, namesDate, programsFor, statusLine, statusWord, type ProgramGroups } from '../lib/find.ts';
 import { changeOf, changeSentence, changeText, type Change } from '../lib/flowDetail.ts';
@@ -33,7 +33,7 @@ import { argText, textArg } from '../state/route.ts';
 import { applyProgramOf, currentFlow } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
-import { aboutMe, briefAsk, CHANNEL_RE, DAY_WORD, dayAsk, doItForMeAsk, isNounLike, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, plainNews, saysThing, sentAsk, thingToBuy, toolLike, townIn, USE_RE, watchHelpAsk, whoAsk } from './asks.ts';
+import { aboutMe, briefAsk, CHANNEL_RE, DAY_WORD, dayAsk, doItForMeAsk, isNounLike, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, plainNews, saysThing, sentAsk, thingToBuy, toolLike, townIn, USE_RE, watchHelpAsk, whoAsk, yearsSaid } from './asks.ts';
 import { absentIn, needsIn, whichAsk, withoutNeeds, type Absent } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
@@ -311,21 +311,33 @@ const SAID_AS: readonly (readonly [RegExp, string])[] = [
 export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w => heldOrUnsure(w, ctx), rs: RsReader = () => undefined): ChatReply {
   const question = SAID_AS.reduce((q, [re, name]) => q.replace(re, name), typed);
   const a = answerOf(question, ctx, hits, rs);
-  // 予算の額の答えは、いつも、いまの年度の当初予算（「防衛費の補正予算は？」「来年度の防衛費は？」「去年の防衛費は？」の答えに見せない）
+  // 予算の額の答えは、いつも、予算データの年度の当初予算（「防衛費の補正予算は？」「来年度の防衛費は？」「去年の防衛費は？」の答えに見せない）
   const lead = isFlow(a.action) || isFlow(a.actions?.[0]) ? otherYear(question, ctx) : '';
-  return lead ? { ...a, text: `${lead}\n${a.text}` } : a;
+  return lead ? { ...a, text: `${lead}\n${a.text.replace(inYear(ctx), '')}` } : a;
 }
 
 const isFlow = (a: ReplyAction | undefined): boolean => a?.run.kind === 'flow' || (a?.run.kind === 'view' && a.run.view === 'flow');
 
-/** 質問が、いまの年度の当初予算ではない額（ほかの年度・補正予算・概算要求）を聞いていれば、答えの額が何の額かを言う1文。そうでなければ '' */
+/**
+ * 質問が、予算データの年度の当初予算ではない額（ほかの年度・補正予算・概算要求）を聞いていれば、答えの額が何の額かを言う1文。そうでなければ ''。
+ * 「今年」「来年度」は、画面の日の年度から数える（予算データが令和8年度のままなら、2027年4月からの「今年度の予算は？」は、まだ無い令和9年度のこと）
+ */
 function otherYear(q: string, ctx: ChatContext): string {
   const { fy } = ctx.model;
-  const now = fy.years.at(-1);
-  const years = [...q.matchAll(/(令和|平成|20)([0-9０-９]+)(?:年度|年(?!度))(?!から|より|と|以降)/g)].map(m => Number(m[2]!.normalize('NFKC')) + { 令和: 2018, 平成: 1988, 20: 2000 }[m[1] as '令和']);
-  const other = /補正|概算要求|来年|(?:去年|昨年|前年)度?の(?!当初予算と)/.test(q) || years.some(y => y !== now);
-  return other ? `下の額は、${fy.label}の当初予算です。聞かれた年度や、補正予算の額ではありません。` : '';
+  const now = fy.years.at(-1) ?? 0;
+  const years = yearsSaid(q, ctx.today);
+  const here = `下の額は、${fy.label}の当初予算です。`;
+  const later = years.find(y => y.fy > now);
+  if (later) {
+    const name = later.word ? `${later.word}（${fyLabel(later.fy)}）` : later.west ? fyFull(later.fy) : fyLabel(later.fy);
+    return `${name}の予算は、まだこのサイトに入っていません。${here}`;
+  }
+  if (/補正|概算要求/.test(q) || years.some(y => y.fy !== now && !y.loose)) return `${here}聞かれた年度や、補正予算の額ではありません。`;
+  return years.some(y => y.fy !== now) ? here : '';
 }
+
+/** 額の答えのはじめに置く、予算の年度（「令和8年度の当初予算では、」）。画面の日が、その年度のうちなら ''（いまの年度の額だと、言わなくても分かる） */
+const inYear = ({ model: { fy }, today }: ChatContext): string => ((fyOf(today) ?? fy.years.at(-1)) === fy.years.at(-1) ? '' : `${fy.label}の当初予算では、`);
 
 /** 開いている画面のことを、名前を言わずに聞いているか（「条件は？」「内訳は？」。前の答えで開いた制度・予算の項目の、続きの質問） */
 const BARE_PROGRAM_RE = /^(?:じゃあ|では|それで|あと)?、?(?:(?:自分|私|わたし|うち)[はも])?(?:(?:この制度|これ|それ|その)の?)?(?:対象になる|受けられる|申請できる)?(?:条件|要件|対象|締切|締め切り|しめきり|期限|金額|担当|窓口|(?:必要な?|そろえる)書類|必要なもの|いくら(?:もらえる)?|いつまで|どうやって申請する|申請(?:の)?(?:方法|しかた|仕方))(?:の|は|って|を?教えて|を?知りたい|です|か|いつ|何|なに)*[?？。]*$/;
@@ -1018,7 +1030,7 @@ function ansTheme(id: string, ctx: ChatContext): ChatReply {
   const rel = pickByTheme(model.updates, u.theme, 1, ctx.today)[0];
   // 金額・割合・1人あたりは、公表の正確な金額から（お金の流れの画面と同じ書き方。億円は公表の金額を億円に四捨五入したもの）。
   // 1人あたりは、総人口（人口推計）で割った値なので「人口1人あたり」と言う（国民だけで割ったものではない）
-  let text = `${u.long || u.name}は${amountText(u)}で、国の予算の${fmt.pct(choOf(u))}にあたります。人口1人あたりにすると${fmt.pc(choOf(u))}です。`;
+  let text = `${inYear(ctx)}${u.long || u.name}は${amountText(u)}で、国の予算の${fmt.pct(choOf(u))}にあたります。人口1人あたりにすると${fmt.pc(choOf(u))}です。`;
   const change = changeOf(model.budget, { id: u.id, kind: 'use' });
   text += changeLine(change);
   const [i0, i1] = items;
@@ -1051,7 +1063,7 @@ function ansBiggest(ctx: ChatContext): ChatReply {
   const items = [...model.budget.use].sort((a, b) => choOf(b) - choOf(a));
   const [a, b, c] = items;
   if (!a) return { text: NOT_IN_DATA };
-  let text = `使いみちでいちばん大きいのは${a.name}の${amountText(a)}で、全体の${fmt.pct(choOf(a))}です。`;
+  let text = `${inYear(ctx)}使いみちでいちばん大きいのは${a.name}の${amountText(a)}で、全体の${fmt.pct(choOf(a))}です。`;
   if (b && c) {
     text += `次が${b.name}（${amountText(b)}）、${c.name}（${amountText(c)}）で、この3つで全体の${fmt.pct(choOf(a) + choOf(b) + choOf(c))}を占めます。`;
   }
@@ -1068,7 +1080,7 @@ function ansBiggest(ctx: ChatContext): ChatReply {
 function isTotalQ(q: string, ctx: ChatContext): boolean {
   const { fy } = ctx.model;
   const rest = q.normalize('NFKC').replace(fy.label, '').replace(fy.west, '');
-  return /予算|歳出|一般会計/.test(rest) && !/[^\s?!。、]/.test(rest.replace(/(?:令和|平成)?\d+年度?|来年度?|去年度?|昨年度?|前年度?|補正|概算要求|一般会計|当初|予算|歳出|国家|国|日本|政府|今年度?|総額|合計|全体|全部|ぜんぶ|まとめ|今日|きょう|規模|金額|額|いくら|どれくらい|どのくらい|だいたい|何兆円?|教えて|おしえて|知りたい|増えた|何に|使われて|使って|ですか|です|いる|って|[のはがをでに]/g, ''));
+  return /予算|歳出|一般会計/.test(rest) && !/[^\s?!。、]/.test(rest.replace(/(?:令和|平成)?\d+年度?|再?来年度?|去年度?|一?昨年度?|前年度?|本年度|補正|概算要求|一般会計|当初|予算|歳出|国家|国|日本|政府|今年度?|総額|合計|全体|全部|ぜんぶ|まとめ|今日|きょう|規模|金額|額|いくら|どれくらい|どのくらい|だいたい|何兆円?|教えて|おしえて|知りたい|増えた|何に|使われて|使って|ですか|です|いる|って|[のはがをでに]/g, ''));
 }
 
 /** 国の予算の全体の額と、前年度からの増減、大きい使いみち3つ */
@@ -1129,7 +1141,7 @@ function ansRank(rank: Rank, noun: string, list: readonly Ranked[], ctx: ChatCon
     // 「その他の税」のように、いくつかをまとめた財源は、何をまとめたものかも言う
     const desc = 'tax' in a.x && a.x.desc ? a.x.desc : '';
     return {
-      text: `${noun}でいちばん小さいのは${a.name}の${amountText(a.x)}で、${share(a.x)}です。${desc}${next ? `次が${next}です。` : ''}${least ? `\n分野の内訳まで見ると、いちばん小さいのは${least.name}（${amountText(least.x)}）です。` : ''}`,
+      text: `${inYear(ctx)}${noun}でいちばん小さいのは${a.name}の${amountText(a.x)}で、${share(a.x)}です。${desc}${next ? `次が${next}です。` : ''}${least ? `\n分野の内訳まで見ると、いちばん小さいのは${least.name}（${amountText(least.x)}）です。` : ''}`,
       action: page(a),
       figure: { title: `${noun}（小さい順）`, items: items.map(r => ({ name: r.page, v: choOf(r.x) })) },
       source: `出典：${fy.srcChip}`,
@@ -1157,7 +1169,7 @@ function ansRank(rank: Rank, noun: string, list: readonly Ranked[], ctx: ChatCon
   };
   const said = rank === 'both' ? [say(1), say(-1)] : [say(rank === 'up' ? 1 : -1)];
   const at = said.length === 1 ? said[0]!.at : null;
-  return { text: said.map(s => s.text).join('\n'), action: at ? page(at) : flow, source: `出典：${fy.srcChip}`, sources: links(seen) };
+  return { text: inYear(ctx) + said.map(s => s.text).join('\n'), action: at ? page(at) : flow, source: `出典：${fy.srcChip}`, sources: links(seen) };
 }
 
 /** 使いみちの分野・その内訳・財源を、くらべる形にする */
@@ -1249,7 +1261,7 @@ function ansItem(u: FlowUse, it: DrillItem, ctx: ChatContext): ChatReply {
   const change = changeOf(model.budget, { id: it.id, kind: 'item' });
   const uv = choOf(u);
   return {
-    text: `${it.name}は${amountText(it)}で、${u.long || u.name}の中の${sharePct(uv > 0 ? choOf(it) / uv : 0)}にあたります。${changeLine(change)}${it.desc ? '\n' + it.desc : ''}`,
+    text: `${inYear(ctx)}${it.name}は${amountText(it)}で、${u.long || u.name}の中の${sharePct(uv > 0 ? choOf(it) / uv : 0)}にあたります。${changeLine(change)}${it.desc ? '\n' + it.desc : ''}`,
     action: { label: `お金の流れ › ${u.name} › ${it.name} を表示`, run: { kind: 'flow', id: it.id, drill: false } },
     figure: { title: `${u.name}の内訳`, items: items.map(i => ({ name: i.name, v: choOf(i), theme: u.theme })) },
     source: model.fy.srcDrill,
@@ -1269,7 +1281,7 @@ function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatConte
   if (one) {
     const change = changeOf(model.budget, { id: one.id, kind: 'src' });
     return {
-      text: `${wholeDebt ? `国の借金の総額（国債の残高）は、このサイトのデータにはありません。下の額は、${fy.label}の予算で新しく借りる分です。\n` : ''}${one.name}は${amountText(one)}で、国の予算の財源の${fmt.pct(choOf(one))}です。${changeLine(change)}${one.desc}${one.rule?.text ?? ''}`,
+      text: `${wholeDebt ? `国の借金の総額（国債の残高）は、このサイトのデータにはありません。下の額は、${fy.label}の予算で新しく借りる分です。\n` : inYear(ctx)}${one.name}は${amountText(one)}で、国の予算の財源の${fmt.pct(choOf(one))}です。${changeLine(change)}${one.desc}${one.rule?.text ?? ''}`,
       action: { label: `お金の流れ › ${one.name} を表示`, run: { kind: 'flow', id: one.id, drill: false } },
       source: `出典：${fy.srcChip}`,
       // 税目ごとの金額は「予算のポイント」、国債とその他収入は「歳入歳出概算」。前年度との比較は、正確な金額の資料
@@ -1289,6 +1301,7 @@ function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatConte
   const top = topTax ? items.find(s => s.tax) : undefined;
   return {
     text:
+      inYear(ctx) +
       (top ? `税でいちばん大きいのは${top.name}の${amountText(top)}です。` : '') +
       `財源${amountText({ v: fy.total, exact: fy.exact })}のうち、税収は${fmtCho(tax)}（${fmt.pct(tax)}）${taxTail}。` +
       `\n財源をすべて大きい順に並べると、${items.map(s => `${s.short ?? s.name}（${amountText(s)}）`).join('、')}です。` +

@@ -2,6 +2,7 @@
  * かんたん応答（chat/local.ts）の、質問の聞き方の見分け。ここは「何を聞いているか」だけを決め、答えは local.ts が作る。
  * どれも、ほかのことを聞いた質問（「個人情報保護法の改正は？」「代理人が申請できる？」）に当たらないように、せまく読む
  */
+import { fyOf } from '../lib/dates.ts';
 
 /** まとめを聞くことば（「きょう」「まとめ」） */
 const DAY_RE = /きょう|今日|けさ|今朝|まとめ/;
@@ -150,3 +151,44 @@ const NOT_NOUN_RE =
 export const isNounLike = (s: string): boolean => !NOT_NOUN_RE.test(s);
 /** さがしても絞れない、日のことば（「今日の天気」は「天気」） */
 export const DAY_WORD = /^(?:今日|きょう|けさ|今朝|本日|いま|今)$/;
+
+/* ---------- いつのことか：年のことば ---------- */
+
+/** 質問の中の年 */
+export interface YearSaid {
+  /** 年度（2027 は令和9年度） */
+  fy: number;
+  /** どの年度かを添えて言うことば（「今年度」「来年度」）。「令和9年度」「2027年」のように、もう年を言っていれば '' */
+  word: string;
+  /** 西暦で言ったか（「2027年の予算」） */
+  west: boolean;
+  /** 1月から3月に「去年」と言ったとき。前の年度のことか、前の年（いまの年度の前半）のことか、決められない */
+  loose: boolean;
+}
+
+/** 画面の日の年度から数える、年のことば。「去年」「昨年度」は、くらべる相手（「去年より増えた？」「前年度の当初予算と」）のことが多いので、「の」「は」のつくものだけ */
+const YEAR_WORDS: readonly (readonly [RegExp, string, number])[] = [
+  [/再来年度?/g, '再来年度', 2],
+  [/(?<!再)来年度?/g, '来年度', 1],
+  [/今年度?|本年度/g, '今年度', 0],
+  [/(?<!一)(?:去年|昨年|前年)度?(?=の(?!当初予算と)|は|、)/g, '', -1],
+  [/(?:一昨年|おととし)度?(?=の|は|、)/g, '', -2]
+];
+const ERA_START: Readonly<Record<string, number>> = { 令和: 2018, 平成: 1988, 昭和: 1925 };
+const YEAR_WRITTEN = /(?:(令和|平成|昭和)(元|[0-9０-９]{1,2})|(?<![0-9０-９])([0-9０-９]{4}))(?:年度|年(?!度))(?!から|より|と|以降)/g;
+
+/** 質問が言っている年（出てくる順）。「今年」「来年」は、画面の日の年度から数える（「今年の予算は？」は、4月から新しい年度のこと） */
+export function yearsSaid(q: string, today: string): YearSaid[] {
+  const now = fyOf(today);
+  const out: (YearSaid & { at: number })[] = [];
+  if (now !== null) {
+    for (const [re, word, n] of YEAR_WORDS) {
+      for (const m of q.matchAll(re)) out.push({ at: m.index, fy: now + n, word, west: false, loose: n < 0 && !m[0].endsWith('度') && Number(today.slice(5, 7)) < 4 });
+    }
+  }
+  for (const m of q.matchAll(YEAR_WRITTEN)) {
+    const n = (m[2] ?? m[3]!).normalize('NFKC');
+    out.push({ at: m.index, fy: (n === '元' ? 1 : Number(n)) + (m[1] ? ERA_START[m[1]]! : 0), word: '', west: !m[1], loose: false });
+  }
+  return out.sort((a, b) => a.at - b.at).map(({ at: _, ...y }) => y);
+}
