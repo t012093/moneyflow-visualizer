@@ -10,6 +10,7 @@ import { amountPieces, checkedUntil, homePrograms, programLines, type HomeGroup,
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import type { Program } from '../../types.ts';
+import { KeepDates } from '../KeepDates.tsx';
 import { Ja } from '../Kit.tsx';
 import { HomeHead, HomeText } from './HomeHead.tsx';
 import { setHome, useHome } from './homeState.ts';
@@ -29,7 +30,7 @@ export function Programs() {
       <HomeHead id="homeProgramsH" title="使える制度をさがす" className="is-top">
         <HomeText>
           {count ? `確かめた${model.programs.length}の制度から、${count}件をえらびました。` : `確かめた${model.programs.length}の制度を、あなたの設定とくらべられます。`}
-          {checked && `金額と条件は、${dayText(checked, today)}までに確かめたものです。`}
+          {checked && <KeepDates text={`金額と条件は、${dayText(checked, today)}までに確かめたものです。`} />}
           対象かどうかは、担当の窓口が決めます。
         </HomeText>
         <p className="hm-links">

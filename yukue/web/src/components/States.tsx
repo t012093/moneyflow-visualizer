@@ -15,7 +15,8 @@
  */
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { AddressTarget, Way } from '../state/target.ts';
-import { Ja, P } from './Kit.tsx';
+import { KeepDates } from './KeepDates.tsx';
+import { P } from './Kit.tsx';
 import { say } from './viewFocus.ts';
 
 export type { Way } from '../state/target.ts';
@@ -77,7 +78,7 @@ export function NotHere({
         <b>{title}</b>
         {text && (
           <span>
-            <Ja text={text} />
+            <KeepDates text={text} />
           </span>
         )}
       </p>
