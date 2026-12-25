@@ -64,7 +64,7 @@ const bigLeft = (today, date) => {
 
 /**
  * 「前回からの動き」の数が、出ているところのどれでも同じか：上のメニューの数、帯の1文の数（動きが無いとき・新しい情報がまだ無いときは、数を書かない）、
- * 読み上げの文、行の数（はじめは3件まで見せて、残りは「ほかのN件も見る」）。帯のメニューの数（締切・案件・待ち受け・分野）も、
+ * 行の数（はじめは3件まで見せて、残りは「ほかのN件も見る」）。同じ数を、見えない文でもう一度は言わない（変わるたびに読まれる所）。帯のメニューの数（締切・案件・待ち受け・分野）も、
  * 節の数と、外した行を除いた行の数と同じ。返すのは、読んだもの全部（ok のほかは、失敗したときに見る）
  */
 async function sameCount(page) {
@@ -73,7 +73,7 @@ async function sameCount(page) {
     const num = el => (el ? Number(el.textContent.replace(/[^0-9]/g, '')) : 0);
     const heads = [...document.querySelectorAll('.hdr a[href="#watch"] .nav-n')].filter(vis);
     const band = num(document.querySelector('#w-digest .k-ans .n'));
-    const said = document.querySelector('#w-digest p.sr');
+    const again = [...document.querySelectorAll('#w-digest .sr')].map(e => e.textContent).filter(t => /\d件/.test(t));
     const rows = [...document.querySelectorAll('#w-moved .w-mv')];
     const shown = rows.filter(vis).length;
     const more = [...document.querySelectorAll('#w-moved .k-after button')].filter(vis).map(b => b.textContent)[0] ?? '';
@@ -81,9 +81,9 @@ async function sameCount(page) {
       const item = document.querySelectorAll('#v-watch .k-local li')[i];
       return { id, menu: num([...(item?.querySelectorAll('.n') ?? [])].filter(vis)[0]), side: num(document.querySelector(`#${id} .k-cnt .n`)), rows: id === 'w-follow' ? document.querySelectorAll('#w-follow [aria-pressed="true"]').length : document.querySelectorAll(`#${id} .wd, #${id} .wm, #${id} .ws`).length };
     });
-    const out = { header: heads.length > 1 ? -1 : num(heads[0]), band, said: said ? num({ textContent: (/、(\d+)件/.exec(said.textContent) ?? ['', '0'])[1] }) : 0, rows: rows.length, shown, more, parts, answer: document.querySelector('#v-watch .k-ans')?.textContent ?? '' };
+    const out = { header: heads.length > 1 ? -1 : num(heads[0]), band, again, rows: rows.length, shown, more, parts, answer: document.querySelector('#v-watch .k-ans')?.textContent ?? '' };
     const rest = Number((/^ほかの(\d+)件も見る$/.exec(more) ?? [0, 0])[1]);
-    out.ok = out.header === band && band === rows.length && out.said === band && shown + rest === rows.length &&
+    out.ok = out.header === band && band === rows.length && again.length === 0 && shown + rest === rows.length &&
       (band > 0 || !document.querySelector('#w-moved')) && parts.every(p => p.menu === p.side && p.side === p.rows);
     return out;
   });
@@ -393,14 +393,16 @@ async function walk(v) {
   const same = await sameCount(page);
   const n = same.band;
   check(where, 'ウォッチ：前回からの変化を数える', n >= 1, n);
-  check(where, 'ウォッチ：帯の数・上のメニューの数・「前回からの動き」の行の数・読み上げの数・節ごとの数が、みな同じ', same.ok, same);
+  check(where, 'ウォッチ：帯の数・上のメニューの数・「前回からの動き」の行の数・節ごとの数が、みな同じ', same.ok, same);
   const parts = await page.evaluate(() => [...document.querySelectorAll('#w-digest .k-ans, #v-watch .k-band-b .btn, #v-watch .k-band-b .lnk, #w-moved .k-rows')].map(e => (e.matches('.k-rows') ? '一覧' : e.matches('.k-ans') ? '数' : e.textContent)));
   check(where, 'ウォッチ：数 → 動いたものを見る・確認ずみにする → 動きの一覧の順', JSON.stringify(parts) === JSON.stringify(['数', '動いたものを見る', '確認ずみにする', '一覧']) && (await count('#w-moved .w-mv')) === n, parts);
-  check(where, 'ウォッチ：数は読み上げでも伝わる', (await text('#w-digest p.sr')).includes(`${n}件の変化があります`), undefined);
   // 数えはじめる日は「確認ずみにする」を押した日。この画面を見た日ではないので、「見ました」とは言わない
   const [, fromM, fromD] = jst(back).ymd.split('-').map(Number);
   const fromText = await text('#w-digest');
   check(where, 'ウォッチ：いつからあとの動きを数えているかを、日付で言う（見た日とは言わない）', fromText.includes(`${fromM}月${fromD}日`) && fromText.includes('からあとの動きを、数えています。') && !fromText.includes('見ました'), fromText);
+  // 帯の文は、変わるたびに全部が読まれる（aria-live）。数と日は、見えている文で1回ずつ
+  const heard = fromText.replace(/[\s\u200b]+/g, '');
+  check(where, 'ウォッチ：帯の数と、いつからかは、読み上げでも1回ずつ（見えない文で、もう一度言わない）', heard.startsWith(`前回から、${n}件の動きがあります。`) && (heard.match(/件の(?:動き|変化)/g) || []).length === 1 && heard.split(`${fromM}月${fromD}日`).length === 2, heard);
   check(where, 'ウォッチ：変化の数は、ナビ（電話の幅では、メニューの外の「ウォッチ」）と同じ', (await headerCount()) === n, { header: await headerCount(), n });
   const seenDay = jst(back).ymd;
   if (mfile && mfile.events.some(e => e.date > seenDay)) check(where, 'ウォッチ：前回からの出来事に「新」の印', (await page.locator(`${card} .w-new:visible`).count()) >= 1, undefined);
@@ -3318,7 +3320,7 @@ async function moved(R) {
     const { where, page, fits, done } = await openPromise(R, '数と並び', frame, watch, files);
     const agree = async (label, n) => {
       const c = await sameCount(page);
-      check(where, `数がそろう（${label}）：上のメニュー・帯・読み上げ・一覧の行・節ごとの数`, c.ok && (n === undefined || c.band === n), n === undefined ? c : { want: n, ...c });
+      check(where, `数がそろう（${label}）：上のメニュー・帯・一覧の行・節ごとの数`, c.ok && (n === undefined || c.band === n), n === undefined ? c : { want: n, ...c });
       return c.band;
     };
     const n0 = await agree('開いたとき');
@@ -3845,7 +3847,7 @@ async function news(R) {
     const { where, page, fits, done } = await openPromise(R, '見せていなかったもの', frame, { follow: ['social'], seen }, files);
     const agree = async (label, n) => {
       const c = await sameCount(page);
-      check(where, `${label}：動きは${n}件（上のメニュー・帯・読み上げ・行）`, c.ok && c.band === n, c);
+      check(where, `${label}：動きは${n}件（上のメニュー・帯・行）`, c.ok && c.band === n, c);
     };
     const reload = async () => {
       await page.reload();
