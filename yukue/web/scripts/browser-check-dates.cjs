@@ -456,8 +456,11 @@ async function run() {
         await arrive(F, page, 'find/' + encodeURIComponent(g.id), 'find', `[id="jg-${g.id}"]`);
         const card = await page.$eval(`[id="jg-${g.id}"]`, a => {
           const row = [...a.querySelectorAll('.prog-dl > div')].find(d => (d.querySelector('dt') || {}).textContent === '締切');
+          // 締切そのもの（公式の説明の日にした補助金の、下にたたんだもとの文は除く）
+          const dd = row ? row.querySelector('dd').cloneNode(true) : null;
+          if (dd) for (const x of dd.querySelectorAll('.fd-fold, .fd-pane')) x.remove();
           return {
-            due: row ? row.querySelector('dd').textContent.replace(/\s+/g, ' ').trim() : null,
+            due: dd ? dd.textContent.replace(/\s+/g, ' ').trim() : null,
             st: ((a.querySelector('.prog-top .st') || {}).textContent || '').replace(/\s+/g, ' ').trim(),
             amt: ((a.querySelector('.prog-amt') || {}).textContent || '').replace(/\s+/g, ' ').trim(),
             // 締切のウォッチのボタン（押したかどうかで名前が変わる。待ち受けの種にした補助金は「ウォッチ中」）

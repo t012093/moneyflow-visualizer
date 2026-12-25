@@ -6,7 +6,7 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Chip, Seg } from '../components/Bits.tsx';
 import { FileNote, fileUnsure, LoadFailed } from '../components/FileNote.tsx';
-import { AskLinks, CheckLegend, CutChip, CutPast, LevelFilter, OfficialLink, PresetButtons, ProgramCard } from '../components/FindBits.tsx';
+import { AskLinks, CheckLegend, CutChip, CutPast, Fold, LevelFilter, OfficialLink, PresetButtons, ProgramCard } from '../components/FindBits.tsx';
 import { Ic } from '../components/Icons.tsx';
 import { KeepDates } from '../components/KeepDates.tsx';
 import { NoResults, NotHereLine } from '../components/States.tsx';
@@ -19,7 +19,7 @@ import { collectedText, farDeadline } from '../lib/dates.ts';
 import { askFields, levelCounts, orderMatches, programsFor } from '../lib/find.ts';
 import { fmtYen } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
-import { areaLabel, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantProcedureCount, jgrantStatus } from '../lib/jgrants.ts';
+import { areaLabel, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantProcedureCount, jgrantStatus, toldText } from '../lib/jgrants.ts';
 import { matchPrograms, type ProgramMatch } from '../lib/match.ts';
 import { profileSummary } from '../lib/profile.ts';
 import { jgrantsState } from '../lib/jgrantsFile.ts';
@@ -192,6 +192,8 @@ function JGrantCard({ g, today, prog, anchor = true, here = false }: { g: JGrant
   const status = jgrantStatus(g, today, prog);
   const amount = fmtYen(g.maxAmount);
   const until = grantUntil(g.end, today);
+  // 締切を、公式の説明に書いてある日にした補助金は、もとの文と、Jグランツに載っている日（開いたJグランツのページと、日付がちがって見えるので）
+  const told = toldText(g, today);
   const area = areaLabel(g.area);
   // 読み上げで、どの補助金のカード・ボタン・リンクかが分かるように、補助金の名前を添える（制度のカードと同じ）
   const uid = useId();
@@ -236,7 +238,16 @@ function JGrantCard({ g, today, prog, anchor = true, here = false }: { g: JGrant
         </div>
         <div>
           <dt>締切</dt>
-          <dd>{until ? <KeepDates text={until} /> : '記載なし'}</dd>
+          <dd>
+            {until ? <KeepDates text={until} /> : '記載なし'}
+            {told && (
+              <Fold label="公式の説明にある締切">
+                <p>
+                  <KeepDates text={told} />
+                </p>
+              </Fold>
+            )}
+          </dd>
         </div>
         {g.employees && (
           <div>

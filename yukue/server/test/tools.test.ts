@@ -325,6 +325,26 @@ describe('find_programs', () => {
     assert.ok(r.notes.some((n: string) => n.includes('立場')));
   });
 
+  test('Jグランツ：締切を公式の説明の日にした補助金は、もとの文とJグランツに載っている日を添える。ほかの補助金には、欄が無い', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'programs/jgrants.json');
+      const f = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      const open = (call('find_programs', { source: 'jgrants' }).jgrants.items as { id: string }[]).map(g => g.id);
+      const told = { quote: '申請期限 令和９年２月26日', read: '2026-12-24', listed: '2027-03-31' };
+      writeFileSync(file, JSON.stringify({ ...f, items: f.items.map(g => (g.id === open[0] ? { ...g, end: '2027-02-26', told } : g.id === open[1] ? { ...g, told: { quote: '日付なし' } } : g)) }));
+      const items = call('find_programs', { source: 'jgrants', limit: 50 }, store(dir)).jgrants.items as Record<string, unknown>[];
+      const got = items.find(g => g.id === open[0])!;
+      assert.equal(got.end, '2027-02-26');
+      assert.match(String(got.endNote), /^Jグランツの説明の文に「申請期限 令和９年２月26日」とあります（.*12月24日（木）に確認）。受付の終わりとして載っている日は、.*3月31日（水）です。$/);
+      // 読めない told は使わず、補助金は出す
+      assert.deepEqual(items.filter(g => 'endNote' in g).map(g => g.id), [open[0]]);
+      assert.ok(items.some(g => g.id === open[1]));
+    } finally {
+      cleanup();
+    }
+  });
+
   test('Jグランツ：締切を過ぎたものは既定で外し、項目ごとに受付の状態を付ける', () => {
     const r = call('find_programs', { source: 'jgrants' });
     assert.equal(r.jgrants.total, 3);

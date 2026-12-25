@@ -133,3 +133,12 @@ export function jgrantStatus(g: JGrant, today: string, prog?: GrantProgram | nul
 export function grantUntil(end: string | null | undefined, today: string): string | null {
   return end && farDeadline(end, today) ? `定めなし（Jグランツの記載は${dayText(end, today)}）` : untilLabel(end, today);
 }
+
+/**
+ * 締切を、Jグランツに載っている日ではなく、公式の説明に書いてある、もっと早い日にした補助金（JGrant.told）の、そのわけ：
+ * もとの文と読んだ日、Jグランツに載っている日。ほかの補助金は null。カードの「締切」の欄の下に、たたんで出す
+ */
+export function toldText(g: Pick<JGrant, 'told'>, today: string): string | null {
+  const t = g.told;
+  return t ? `Jグランツの説明の文に「${t.quote}」とあります（${dayText(t.read, today)}に確認）。受付の終わりとして載っている日は、${dayText(t.listed, today)}です。` : null;
+}

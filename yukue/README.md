@@ -110,7 +110,7 @@ npm start
 ```bash
 node src/cli.ts reclassify --dry-run   # 何が変わるかを見る
 node src/cli.ts reclassify             # 当て直す（人が書いた動きと案件の定義を直したあとも、これで一覧へ映す）
-node src/cli.ts reclassify --check     # 保存した一覧（保管用ファイルを含む）・議案の記録（経過の出来事の成立の印も）・案件の説明（段階の並びと、審議が止まった法案の止まった印も）・補助金の一覧（programs/jgrants.json）の「新しい申請を受け付けていない窓口」の印と、きょうの3件が、いまの規則と人が書いたもの（updates/curated.json と、案件の定義 matters/curated.json）に合っているかを確かめる（合わなければ終了コード1。CI で使う）
+node src/cli.ts reclassify --check     # 保存した一覧（保管用ファイルを含む）・議案の記録（経過の出来事の成立の印も）・案件の説明（段階の並びと、審議が止まった法案の止まった印も）・補助金の一覧（programs/jgrants.json）の「新しい申請を受け付けていない窓口」の印と、公式の説明で決まる締切と、きょうの3件が、いまの規則と人が書いたもの（updates/curated.json と、案件の定義 matters/curated.json）に合っているかを確かめる（合わなければ終了コード1。CI で使う）
 node src/cli.ts fill-kakugi --from フォルダ  # 欄と印を持たない閣議案件に、その回のページから書き入れる（一度だけの作業。ページは1回分につき1度だけ読み、フォルダに写しがあればそれを読む。写しに残すのは、案件を読めたページだけ）
 node src/cli.ts rebuild                # 残す期間の決まりを変えたとき、保管分から一覧を作り直す
 node src/cli.ts radicals               # 保存したファイルの部首の字（「⼩」「⾦」）を、ふつうの漢字にする（通信なし。書きかえた場所を項目の id で表示。--check は確かめるだけ）
@@ -223,7 +223,7 @@ npm run typecheck
 - **行政事業レビューのデータは、手で更新します。** 見える化サイト（rssystem.go.jp）は、GitHub のサーバーにはファイルを渡さないので、毎週の実行ではこのサイトに取りに行きません（手で実行するときに「rs」を選んだときだけ行きます）。年に数回の更新のときに、ブラウザーで4つの ZIP を保存して `node src/cli.ts rs --from フォルダー` で取り込みます。手順は `docs/datasets.md` の「行政事業レビューを手で更新する」にあります
 - 実行の記録（`data/runs/datasets.json`）では、行政事業レビューに「手で更新する」印（`refresh: "manual"`）が付き、`lastOk` が最後に取り込んだ日時です。手で取り込むデータの失敗は、この記録に残しません。どのデータにも、最後の取り込みのあとに手元にある件数（`held`：事業・支出先の法人・データセット）が残ります
 
-`.github/workflows/yukue-ci.yml` は、`yukue/` 以下かゆくえのワークフロー（`yukue-*.yml`）を変更した push のたびに、どのブランチでも、型検査・テスト・ビルド・画面の確認を行います（自動のコミットでは動かないので、そのコミットも確かめたいときは、Actions の画面からブランチを選んで動かします）。収集システムの段では、保存した一覧（保管用ファイルを含む）・議案の記録（`data/state/gian.json`）・案件の説明（`data/matters.json`）・補助金の一覧（`data/programs/jgrants.json`）の「新しい申請を受け付けていない窓口」の印と「きょうの3件」が、いまの分類の規則と、人が書いた動き（`data/updates/curated.json`。案件の説明は `data/matters/curated.json` も）に合っているか（`reclassify --check`）も確かめます。閣議案件については、規則とは別に、配った資料と報告に段階や「決定」がないこと、（決定）（了解）の印の案件がその扱いと段階であることも確かめます。保存したファイル（`data/` の JSON すべて）に部首の字が残っていないこと（`radicals --check`）も確かめます。
+`.github/workflows/yukue-ci.yml` は、`yukue/` 以下かゆくえのワークフロー（`yukue-*.yml`）を変更した push のたびに、どのブランチでも、型検査・テスト・ビルド・画面の確認を行います（自動のコミットでは動かないので、そのコミットも確かめたいときは、Actions の画面からブランチを選んで動かします）。収集システムの段では、保存した一覧（保管用ファイルを含む）・議案の記録（`data/state/gian.json`）・案件の説明（`data/matters.json`）・補助金の一覧（`data/programs/jgrants.json`）の「新しい申請を受け付けていない窓口」の印と公式の説明で決まる締切（[`docs/programs-sources.md`](docs/programs-sources.md#earlier)）、「きょうの3件」が、いまの分類の規則と、人が書いた動き（`data/updates/curated.json`。案件の説明は `data/matters/curated.json` も）に合っているか（`reclassify --check`）も確かめます。閣議案件については、規則とは別に、配った資料と報告に段階や「決定」がないこと、（決定）（了解）の印の案件がその扱いと段階であることも確かめます。保存したファイル（`data/` の JSON すべて）に部首の字が残っていないこと（`radicals --check`）も確かめます。
 
 **実行が失敗したとき**、どこまで済んでいるかは、ワークフローごとにちがいます。
 

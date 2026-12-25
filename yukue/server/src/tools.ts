@@ -702,6 +702,10 @@ function jgrantLite(g: JGrant, today: string) {
     openNow: jgrantOpen(g, today),
     start: g.start,
     end: g.end,
+    // 締切が、Jグランツのページに出る日付とちがう補助金：そのわけ（画面のカードの、たたんだ文と同じ。web の src/lib/jgrants.ts の toldText）
+    ...(g.told
+      ? { endNote: `Jグランツの説明の文に「${g.told.quote}」とあります（${dayText(g.told.read, today)}に確認）。受付の終わりとして載っている日は、${dayText(g.told.listed, today)}です。` }
+      : {}),
     ...(g.employees ? { employees: g.employees } : {}),
     url: g.url
   };

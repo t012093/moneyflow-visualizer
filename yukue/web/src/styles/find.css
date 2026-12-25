@@ -181,6 +181,8 @@
 .fd-why .ic{width:15px;height:15px;margin-top:3px;flex:none;color:var(--seal)}
 .fd-why.ai .ic{color:var(--good)}
 .fd-fold{justify-self:start;align-self:start}
+/* Jグランツのカードの「締切」の下にたたんだ、公式の説明の文 */
+.prog-dl dd .fd-fold{margin:4px 0}
 .fd-send .fd-pane,.fd .chk .fd-pane{background:var(--surface);margin-top:6px}
 .fd .chk .fd-pane p + p{margin-top:2px}
 .fd-apply-none{padding-top:8px}

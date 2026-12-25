@@ -415,6 +415,21 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYUQMA5"
     },
     {
+      "id": "a0WfQ0000040nWHUAY",
+      "title": "令和8年度居宅介護支援事業所経営改善等支援補助金",
+      "area": "東京都",
+      "maxAmount": 2725000,
+      "start": "2026-10-28",
+      "end": "2026-12-28",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000040nWHUAY",
+      "told": {
+        "quote": "交付申請は令和８年12月28日（月）締め切りです。",
+        "read": "2026-12-24",
+        "listed": "2027-03-19"
+      }
+    },
+    {
       "id": "a0WJ200000CDQuHMAX",
       "title": "令和7年度NBC災害・テロ対策設備整備補助事業",
       "area": "東京都",
@@ -1040,6 +1055,21 @@
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYCmMAP"
     },
     {
+      "id": "a0WJ200000CDbHxMAL",
+      "title": "【令和8年度】医療機関等におけるマイナンバーカード利活用推進事業補助金",
+      "area": "東京都",
+      "maxAmount": 141000,
+      "start": "2026-07-15",
+      "end": "2027-02-26",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbHxMAL",
+      "told": {
+        "quote": "申請期限 令和９年２月26日",
+        "read": "2026-12-24",
+        "listed": "2027-03-31"
+      }
+    },
+    {
       "id": "a0WfQ000003ps4fUAA",
       "title": "女性活躍のための施設整備助成金（リース費用助成コース）",
       "area": "東京都",
@@ -1251,6 +1281,21 @@
       "procedure": true
     },
     {
+      "id": "a0WJ200000CDYk5MAH",
+      "title": "令和8年度「年収の壁突破」総合対策促進奨励金",
+      "area": "東京都",
+      "maxAmount": 500000,
+      "start": "2026-05-18",
+      "end": "2027-02-28",
+      "employees": "従業員数の制約なし",
+      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYk5MAH",
+      "told": {
+        "quote": "【交付申請受付期間】 令和8年5月18日（月）～令和9年2月28日（日）17：00",
+        "read": "2026-12-24",
+        "listed": "2027-04-30"
+      }
+    },
+    {
       "id": "a0WJ200000CDXEmMAP",
       "title": "令和8年度スキルアップ支援事業",
       "area": "東京都",
@@ -1389,16 +1434,6 @@
       "end": "2027-03-19",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDdABMA1"
-    },
-    {
-      "id": "a0WfQ0000040nWHUAY",
-      "title": "令和8年度居宅介護支援事業所経営改善等支援補助金",
-      "area": "東京都",
-      "maxAmount": 2725000,
-      "start": "2026-10-28",
-      "end": "2027-03-19",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WfQ0000040nWHUAY"
     },
     {
       "id": "a0WJ200000CDX4vMAH",
@@ -1570,16 +1605,6 @@
       "end": "2027-03-31",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYCnMAP"
-    },
-    {
-      "id": "a0WJ200000CDbHxMAL",
-      "title": "【令和8年度】医療機関等におけるマイナンバーカード利活用推進事業補助金",
-      "area": "東京都",
-      "maxAmount": 141000,
-      "start": "2026-07-15",
-      "end": "2027-03-31",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDbHxMAL"
     },
     {
       "id": "a0WJ200000CDdtHMAT",
@@ -2184,16 +2209,6 @@
       "end": "2027-03-31",
       "employees": "従業員数の制約なし",
       "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDY2OMAX"
-    },
-    {
-      "id": "a0WJ200000CDYk5MAH",
-      "title": "令和8年度「年収の壁突破」総合対策促進奨励金",
-      "area": "東京都",
-      "maxAmount": 500000,
-      "start": "2026-05-18",
-      "end": "2027-04-30",
-      "employees": "従業員数の制約なし",
-      "url": "https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYk5MAH"
     },
     {
       "id": "a0WJ200000CDbosMAD",

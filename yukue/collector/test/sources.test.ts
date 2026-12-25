@@ -4,12 +4,12 @@ import { test } from 'node:test';
 import { classify } from '../src/classify.ts';
 import { parseFeed } from '../src/feeds.ts';
 import { decodeBody } from '../src/http.ts';
-import { areaLabel, formatYen, grantFromApi, grantToItem } from '../src/sources/jgrants.ts';
+import { areaLabel, EARLIER_ENDS, formatYen, grantFromApi, grantToItem, markGrant, rederiveGrantItem } from '../src/sources/jgrants.ts';
 import { cabinetItem, itemUrl, kakugiToItems, parseKakugiIndex, parseKakugiMeeting } from '../src/sources/kakugi.ts';
 import { pubcommentItems } from '../src/sources/pubcomment.ts';
 import { entriesToItems } from '../src/sources/rss.ts';
 import { billKey, billToItem, parseBillList, parseKeika, type BillRow } from '../src/sources/shugiin.ts';
-import { plainSentence } from '../src/sources/wording.ts';
+import { jaDate, plainSentence } from '../src/sources/wording.ts';
 
 const bytes = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
 const utf8 = (name: string) => bytes(name).toString('utf8');
@@ -295,6 +295,34 @@ test('Jグランツ：新しい申請を受け付けていない窓口（採択�
   assert.equal('procedure' in grantFromApi({ id: 'a0W1', title: es.replace('令和8年度', '令和9年度') })!, false);
   // 公式の案内（1〜23次締切で終わり）より新しい回が出たら、公募として出す
   assert.equal('procedure' in grantFromApi({ id: 'a0W1', title: '【経済産業省】ものづくり・商業・サービス生産性向上促進補助金（24次締切）' })!, false);
+});
+
+test('Jグランツ：公式の説明のほうが早く締め切る補助金は、締切を説明の日にして、もとの文とJグランツの日を残す', () => {
+  const [id, early] = [...EARLIER_ENDS][0]!;
+  // 一覧のAPIの終わりの日時：日本時間で、その日の終わり（23:59）
+  const row = (listed: string) => ({ id, title: '令和8年度の支援補助金', acceptance_start_datetime: '2026-10-27T15:00:00.000Z', acceptance_end_datetime: `${listed}T14:59:00.000Z` });
+  const g = grantFromApi(row(early.listed))!;
+  assert.equal(g.end, early.end);
+  assert.deepEqual(g.told, { quote: early.quote, read: early.read, listed: early.listed });
+  // 何度当てても同じ（保存した一覧に、reclassify で当て直しても変わらない）
+  assert.deepEqual(markGrant(g), g);
+  assert.equal(JSON.stringify(markGrant(markGrant(g))), JSON.stringify(g));
+  // まだ直していない、保存した一覧（Jグランツの日のまま）にも当たる
+  const { told: _, ...old } = { ...g, end: early.listed };
+  assert.deepEqual(markGrant(old), g);
+  // Jグランツの日が、説明を読んだときと変わっていたら（延ばした・書き直した）、説明の日に直さない。もとの文も付けない
+  const moved = grantFromApi(row('2027-06-30'))!;
+  assert.deepEqual([moved.end, 'told' in moved], ['2027-06-30', false]);
+  // 表から外れた窓口は、残しておいたJグランツの日に戻る
+  assert.deepEqual(markGrant({ ...g, id: 'a0W1' }), { ...old, id: 'a0W1' });
+  // 同じ窓口の「動き」の項目：締切も説明の文も、説明の日。人やAIが整えた項目は、文は変えず、締切だけ
+  const item = grantToItem({ ...old, end: early.listed }, NOW);
+  const again = rederiveGrantItem({ ...item, id: `jgrants:${id}` })!;
+  assert.equal(again.deadline, early.end);
+  assert.ok(again.summary.includes(`締切は${jaDate(early.end)}です。`), again.summary);
+  assert.deepEqual(rederiveGrantItem(again), again);
+  const written = { ...item, id: `jgrants:${id}`, enriched: 'ai' as const, summary: 'AIが書いた説明です。' };
+  assert.deepEqual(rederiveGrantItem(written), { ...written, deadline: early.end });
 });
 
 test('Jグランツ：対象地域は、全国ならひとことに、多いときは数にまとめる', () => {

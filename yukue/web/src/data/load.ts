@@ -637,6 +637,8 @@ export function cleanJGrants(v: unknown): JGrantsFile | null {
       end: isStr(g.end) && g.end ? g.end : null,
       employees: isStr(g.employees) && g.employees ? g.employees : null,
       url: strOr(g.url, ''),
+      // 締切を、公式の説明に書いてある、もっと早い日にした補助金の、もとの文とJグランツに載っている日（収集システムが付ける）
+      ...(isObj(g.told) && isStr(g.told.quote) && g.told.quote && isDay(g.told.read) && isDay(g.told.listed) ? { told: { quote: g.told.quote, read: g.told.read, listed: g.told.listed } } : {}),
       // 採択のあとの手続き・練習用の窓口の印（収集システムが付ける）。公募として数えない（lib/jgrants.ts の jgrantPhase）
       ...(g.procedure === true ? { procedure: true } : {})
     });

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { matter, program, update } from '../test/fixtures.ts';
 import type { CalendarEntry, JGrant, Matter, Program, UpdateItem } from '../types.ts';
 import { callProgram, grantProgram } from './callProgram.ts';
-import { areaLabel, areaParts, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus } from './jgrants.ts';
+import { areaLabel, areaParts, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, jgrantStatus, toldText } from './jgrants.ts';
 import {
   AI_MARK_TEXT,
   aiWritten,
@@ -306,6 +306,14 @@ describe('Jグランツの受付中の補助金', () => {
     expect(grantUntil('2026-12-16', today)).toBeNull();
     expect(grantUntil(null, today)).toBeNull();
     expect(grantUntil('12月中', today)).toBeNull();
+  });
+
+  it('公式の説明の日を締切にした補助金（told）：もとの文・読んだ日・Jグランツに載っている日を言う。ほかの補助金は null', () => {
+    const told = { quote: '交付申請は令和８年12月28日（月）締め切りです。', read: '2026-12-24', listed: '2027-03-19' };
+    expect(toldText({ told }, '2026-12-25')).toBe('Jグランツの説明の文に「交付申請は令和８年12月28日（月）締め切りです。」とあります（12月24日（木）に確認）。受付の終わりとして載っている日は、2027年3月19日（金）です。');
+    // 年が変わっても、読んだ日と締切の年が分かる（docs/dates.md）
+    expect(toldText({ told }, '2027-01-05')).toContain('（2026年12月24日（木）に確認）。受付の終わりとして載っている日は、3月19日（金）です。');
+    expect(toldText({}, '2026-12-25')).toBeNull();
   });
 
   it('採択のあとの手続き・練習用の窓口（procedure）は、受付中として並べず、数えない。締切を過ぎていないものの数だけを言う', () => {

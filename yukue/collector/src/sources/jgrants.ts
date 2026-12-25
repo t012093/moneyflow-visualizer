@@ -1,4 +1,4 @@
-import type { JGrant, UpdateItem } from '../../../shared/types.ts';
+import type { GrantTold, JGrant, UpdateItem } from '../../../shared/types.ts';
 import { importanceOf, stageOf, themeOf } from '../classify.ts';
 import { cleanTitle, jstDate, parseDate } from '../text.ts';
 import type { Source } from './types.ts';
@@ -72,24 +72,60 @@ export const CLOSED_WINDOWS: ReadonlySet<string> = new Set([
   'a0WJ200000CDdtHMAT' // がんばろう赤磐中小企業省エネ設備更新支援補助金（先にエントリーした人の、交付申請と報告に残る窓口）
 ]);
 
+/**
+ * Jグランツの説明（公開APIの1件ずつの記録の detail）に、Jグランツに載っている受付の終わりより早い、申請の締切が書いてある窓口。
+ * 締切は、説明の日（end）にする：遅いほうを出すと、もう申し込めない日まで「受付中」と見せてしまう。もとの文と、Jグランツに載っている日は、
+ * 補助金の told に残して画面で見せる。listed は、説明を読んだときにJグランツに載っていた日。いまの一覧の日がこれと変わっていたら（延ばした・
+ * 書き直した）、説明も変わったかもしれないので、読み直すまで当てない。
+ *
+ * 引用と確かめ方は、docs/programs-sources.md の「公式の説明のほうが、早く締め切る補助金」。そことちがえば test/docs.test.ts が落ちる
+ */
+export const EARLIER_ENDS: ReadonlyMap<string, GrantTold & { end: string }> = new Map([
+  // 令和8年度居宅介護支援事業所経営改善等支援補助金
+  ['a0WfQ0000040nWHUAY', { end: '2026-12-28', quote: '交付申請は令和８年12月28日（月）締め切りです。', read: '2026-12-24', listed: '2027-03-19' }],
+  // 【令和8年度】医療機関等におけるマイナンバーカード利活用推進事業補助金
+  ['a0WJ200000CDbHxMAL', { end: '2027-02-26', quote: '申請期限 令和９年２月26日', read: '2026-12-24', listed: '2027-03-31' }],
+  // 令和8年度「年収の壁突破」総合対策促進奨励金
+  ['a0WJ200000CDYk5MAH', { end: '2027-02-28', quote: '【交付申請受付期間】 令和8年5月18日（月）～令和9年2月28日（日）17：00', read: '2026-12-24', listed: '2027-04-30' }]
+]);
+
+/** Jグランツに載っている日（listed）より、公式の説明のほうが早く締め切る窓口なら、その締切ともとの文。ちがえば null */
+const earlierEnd = (id: string, listed: string | null | undefined): (GrantTold & { end: string }) | null => {
+  const e = EARLIER_ENDS.get(id);
+  return e && e.listed === listed ? e : null;
+};
+
 /** 新しい申請を受け付けていない窓口か（題と、JグランツのIDで決める） */
 export const isProcedure = (title: string, id = ''): boolean => {
   const t = title.normalize('NFKC');
   return PROCEDURE.test(t) || ENDED.test(t) || CLOSED_WINDOWS.has(id);
 };
 
-/** 補助金に、新しい申請を受け付けていない窓口かどうかの印を、いまの決まりで付け直す（題とIDだけで決まるので、通信はしない） */
-export function markProcedure(g: JGrant): JGrant {
-  const { procedure: _, ...rest } = g;
-  return isProcedure(g.title, g.id) ? { ...rest, procedure: true } : rest;
+/**
+ * 補助金の締切と、新しい申請を受け付けていない窓口の印を、いまの決まりで付け直す（題とIDと、Jグランツに載っている日だけで決まるので、通信はしない）。
+ * 何度当てても同じ：早めた締切は、told.listed に残した、Jグランツに載っている日から決め直す
+ */
+export function markGrant(g: JGrant): JGrant {
+  const { procedure: _, told, ...rest } = g;
+  const listed = told?.listed ?? g.end;
+  const early = earlierEnd(g.id, listed);
+  return {
+    ...rest,
+    end: early ? early.end : listed,
+    ...(early ? { told: { quote: early.quote, read: early.read, listed: early.listed } } : {}),
+    ...(isProcedure(g.title, g.id) ? { procedure: true } : {})
+  };
 }
+
+/** 一覧の並べ方：締切の近い順（締切の無いものは最後）、同じ日なら題の順 */
+export const bySoonestEnd = (a: JGrant, b: JGrant): number => (a.end ?? '9999').localeCompare(b.end ?? '9999') || a.title.localeCompare(b.title, 'ja');
 
 export function grantFromApi(row: ApiRow): JGrant | null {
   const id = str(row.id);
   const title = cleanTitle(str(row.title));
   if (!/^[A-Za-z0-9]+$/.test(id) || !title) return null;
   const max = typeof row.subsidy_max_limit === 'number' && row.subsidy_max_limit > 0 ? row.subsidy_max_limit : null;
-  return markProcedure({
+  return markGrant({
     id,
     title,
     area: areaLabel(str(row.target_area_search)),
@@ -155,15 +191,18 @@ export function grantToItem(g: JGrant, now: Date): UpdateItem {
 /**
  * 前に作った「動き」の項目を、いまの決まりで作り直す。通信はせず、項目に残っている値
  * （正式な題・締切・説明の中の対象地域・金額）だけを使う。対象地域は、です・ますにそろえる前の書き方（「対象地域：全国。」）からも読む。
- * 新しい申請を受け付けていない窓口なら null（一覧から外す）。人やAIが整えた項目は、外すかどうかだけを決め、文は変えない。
+ * 新しい申請を受け付けていない窓口なら null（一覧から外す）。公式の説明のほうが早く締め切ると、あとから分かったものは、締切をその日に直す。
+ * 人やAIが整えた項目は、外すかどうかと締切だけを直し、文は変えない。
  */
 export function rederiveGrantItem(item: UpdateItem): UpdateItem | null {
   // 以前の題には「、受付中」を付けていた。正式な題は originalTitle に残してある
   const title = item.originalTitle ?? item.title.replace(/、受付中$/, '');
-  if (isProcedure(title, item.id.replace(/^jgrants:/, ''))) return null;
-  if (item.enriched !== 'rules') return item;
+  const id = item.id.replace(/^jgrants:/, '');
+  if (isProcedure(title, id)) return null;
+  const deadline = earlierEnd(id, item.deadline)?.end ?? item.deadline;
+  if (item.enriched !== 'rules') return deadline === item.deadline ? item : { ...item, deadline };
   const area = /対象地域(?:：|は)(.+?)(?:です)?。/.exec(item.summary)?.[1] ?? '指定なし';
-  const next: UpdateItem = { ...item, ...grantFields(title, item.deadline ?? null, area, item.amount) };
+  const next: UpdateItem = { ...item, ...grantFields(title, deadline ?? null, area, item.amount), ...(deadline ? { deadline } : {}) };
   delete next.originalTitle;
   return next;
 }
@@ -189,7 +228,7 @@ export const jgrantsSource: Source = {
     const today = jstDate(ctx.now);
     const grants = [...byId.values()]
       .filter(g => !g.end || g.end >= today)
-      .sort((a, b) => (a.end ?? '9999').localeCompare(b.end ?? '9999') || a.title.localeCompare(b.title, 'ja'));
+      .sort(bySoonestEnd);
     // 全国向けで、まだ見ていない公募だけを「動き」に出す（新しい申請を受け付けていない窓口は出さない）。数が多いので、上限額の大きい順に絞る
     const fresh = grants.filter(g => /全国/.test(g.area) && !g.procedure && !ctx.state.seen[`jgrants:${g.id}`]);
     for (const g of grants) ctx.state.seen[`jgrants:${g.id}`] ??= ctx.now.toISOString();
