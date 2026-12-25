@@ -37,6 +37,12 @@ describe('読み込んだデータの形を確かめる', () => {
     expect(cleanRun({ totals: {} })).toBeNull();
   });
 
+  it('政策の動き：閣議案件の欄（「公布（条約）」）も残す（条約の公布を、成立した法律に数えないため）。文字でなければ捨てる', () => {
+    const base = { date: '2026-11-27', type: 'law', theme: 'other', title: '題' };
+    const file = cleanUpdates({ generatedAt: '', items: [{ ...base, id: 'a', section: '公布（条約）' }, { ...base, id: 'b', section: 7 }, { ...base, id: 'c', section: '' }] });
+    expect(file?.items.map(u => u.section)).toEqual(['公布（条約）', undefined, undefined]);
+  });
+
   it('政策の動き：こわれた項目は捨て、知らない種類は「発表」、知らない分野は「その他」にする', () => {
     const file = cleanUpdates({
       generatedAt: '2026-11-24T22:06:48.044Z',
@@ -90,13 +96,34 @@ describe('読み込んだデータの形を確かめる', () => {
     expect(programs?.[0]?.apply?.draft?.parts).toEqual([{ id: 'x', name: '概要' }]);
     expect(programs?.[1]).toMatchObject({ aud: [], theme: 'other', status: 'always', link: { name: '', url: '' }, apply: undefined });
     expect(cleanPrograms({})).toBeNull();
+    // 前の名前：名前・いまの名前・https の公式のページがそろったものだけ。無ければ欄ごと無し
+    const src = { name: '事務局', url: 'https://example.go.jp/' };
+    const aka = cleanPrograms([
+      { id: 'a', name: '新しい名前2026', aka: [{ name: ' 前の名前 ', now: '新しい名前', src }, { name: '出典なし', now: '新しい名前' }, { name: 'http', now: '新しい名前', src: { ...src, url: 'http://example.go.jp/' } }, { name: '', now: '新しい名前', src }, { name: 'いまの名前なし', now: ' ', src }, '名前だけ'] },
+      { id: 'b', name: '読めない', aka: 'IT' }
+    ]);
+    expect(aka?.map(p => p.aka)).toEqual([[{ name: '前の名前', now: '新しい名前', src }], undefined]);
 
     const grants = cleanJGrants({ generatedAt: 't', items: [{ id: 'g', title: '補助金', area: '全国', maxAmount: 2000000, start: '2026-11-01', end: '2026-12-14', employees: '20名以下', url: 'https://www.jgrants-portal.go.jp/subsidy/g' }, { id: 'h', title: '最小' }, { title: 'IDなし' }] });
     expect(grants?.items).toEqual([
       { id: 'g', title: '補助金', area: '全国', maxAmount: 2000000, start: '2026-11-01', end: '2026-12-14', employees: '20名以下', url: 'https://www.jgrants-portal.go.jp/subsidy/g' },
       { id: 'h', title: '最小', area: '', maxAmount: null, start: null, end: null, employees: null, url: '' }
     ]);
-    // 採択のあとの手続き・練習用の窓口の印（収集システムが付ける）は残す。true でなければ付けない
+    // 締切を、公式の説明の日にした補助金の、もとの文とJグランツに載っている日は残す。文と2つの日付がそろわなければ付けない（補助金は残す）
+    const told = { quote: '申請期限 令和９年２月26日', read: '2026-12-24', listed: '2027-03-31' };
+    const early = cleanJGrants({ generatedAt: 't', items: [{ id: 'a', title: '補助金', told }, { id: 'b', title: '補助金', told: { ...told, listed: '3月末' } }, { id: 'c', title: '補助金', told: { ...told, quote: '' } }, { id: 'd', title: '補助金', told: '申請期限' }] });
+    expect(early?.items.map(g => g.told)).toEqual([told, undefined, undefined, undefined]);
+    // 受付は終わったと書いてあった窓口は、文と読んだ日だけ（載っている日は無い）
+    const over = { quote: '本年度の支援申込受付は終了いたしました。', read: '2026-12-24' };
+    expect(cleanJGrants({ generatedAt: 't', items: [{ id: 'a', title: '補助金', told: over, procedure: true }] })?.items[0]).toMatchObject({ told: over, procedure: true });
+    // 締切の時刻は、読める HH:MM だけ残す。締切の日の無いもの・その日の終わり・読めない時刻は、欄ごと無し
+    const hours = cleanJGrants({ generatedAt: 't', items: [['2026-12-28', '17:00'], ['2026-12-28', '23:59'], ['2026-12-28', '17時'], [null, '17:00'], ['2026-12-28', 17]].map(([end, endTime], i) => ({ id: `h${i}`, title: '補助金', end, endTime })) });
+    expect(hours?.items.map(g => g.endTime)).toEqual(['17:00', undefined, undefined, undefined, undefined]);
+    expect(hours?.items[1]).not.toHaveProperty('endTime');
+    expect(cleanJGrants({ generatedAt: 't', items: ['17:00', '夕方'].map((listedTime, i) => ({ id: `l${i}`, title: '補助金', told: { ...told, listedTime } })) })?.items.map(g => g.told)).toEqual([{ ...told, listedTime: '17:00' }, told]);
+    const base = { date: '2026-12-01', type: 'grant', theme: 'industry', title: '公募' };
+    expect(cleanUpdates({ generatedAt: 't', items: [{ ...base, id: 'a', deadline: '2026-12-28', deadlineTime: '12:00' }, { ...base, id: 'b', deadline: '2026-12-28', deadlineTime: '99:00' }, { ...base, id: 'c', deadlineTime: '12:00' }] })?.items.map(u => u.deadlineTime)).toEqual(['12:00', undefined, undefined]);
+    // 新しい申請を受け付けていない窓口の印（収集システムが付ける）は残す。true でなければ付けない
     const procs = cleanJGrants({ generatedAt: 't', items: [{ id: 'p', title: '［第十回］事業再構築補助金（交付申請等）', procedure: true }, { id: 'q', title: '公募', procedure: 'yes' }] });
     expect(procs?.items.map(g => g.procedure)).toEqual([true, undefined]);
     expect(procs?.items[1]).not.toHaveProperty('procedure');
@@ -105,6 +132,12 @@ describe('読み込んだデータの形を確かめる', () => {
     expect(cleanBriefing({ items: [] })?.method).toBe('rules');
     expect(cleanCalendar([{ date: '2026-12-14', when: '12.14 月', title: '締切', note: 'n', updateId: 'u' }, { title: '日付なし' }])).toEqual([{ date: '2026-12-14', when: '12.14 月', title: '締切', note: 'n', updateId: 'u' }]);
     expect(cleanCalendar('x')).toBeNull();
+  });
+
+  it('制度の、ホームに出す組と順（home）：読めないものは落とし、制度そのものは残す', () => {
+    const at = (home: unknown) => cleanPrograms([{ id: 'a', name: '制度', home }])?.map(p => p.home);
+    expect(at({ g: 'life', o: 1 })).toEqual([{ g: 'life', o: 1 }]);
+    for (const bad of [undefined, null, 'life', { g: 'other', o: 1 }, { g: 'life' }, { g: 'life', o: '1' }]) expect(at(bad), JSON.stringify(bad)).toEqual([undefined]);
   });
 
   it('予算：人が整えるファイルなので、形がちがえば全体を通さない', () => {
@@ -119,7 +152,7 @@ describe('読み込んだデータの形を確かめる', () => {
   });
 
   describe('予算：2段（分野と内訳）のファイルと、出典', () => {
-    const file = fileURLToPath(new URL('../../../data/budget/fy2026.json', import.meta.url));
+    const file = fileURLToPath(new URL('../../../data/budget/current.json', import.meta.url));
     const real = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : null;
     const withSources = {
       ...budget,
@@ -383,6 +416,16 @@ describe('発表に付いていた資料と、資料のポイント', () => {
     });
     expect(list?.[0]?.rules).toEqual(rules);
     expect(list?.[1]).toMatchObject({ rules: undefined, criteria: undefined, confirm: undefined, sources: undefined, checkedAt: undefined, whenNote: undefined });
+  });
+
+  it('一覧の行に出す短い言い方（short）は、文字のものだけを通す。空・ほかの形は、無いことにする（元の文を出す）', () => {
+    const list = cleanPrograms([
+      { id: 'a', name: '制度', short: { name: ' 短い名前 ', amt: '上限50万円', who: '', when: '通年', whenText: 15, other: 'x' } },
+      { id: 'b', name: '制度', short: { who: ' ' } },
+      { id: 'c', name: '制度', short: '短い' },
+      { id: 'd', name: '制度' }
+    ]);
+    expect(list?.map(p => p.short)).toEqual([{ name: '短い名前', amt: '上限50万円', when: '通年' }, undefined, undefined, undefined]);
   });
 
   it('条件を1つでも読めない制度は、出さない（条件を落としたまま判定しない）', () => {

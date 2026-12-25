@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { SITE_TITLE } from '../content.ts';
 import { apiBase } from './api.ts';
 import { apiOrigin, bundlesCsp, contentSecurityPolicy, REFERRER_POLICY } from './csp.ts';
 
@@ -84,7 +85,7 @@ describe('index.html', () => {
 
   it('スクリプトが届かないときのために、サイトの名前と、読み込み直すリンクを書いておく（画面ができたら置きかわる）', () => {
     const root = /<div id="root">([\s\S]*?)<\/div>\s*<noscript>/.exec(html)?.[1] ?? '';
-    expect(root).toContain('ゆくえ（仮称）');
+    expect(root).toContain(SITE_TITLE);
     // 「?」付きのリンク：public/reload.js も届かないときは、ブラウザーに残った古いページではなく、置き場所から取り直す
     expect(root).toMatch(/<a href="\?" data-reload>読み込み直してください<\/a>/);
     expect(html).toContain('<noscript>');

@@ -1,14 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { clockText, saidTime } from '../../../shared/clock.ts';
 import { AIMS, BFORM, INCOME, INDUSTRY, KIDS, KOYO, OFORM, WORK, type MatchLevel } from '../content.ts';
 import { cleanJGrants, cleanPrograms } from '../data/load.ts';
 import files from '../data/files.json';
 import type { JGrant, Program, ProgramRule } from '../types.ts';
 import { grantProgram } from './callProgram.ts';
-import { dayText } from './dates.ts';
 import { cutoffOf, isOver, programsFor, statusWord } from './find.ts';
-import { filterJGrants, jgrantPhase, jgrantStatus } from './jgrants.ts';
+import { filterJGrants, jgrantPhase } from './jgrants.ts';
 import { buildWatchIndex } from './watch.ts';
 import { confirmFor, matchProgram } from './match.ts';
 import { applyLead, applySteps, submitLink } from './apply.ts';
@@ -93,6 +93,7 @@ describe('実際の制度データ（programs/curated.json）', () => {
   it('すべての制度が、条件・出典といっしょに読み込める', () => {
     expect(raw.length).toBeGreaterThan(0);
     expect(programs.map(p => p.id)).toEqual(raw.map(p => p.id));
+    expect(new Set(raw.map(p => p.id)).size).toBe(raw.length);
     for (const p of programs) {
       const src = raw.find(x => x.id === p.id);
       expect(p.rules, p.id).toEqual(src?.rules);
@@ -100,6 +101,7 @@ describe('実際の制度データ（programs/curated.json）', () => {
       expect(p.confirm, p.id).toEqual(src?.confirm);
       expect(p.sources, p.id).toEqual(src?.sources);
       expect(p.whenNote, p.id).toBe(src?.whenNote);
+      expect(p.short, p.id).toEqual(src?.short);
       expect(p.deadline, p.id).toBe(src?.deadline);
       expect(p.cutoffs, p.id).toEqual(src?.cutoffs);
       expect(p.checkedAt, p.id).toBe(src?.checkedAt);
@@ -117,8 +119,40 @@ describe('実際の制度データ（programs/curated.json）', () => {
       expect(p.link.url, p.id).toMatch(/^https:\/\//);
       expect(p.aud.length, p.id).toBeGreaterThan(0);
       if (p.apply) expect(p.apply.url, p.id).toMatch(/^https:\/\//);
+      // 前の名前：いまの名前（now）は、制度の名前に入っている。ほかの制度の名前とは重ならない（まちがった制度で答えない）
+      for (const a of p.aka ?? []) {
+        expect(p.name, p.id).toContain(a.now);
+        expect(programs.filter(x => x.name.includes(a.name)).map(x => x.id), a.name).toEqual([]);
+      }
     }
     expect(text).not.toContain('サンプル');
+    // 画面が読んだ前の名前の数は、ファイルにある数と同じ（書き方のまちがいで落ちたものが無い）
+    const raw = JSON.parse(text) as { aka?: unknown[] }[];
+    expect(programs.flatMap(p => p.aka ?? []).length).toBe(raw.flatMap(p => p.aka ?? []).length);
+  });
+
+  it('一覧の行に出す短い言い方は、どの制度にもあり、元の文に無い数を書かない。行に入る長さ', () => {
+    // 数（けたの「,」は外して見る）。「20〜80%」は 20 と 80
+    const nums = (s: string): string[] => (s.normalize('NFKC').match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map(x => x.replace(/,/g, ''));
+    for (const p of programs) {
+      const s = p.short;
+      expect(s?.name && s.amt && s.who, p.id).toBeTruthy();
+      const full = new Set(nums([p.name, p.amt, p.amtNote, p.who, p.statusText, ...(p.criteria ?? [])].join(' ')));
+      for (const [k, v] of Object.entries(s ?? {})) for (const n of nums(v)) expect(full.has(n), `${p.id}：${k}「${v}」の ${n} が、元の文に無い`).toBe(true);
+      // 金額は、額の文（amt・amtNote）にある数だけ
+      const amt = new Set(nums(`${p.amt} ${p.amtNote}`));
+      for (const n of nums(s?.amt ?? '')) expect(amt.has(n), `${p.id}：金額「${s?.amt}」の ${n}`).toBe(true);
+      expect(s!.amt!.length, `${p.id}：${s?.amt}`).toBeLessThanOrEqual(17);
+      expect(s!.who!.length, `${p.id}：${s?.who}`).toBeLessThanOrEqual(36);
+      // 締切の日が無い制度には、「いつ」の短いことば。受付の状態と食いちがわない
+      if (p.status === 'always' || p.status === 'soon') {
+        expect(s?.when && s.whenText, p.id).toBeTruthy();
+        expect(s!.when!.length, `${p.id}：${s?.when}`).toBeLessThanOrEqual(5);
+        expect(s!.whenText!.length, `${p.id}：${s?.whenText}`).toBeLessThanOrEqual(14);
+        expect(s?.when === '通年', `${p.id}：${s?.when}`).toBe(p.statusText.startsWith('通年'));
+        expect(s?.when === 'これから', `${p.id}：${s?.when}`).toBe(p.status === 'soon');
+      }
+    }
   });
 
   it('条件は、対象の立場の設定にある項目と、画面の選択肢の値で書かれている', () => {
@@ -567,7 +601,6 @@ describe('実際のデータで、Jグランツの補助金と、人が確かめ
           if (next > g.end) continue;
           expect(jgrantPhase(g, c.date, prog), `${g.id} ${c.date}`).not.toBe('held');
           expect(jgrantPhase(g, next, prog), `${g.id} ${next}`).toBe('held');
-          expect(jgrantStatus(g, next, prog)).toEqual({ cls: 'held', text: `${statusWord(prog, next)} ・ ${dayText(g.end, next)}まで` });
           expect(statusWord(prog, next)).toBe('依頼済みの人だけ');
           expect(filterJGrants(list, { query: '', area: '' }, next).some(x => x.id === g.id)).toBe(true);
           seen++;
@@ -643,5 +676,18 @@ describe('実際のデータで：自分で確かめることと、申請の準�
     }
     const gyomu = byId.get('gyomu');
     if (gyomu?.apply) expect(applyLead(gyomu.apply, isOver(gyomu, '2026-12-05'))).toBe('対象の確認と、そろえるものの一覧を手伝い、提出先をご案内します。提出は、ご本人が行います。');
+  });
+});
+
+describe('締切の時刻が、制度の文とJグランツの記録の両方にあるとき', () => {
+  it('同じ公募の同じ日の締切なら、時刻も同じ（ちがえば、どちらかの書き写しがまちがっている）', () => {
+    const grants = cleanJGrants(JSON.parse(readFileSync(fileURLToPath(new URL(`../../../data/${files.jgrants}`, import.meta.url)), 'utf8')))?.items ?? [];
+    const src = { programs, watchIndex: buildWatchIndex({ updates: [], updatesAt: '', jgrants: grants, jgrantsAt: '', programs }) };
+    const pairs = grants.flatMap(g => {
+      const p = grantProgram(g, src);
+      const said = clockText(saidTime(p?.statusText));
+      return p && p.deadline === g.end && said && g.endTime ? [{ id: p.id, grant: g.id, program: said, record: clockText(g.endTime) }] : [];
+    });
+    expect(pairs.filter(x => x.program !== x.record)).toEqual([]);
   });
 });

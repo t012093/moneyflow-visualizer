@@ -157,7 +157,7 @@ async function lookupAll(host: string): Promise<string[]> {
 /**
  * 本文を、上限の大きさまでしか読まない。Content-Length が上限を超えていれば読み始めず、
  * 送られてくる途中で上限を超えたら、そこで読むのをやめて接続を切る。
- * cut が true なら、上限で切った頭の部分を返す（robots.txt 用）。false なら失敗にする。
+ * cut が true なら、上限で切った頭の部分を返す（robots.txt と、頭だけを読む大きな記録に）。false なら失敗にする。
  */
 async function readLimited(res: Response, max: number, url: string, cut = false): Promise<Uint8Array> {
   const declared = Number(res.headers.get('content-length'));
@@ -201,7 +201,7 @@ async function discard(res: Response): Promise<void> {
  * - 一時的な失敗（429・5xx・通信エラー）だけ、待ってからやり直す
  * - 転送（リダイレクト）は自分でたどる。転送の先も、最初のURLと同じく、https か・内側の場所でないか・
  *   そのホストの robots.txt・そのホストへの間隔を確かめる。たどるのは MAX_REDIRECTS 回まで
- * - 本文は上限の大きさまでしか読まない（robots.txt も）
+ * - 本文は上限の大きさまでしか読まない（robots.txt も）。頭だけが要るときは、そこで切って受け取る（get の cut）
  */
 export class PoliteClient {
   requests = 0;
@@ -315,7 +315,11 @@ export class PoliteClient {
     return Math.min((rules.crawlDelay ?? 0) * 1000, 20_000);
   }
 
-  async get(url: string, opts: { conditional?: boolean; accept?: string; binary?: boolean; maxBytes?: number } = {}): Promise<Page> {
+  /**
+   * 1つのURLを取る。cut は、本文を maxBytes までで切って、頭の部分だけを受け取る（全部は要らない、大きな記録に。変化を見る記録には残さない）。
+   * retries は、一時的な失敗のときにやり直す回数（省くと、この取得係の決まり。0 なら、断られたら、すぐ HttpError にする）
+   */
+  async get(url: string, opts: { conditional?: boolean; accept?: string; binary?: boolean; maxBytes?: number; cut?: boolean; retries?: number } = {}): Promise<Page> {
     let u: URL;
     try {
       u = new URL(url);
@@ -329,7 +333,7 @@ export class PoliteClient {
       if (prev.etag) headers['if-none-match'] = prev.etag;
       if (prev.lastModified) headers['if-modified-since'] = prev.lastModified;
     }
-    const retries = this.o.retries ?? 2;
+    const retries = opts.retries ?? this.o.retries ?? 2;
     for (let hop = 0; ; hop++) {
       await this.check(u);
       const crawlDelayMs = await this.allowedBy(u);
@@ -368,10 +372,11 @@ export class PoliteClient {
       }
       if (res.status === 304) { await discard(res); return { url: at, status: 304, text: '', notModified: true, changed: false }; }
       if (!res.ok) { await discard(res); throw new HttpError(res.status, at); }
-      const buf = await readLimited(res, opts.maxBytes ?? MAX_BODY_BYTES, at);
+      const buf = await readLimited(res, opts.maxBytes ?? MAX_BODY_BYTES, at, opts.cut);
+      const lastModified = res.headers.get('last-modified') ?? undefined;
+      if (opts.cut) return { url: at, status: res.status, text: decodeBody(buf, res.headers.get('content-type')), notModified: false, changed: true, lastModified };
       const hash = sha1(buf);
       const changed = !prev || prev.hash !== hash;
-      const lastModified = res.headers.get('last-modified') ?? undefined;
       this.o.state[url] = {
         etag: res.headers.get('etag') ?? undefined,
         lastModified,

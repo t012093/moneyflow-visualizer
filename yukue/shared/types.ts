@@ -52,6 +52,8 @@ export interface UpdateItem {
   stage?: Stage;
   /** 締切（補助金・意見募集。YYYY-MM-DD） */
   deadline?: string;
+  /** 締切の時刻（日本時間、HH:MM）。その日の終わりまで受け付けるものと、時刻の分からないものには付かない */
+  deadlineTime?: string;
   /** 何が変わる／だれに関係／いつから。人かAIが書いたときだけ入る */
   qa?: { what: string; who: string; when: string };
   /** 一次情報 */
@@ -69,7 +71,7 @@ export interface UpdateItem {
   /**
    * AIによる整形を試して、AIの文を使わなかった日時（ISO 8601）。AIの文に、日がたつと正しくなくなる言い方があったか、
    * です・ますで書かれていなかったとき（enriched は rules のまま）。入っていれば、この日時から3日のあいだ（collector の ENRICH_RETRY_DAYS）、
-   * AIによる整形をやり直さない。題か段階が変われば外す
+   * AIによる整形をやり直さない。題か段階が変われば外す（国会の議案は、日付が変わったときも外す）
    */
   enrichChecked?: string;
   /** 発表ページに付いていた資料（PDF・Excel など）。多いときは先頭から12件 */
@@ -264,16 +266,29 @@ export interface ProgramCutoff {
   what: string;
 }
 
+/** 制度の前の名前（名前が変わったあとも、前の名前で聞かれ、さがされる） */
+export interface ProgramAka {
+  name: string;
+  /** いまの名前（年度や枠を付けない、公式のページの言い方） */
+  now: string;
+  /** 名前が変わったことを書いている公式のページ */
+  src: SourceLink;
+}
+
 /** 人が整えた制度。設定に合うかどうかは、rules を web 側（src/lib/match.ts）が読んで決める。出典は yukue/docs/programs-sources.md */
 export interface Program {
   id: string;
   name: string;
+  /** 前の名前。公式のページが「旧：…」のように書いているものだけ */
+  aka?: ProgramAka[];
   kind: string;
   aud: Audience[];
   theme: ThemeId;
   amt: string;
   amtNote: string;
   who: string;
+  /** 一覧の行に出す短い言い方。無ければ、元の文（name・amt・who・statusText）をそのまま出す */
+  short?: ProgramShort;
   by: string;
   /**
    * 受付の状態。open：受付中／soon：これから（受付の前、または日程の発表待ち）／always：通年／
@@ -302,6 +317,30 @@ export interface Program {
   sources?: SourceLink[];
   /** 公式ページで中身を確かめた日（YYYY-MM-DD） */
   checkedAt?: string;
+  /** ホームの「使える制度をさがす」に出すとき：どの組か（g）と、組の中の順（o。小さいほど先）。組は web/src/lib/homePrograms.ts */
+  home?: ProgramHome;
+}
+
+export interface ProgramHome {
+  g: 'life' | 'work' | 'biz';
+  o: number;
+}
+
+/**
+ * 制度の、一覧の行（制度をさがす・マイページ・ウォッチ・ホーム）に出す短い言い方。1、2行で読めるように、元の文から選んで短くしたもの。
+ * 元の文に無いことは書かない（数は元の文にあるものだけ：web/src/lib/programs.real.test.ts が確かめる）。使えるかどうかを分ける条件は落とさない。
+ * くわしい所（行の「くわしく」・申請の準備）とチャットの答えは、いつも元の文を使う
+ */
+export interface ProgramShort {
+  /** 名前（「持続化補助金（一般型）」） */
+  name?: string;
+  /** 金額（「年45万7,200円まで」） */
+  amt?: string;
+  /** だれのためのものか（「高校などに通う生徒。金額は、私立の場合の上限」） */
+  who?: string;
+  /** 締切の日が無い制度の、いつ：ひとこと（「通年」「春と秋」）と、その説明（「生まれて15日以内」） */
+  when?: string;
+  whenText?: string;
 }
 
 /**
@@ -337,17 +376,35 @@ export interface JGrant {
   area: string;
   /** 補助上限額（円）。不明なら null */
   maxAmount: number | null;
-  /** 受付開始・終了（日本時間、YYYY-MM-DD） */
+  /**
+   * 受付の始まりの日と、申し込める最後の日（日本時間、YYYY-MM-DD）。終わりがちょうど0時の窓口は、前の日を最後の日にする。
+   * 公式の説明に、もっと早い締切が書いてあれば、end はその日（told に、もとの文と、Jグランツに載っている日）
+   */
   start: string | null;
   end: string | null;
+  /** 締切の時刻（日本時間、HH:MM）。その日の終わりまで受け付けるものと、時刻の分からないものには付かない */
+  endTime?: string;
   /** 対象の従業員規模（APIの表記のまま） */
   employees: string | null;
   url: string;
+  /** 公式の説明から読んだ、受付の終わり（受付は終わったという文か、Jグランツに載っている日より早い締切）。読んでいない・書いていないものには付かない */
+  told?: GrantTold;
   /**
-   * 新しく申し込む公募ではなく、採択のあとの手続き（交付申請・実績報告・各種の報告や届・請求）か練習用の窓口。
-   * 題の言葉から収集システムが付ける。ないときは公募として扱ってよい
+   * 新しい申請を受け付けていない窓口：採択のあとの手続き（交付申請・実績報告・各種の報告や届・請求）、公募が終わった補助金の窓口、練習用など。
+   * 題の言葉と、公式の説明（told）から、収集システムが付ける（collector/src/sources/jgrants.ts）。ないときは公募として扱ってよい
    */
   procedure?: boolean;
+}
+
+/** Jグランツの公式の説明（公開APIの、1件ずつの記録の説明）から読んだこと。収集システムが少しずつ読んで付ける（collector/src/sources/jgrantsDetail.ts） */
+export interface GrantTold {
+  /** 説明の文（そのまま）。受付は終わったという文か、申請の締切の書いてある所 */
+  quote: string;
+  /** 読んだ日（日本時間、YYYY-MM-DD） */
+  read: string;
+  /** 締切を、説明に書いてある日にしたとき：Jグランツに載っている、受付の終わりの日（YYYY-MM-DD）と、その時刻（HH:MM。その日の終わりまでなら無い） */
+  listed?: string;
+  listedTime?: string;
 }
 
 export interface JGrantsFile {
@@ -439,6 +496,8 @@ export interface MatterNext {
   at: number;
   /** 時期（「日程は未公表」「例年は12月下旬」） */
   when: string;
+  /** when が目安の時期（「例年は12月下旬」）のとき、その時期の終わりの日（2026-12-31）。過ぎたら、これからの予定としては出さない */
+  until?: string;
   /** 段階の線の上に出す短い言い方 */
   s?: string;
   /** 何が起きるか（「政府案の閣議決定」） */

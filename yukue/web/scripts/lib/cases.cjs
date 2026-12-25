@@ -36,8 +36,14 @@ const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * DAY_MS
 const md = ymd => `${Number(ymd.slice(5, 7))}月${Number(ymd.slice(8, 10))}日`;
 const copy = x => JSON.parse(JSON.stringify(x));
 const isSyn = item => !!item && typeof item.id === 'string' && /^syn/.test(item.id);
-/** 「2027年1月17日」（画面の lib/find.ts の fullDate と同じ形） */
+/** 「2027年1月17日」（データの statusText の書き方。人が書いた制度の文と同じで、年から書き、曜日は付けない） */
 const fullJa = ymd => `${Number(ymd.slice(0, 4))}年${md(ymd)}`;
+/** 「2026年12月4日（金）」（収集システムが書く説明の文の日付：collector/src/sources/wording.ts の jaDate） */
+const saidDay = ymd => `${fullJa(ymd)}（${'日月火水木金土'[new Date(`${ymd}T00:00:00Z`).getUTCDay()]}）`;
+const SAID_DAY = '\\d{4}年\\d+月\\d+日（[日月火水木金土]）';
+/** 収集システムが書く、閣議の案件の説明の1文目（collector/src/sources/kakugi.ts）：決めた・了解した案件と、配っただけの資料 */
+const CABINET_DECIDED = new RegExp(`^${SAID_DAY}の閣議で(決定|了解)されました。`);
+const CABINET_HANDED = new RegExp(`^${SAID_DAY}の閣議で、資料として配布されました。`);
 
 /**
  * 受付中にした制度の、受付の状態の文（statusText）を、作った締切と手順の期限から書き直す。写したもとの文は、もとの回の締切や
@@ -66,6 +72,12 @@ function freeDay(data, from) {
   let d = from;
   while (used.has(d)) d = addDays(d, 1);
   return d;
+}
+
+/** もとの項目の締切の時刻と、締切についての公式の説明の文は、作った締切のものではないので、写さない */
+function dropClosing(item) {
+  for (const k of ['endTime', 'told', 'deadlineTime']) delete item[k];
+  return item;
 }
 
 /* ---------- 作る項目 ---------- */
@@ -129,19 +141,19 @@ const BARE_KAKUGI = {
 
 /**
  * 閣議で配っただけの資料（首相官邸の閣議案件のページの「配布」の欄。定型の扱いで、収集では7日で一覧から外れる）。
- * 閣議の実際の案件を写し、収集システムがその欄の案件に付けるもの（説明「N月N日の閣議で、資料として配布されました。」・欄「配布」・
+ * 閣議の実際の案件を写し、収集システムがその欄の案件に付けるもの（説明「N年N月N日（曜）の閣議で、資料として配布されました。」・欄「配布」・
  * 定型の印。段階・印・要点は無い）にする。日付はデータの日
  */
 function cabinetHandout(data, today) {
   const src = data.updates.items.find(u => u.sourceId === 'kakugi' && u.section) || data.updates.items.find(u => u.sourceId === 'kakugi') || BARE_KAKUGI;
   const item = copy(src);
-  for (const k of ['stage', 'mark', 'qa', 'deadline', 'amount', 'docs', 'docsChecked', 'points', 'pointsChecked', 'originalTitle', 'enrichChecked']) delete item[k];
+  for (const k of ['stage', 'mark', 'qa', 'deadline', 'deadlineTime', 'amount', 'docs', 'docsChecked', 'points', 'pointsChecked', 'originalTitle', 'enrichChecked']) delete item[k];
   Object.assign(item, {
     id: SYN + 'kakugi:handout',
     date: today,
     type: 'system',
     title: MARK + src.title,
-    summary: `${md(today)}の閣議で、資料として配布されました。`,
+    summary: `${saidDay(today)}の閣議で、資料として配布されました。`,
     section: '配布',
     noise: true,
     importance: 15,
@@ -173,19 +185,18 @@ function bareSystem(data) {
 }
 
 /**
- * 閣議で決めた制度の案件（説明「N月N日の閣議で決定されました。」と、収集システムが閣議決定に付ける段階）。閣議の実際の案件を写す。
+ * 閣議で決めた制度の案件（説明「N年N月N日（曜）の閣議で決定されました。」と、収集システムが閣議決定に付ける段階）。閣議の実際の案件を写す。
  * 決めた案件があれば、その段階と説明のまま。無ければ、閣議の案件の説明と段階を、その形にする（日付は案件の日）
  */
 function decidedKakugi(data) {
-  const DECIDED = /^\d+月\d+日の閣議で(決定|了解)されました。/;
   // 題に「」の無いものから写す（題に「」のある閣議の案件は、別の確かめ：quotedKakugi）
   const plain = u => u.sourceId === 'kakugi' && u.type === 'system' && !/[「」]/.test(u.title);
-  const done = data.updates.items.find(u => plain(u) && DECIDED.test(u.summary || '') && u.stage && !/^(検討|意見募集)/.test(u.stage.label));
+  const done = data.updates.items.find(u => plain(u) && CABINET_DECIDED.test(u.summary || '') && u.stage && !/^(検討|意見募集)/.test(u.stage.label));
   const src = done || data.updates.items.find(plain) || { ...BARE_KAKUGI, date: data.updates.generatedAt.slice(0, 10) };
   const item = markUpdate(src, 'decided');
   delete item.noise;
   delete item.section;
-  if (!done) Object.assign(item, { summary: `${md(item.date)}の閣議で決定されました。`, stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 2, label: '閣議決定' } });
+  if (!done) Object.assign(item, { summary: `${saidDay(item.date)}の閣議で決定されました。`, stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 2, label: '閣議決定' } });
   return { item, from: src.id, files: withUpdates(data, item) };
 }
 
@@ -215,7 +226,7 @@ function callWithCutoff(data, today, themes) {
   delete program.sources;
   openStatus(program, srcP);
   const item = markUpdate(srcU, 'call');
-  Object.assign(item, { title: program.name, deadline: end, links: [{ name: 'Jグランツ', url: page }] });
+  Object.assign(dropClosing(item), { title: program.name, deadline: end, links: [{ name: 'Jグランツ', url: page }] });
   // themes（お金の流れに使いみちのある分野）を渡せば、動きの分野がそのどれでもないときだけ、その1つめにする（関連する動きに出るように）
   if (themes && themes.length && !themes.includes(item.theme)) item.theme = themes[0];
   return { item, program, from: `${srcU.id}・${srcP.id}`, files: { ...withUpdates(data, item), 'programs/curated.json': [...data.programs, program] } };
@@ -244,7 +255,7 @@ function deadlineUpdate(data, today, days) {
   const src = data.updates.items.find(u => ok(u) && u.deadline) || data.updates.items.find(ok);
   if (!src) return null;
   const item = markUpdate(src, days >= 0 ? 'due' : 'past');
-  item.deadline = days >= 0 ? freeDay(data, addDays(today, days)) : addDays(today, days);
+  dropClosing(item).deadline = days >= 0 ? freeDay(data, addDays(today, days)) : addDays(today, days);
   return { item, from: src.id, files: withUpdates(data, item) };
 }
 
@@ -270,7 +281,7 @@ function routineSource(data, jstDay) {
   delete source.refresh;
   const srcU = data.updates.items.find(u => u.noise && u.sourceId !== 'curated') || data.updates.items.find(u => u.sourceId !== 'curated');
   const update = copy(srcU);
-  for (const k of ['stage', 'qa', 'deadline', 'docs', 'points']) delete update[k];
+  for (const k of ['stage', 'qa', 'deadline', 'deadlineTime', 'docs', 'points']) delete update[k];
   Object.assign(update, { id: SYN + 'routine:1', sourceId: source.id, date: runDay, title: MARK + srcU.title, noise: true, firstSeen: data.run.startedAt });
   return {
     item: source,
@@ -283,7 +294,7 @@ function routineSource(data, jstDay) {
 }
 
 /**
- * 受付中の補助金（Jグランツ）。実際の補助金（採択のあとの手続きでないもの。pick に合うものがあれば、そのうちから。k があれば、そのうち k 番め）を写し、受付の始まりをデータの日の20日前、
+ * 受付中の補助金（Jグランツ）。実際の補助金（新しい申請を受け付けていない窓口でないもの。pick に合うものがあれば、そのうちから。k があれば、そのうち k 番め）を写し、受付の始まりをデータの日の20日前、
  * 締切を30日あと（から、ほかの締切と重ならない日）にする。id は英数字だけ（Jグランツの番号の形）
  */
 function openGrant(data, today, k = 0, pick = () => true) {
@@ -291,7 +302,7 @@ function openGrant(data, today, k = 0, pick = () => true) {
   const srcG = srcs.filter(pick)[k] || srcs[k] || { id: 'grant' + k, title: '補助金', area: '全国', maxAmount: null, start: null, end: null, employees: null, url: '' };
   const id = 'syn' + String(srcG.id).replace(/[^A-Za-z0-9]/g, '');
   const item = { ...copy(srcG), id, title: MARK + srcG.title, start: addDays(today, -20), end: freeDay(data, addDays(today, 30)), url: `https://www.jgrants-portal.go.jp/subsidy/${id}` };
-  delete item.procedure;
+  delete dropClosing(item).procedure;
   return { item, from: srcG.id, files: { 'programs/jgrants.json': { ...data.jgrants, items: [...data.jgrants.items, item] } } };
 }
 
@@ -331,7 +342,7 @@ const heldGrant = (data, today) => tiedGrant(data, today, { held: true });
  * 先に済ませる手順の期限のある、受付中の制度（ウォッチの締切で時計を動かす確かめ・制度をさがすで時計を動かす確かめ）。
  * 手順の期限のある実際の制度（無ければ、締切のある実際の制度に、期限を1つ書き足したもの）を写し、受付中にして、手順の期限を
  * データの日の14日あと、締切を30日あと（から、ほかの締切と重ならない日）にする。時計は、期限の前日から締切の翌日まで動かすので、
- * そのあいだが年をまたぐときは（画面は、きょうと年のちがう日に年を書く：lib/dates.ts の dayLabel）、期限を次の年の1月15日、
+ * そのあいだが年をまたぐときは（画面は、きょうと年のちがう日に年を書く：lib/dates.ts の dayText）、期限を次の年の1月15日、
  * 締切を1月31日（から、ほかの締切と重ならない日）にする。公式のページは作った番号のJグランツのページにして、
  * もとにしたページは除く（実際の補助金と結ばれないように）
  */
@@ -394,7 +405,65 @@ function applyProgram(data, today, { draft = true, needs = true, tag = 'apply', 
 }
 
 /**
- * 採択のあとの手続き（交付申請・実績報告など）か練習用の窓口の印（procedure）のある補助金（制度をさがすが、除いた数を言う）。
+ * 締切の日と時刻（D の hour 時）のある制度（item）と、その公募の動き（call）。締切の時刻をまたぐ確かめ（checks/across.cjs の hour）が使う。
+ * 制度は、下書きのある実際の補助金を写して作る（先に済ませる手順の期限・短い言い方・対象の決まりは外し、ホームの「使える制度をさがす」にも並べる）。
+ * 時刻は、実際のデータと同じく、受付のようすの文に書く。動きは、同じ公式のページで同じ締切なので、その制度の公募として結ばれる
+ */
+function timedProgram(data, D, hour) {
+  const src = data.programs.find(p => !isSyn(p) && p.kind === '補助金' && p.apply && p.apply.draft) || BARE_DRAFT_PROGRAM;
+  const url = 'https://www.example.go.jp/syn-hour';
+  const item = { ...copy(src), id: SYN + 'hour', name: `${MARK}${hour}時までの補助金`, aud: ['biz', 'npo'], status: 'open', deadline: D, statusText: `受付中 ・ ${fullJa(D)} ${hour}時まで`, link: { name: '公式ページ', url }, home: { g: 'biz', o: 0 } };
+  for (const k of ['cutoffs', 'short', 'sources', 'rules', 'whenNote']) delete item[k];
+  const call = {
+    id: SYN + 'hour-call',
+    date: addDays(D, -7),
+    type: 'grant',
+    theme: item.theme,
+    title: `${MARK}${hour}時までの公募`,
+    summary: '',
+    ministry: '経済産業省',
+    stage: { steps: ['公募中', '採択'], index: 0, label: '公募中' },
+    deadline: D,
+    links: [{ name: '公募のページ', url }],
+    sourceId: 'syn',
+    firstSeen: `${addDays(D, -7)}T00:00:00.000Z`,
+    importance: 80,
+    enriched: 'curated'
+  };
+  return { item, call, from: src.id, files: { 'programs/curated.json': [item, ...data.programs], 'updates/latest.json': { ...data.updates, items: [call, ...data.updates.items] } } };
+}
+
+/**
+ * 締切の時刻（D の hour 時）がJグランツの記録にある補助金（item。人が確かめた制度は無い）と、Jグランツから集めたその公募の動き（call）。
+ * 締切の時刻をまたぐ確かめ（checks/across.cjs の grantHour）が使う。allDay は、同じ日が締切で、時刻の無い補助金（その日の終わりまで受付中）
+ */
+function timedGrant(data, D, hour) {
+  const g = openGrant(data, D);
+  const made = (id, title, over) => ({ ...g.item, id, title: `${MARK}${title}`, area: '全国', end: D, url: `https://www.jgrants-portal.go.jp/subsidy/${id}`, ...over });
+  const allDay = made('synallday', 'その日の終わりまでの設備補助金', {});
+  const item = made('synhour', `${hour}時までの設備補助金`, { endTime: `${String(hour).padStart(2, '0')}:00` });
+  const call = {
+    id: SYN + 'grant-hour',
+    date: addDays(D, -7),
+    type: 'grant',
+    theme: 'industry',
+    title: `「${item.title}」の公募`,
+    summary: '',
+    ministry: 'デジタル庁',
+    stage: { steps: ['公募中', '採択'], index: 0, label: '公募中' },
+    deadline: D,
+    deadlineTime: item.endTime,
+    links: [{ name: 'Jグランツ', url: item.url }],
+    sourceId: 'jgrants',
+    firstSeen: `${addDays(D, -7)}T00:00:00.000Z`,
+    importance: 60,
+    enriched: 'rules'
+  };
+  return { item, allDay, call, from: g.from, files: { 'programs/jgrants.json': { ...data.jgrants, items: [allDay, item, ...data.jgrants.items] }, ...withUpdates(data, call) } };
+}
+
+/**
+ * 新しい申請を受け付けていない窓口の印（procedure）のある補助金（制度をさがすが、除いた数を言う）。
  * 実際の補助金を写し、その印を付けて、締切をデータの日の30日あと（から、ほかの締切と重ならない日）にする。印は、収集システムが付ける形を写す
  * （印のある実際の補助金があれば、その印。無ければ「交付申請」）
  */
@@ -554,13 +623,13 @@ function houseToCouncillors(data, today, ok = () => true) {
 
 /**
  * 受付の始まりと締切を決めた、Jグランツの補助金（ウォッチの締切の札の並び：制度の手順の期限と締切のあいだに締切のある補助金）。
- * 実際の補助金（採択のあとの手続き・練習用の窓口でないもの）を写し、受付の始まりを start、締切を end にする
+ * 実際の補助金（新しい申請を受け付けていない窓口でないもの）を写し、受付の始まりを start、締切を end にする
  */
 function grantBetween(data, start, end) {
   const src = data.jgrants.items.find(g => !g.procedure && !isSyn(g)) || { id: 'grant', title: '補助金', area: '全国', maxAmount: null, start: null, end: null, employees: null, url: '' };
   const id = 'syn' + String(src.id).replace(/[^A-Za-z0-9]/g, '') + 'mid';
   const item = { ...copy(src), id, title: MARK + src.title, start, end, url: `https://www.jgrants-portal.go.jp/subsidy/${id}` };
-  delete item.procedure;
+  delete dropClosing(item).procedure;
   return { item, from: src.id, files: { 'programs/jgrants.json': { ...data.jgrants, items: [...data.jgrants.items, item] } } };
 }
 
@@ -569,7 +638,7 @@ const JG_PAGE = /^https:\/\/(?:(?:www\.)?jgrants-portal\.go\.jp\/subsidy|api\.jg
 
 /**
  * 制度と同じ公募の、Jグランツの補助金（制度をさがすで時計を動かす確かめの、Jグランツのカード。公募の回が終わると、Jグランツの一覧から外れる）。
- * 実際の補助金（採択のあとの手続きでないもの）を写し、題を制度の名前に、受付の始まりを start、締切を制度の締切と同じ日にする
+ * 実際の補助金（新しい申請を受け付けていない窓口でないもの）を写し、題を制度の名前に、受付の始まりを start、締切を制度の締切と同じ日にする
  * （画面の lib/callProgram.ts の grantProgram が結ぶ形：同じ補助金のページを制度が書いていて、同じ回）。制度も写し、それが書いている
  * Jグランツのページを、作った補助金のページにする（公式のページがJグランツならそれを、でなければ、もとにしたページのうちJグランツのものを
  * 外して足す）。item は補助金、program は写した制度。files は、補助金を足したJグランツのファイルと、制度を写したものに差しかえた制度のファイル
@@ -579,7 +648,7 @@ function grantForProgram(data, program, start) {
   const id = 'syn' + String(program.id).replace(/[^A-Za-z0-9]/g, '') + 'tie';
   const url = `https://www.jgrants-portal.go.jp/subsidy/${id}`;
   const item = { ...copy(src), id, title: program.name.startsWith(MARK) ? program.name : MARK + program.name, start, end: program.deadline, url };
-  delete item.procedure;
+  delete dropClosing(item).procedure;
   const prog = copy(program);
   if (prog.link && JG_PAGE.test(prog.link.url || '')) prog.link = { ...prog.link, url };
   else prog.sources = [...(prog.sources || []).filter(s => !JG_PAGE.test(s.url || '')), { name: 'Jグランツ：' + item.title, url }];
@@ -660,4 +729,4 @@ function report() {
   }
 }
 
-module.exports = { FORCE, real, reals, SYN, MARK, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, fileOf, serve, open, ran, report };
+module.exports = { FORCE, real, reals, SYN, MARK, CABINET_DECIDED, CABINET_HANDED, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, timedProgram, timedGrant, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, fileOf, serve, open, ran, report };

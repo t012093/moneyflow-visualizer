@@ -22,7 +22,9 @@ import {
   listMarkStale,
   listWindow,
   ministryNames,
+  orderLine,
   parseProjectsArg,
+  projectWords,
   projectIdOf,
   projectMarks,
   projectRows,
@@ -106,6 +108,16 @@ describe('事業の絞り込み', () => {
     expect(filterProjects(rows, { terms: queryTerms('it'), m: '', c: '' }).map(r => r.p.id)).toEqual(['000003']);
     expect(filterProjects(rows, { terms: queryTerms('年金 厚生'), m: '', c: '' }).map(r => r.p.id)).toEqual(['000001']);
     expect(filterProjects(rows, { terms: queryTerms('年金 デジタル'), m: '', c: '' })).toEqual([]);
+  });
+
+  it('ほかの書き方でも（shared/words.ts。「DX」と「デジタルトランスフォーメーション」）', () => {
+    const more = projectRows([lite('000011', { n: '障害者の就労の支援' }), lite('000012', { n: 'デジタルトランスフォーメーションの推進' }), lite('000013', { n: 'ＤＸ人材の育成' })]);
+    const ids = (q: string): string[] => filterProjects(more, { terms: queryTerms(q), m: '', c: '' }).map(r => r.p.id);
+    expect(ids('障がい者')).toEqual(['000011']);
+    expect(ids('dx')).toEqual(['000012', '000013']);
+    // 関係のない語の途中は数えない（「締約国会議」の「国会」）
+    const talks = projectRows([lite('000021', { n: '条約締約国会議の分担金' }), lite('000022', { n: '国会図書館の運営' })]);
+    expect(filterProjects(talks, { terms: queryTerms('国会'), m: '', c: '' }).map(r => r.p.id)).toEqual(['000022']);
   });
 
   it('予算事業ID でもさがせる', () => {
@@ -205,10 +217,10 @@ describe('府省・主要経費の順位と横棒', () => {
     expect(rankCategories(cats).map(c => c.name)).toEqual(['b', 'a']);
   });
 
-  it('横棒の長さ：0〜100 に収め、小さくても見えるように残す。0 と最大0は描かない', () => {
+  it('線の長さ：0〜100 に収め、金額のとおり（いちばん短い長さを決めたときだけ、残す）。0 と最大0は描かない', () => {
     expect(barPct(50, 100)).toBe(50);
     expect(barPct(200, 100)).toBe(100);
-    expect(barPct(1, 1e6)).toBe(0.6);
+    expect(barPct(1, 1e6)).toBeCloseTo(0.0001, 10);
     expect(barPct(0, 100)).toBe(0);
     expect(barPct(10, 0)).toBe(0);
     expect(barPct(Number.NaN, 10)).toBe(0);
@@ -369,6 +381,11 @@ describe('支出先（法人）の検索', () => {
     expect(filterCorps(rows, queryTerms('健康保険')).map(r => r.c.id)).toEqual(['7010005013337']);
   });
 
+  it('会社の種類の書き方と、短い言い方でも（shared/words.ts）', () => {
+    expect(filterCorps(rows, queryTerms('三菱重工業（株）')).map(r => r.c.id)).toEqual(['8010401050387']);
+    expect(filterCorps(rows, queryTerms('協会けんぽ')).map(r => r.c.id)).toEqual(['7010005013337']);
+  });
+
   it('法人番号：途中まで、全角数字、ハイフンや空白で区切っても', () => {
     expect(filterCorps(rows, queryTerms('７０１０')).map(r => r.c.id)).toEqual(['7010005013337']);
     expect(filterCorps(rows, queryTerms('7010-0050-13337')).map(r => r.c.id)).toEqual(['7010005013337']);
@@ -416,6 +433,26 @@ describe('年度・日付・増減の書き方', () => {
     expect(fmtYenChange(-0.4)).toBe('±0円');
     expect(fmtYenChange(null)).toBe('—');
     expect(fmtYenChange(Number.NaN)).toBe('—');
+  });
+});
+
+describe('一覧の行のことば', () => {
+  it('短いことば：特別会計だけ・低い執行率・大きい増え方。並べている数は、くり返さない', () => {
+    const p = lite('1', { g: 0, r: 20, q: 300 });
+    expect(projectWords(p, 'budget')).toEqual(['特別会計のみ', '執行率 20.0%', '要求 +200.0%']);
+    expect(projectWords(p, 'rate')).toEqual(['特別会計のみ', '要求 +200.0%']);
+    expect(projectWords(p, 'request')).toEqual(['特別会計のみ', '執行率 20.0%']);
+    expect(projectWords(lite('2'), 'budget')).toEqual([]);
+  });
+
+  it('並べている数の1行：予算の順では無し。100%を超える執行率は、数で出さない', () => {
+    expect(orderLine(lite('1'), 'budget')).toBeNull();
+    expect(orderLine(lite('1', { r: 92.3 }), 'rate')).toBe('前年度の執行率 92.3%');
+    expect(orderLine(lite('1', { r: null }), 'rate')).toBe('執行率の記載なし');
+    expect(orderLine(lite('1', { r: 900 }), 'rate')).toBe('前年度のシートの数字が合いません');
+    expect(orderLine(lite('1', { b: 1e8, q: 1.5e8 }), 'request')).toBe('今年度より +5,000万円（+50.0%）');
+    expect(orderLine(lite('1', { b: 0, g: 0, q: 1e8 }), 'request')).toMatch(/^今年度より \+.+（今年度は当初予算なし）$/);
+    expect(orderLine(lite('1', { q: null }), 'request')).toBe('来年度の要求の記載なし');
   });
 });
 

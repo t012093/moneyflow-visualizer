@@ -3,7 +3,7 @@ import { copyFileSync, cpSync, existsSync, readFileSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ACTION_LABEL_RULE, CABINET_PROMULGATION, CALL_UNKNOWN, inputJsonSchema, MCP_TOOLS, NOT_LOADED, RATE_UNRECONCILED, RS_CAVEATS, SCREEN_KINDS, SCREEN_VIEWS, searchLabel, STOPPED, TOOL_BY_NAME, TOOL_FAILED, TOOLS } from '../src/tools.ts';
+import { ACTION_LABEL_RULE, CABINET_PROMULGATION, CALL_UNKNOWN, inputJsonSchema, MCP_TOOLS, NEXT_PAST, NOT_LOADED, RATE_UNRECONCILED, RS_CAVEATS, SCREEN_KINDS, SCREEN_VIEWS, searchLabel, STOPPED, TOOL_BY_NAME, TOOL_FAILED, TOOLS } from '../src/tools.ts';
 import { ctx, store, tempData } from './helpers.ts';
 
 const data = store();
@@ -51,6 +51,11 @@ describe('道具の定義', () => {
     );
   });
 
+  test('道具の説明に、年や年度を書かない（年度が変わると、まちがった説明になる。どの年度かは、答えの中の year で渡す）', () => {
+    const YEAR = /(?:令和|平成|Ｒ|R)\s*[0-9０-９元〇一二三四五六七八九十]+|(?:19|20)[0-9]{2}\s*年/;
+    for (const t of TOOLS) assert.doesNotMatch([t.title, t.summary, t.label, t.description, JSON.stringify(inputJsonSchema(t))].join('\n'), YEAR, t.name);
+  });
+
   test('入力の形が合わないときは、例外ではなく失敗を返す', () => {
     const r = TOOL_BY_NAME.get('get_project')!.run({ id: '12' }, ctx(data));
     assert.equal(r.ok, false);
@@ -73,12 +78,12 @@ describe('show_flow', () => {
     assert.ok(r.dataNote, '数字の注意を渡す');
   });
 
-  test('使いみち：内訳と、内訳まで開く操作', () => {
+  test('使いみち：内訳と、使いみちのページを開く操作', () => {
     const r = call('show_flow', { id: 'defense' });
     assert.equal(r.kind, '使いみち（主要経費）');
     assert.equal(r.breakdown.length, 4);
     assert.deepEqual(r.screen.action, { kind: 'flow', id: 'defense', drill: true });
-    assert.deepEqual(call('show_flow', { id: 'defense', drill: false }).screen.action, { kind: 'flow', id: 'defense', drill: false });
+    assert.deepEqual(call('show_flow', { id: 'bond' }).screen.action, { kind: 'flow', id: 'bond', drill: false }, '財源には内訳が無い');
   });
 
   test('内訳：主要経費のひも付けから、関係する事業を返す', () => {
@@ -130,10 +135,46 @@ describe('get_budget_item', () => {
   test('「〇〇費」の言い方でも見つける（防衛費 → 防衛、社会保障費 → 社会保障）', () => {
     assert.equal(call('get_budget_item', { name: '防衛費' }).id, 'defense');
     assert.equal(call('get_budget_item', { name: '社会保障費' }).id, 'social');
+    // 表（shared/words.ts）で「防衛費」と読みかえてから、「費」を外す
+    assert.equal(call('get_budget_item', { name: '国防費' }).id, 'defense');
     // そのままの名前で合うものがあれば、ゆるめない
     assert.equal(call('get_budget_item', { name: '国債費' }).id, 'debt');
     assert.ok(call('search', { query: '防衛費' }).groups.budget.items.some((b: { id: string }) => b.id === 'defense'));
     assert.equal(call('search_projects', { query: '研修費' }).items[0].id, '000001');
+  });
+
+  test('ゆるめて見つけたときは、何を何にしたかを言う（そのままで見つかったものがあれば、「見つからない種類は」）', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'updates/latest.json');
+      const j = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      j.items.push({ ...j.items[0], id: 'mlit:1', title: '地域交通の会議を開きます', originalTitle: '', summary: '厚生労働省と開きます。', noise: false });
+      writeFileSync(file, JSON.stringify(j));
+      const d = store(dir);
+      assert.equal(call('list_updates', { query: '交通費' }, d).note, 'そのままでは見つからないので、「交通費」を「交通」にしてさがしました。');
+      // ほかの書き方で合ったことも、いっしょに
+      assert.equal(call('list_updates', { query: '厚労省 交通費' }, d).note, '「厚労省」は「厚生労働省」でもさがしました。そのままでは見つからないので、「交通費」を「交通」にしてさがしました。');
+      assert.equal(call('list_updates', { query: '交通' }, d).note, undefined);
+      // 0件のわけに出す件数も、ゆるめて数えたものなら、そう言う
+      assert.equal(call('list_updates', { query: '交通費', type: 'law' }, d).note, 'この条件に合う政策の動きは、0件です。種類（法律）を外すと1件、ことば（交通費）を外すと1件あります。そのままでは見つからないので、「交通費」を「交通」にしてさがしました。');
+      // ゆるめても見つからないとき
+      assert.equal(call('list_updates', { query: '存在しない費' }, d).note, undefined);
+    } finally {
+      cleanup();
+    }
+    // 主な制度には「持続化補助金」のままのものがあり、Jグランツの補助金には、はなれて書いたものだけがある
+    const other = tempData();
+    try {
+      const file = join(other.dir, 'programs/jgrants.json');
+      const j = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      j.items.push({ ...j.items[3], id: 'a0Wjizoku', title: '経営の持続化を助ける補助金' });
+      writeFileSync(file, JSON.stringify(j));
+      const r = call('find_programs', { query: '持続化補助金' }, store(other.dir));
+      assert.deepEqual([r.curated.total, r.jgrants.items.map((g: { id: string }) => g.id)], [1, ['a0Wjizoku']]);
+      assert.equal(r.notes[0], 'そのままでは見つからない種類は、「持続化補助金」を「持続化」にしてさがしました。');
+    } finally {
+      other.cleanup();
+    }
   });
 
   test('空白だけの名前では、いちばん大きい項目を返したりしない', () => {
@@ -148,13 +189,13 @@ describe('get_budget_item', () => {
   });
 });
 
-describe('前年度の当初予算からの増減（実際の予算のファイル yukue/data/budget/fy2026.json）', () => {
-  const real = fileURLToPath(new URL('../../data/budget/fy2026.json', import.meta.url));
+describe('前年度の当初予算からの増減（実際の予算のファイル yukue/data/budget/current.json）', () => {
+  const real = fileURLToPath(new URL('../../data/budget/current.json', import.meta.url));
   /** テスト用のデータの予算だけを、実際のファイルにかえて呼ぶ */
   function withReal<T>(fn: (d: ReturnType<typeof store>) => T): T {
     const { dir, cleanup } = tempData();
     try {
-      copyFileSync(real, join(dir, 'budget/fy2026.json'));
+      copyFileSync(real, join(dir, 'budget/current.json'));
       return fn(store(dir));
     } finally {
       cleanup();
@@ -274,6 +315,86 @@ describe('list_updates', () => {
     assert.deepEqual(ids('消費税 防衛'), [], 'どちらも含むものはない');
   });
 
+  test('ことばで絞っても、新しい順（点数の順にしない）', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'updates/latest.json');
+      const j = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      const base = { ...j.items[0], originalTitle: '', ministry: '経済産業省', noise: false };
+      // 古いものは題に、新しいものは要約だけに、ことばがある
+      j.items.push({ ...base, id: 'x:old', date: '2026-11-02', title: '量子計算機の開発を支援', summary: '量子計算機の開発を支援します。' });
+      j.items.push({ ...base, id: 'x:new', date: '2026-11-28', title: '新しい研究の募集', summary: '対象は、量子計算機などです。' });
+      writeFileSync(file, JSON.stringify(j));
+      const d = store(dir);
+      assert.deepEqual(call('list_updates', { query: '量子計算機' }, d).items.map((u: { id: string }) => u.id), ['x:new', 'x:old']);
+      // まとめてさがすときは、よく合うものが先
+      assert.deepEqual(call('search', { query: '量子計算機' }, d).groups.updates.items.map((u: { id: string }) => u.id), ['x:old', 'x:new']);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('この一覧に残っていない、前の期間を聞かれたら、そのことを dataNote で言う', () => {
+    // 集めた発表でいちばん古いのは 11月10日（人が書いた主なものは、それより前もある）
+    const old = 'この一覧に残っている発表は、11月10日（火）からのものです（それより前は、主なものだけ）。この期間の発表は、ほかにもあります。';
+    for (const input of [{ from: '2026-11-01' }, { from: '2026-10-01', to: '2026-11-08' }, { to: '2026-11-20' }, { days: 60 }, { from: '2026-11-10' }]) assert.equal(call('list_updates', input).dataNote, old, JSON.stringify(input));
+    for (const input of [{}, { from: '2026-11-11' }, { days: 7 }, { query: 'デジタル' }]) assert.equal(call('list_updates', input).dataNote, undefined, JSON.stringify(input));
+  });
+
+  test('税の法律は、種類「法律」には入れず、あることと入れてある種類を dataNote で言う', () => {
+    const note = '税の法律（1件）は、ここではなく、種類「税」（type: tax）に入れています。';
+    assert.equal(call('list_updates', { type: 'law' }).dataNote, note);
+    assert.equal(call('list_updates', { type: 'law', query: '消費税' }).dataNote, note);
+    // ほかの条件に合わないもの・ほかの種類では、言わない
+    for (const input of [{ type: 'law', theme: 'social' }, { type: 'law', query: '公害' }, { type: 'tax' }, { type: 'budget' }, {}]) assert.equal(call('list_updates', input).dataNote, undefined, JSON.stringify(input));
+    assert.equal(call('list_matters', { type: 'law' }).dataNote, note);
+    for (const input of [{ type: 'tax' }, { type: 'law', query: '予算' }, {}]) assert.equal(call('list_matters', input).dataNote, undefined, JSON.stringify(input));
+  });
+
+  test('ほかの書き方（画面の「さがす」と同じ表 shared/words.ts）でも当て、当たったら、その書き方を note で言う', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'updates/latest.json');
+      const j = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      j.items.push({ ...j.items[0], id: 'mhlw:1', title: '障害者の雇用の手引き', originalTitle: '障害者の雇用の手引き', summary: '手引きを改めました。', ministry: '厚生労働省', noise: false });
+      writeFileSync(file, JSON.stringify(j));
+      const d = store(dir);
+      const r = call('list_updates', { query: '厚労省 障がい者' }, d);
+      assert.deepEqual(r.items.map((u: { id: string }) => u.id), ['mhlw:1']);
+      assert.equal(r.note, '「厚労省」は「厚生労働省」、「障がい」は「障害」でもさがしました。');
+      // 打ったままで当たるときは、言わない
+      assert.equal(call('list_updates', { query: '厚生労働省 障害者' }, d).note, undefined);
+      // 発表元を絞る欄も、短い言い方で
+      assert.deepEqual(call('list_updates', { ministry: '厚労省' }, d).items.map((u: { id: string }) => u.id), ['mhlw:1']);
+      const all = call('search', { query: '障がい者 厚労省' }, d);
+      assert.equal(all.groups.updates.items[0].id, 'mhlw:1');
+      assert.equal(all.note, '「障がい」は「障害」、「厚労省」は「厚生労働省」でもさがしました。');
+      assert.equal(call('search', { query: '障害者' }, d).note, undefined);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('関係のない語の途中に同じ字が入っているだけのものには合わない（「京都」の「東京都」、「EV」の「EVENT」）', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'updates/latest.json');
+      const j = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      const add = (id: string, title: string) => j.items.push({ ...j.items[0], id, title, originalTitle: title, summary: '', ministry: '環境省', noise: false });
+      add('env:1', '東京都での EVENT 2026');
+      add('env:2', '京都府での EV の充電');
+      writeFileSync(file, JSON.stringify(j));
+      const d = store(dir);
+      for (const query of ['京都', 'EV', '京都 EV']) {
+        assert.deepEqual(call('list_updates', { query }, d).items.map((u: { id: string }) => u.id), ['env:2'], query);
+        assert.equal(call('search', { query }, d).groups.updates.total, 1, query);
+      }
+      assert.deepEqual(call('list_updates', { query: '東京都 event' }, d).items.map((u: { id: string }) => u.id), ['env:1']);
+    } finally {
+      cleanup();
+    }
+  });
+
   test('件数の上限と、ないとき', () => {
     const r = call('list_updates', { limit: 1 });
     assert.equal(r.items.length, 1);
@@ -313,11 +434,122 @@ describe('get_update', () => {
 });
 
 describe('find_programs', () => {
+  test('前の名前（aka）でも見つかり、名前が変わったことと、そのことを書いた公式のページを渡す。前の名前の無い制度には、欄が無い', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'programs/curated.json');
+      const progs = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>[];
+      const src = { name: '事務局', url: 'https://example.go.jp/' };
+      // 読めないものがまじっていても、読めるものは残る（画面の load.ts と同じ）
+      const aka = [{ name: '出典なし', now: 'いまの補助金' }, { name: 'むかしの補助金', now: 'いまの補助金', src }, null];
+      writeFileSync(file, JSON.stringify(progs.map((p, i) => (i === 0 ? { ...p, aka } : i === 1 ? { ...p, aka: [{ name: '出典なし' }] } : p))));
+      const items = call('find_programs', { source: 'curated', query: 'むかしの補助金' }, store(dir)).curated.items as Record<string, unknown>[];
+      assert.deepEqual(items.map(x => x.id), [progs[0]!.id]);
+      assert.deepEqual(items[0]!.formerNames, [{ name: 'むかしの補助金', now: 'いまの補助金', source: src }]);
+      // 出典の無い前の名前は読まない（制度は、これまでどおり出す）
+      const second = (call('find_programs', { source: 'curated', limit: 50 }, store(dir)).curated.items as Record<string, unknown>[]).find(x => x.id === progs[1]!.id);
+      assert.ok(second && !('formerNames' in second));
+    } finally {
+      cleanup();
+    }
+  });
+
   test('立場で絞り込む（Jグランツは立場の情報がないので絞らず、そう伝える）', () => {
     const r = call('find_programs', { audience: 'family' });
     assert.deepEqual(r.curated.items.map((p: { id: string }) => p.id), ['jidou']);
     assert.equal(r.jgrants.total, 3, '締切を過ぎたものは既定で外す');
     assert.ok(r.notes.some((n: string) => n.includes('立場')));
+  });
+
+  test('Jグランツ：締切を公式の説明の日にした補助金は、もとの文とJグランツに載っている日を添える。ほかの補助金には、欄が無い', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'programs/jgrants.json');
+      const f = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      const open = (call('find_programs', { source: 'jgrants' }).jgrants.items as { id: string }[]).map(g => g.id);
+      const told = { quote: '申請期限 令和９年２月26日', read: '2026-12-24', listed: '2027-03-31', listedTime: '17:00' };
+      writeFileSync(file, JSON.stringify({ ...f, items: f.items.map(g => (g.id === open[0] ? { ...g, end: '2027-02-26', told } : g.id === open[1] ? { ...g, told: { quote: '日付なし' } } : g.id === open[2] ? { ...g, told: { quote: '受付は終了しました。', read: '2026-12-24' } } : g)) }));
+      const items = call('find_programs', { source: 'jgrants', limit: 50 }, store(dir)).jgrants.items as Record<string, unknown>[];
+      const got = items.find(g => g.id === open[0])!;
+      assert.equal(got.end, '2027-02-26');
+      assert.match(String(got.endNote), /^Jグランツの説明の文に「申請期限 令和９年２月26日」とあります（.*12月24日（木）に確認）。受付の終わりとして載っているのは、.*3月31日（水）17時です。$/);
+      // 読めない told は使わず、補助金は出す。載っている日の無い told（受付は終わったという文）は、締切のわけではない
+      assert.deepEqual(items.filter(g => 'endNote' in g).map(g => g.id), [open[0]]);
+      assert.ok(items.some(g => g.id === open[1]) && items.some(g => g.id === open[2]));
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('Jグランツ：「従業員数の制約なし」は条件ではないので、「従業員」「制約」でさがしても当てない（「900名以下」は当てる）', () => {
+    for (const query of ['従業員', '制約', '従業員数の制約なし']) assert.equal(call('find_programs', { source: 'jgrants', query, includeClosed: true }).jgrants.total, 0, query);
+    assert.deepEqual(call('find_programs', { source: 'jgrants', query: '900名以下' }).jgrants.items.map((g: { id: string }) => g.id), ['a0W5h00000ZuemGEAR']);
+  });
+
+  test('Jグランツ：上限額は記録の額のまま（丸めない）。遠い仮の締切は「定めなし」、書かれていないものは「記載なし」', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'programs/jgrants.json');
+      const f = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      const change: Record<string, object> = {
+        a0WJ200000CDbyjMAD: { maxAmount: 2212849000, end: '2124-03-31' },
+        a0W5h00000ZuemGEAR: { maxAmount: 2798000 },
+        a0WJ200000CDMSsMAP: { maxAmount: null, end: null }
+      };
+      writeFileSync(file, JSON.stringify({ ...f, items: f.items.map(g => ({ ...g, ...change[String(g.id)] })) }));
+      const d = store(dir);
+      const items = call('find_programs', { source: 'jgrants' }, d).jgrants.items as { id: string; maxAmount: string; end: string | null; endNote?: string; openNow: boolean }[];
+      const one = (id: string) => items.find(g => g.id === id)!;
+      assert.equal(one('a0WJ200000CDbyjMAD').maxAmount, '22億1,284.9万円');
+      assert.equal(one('a0W5h00000ZuemGEAR').maxAmount, '279.8万円');
+      assert.equal(one('a0WJ200000CDMSsMAP').maxAmount, '上限額の記載なし');
+      // 遠い仮の日付は、締切として渡さない。いま受け付けていることは変わらない
+      assert.equal(one('a0WJ200000CDbyjMAD').end, null);
+      assert.equal(one('a0WJ200000CDbyjMAD').openNow, true);
+      assert.equal(one('a0WJ200000CDbyjMAD').endNote, '締切の定めなし（Jグランツの記載は2124年3月31日（金））');
+      assert.equal(one('a0WJ200000CDMSsMAP').endNote, '締切の記載なし');
+      assert.equal(one('a0W5h00000ZuemGEAR').end, '2027-01-29');
+      assert.equal(one('a0W5h00000ZuemGEAR').endNote, undefined);
+      // 締切の近い順。定めのないものは終わりのほう
+      assert.deepEqual(items.map(g => g.id), ['a0W5h00000ZuemGEAR', 'a0WJ200000CDbyjMAD', 'a0WJ200000CDMSsMAP']);
+      assert.deepEqual(call('find_programs', { source: 'jgrants', deadlineWithinDays: 3660 }, d).jgrants.items.map((g: { id: string }) => g.id), ['a0W5h00000ZuemGEAR'], '「何日以内」には入れない');
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('いくつかの条件を重ねて0件なら、どれを外せば何件あるかを言う。条件が1つだけなら言わない', () => {
+    const notes = (input: object): string[] => call('find_programs', input).notes ?? [];
+    const said = (input: object): string[] => notes(input).filter(n => n.includes('0件です'));
+    assert.deepEqual(said({ source: 'jgrants', area: '大阪府', query: 'セキュリティトークン' }), ['この条件に合うJグランツの補助金は、0件です。地域（大阪府）を外すと1件、ことば（セキュリティトークン）を外すと1件あります。']);
+    assert.deepEqual(said({ source: 'jgrants', area: '大阪府', query: '存在しないことば' }), ['この条件に合うJグランツの補助金は、0件です。ことば（存在しないことば）を外すと1件あります。']);
+    assert.deepEqual(said({ source: 'jgrants', query: 'セキュリティトークン', deadlineWithinDays: 3, area: '大阪府' }), ['この条件に合うJグランツの補助金は、0件です。ことば（セキュリティトークン）を外すと1件あります。']);
+    assert.deepEqual(said({ source: 'jgrants', query: '存在しないことば', deadlineWithinDays: 0, area: '大阪府' }), ['この条件に合うJグランツの補助金は、0件です。条件を1つ外しても、見つかりません。']);
+    assert.match(said({ source: 'curated', audience: 'family', query: '小規模事業者' })[0] ?? '', /^この条件に合う主な制度は、0件です。立場（子育て世帯）を外すと\d+件、ことば（小規模事業者）を外すと1件あります。$/);
+    for (const input of [{ query: '存在しないことば' }, { source: 'jgrants', area: '大阪府' }, { audience: 'family' }]) assert.deepEqual(said(input), [], JSON.stringify(input));
+    // 道具がはじめから除いているもの（締切を過ぎた補助金）だけに合うときは、条件が1つでも、それを言う
+    assert.deepEqual(said({ source: 'jgrants', query: 'ポスト5G' }), ['この条件に合うJグランツの補助金は、0件です。締切を過ぎたものも含めると1件あります。']);
+    assert.equal(call('find_programs', { source: 'jgrants', query: 'ポスト5G', includeClosed: true }).jgrants.total, 1);
+  });
+
+  test('0件のわけは、ほかの一覧の道具でも同じ形で言う。外した件数は、その条件を外して呼んだときの件数', () => {
+    const without = (name: string, input: Record<string, unknown>, off: Record<string, string>) => {
+      const r = call(name, input);
+      assert.equal(r.total, 0, `${name} ${JSON.stringify(input)}`);
+      const want = Object.entries(off).flatMap(([key, words]) => {
+        const rest = { ...input };
+        if (key === 'includeNoise') rest.includeNoise = true; else delete rest[key];
+        const n = call(name, rest).total as number;
+        return n ? [`${words}${n}件`] : [];
+      });
+      assert.ok(want.length > 0, `${name} ${JSON.stringify(input)}`);
+      assert.equal(String(r.note).replace(/^.*?は、0件です。/, ''), `${want.join('、')}あります。`);
+    };
+    without('list_updates', { type: 'tax', query: '法律案' }, { type: '種類（税）を外すと', query: 'ことば（法律案）を外すと' });
+    without('list_updates', { ministry: '財務省', theme: 'defense', to: '2026-12-02' }, { theme: '分野（防衛）を外すと', to: '期間（12月2日（水）まで）を外すと', ministry: '発表元（財務省）を外すと' });
+    without('list_matters', { type: 'grant', theme: 'whole' }, { type: '種類（補助金）を外すと', theme: '分野（予算全体・税）を外すと' });
+    without('search_projects', { query: '研修', ministry: '防衛省' }, { ministry: '府省庁（防衛省）を外すと', query: 'ことば（研修）を外すと' });
+    without('search_datasets', { query: '個人情報', format: 'ない形式' }, { format: '形式（ない形式）を外すと' });
   });
 
   test('Jグランツ：締切を過ぎたものは既定で外し、項目ごとに受付の状態を付ける', () => {
@@ -331,7 +563,7 @@ describe('find_programs', () => {
     const PROC = 'a0WJ200000CDprocMAD';
     for (const x of [r, all]) {
       assert.ok(!x.jgrants.items.some((g: { id: string }) => g.id === PROC));
-      assert.ok(x.notes.includes('Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が1件載っています。新しい申請の受付ではないので、除いています。'));
+      assert.ok(x.notes.includes('Jグランツには、このほかに、新しい申請を受け付けていない窓口（採択されたあとの手続き・公募が終わった補助金・練習用など）が1件載っています。受付中の補助金ではないので、除いています。'));
     }
     assert.ok(!JSON.stringify(call('find_programs', { query: '交付申請' }).jgrants.items).includes(PROC), 'ことばで探しても出さない');
     assert.ok(!JSON.stringify(call('search', { query: 'ゼロエミッション船 交付申請' })).includes(PROC), '横断の検索でも出さない');
@@ -364,12 +596,101 @@ describe('find_programs', () => {
     assert.equal(call('find_programs', { source: 'jgrants', area: '大阪府', includeClosed: true }).jgrants.total, 2, '全国のものだけ');
     assert.equal(call('find_programs', { source: 'jgrants', area: '東京都', includeClosed: true }).jgrants.total, 4);
     assert.equal(call('find_programs', { source: 'jgrants', area: '東京都' }).jgrants.total, 3);
+    assert.equal(call('find_programs', { source: 'jgrants', area: '東京', includeClosed: true }).jgrants.total, 4, '「都」が無くても');
+    assert.equal(call('find_programs', { source: 'jgrants', area: '京都', includeClosed: true }).jgrants.total, 2, '「東京都」の「京都」は数えない');
+  });
+
+  test('地域は、都道府県か地方の名前で（いくつでも）。その地域のものを先に並べ、「全国」のものとの内訳と、どう読んだかを言う', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'programs/jgrants.json');
+      const f = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      const base = { maxAmount: null, start: '2026-10-01', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/x' };
+      const rows = [
+        ['jp', '全国', '2026-12-10'],
+        ['osaka', '大阪府', '2027-02-01'],
+        ['nara', '奈良県', '2027-01-15'],
+        ['tokyo', '東京都', '2026-12-20'],
+        ['many', '北海道・宮城県・茨城県など15地域', '2027-03-31']
+      ] as const;
+      writeFileSync(file, JSON.stringify({ ...f, items: rows.map(([id, area, end]) => ({ ...base, id, title: `${id}の補助金`, area, end })) }));
+      const d = store(dir);
+      const ask = (area: string) => call('find_programs', { source: 'jgrants', area }, d);
+      const ids = (area: string): string => ask(area).jgrants.items.map((g: { id: string }) => g.id).join(' ');
+      const read = (area: string): string[] => (ask(area).notes ?? []).filter((n: string) => !/^Jグランツ(?:の補助金は、締切|には、この)/.test(n));
+      for (const [area, want] of [
+        ['大阪府', 'osaka jp'],
+        ['大阪', 'osaka jp'],
+        ['京都', 'jp'],
+        ['関西', 'nara osaka jp'],
+        ['近畿地方', 'nara osaka jp'],
+        ['東北', 'many jp'],
+        ['大阪と東京', 'tokyo osaka jp'],
+        ['大阪府または奈良県', 'nara osaka jp'],
+        ['大阪府もしくは東京都', 'tokyo osaka jp'],
+        ['大阪府及び奈良県', 'nara osaka jp'],
+        ['東京都か大阪府', 'tokyo osaka jp'],
+        ['東京 or 大阪', 'tokyo osaka jp'],
+        ['東京都or大阪府', 'tokyo osaka jp'],
+        ['東京都＋大阪府', 'tokyo osaka jp'],
+        ['大阪府、奈良県', 'nara osaka jp'],
+        ['東京都 四国', 'tokyo jp'],
+        ['全国', 'jp'],
+        ['関西と全国', 'nara osaka jp'],
+        ['大阪府堺市', 'osaka jp'],
+        ['堺市', 'jp'],
+        ['堺市と大阪府', 'osaka jp'],
+        // 「と」「や」「か」の入った市区町村の名前を、分けて読まない
+        ['福岡県みやま市', 'jp'],
+        ['茨城県かすみがうら市', 'many jp'],
+        [' ', 'jp tokyo nara osaka many']
+      ] as const)
+        assert.equal(ids(area), want, area);
+      // 地域が一部しか記録に無いもの（many）は、聞かれた地域が対象か分からないので、入れていないと言う
+      const unsure = (name: string): string => `対象の地域が「北海道・宮城県・茨城県など15地域」のように一部しか記録に無いもの1件は、${name}が対象か分からないので、入れていません。`;
+      assert.deepEqual(read('大阪'), ['Jグランツの2件のうち、大阪府が対象のものは1件で、ほかの1件は「全国」が対象です。大阪府のものを先に並べています。', unsure('大阪府')]);
+      assert.deepEqual(read('関西'), ['「関西」は、滋賀県・京都府・大阪府・兵庫県・奈良県・和歌山県として見ました。', 'Jグランツの3件のうち、関西が対象のものは2件で、ほかの1件は「全国」が対象です。関西のものを先に並べています。', unsure('関西')]);
+      assert.deepEqual(read('京都'), ['京都府が対象と記録された補助金はありません。Jグランツの1件は、どれも「全国」が対象です。', unsure('京都府')]);
+      assert.equal(read('北海道').at(-1), 'Jグランツの2件のうち、北海道が対象のものは1件で、ほかの1件は「全国」が対象です。北海道のものを先に並べています。');
+      // ほかの条件で0件になっただけなら、「記録された補助金はありません」とは言わず、外した件数を言う
+      assert.ok(call('find_programs', { source: 'jgrants', area: '大阪', query: 'jp' }, d).notes.includes('この条件に合うものの中に、大阪府が対象と記録された補助金はありません（ほかの条件を外すと1件あります）。Jグランツの1件は、どれも「全国」が対象です。'));
+      // 記録は「全国」で、題に地域の名前があるものは、その地域のものの次に並べ、件数を言う（「東京都」の「京都」は数えない）
+      const more = [['kyoto', '京都市企業立地促進の補助金', '全国'], ['tokyo2', '東京都の施設の補助金', '全国'], ['kyoto2', '京都の町家の補助金', '京都府']] as const;
+      writeFileSync(file, JSON.stringify({ ...f, items: [...rows.map(([id, area, end]) => ({ ...base, id, title: `${id}の補助金`, area, end })), ...more.map(([id, title, area]) => ({ ...base, id, title, area, end: '2027-03-01' }))] }));
+      const d2 = store(dir);
+      const kyoto = call('find_programs', { source: 'jgrants', area: '京都' }, d2);
+      assert.deepEqual(kyoto.jgrants.items.map((g: { id: string }) => g.id), ['kyoto2', 'kyoto', 'jp', 'tokyo2']);
+      assert.ok(kyoto.notes.includes('Jグランツの4件のうち、京都府が対象のものは1件で、ほかの3件は「全国」が対象です（そのうち1件は、題に「京都」が入っています）。京都府のものを先に並べています。'));
+      const town = call('find_programs', { source: 'jgrants', area: '京都', query: '企業立地' }, d2);
+      assert.ok(town.notes.includes('この条件に合うものの中に、京都府が対象と記録された補助金はありません（ほかの条件を外すと1件あります）。Jグランツの1件は、どれも「全国」が対象です。そのうち1件は、題に「京都」が入っています（先に並べています）。'));
+      // ことばに合わない「一部しか記録に無いもの」は、言わない
+      assert.ok(!call('find_programs', { source: 'jgrants', area: '大阪', query: 'osaka' }, d).notes.some((n: string) => n.includes('一部しか記録に無い')));
+      assert.deepEqual(read('大阪府堺市')[0], '市区町村では絞り込めないので、「大阪府堺市」は大阪府として見ました。市区町村の補助金は、query にその名前（「堺市」）を入れると、題からさがせます。');
+      assert.deepEqual(read('みやま市'), ['「みやま市」は、都道府県や地方の名前として読めないので、対象が「全国」の補助金だけに絞り込みました。市区町村の補助金は、area ではなく query にその名前を入れると、題からさがせます。']);
+      assert.match(read('堺市と大阪府')[0]!, /^「堺市」は、都道府県や地方の名前として読めないので、地域の絞り込みには使っていません。/);
+      for (const area of ['全国', ' ']) assert.deepEqual(read(area), [], area);
+      // どれもその地域のもの・0件のとき
+      const osaka = call('find_programs', { source: 'jgrants', area: '大阪', query: 'osaka' }, d);
+      assert.ok(osaka.notes.includes('Jグランツの1件は、どれも大阪府が対象のものです。'));
+      assert.ok(!call('find_programs', { source: 'jgrants', area: '大阪', query: 'tokyo' }, d).notes.some((n: string) => n.includes('が対象')));
+    } finally {
+      cleanup();
+    }
   });
 
   test('ことば（かなのちがいを吸収）', () => {
     assert.equal(call('find_programs', { source: 'jgrants', query: 'ぜろえみっしょん' }).jgrants.total, 2);
     assert.equal(call('find_programs', { source: 'jgrants', query: 'ｾﾞﾛｴﾐｯｼｮﾝ 東京都' }).jgrants.total, 1);
     assert.equal(call('find_programs', { query: '存在しないことば' }).curated.total, 0);
+  });
+
+  test('ほかの書き方で合った制度があれば、notes のはじめに、その書き方を言う', () => {
+    const r = call('find_programs', { source: 'curated', query: '厚労省' });
+    assert.ok(r.curated.total > 0);
+    assert.equal(r.notes[0], '「厚労省」は「厚生労働省」でもさがしました。');
+    const full = call('find_programs', { source: 'curated', query: '厚生労働省' });
+    assert.deepEqual(r.curated.items, full.curated.items);
+    assert.ok(!(full.notes ?? []).some((n: string) => n.includes('でもさがしました')));
   });
 
   test('Jグランツのファイルがないとき', () => {
@@ -402,6 +723,29 @@ describe('search', () => {
       assert.match(r.groups[g].note, new RegExp(NOT_LOADED));
     }
     assert.ok(r.groups.updates.total > 0);
+  });
+
+  test('制度：主な制度とJグランツの件数を分けて言い、件数の中に両方の項目を入れる。片方が読めていなければ、0件とは言わない', () => {
+    type Programs = { total: number; curatedTotal: number | null; jgrantsTotal: number | null; note?: string; items: { from: string; id: string }[] };
+    const all = (d?: ReturnType<typeof store>, limit = 2) => call('search', { query: 'の', limit }, d).groups.programs as Programs;
+    const r = all();
+    assert.ok(r.curatedTotal! > 2 && r.jgrantsTotal! > 0, `${r.curatedTotal}・${r.jgrantsTotal}`);
+    assert.equal(r.total, r.curatedTotal! + r.jgrantsTotal!);
+    assert.deepEqual(r.items.map(p => p.from), ['主な制度', 'Jグランツ']);
+    assert.equal(r.note, undefined);
+    // 合うものが片方だけなら、その分は残りに回す
+    const one = call('search', { query: '小規模', limit: 2 }).groups.programs as Programs;
+    assert.equal(one.jgrantsTotal, 0);
+    assert.ok(one.items.every(p => p.from === '主な制度'));
+    const { dir, cleanup } = tempData(['programs/jgrants.json']);
+    try {
+      const half = all(store(dir));
+      assert.equal(half.jgrantsTotal, null);
+      assert.equal(half.total, r.curatedTotal);
+      assert.equal(half.note, `${NOT_LOADED}（Jグランツ）`);
+    } finally {
+      cleanup();
+    }
   });
 
   test('件数は種類ごとに既定5・最大10', () => {
@@ -512,6 +856,20 @@ describe('公募・意見募集の、きょうの状態', () => {
     }
     assert.equal(call('get_update', { id: 'curated:vat' }).stage.now, '国会審議');
     assert.equal('status' in call('get_update', { id: 'curated:vat' }), false);
+  });
+
+  test('案件：次の節目の目安の時期（until）を過ぎたら、過ぎたことと、その後の記録が無いことを添える', () => {
+    const next = { at: 1, when: '例年は12月下旬', until: '2026-12-31', what: '政府案の閣議決定' };
+    const matter = { id: 'm:next', title: 'テスト用の予算の案件', type: 'budget', theme: 'whole', steps: ['概算要求', '政府案', '国会審議'], cur: 0, events: [{ date: '2026-09-04', at: 0, text: '概算要求' }], next, links: [], updateIds: [], origin: 'curated', top: true, updatedAt: '2026-12-04' };
+    withData(
+      file => file('matters.json', o => void o.items.push(matter)),
+      d => {
+        const nextOf = (today: string) => [(call('list_matters', {}, d, today).items as (Row & { next?: unknown })[]).find(m => m.id === 'm:next')!.next, call('get_matter', { id: 'm:next' }, d, today).next];
+        assert.deepEqual(nextOf('2026-12-31'), [{ what: next.what, when: next.when }, { what: next.what, when: next.when, stage: '政府案' }]);
+        const note = `${NEXT_PAST}。`;
+        assert.deepEqual(nextOf('2027-01-01'), [{ what: next.what, when: next.when, note }, { what: next.what, when: next.when, note, stage: '政府案' }]);
+      }
+    );
   });
 
   test('案件：いまの段階が公募なら、ひも付いた動きの締切で状態を決める', () => {
@@ -785,6 +1143,48 @@ describe('公募・意見募集の、きょうの状態', () => {
     );
   });
 
+  test('案件：一覧で成立した法案は、いちばん新しい出来事が「参議院で否決」でも、止まったとは返さない（衆議院の再可決で成立し、その日がまだ記録に無い）', () => {
+    const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+    const events = [{ date: '2026-10-23', at: 2, text: '提出' }, { date: '2026-11-17', at: 2, text: '衆議院で可決' }, { date: '2026-12-03', at: 2, text: '参議院で否決' }];
+    withData(
+      file =>
+        file('matters.json', o => {
+          const base = o.items.find(x => x.id === 'm:vat')!;
+          const bill = { ...base, type: 'law', origin: 'bill', steps: LAW, open: [], next: undefined, updateIds: [], events };
+          o.items.push({ ...bill, id: 'gian:kaku-222-93', title: '再可決で成立した法律案', cur: 3 });
+          o.items.push({ ...bill, id: 'gian:kaku-222-94', title: '否決されたままの法律案', cur: 2 });
+        }),
+      d => {
+        const enacted = call('get_matter', { id: 'gian:kaku-222-93' }, d);
+        assert.deepEqual([enacted.stopped, enacted.stage], [undefined, { now: '成立', index: 3 }]);
+        const waiting = call('get_matter', { id: 'gian:kaku-222-94' }, d);
+        assert.deepEqual([waiting.stopped?.status, waiting.stage.now], ['否決', '参議院で否決']);
+      }
+    );
+  });
+
+  test('案件：人が定義した案件（origin が curated）は、出来事の文に「否決」があっても止まったとは読まず、次の節目を返す（出来事の文には、集めた発表の題も入る）', () => {
+    withData(
+      file =>
+        file('matters.json', o => {
+          // 予算の案件に、新しい発表「参院予算委、野党の組み替え動議を否決」が、いちばん新しい出来事として加わったとき（人が定義した案件には、止まった印は付かない）
+          const fy = o.items.find(x => x.id === 'm:fy27')!;
+          fy.events = [...(fy.events as unknown[]), { date: '2026-12-16', at: 1, text: '参院予算委、野党の組み替え動議を否決' }];
+          fy.updatedAt = '2026-12-16';
+        }),
+      d => {
+        const m = call('get_matter', { id: 'm:fy27' }, d);
+        assert.equal(m.origin, '人が定義し、動きを自動でひも付けた');
+        assert.equal(m.events.at(-1).text, '参院予算委、野党の組み替え動議を否決');
+        // いまの段階のことばも、発表の題ではなく、これまでどおり
+        assert.deepEqual([m.stopped, m.next?.what, m.stage], [undefined, '政府案の決定', { now: '政府案を編成中', index: 1 }]);
+        const row = (call('list_matters', {}, d).items as (Row & { stopped?: unknown; next?: { what: string } })[]).find(x => x.id === 'm:fy27')!;
+        assert.deepEqual([row.stopped, row.next?.what, row.stage], [undefined, '政府案の決定', '政府案を編成中']);
+        assert.equal(call('get_update', { id: 'curated:hosei2' }, d).matter.stage, '政府案を編成中');
+      }
+    );
+  });
+
   test('止まった法案の審議状況のことばの並びは、収集システムと画面と同じ', () => {
     const src = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
     const of = (text: string) => /\bSTOPPED = (\/.+\/);/.exec(text)?.[1];
@@ -917,7 +1317,25 @@ describe('search_projects・get_project・search_payees', () => {
     assert.deepEqual(byCorp.items[0].projects, [{ id: '000001', name: '内閣人事局経費（研修事業）' }]);
     assert.deepEqual(byCorp.caveats, RS_CAVEATS);
     assert.equal(call('search_payees', { query: '存在しない法人' }).total, 0);
+    // 会社の種類の書き方（「（株）」と「株式会社」）
+    const kk = call('search_payees', { query: '（株）トーガシ' });
+    assert.equal(kk.items[0].name, '株式会社トーガシ');
+    assert.equal(kk.note, '「（株）」は「株式会社」でもさがしました。');
     assert.equal(withoutOptional(d => call('search_payees', { query: 'トーガシ' }, d)).available, false);
+    // 金額の大きい順（名前のはじめに合うものを先にしない）
+    assert.deepEqual(call('search_payees', { query: '株式会社' }).items.map((c: { corporateNumber: string }) => c.corporateNumber), ['8010001085296', '5010001080795', '7010001029989', '3011701014796']);
+  });
+
+  test('金額の書かれていない支出先は、「0円」ではなく「金額の記載なし」', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const list = join(dir, 'rs/payees.json');
+      const j = JSON.parse(readFileSync(list, 'utf8')) as { items: { n: string; a: number }[] };
+      writeFileSync(list, JSON.stringify({ ...j, items: j.items.map(c => (c.n === '株式会社トーガシ' ? { ...c, a: 0 } : c)) }));
+      assert.equal(call('search_payees', { query: 'トーガシ' }, store(dir)).items[0].total, '金額の記載なし');
+    } finally {
+      cleanup();
+    }
   });
 });
 
@@ -948,6 +1366,14 @@ describe('get_calendar', () => {
     assert.deepEqual(r.sources.map((s: { name: string }) => s.name), ['Jグランツ', 'e-Gov パブリック・コメント']);
     assert.equal(call('get_calendar', { days: 13 }).total, 2);
     assert.equal(call('get_calendar', { limit: 1 }).items.length, 1);
+    // 補助金や意見募集の締切は、この予定には無い。どの道具で調べるかも言う
+    assert.match(r.dataNote, /^この予定は、人が書いた主なものだけです。補助金・制度の締切は find_programs（deadlineWithinDays）、意見募集の締切は list_updates/);
+    for (const name of ['find_programs', 'list_updates']) assert.ok(TOOL_BY_NAME.has(name), name);
+  });
+
+  test('日の決まっていない予定（「12月下旬」）は、その時期が終わるまで、これからの予定', () => {
+    for (const day of ['2026-12-26', '2026-12-31']) assert.deepEqual(call('get_calendar', {}, data, day).items.map((c: { when: string }) => c.when), ['12月下旬'], day);
+    assert.equal(call('get_calendar', {}, data, '2027-01-01').total, 0);
   });
 
   test('先に予定がないとき・予定のファイルがないとき', () => {
@@ -1077,7 +1503,7 @@ describe('入力の上限と、思わぬ失敗', () => {
   test('道具が思わぬ失敗をしたときは、決まった1文だけを返し、くわしいことはログにだけ書く', () => {
     const broken = Object.create(data) as typeof data;
     broken.budget = () => {
-      throw new Error('内部の事情 /srv/yukue/data/budget/fy2026.json');
+      throw new Error('内部の事情 /srv/yukue/data/budget/current.json');
     };
     const lines: string[] = [];
     const r = TOOL_BY_NAME.get('show_flow')!.run({}, { data: broken, today: '2026-12-02', log: l => lines.push(l) });

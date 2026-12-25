@@ -11,7 +11,7 @@
  */
 import type { Matter, UpdateItem } from '../types.ts';
 import { dayText } from './dates.ts';
-import { CABINET_PROMULGATION, matterStop, safeLinks, stepLabel, STOPPED } from './updates.ts';
+import { CABINET_PROMULGATION, matterStop, noStageText, safeLinks, stepLabel, STOPPED } from './updates.ts';
 
 /** この重要度以上の、まだ動いている案件を「いま動いている案件」として候補に出す（収集システムと同じ決まり） */
 export const TOP_IMPORTANCE = 70;
@@ -20,12 +20,6 @@ const clamp = (n: number, lo: number, hi: number): number => Math.min(hi, Math.m
 
 /** 国会の議案（衆議院の議案情報から集めたもの）か */
 export const isBill = (u: Pick<UpdateItem, 'id' | 'sourceId'>): boolean => u.sourceId === 'shugiin' || u.id.startsWith('gian:');
-
-/**
- * 審議が止まった案件なら、その状態のことば（止まった印の「本院議了」「撤回」。印の無い前のファイルでは、いちばん新しい出来事の文の中の
- * 「否決」「撤回」など：lib/updates.ts の matterStop）。動いている案件は null
- */
-export const stoppedWord = (m: Pick<Matter, 'stop' | 'events'>): string | null => matterStop(m)?.label ?? null;
 
 /** 段階を持つ案件か（段階の情報の無い発表1件から作った案件は、段階を持たない：matterFromUpdate） */
 export const hasStages = (m: Pick<Matter, 'steps'>): boolean => m.steps.length > 0;
@@ -43,8 +37,14 @@ export function isDeciding(m: Matter): boolean {
   return promulgated < 0 || m.cur < promulgated;
 }
 
-/** いまの段階の呼び名 */
-export const stepName = (m: Pick<Matter, 'steps' | 'cur'>): string => m.steps[m.cur] ?? '';
+/**
+ * ウォッチの「はじめに」に並べる候補の順：次の節目の記録（next：何が、いつごろ起きるか）がある案件を先に、無いものをそのあとに（それぞれの中は、
+ * 渡された順）。成立したあと公布・施行の時期の記録が無い法律ばかりを先に並べて、これから政府案が決まる予算のように、次に起きることの
+ * 記録がある案件を隠さない。時期の目安（「例年は12月下旬」）はことばなので、日付としてくらべて並べることはしない
+ */
+export function suggestOrder<T extends Pick<Matter, 'next'>>(list: readonly T[]): T[] {
+  return [...list.filter(m => !!m.next), ...list.filter(m => !m.next)];
+}
 
 /** 次の段階の呼び名。最後まで進んでいれば null */
 export const nextStepName = (m: Pick<Matter, 'steps' | 'cur'>): string | null => m.steps[m.cur + 1] ?? null;
@@ -55,10 +55,10 @@ export const nextStepName = (m: Pick<Matter, 'steps' | 'cur'>): string | null =>
  */
 export { CABINET_PROMULGATION };
 
-/** 時期の記録が無い次の段階に添える一文（ウォッチの案件のカード。文の終わりの「。」は nextWord が付ける） */
+/** 時期の記録が無い次の段階に添える一文（ウォッチの案件を開いた中。文の終わりの「。」は nextWord が付ける） */
 export const NEXT_UNDATED = '時期の記録は、まだありません';
 
-/** 公布の日の記録が無い法律に添える一文（ウォッチの案件のカード） */
+/** 公布の日の記録が無い法律に添える一文（ウォッチの案件を開いた中） */
 export const PROMULGATION_UNDATED = '公布の日の記録は、まだありません';
 
 /** 時期の記録が無い次の段階の、短い言い方（行とかっこの中。行の段階の印の「日付は未記録」と同じ言い方） */
@@ -67,26 +67,40 @@ export const NEXT_UNDATED_SHORT = '時期は未記録';
 /** 公布の日の記録が無い法律の、短い言い方（行とかっこの中。次の段階の名前「公布」のあとに置くので、何の日かは言わない） */
 export const PROMULGATION_UNDATED_SHORT = '日付は未記録';
 
+/** 目安の時期（「例年は12月下旬」）を過ぎた次の節目に添える一文。起きたとも、まだとも言わない（集めた記録が古いだけのことがある） */
+export const NEXT_PAST = 'この時期は過ぎましたが、その後の記録は、まだありません';
+
+/** 上の、短い言い方（行の中） */
+export const NEXT_PAST_SHORT = 'この時期は過ぎました';
+
+/** 次の節目の、目安の時期の終わり（until）を過ぎたか。過ぎたら、これからの予定としては出さない（ホームの「締切と予定」） */
+export const nextPassed = (m: Pick<Matter, 'next'>, today: string): boolean => !!m.next?.until && today > m.next.until;
+
 /**
  * 次の節目・次の段階の言い方。kind が next なら、人や収集システムが書いた次の節目（Matter.next：名前・時期の目安・添える一文）。
- * step なら、段階の並びから言う次の段階（名前と、時期について記録から言えること）。note は、ウォッチの案件のカードに出す文
+ * 目安の時期を過ぎていれば、過ぎたことと、記録が無いことを、添える一文に足す（past）。
+ * step なら、段階の並びから言う次の段階（名前と、時期について記録から言えること）。note は、ウォッチの案件を開いた中に出す文
  * （どの文も「。」で終わる）。short は、行（ウォッチの「これからのこと」・ホームの「ウォッチ中の動き」）とかんたん応答のかっこの中に出す、
  * 文にしない短い言い方（「。」もかっこも入れない）
  */
-export type NextWord = { kind: 'next'; what: string; when: string; note: string | null } | { kind: 'step'; what: string; note: string; short: string };
+export type NextWord = { kind: 'next'; what: string; when: string; note: string | null; past?: true } | { kind: 'step'; what: string; note: string; short: string };
 
 /**
- * 案件の次の節目・次の段階の言い方。ウォッチの案件のカードの「次の節目」の欄（views/WatchView.tsx。note）、かんたん応答の答え（chat/watch.ts。short）、
+ * 案件の次の節目・次の段階の言い方。ウォッチの案件の「次の節目」の欄（components/watch/MatterMore.tsx。note）、かんたん応答の答え（chat/watch.ts。short）、
  * ウォッチの「これからのこと」の行とホームの「ウォッチ中の動き」の行（lib/watch.ts。short）は、どれもこれで言う。
  * 審議が止まった案件・最後の段階まで進んだ案件・段階の無い案件は null（それぞれの言い方は、呼ぶ側）。
  * 次の節目（Matter.next）が無く、次の段階の時期が記録に無いときは、記録に無いとだけ言う（「示されていない」とは言わない：
  * 公表されていても、集めた記録に無いだけのことがある）。成立して公布を待つ法律は、公布の日の記録が無いことと、記録にある閣議で公布を決めた日
- * （CABINET_PROMULGATION の出来事。公布の日ではない）を言う：カードでは2つの文（「公布の日の記録は、まだありません。12月4日（金）の閣議で、公布が決定されました。」）、
+ * （CABINET_PROMULGATION の出来事。公布の日ではない）を言う：開いた中では2つの文（「公布の日の記録は、まだありません。12月4日（金）の閣議で、公布が決定されました。」）、
  * 行とかっこでは1つの句（「日付は未記録・12月4日（金）に閣議で公布を決定」）
  */
 export function nextWord(m: Matter, today: string): NextWord | null {
   if (!hasStages(m) || matterStop(m)) return null;
-  if (m.next) return { kind: 'next', what: m.next.what, when: m.next.when, note: m.next.note?.trim() || null };
+  if (m.next) {
+    const past = nextPassed(m, today);
+    const note = `${m.next.note?.trim() ?? ''}${past ? `${NEXT_PAST}。` : ''}`;
+    return { kind: 'next', what: m.next.what, when: m.next.when, note: note || null, ...(past ? { past } : {}) };
+  }
   const nx = nextStepName(m);
   if (!nx || !isMoving(m)) return null;
   const what = stepLabel(nx);
@@ -97,6 +111,19 @@ export function nextWord(m: Matter, today: string): NextWord | null {
   if (!decided) return { kind: 'step', what, note: `${PROMULGATION_UNDATED}。`, short: PROMULGATION_UNDATED_SHORT };
   const day = dayText(decided, today);
   return { kind: 'step', what, note: `${PROMULGATION_UNDATED}。${day}の閣議で、公布が決定されました。`, short: `${PROMULGATION_UNDATED_SHORT}・${day}に閣議で公布を決定` };
+}
+
+/**
+ * ウォッチの案件の行の、題の下の1文：この先のこと（nextWord を文にしたもの）。段階の無い発表は、発表の日と、段階の情報が無いこと、
+ * 審議が止まった案件は、先の段階の記録が無いことだけを言う（この先を約束しない。成立するとも、しないとも言わない）
+ */
+export function nextSentence(m: Matter, today: string): string {
+  if (!hasStages(m)) return noStageText(m, today);
+  if (matterStop(m)) return 'この先の段階の記録はありません。';
+  const nw = nextWord(m, today);
+  if (!nw) return '最後の段階まで進んでいます。';
+  if (nw.kind === 'step') return `つぎの段階は「${nw.what}」です。${nw.note}`;
+  return `つぎの節目は「${nw.what}」です。${nw.when.replace(/。$/, '')}。${nw.past ? `${NEXT_PAST}。` : ''}`;
 }
 
 /**
@@ -158,8 +185,6 @@ export function deriveMatters(updates: readonly UpdateItem[]): Matter[] {
 export interface MatterIndex {
   /** 一覧に出す案件（matters.json か、動きから組み立てたもの。ファイルを待っている・読めなかったときは空） */
   matters: readonly Matter[];
-  /** matters.json から読んだか */
-  fromFile: boolean;
   /** 案件のID（または動きのID）から案件を引く。一覧に無い動きは、その動きだけの案件にする */
   matterOf: (id: string) => Matter | null;
   /** 動きのIDから、それが属する案件のIDを引く（無ければ動きのIDのまま） */
@@ -177,8 +202,7 @@ export function buildMatterIndex(
   upById: ReadonlyMap<string, UpdateItem>,
   opt: { derive: boolean } = { derive: true }
 ): MatterIndex {
-  const fromFile = fileItems.length > 0;
-  const matters = fromFile ? fileItems : opt.derive ? deriveMatters(updates) : [];
+  const matters = fileItems.length > 0 ? fileItems : opt.derive ? deriveMatters(updates) : [];
   const byId = new Map(matters.map(m => [m.id, m]));
   const byUpdate = new Map<string, string>();
   for (const m of matters) if (upById.has(m.id)) byUpdate.set(m.id, m.id);
@@ -187,7 +211,6 @@ export function buildMatterIndex(
   const small = new Map<string, Matter>();
   return {
     matters,
-    fromFile,
     matterOf(id) {
       // 案件の一覧ができる前に動きのIDでウォッチしたものも、いまその動きを含む案件として引く
       const owner = byUpdate.get(id);

@@ -1,153 +1,104 @@
-/* さがす（#search）。色・余白・文字は styles.css の変数（トークン）だけを使う。
-   上に箱、その下に種類ごとの件数（絞り込み）、種類ごとのまとまり。行は「題・ひとこと」と、右に比べる数（金額と棒、日付）。 */
+/* さがす（views/SearchView.tsx、components/search/）。帯・節・行・札の形は kit.css と styles.css にある。ここは、この画面だけのもの：
+     帯の並び（欄 → 答え → 種類）、行の左の段階と日付、題の印、種類の一覧の件数 */
 
-.sx{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;max-width:920px;overflow-wrap:anywhere}
-.sx .vh{margin-bottom:0}
-/* 見出し・短い説明は、ことばの切れ目で折り返す（「見つ／かりませんでした」「シー／ト）」のように切らない。入りきらない長いことばは、.sx の overflow-wrap で切る） */
-.sx-gh,.sx-nh,.sx-kt,.sx-kw,.sx-none,.sx-note,.sx-nw,.sx-next{word-break:auto-phrase}
-
-/* この stylesheet は、まとめたあとの CSS で styles.css より前に出る。styles.css のクラス（.btn・.st・.chips・.chip・.cap）と
-   同じ要素に付けて上書きするときは、.sx を前に付けて強くする（クラス1つどうしでは、あとに出る styles.css が勝つ） */
-
-/* 箱 */
-.sx-form{min-width:0}
-.sx-box{display:flex;align-items:center;gap:8px;min-width:0;padding:5px 5px 5px 14px;border:1px solid var(--line-ctl);border-radius:14px;background:var(--surface)}
-.sx-box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash)}
-.sx-box > .ic{color:var(--ink-3)}
-.sx-inp{flex:1;min-width:0;height:40px;border:0;outline:0;background:transparent;color:var(--ink);font:inherit;font-size:16px}
-.sx-inp::placeholder{color:var(--ink-3)}
-/* フォーカスの印は、箱の枠（.sx-box:focus-within）で出す */
-.sx-inp:focus-visible{outline:none}
-.sx .sx-go{min-height:40px}
-
-/* 当たった所の印 */
-.sx mark{background:var(--accent-wash);color:var(--accent);border-radius:3px;padding:0 1px}
-
-/* 種類ごとの件数（絞り込み） */
-.sx .sx-chips{gap:6px}
-/* 8つの丸いボタンが、広い画面では1行に収まるように、左右の余白を少しつめる */
-.sx .sx-chip{padding:0 10px;gap:5px}
-/* 1行に収まらない幅では、4つずつ2行にそろえる（1つだけが次の行に残らないように） */
-@container main (min-width:521px) and (max-width:879px){
-  .sx .sx-chips{display:grid;grid-template-columns:repeat(4,auto);justify-content:start;justify-items:start}
+/* ---------- 帯 ----------
+   上から、欄、答え、種類の切りかえ（横に並べる）。「ことばを消す」は欄の横に */
+.sx-band .k-ask{margin-top:0}
+.sx-band .k-ans{margin-top:16px}
+.sx-band .k-band-b{padding-top:12px}
+/* 答えがかぎかっこで始まるとき：かっこの左のあきの分だけ、左にそろえる */
+.sx-band.is-quoted .k-ans{text-indent:-.36em}
+/* ひとまとまりで次の行へ送る所（入りきらないときだけ、中で折る） */
+.sx-unit{display:inline-block}
+/* 種類：答えの下に横に並べる（719px までは、横に流れる1列：kit.css） */
+.sx-kinds{margin-top:14px}
+@container main (min-width:720px){
+  /* 答えの列だけでは8つが入らないので、右の操作の列の下まで使う */
+  .sx-kinds{width:calc(100% + 24px + var(--b))}
+  .sx-kinds .k-local{display:flex;flex-wrap:wrap;gap:2px 20px;margin:0;padding:0;overflow:visible}
+  .sx-kinds .k-local button{padding:5px 0}
 }
-.sx-cn{font-weight:700;font-variant-numeric:tabular-nums}
-.sx-chip.is-zero:not([aria-pressed="true"]){color:var(--ink-3);border-style:dashed}
-.sx-chip.is-zero:not([aria-pressed="true"]) .sx-cn{font-weight:400}
-.sx-cn-wait{color:var(--ink-3);font-weight:400}
-.sx-chip.is-loading .sx-cn-wait{animation:sx-pulse 1.2s ease-in-out infinite}
-@keyframes sx-pulse{50%{opacity:.35}}
+/* さがしたことばをそのまま引く文：長いことばを途中で折っても、かっこだけを行の頭に残さない */
+.k-sup.sx-quote{word-break:normal;line-break:strict;overflow-wrap:break-word}
+/* ことばの例 */
+.sx-ex{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 20px}
+.sx-ex ul{display:flex;flex-wrap:wrap;gap:0 20px}
+.sx-ex .lnk{display:inline-block;padding:8px 0;font-size:inherit}
 
-/* まとまり */
-.sx-res{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;min-width:0}
-.sx-groups{display:grid;grid-template-columns:minmax(0,1fr);gap:28px}
-.sx-g{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}
-.sx-gh{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:15px;font-weight:700;line-height:1.4}
-.sx-gh > .ic{width:17px;height:17px;color:var(--accent)}
-.sx-rows{border-top:1px solid var(--line)}
-.sx-rows > li{border-bottom:1px solid var(--line)}
+/* ---------- 当たった所の印 ----------
+   字の下に引いた太い線（色だけにしない）。文の中では太い字にもする */
+.sx-row mark{background:linear-gradient(transparent 68%,var(--k5) 68%,var(--k5) 94%,transparent 94%);color:inherit;font-weight:700}
 
-/* 行：ぜんたいが1つのリンク */
-.sx-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:start;padding:10px 6px;border-radius:8px}
-.sx-row:hover{background:var(--surface-2)}
-.sx-row:hover .sx-t{color:var(--accent)}
-.sx-main{display:grid;gap:2px;min-width:0}
-.sx-t{font-size:14.5px;font-weight:600;line-height:1.5}
-.sx-t .ic{width:13px;height:13px;margin-left:4px;vertical-align:-1px;color:var(--ink-3)}
-.sx-c{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;font-size:12px;line-height:1.6;color:var(--ink-2)}
-.sx-c > span{min-width:0}
-.sx-b{display:inline-flex;align-items:center;gap:4px;font-weight:600;color:var(--ink-2);white-space:nowrap}
-.sx-b .ic{width:14px;height:14px}
-.sx .sx-st{font-size:11px;padding:0 8px;line-height:1.6}
-.sx-x{font-size:12px;line-height:1.6;color:var(--ink-2)}
-.sx-v{display:grid;justify-items:end;align-content:start;gap:5px;padding-top:2px;text-align:right;white-space:nowrap}
-.sx-yen{font-size:15px;font-weight:600;line-height:1.3;font-variant-numeric:tabular-nums}
-.sx-yen small{font-size:11px;font-weight:600;margin-left:1px;color:var(--ink-2)}
-.sx-bar{display:block;width:72px;height:4px;border-radius:2px;background:var(--line)}
-.sx-bar i{display:block;height:100%;border-radius:2px;background:var(--meter)}
-.sx-date{font-family:var(--font-mono);font-size:12px;line-height:1.5;color:var(--ink-2);font-variant-numeric:tabular-nums}
-.sx-date small{font-family:var(--font-ui);font-size:11px;color:var(--ink-2);margin-right:4px}
-/* 金額の種類で、金額が無いとき（「当初予算なし」）。「0円」とは出さず、棒も出さない */
-.sx-noyen{font-size:12px;line-height:1.5;color:var(--ink-2)}
+/* ---------- 行 ---------- */
+/* 金額もボタンも無い行：名前の列を右はしまで */
+.sx-row.is-law .k-name{grid-column:var(--nc)/-1}
+.sx-when{min-width:0}
+.sx-when>.k-date:first-child{margin-top:2px}
+.sx-stage{font-size:17px;line-height:1.6}
+.sx-stage .st{font-size:17px}
+.sx-when .k-days+.k-date+.sx-stage,.sx-when .k-days+.sx-stage{margin-top:6px}
+.sx-stage+.k-date{margin-top:2px}
+.k-when .sx-date time+.nb{color:var(--quiet)}
+@container main (min-width:720px){.k-when .sx-date time+.nb{display:block}}
+.sx-c{display:flex;flex-wrap:wrap;gap:0 16px}
+.sx-c>*{min-width:0}
+.sx-c b{color:var(--ink)}
+.sx-x{margin-top:2px;color:var(--quiet);font-size:16px;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
+.sx-x mark{color:var(--ink)}
+/* 行の下：もっと見る、一覧へ、数え方、出典 */
+.sx-more .sx-rest{font-weight:500}
+.sx-gf{margin-top:0}
+.sx-note{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 20px;margin-top:20px;font-size:17px}
+.sx-note:first-child{margin-top:4px}
+.sx-gn{margin-top:18px}
+.sx-gn .srcs{color:var(--quiet)}
+/* ひとことを、文ごとに */
+.sx-ln{display:block}
+.sx-ln+.sx-ln{margin-top:4px}
+.sx-part{margin-top:12px}
+.sx-wait .wait-note{margin-top:10px}
 
-/* まとまりの下：もっと見る、一覧へ、ひとこと、出典 */
-.sx-gf{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
-.sx-gf:empty{display:none}
-.sx-more small{font-weight:400;color:var(--ink-3)}
-.sx-list{font-size:13px}
-.sx-note{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;font-size:12px;color:var(--ink-2)}
-.sx-gn{display:grid;gap:2px}
-.sx-gn .srcs{font-size:11.5px;color:var(--ink-2)}
-.sx-gn .srcl{max-width:100%;overflow-wrap:anywhere}
-.sx-cav{font-size:11.5px;line-height:1.6;color:var(--ink-2)}
-.sx-cav summary{cursor:pointer;width:fit-content;max-width:100%}
-.sx-cav summary:hover{color:var(--ink)}
-.sx-more-src .srcs{padding:4px 0 0 14px}
-.sx-cav p{padding:2px 0 0 14px;color:var(--ink-2)}
-.sx-none{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:10px 12px;border-radius:10px;border:1px dashed var(--line-2);font-size:13px;color:var(--ink-2)}
-.sx-wait .sx-gh{color:var(--ink-2);gap:4px 14px}
-.sx-wk{display:inline-flex;align-items:center;gap:6px}
-.sx-wk .ic{width:17px;height:17px;color:var(--ink-3)}
-.sx-wait.is-failed .sx-none{border-color:var(--seal)}
-/* 狭いタイルの中でも収まるように、ボタンの文字は折り返してよい */
-.sx .sx-retry{min-height:36px;max-width:100%;padding:4px 12px;font-size:12.5px;line-height:1.4;white-space:normal;word-break:auto-phrase;text-align:left}
+/* ---------- 何も打っていないとき：さがせるものの一覧 ---------- */
+.sx-n .k-days .n{margin-left:0;font-size:44px}
+.sx-list .k-act{align-items:flex-end}
+.sx-n.is-wait .k-days{padding-top:3px;font-size:17px;line-height:1.6}
+/* 行ぜんたいがリンクなので、右はしの「一覧を見る」は、押せることの印だけ（押したものは、下のリンクが受ける） */
+.is-go .k-act>.sx-see{z-index:0;padding-top:4px;font-size:16px;font-weight:700;line-height:1.5;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em;pointer-events:none}
+.sx-srcs{margin-top:0;border-top:0}
+.sx-srcs>div:first-child{padding-top:0}
+.sx-srcs .srcl{padding:0}
 
-/* 何も打っていないとき */
-.sx-land{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;min-width:0}
-.sx-ex{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
-.sx-ex-l{font-size:12px;color:var(--ink-2)}
-/* 「ここでまとめてさがせるもの」の見出し（題だけ）と横の「いまの件数」（RsBits の SecHead）。下のあきは、前の見出し（.sec-h）と同じ */
-.sx-land .pj-sh:has(> #sx-what){margin-bottom:10px}
-.sx-kinds{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,136px),1fr));gap:10px}
-@container main (min-width:640px){.sx-kinds{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}}
-.sx-kinds > li{display:grid;min-width:0}
-.sx-tile{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;align-content:start;padding:12px 14px;min-width:0}
-.sx-tile > *{min-width:0}
-a.sx-tile:hover{border-color:var(--accent)}
-a.sx-tile:hover .sx-kt{color:var(--accent)}
-.sx-kt{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;line-height:1.4}
-.sx-kt .ic{width:16px;height:16px;color:var(--accent)}
-.sx-kn{font-size:28px;font-weight:600;line-height:1.25;font-variant-numeric:tabular-nums;white-space:nowrap}
-.sx-kn small{font-size:12px;font-weight:600;margin-left:3px;color:var(--ink-2)}
-/* 件数の代わりの言い方（読み込み中など）。件数と同じ高さにして、読めたときに並びが動かないようにする */
-span.sx-kn{display:flex;align-items:center;min-height:35px;font-size:13px;line-height:1.4;white-space:normal;color:var(--ink-3)}
-.sx-tile.is-failed span.sx-kn{color:var(--seal)}
-.sx-kw{font-size:12px;line-height:1.5;color:var(--ink-3)}
-.sx-nb{white-space:nowrap}
-.sx .sx-tile .sx-retry{justify-self:start;margin-top:6px}
-/* 何も打っていないときの出典：種類ごとに、どこから来たか */
-.sx-srcs{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin-top:14px;font-size:11.5px;line-height:1.5;color:var(--ink-2)}
-.sx-srcs dt{font-weight:700}
-.sx-srcs dd{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 6px;min-width:0}
-.sx-srcs .srcl{max-width:100%;overflow-wrap:anywhere}
-.sx-sk{font-weight:600}
+/* ---------- 見つからなかったとき ---------- */
+.sx-nohit .k-dl{margin-top:0;border-top:0}
+.sx-nohit .k-dl>div:first-child{padding-top:4px}
+.sx-skip{display:flex;flex-wrap:wrap;gap:0 16px;word-break:keep-all}
 
-/* 見つからなかったとき */
-.sx-nohit{display:grid;gap:12px;padding:16px 18px;min-width:0}
-.sx-nohit .sx-clear{justify-self:start}
-.sx-nh{font-size:16px;font-weight:700;line-height:1.5}
-.sx-nw{font-size:13px;color:var(--ink-2)}
-.sx-nl{display:block;font-size:11.5px;font-weight:700;color:var(--ink-3);margin-bottom:2px}
-.sx-next{display:grid;gap:12px;font-size:13px;color:var(--ink-2)}
-.sx-skip{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0 6px;margin-right:12px}
-
-/* 狭い画面：数の列を少し細く */
-@container main (max-width:520px){
-  .sx-row{gap:4px 10px;padding-inline:4px}
-  .sx-t{font-size:14px}
-  .sx-yen{font-size:14px}
-  .sx-bar{width:52px}
-  .sx .sx-chips{gap:5px}
-  .sx .sx-chip{padding:0 9px;gap:5px}
-  /* 指で押すもの：文字は大きくせず、押せる範囲を 44px ほどにする */
-  .sx-cav summary{padding:13px 0}
-  .sx-list{display:inline-flex;align-items:center;min-height:44px}
-  .sx .qbtn,.sx .sx-retry{min-height:44px}
-  .sx-gn{gap:8px}
-  .sx .srcs{row-gap:18px}
-  .sx .srcl{position:relative}
-  .sx .srcl::after{content:'';position:absolute;inset:-9px 0}
-  /* 日付の行は、日付を題の上に置いて、題の幅を広くとる（金額の行は、くらべやすいように右のまま） */
-  .sx-dated{grid-template-columns:minmax(0,1fr);gap:2px}
-  .sx-dated .sx-v{order:-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;justify-content:flex-start;padding-top:0;text-align:left}
+@container main (max-width:1240px){
+  .sx-n .k-days .n{font-size:38px}
 }
+@container main (max-width:1023.98px){
+  .sx-kinds{margin-top:8px}
+  .sx-band .k-ask{margin-top:4px}
+}
+/* 指で押すところは、高さも幅も44pxから */
+@media (max-width:1023.98px),(pointer:coarse){
+  .sx-ex .lnk{min-width:44px;padding:10px 0}
+  .sx-srcs .srcl{display:inline-block;padding:10px 0}
+  .sx-kinds .k-local button{padding:9px 0;min-height:44px}
+}
+@container main (max-width:719.98px){
+  /* 「ことばを消す」は、画面の名前と同じ段の右はしに（欄の下に、1段使わない） */
+  .sx-band .k-band-b{position:absolute;top:9px;right:var(--m);padding:0}
+  .k-when .sx-date time+.nb{margin-left:.6em}
+  .sx-n.is-none{display:none}
+  .sx-row .sx-c,.sx-row .sx-x{order:3;grid-column:1/-1}
+  .sx-when{gap:0 14px}
+  .sx-when .k-days+.k-date+.sx-stage,.sx-when .k-days+.sx-stage,.sx-stage+.k-date,.sx-when>.k-date:first-child{margin-top:0}
+  .sx-x{font-size:16px}
+  .sx-list .k-row{padding:16px 0 18px}
+  .sx-list .k-act>.sx-see{display:none}
+  .sx-list .k-row h3{margin-top:4px}
+  .sx-row .up-ai{white-space:nowrap}
+}
+@media (forced-colors:active){.sx-row mark{background:none;color:CanvasText;text-decoration:underline;text-decoration-thickness:3px}}
+@media print{.sx-gf,.sx-note .lnk,.sx-see,.sx-retry,.sx-nohit .k-acts{display:none}}

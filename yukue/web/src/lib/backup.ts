@@ -6,18 +6,18 @@
  * 「設定の要約をAIに送る」は、ファイルに入れず、ファイルから読まない。読み込むと、いつもオフ（オンにするのは、その端末で本人が切りかえたときだけ。
  * 前に別の端末で作ったファイルや、人からもらったファイルで、知らないうちにオンにならないように）。前の版のファイルが持つ値は、受け取って読まない。
  */
-import { PREFS } from '../content.ts';
+import { PREFS, SITE_NAME } from '../content.ts';
 import { cleanAppRecords, type AppRecords } from './apply.ts';
 import { isUsableIso, parseYmd } from './dates.ts';
 import { cleanProfile, type Profile } from './profile.ts';
-import { cleanWatch, hasWatches, type WatchState } from './watch.ts';
+import { cleanWatch, hasWatches, WATCH_MAX, type WatchState } from './watch.ts';
 
 /** ファイルの印。ほかのファイルとまちがえないため */
 export const BACKUP_APP = 'yukue';
 export const BACKUP_KIND = 'settings';
 export const BACKUP_VERSION = 1;
-/** 読み込むファイルの大きさの上限（バイト）。ふつうは数キロバイト */
-export const BACKUP_MAX_BYTES = 1_000_000;
+/** 読み込むファイルの大きさの上限（バイト）。ふつうは数キロバイト。ブラウザーに保存できる量（5MBほど）まで書いた人のファイルも、読めるように */
+export const BACKUP_MAX_BYTES = 5_000_000;
 
 export interface BackupData {
   profile: Profile;
@@ -60,11 +60,11 @@ export type ReadBackup = { ok: true; data: BackupData; savedAt: string } | { ok:
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const refuse = (message: string): ReadBackup => ({ ok: false, message });
 const KEEP = '何も変えていません。';
-/** ゆくえで保存した設定のファイルではないとき（読めない文字・ほかのファイル） */
-const NOT_BACKUP = `ゆくえで保存した設定のファイルではありません。${KEEP}ゆくえの「ファイルに保存」で作ったファイルをえらんでください。`;
+/** このサイトで保存した設定のファイルではないとき（読めない文字・ほかのファイル） */
+const NOT_BACKUP = `${SITE_NAME}で保存した設定のファイルではありません。${KEEP}${SITE_NAME}の「ファイルに保存」で作ったファイルをえらんでください。`;
 
-/** ウォッチの並びの上限（cleanWatch が残す数）。これより長いファイルは、読み直す前に断る */
-export const WATCH_CAPS = { matters: 200, conds: 50, deadlines: 200, follow: 20 } as const;
+/** ウォッチの並びの上限（cleanWatch が残す数。追っている分野は、分野の数より多い数）。これより長いファイルは、読み直す前に断る */
+const CAPS = { ...WATCH_MAX, follow: 20 } as const;
 
 /** 形を見くらべるための文字列（キーの順を問わない） */
 function canon(v: unknown): string {
@@ -77,11 +77,6 @@ function canon(v: unknown): string {
       .join(',')}}`;
   }
   return JSON.stringify(v) ?? 'null';
-}
-
-export interface ReadOptions {
-  /** 申請の準備ができる制度のID。渡したときは、ほかのIDの記録があるファイルを断る */
-  applyIds?: ReadonlySet<string>;
 }
 
 /** 読み直しで落ちたり変わったりするところを探す。なければ null */
@@ -101,12 +96,13 @@ function checkProfile(v: unknown): string | null {
   return null;
 }
 
-function checkApps(v: unknown, ids: ReadonlySet<string> | undefined): string | null {
+/** 申請の準備の記録の上限。制度ごとに1つなので、ふつうは載せている制度の数（いまは30ほど）まで */
+export const APPS_CAP = 200;
+
+/** いまの一覧に無い制度の記録も、そのまま読む（前に準備した制度が、一覧から外れることがある。マイページが「いまの一覧に無い」と出す） */
+function checkApps(v: unknown): string | null {
   if (!isObj(v)) return 'ファイルの「申請の準備の記録」を読み取れませんでした。';
-  const keys = Object.keys(v);
-  if (ids && keys.length > ids.size) return 'ファイルの「申請の準備の記録」が多すぎます。';
-  const unknown = ids ? keys.find(k => !ids.has(k)) : undefined;
-  if (unknown !== undefined) return `ファイルの「申請の準備の記録」に、このサイトで準備できない制度（${unknown.slice(0, 40)}）があります。`;
+  if (Object.keys(v).length > APPS_CAP) return `ファイルの「申請の準備の記録」が多すぎます（${APPS_CAP}件まで）。`;
   if (canon(cleanAppRecords(v)) !== canon(v)) return 'ファイルの「申請の準備の記録」に、このサイトで読めない値があります。';
   return null;
 }
@@ -121,7 +117,7 @@ function checkWatch(v: unknown, now: Date): string | null {
   ] as const) {
     if (!Array.isArray(v[k])) return `ファイルの「ウォッチ」の「${name}」を読み取れませんでした。`;
     // 読み直しは、上限より後ろを捨てる。とても長いファイルは、読み直す前に断る
-    if ((v[k] as unknown[]).length > WATCH_CAPS[k]) return `ファイルの「ウォッチ」の「${name}」が多すぎます（${WATCH_CAPS[k]}件まで）。`;
+    if ((v[k] as unknown[]).length > CAPS[k]) return `ファイルの「ウォッチ」の「${name}」が多すぎます（${CAPS[k]}件まで）。`;
   }
   // 日付は、読めても、画面の日付の関数が扱えないもの（とても遠い年など）は断る。読み込むと、画面が出なくなることがある
   if (typeof v.seen !== 'string' || !isUsableIso(v.seen)) return 'ファイルの「ウォッチ」の、確認した日時が読めませんでした。';
@@ -134,8 +130,8 @@ function checkWatch(v: unknown, now: Date): string | null {
  * ファイルの中身（文字）を読む。ゆくえで保存したファイルでなければ、理由を1行で返す（見に来た人のことばで。ファイルの形式や版の名前は言わない）。
  * 読み直しで値が1つでも落ちたり変わったりするファイル（手で書きかえた・こわれた・ほかの版）は、何も変えずに断る
  */
-export function readBackup(text: string, now: Date, opts: ReadOptions = {}): ReadBackup {
-  if (text.length > BACKUP_MAX_BYTES) return refuse('ファイルが大きすぎます。ゆくえで保存したファイルをえらんでください。');
+export function readBackup(text: string, now: Date): ReadBackup {
+  if (text.length > BACKUP_MAX_BYTES) return refuse(`ファイルが大きすぎます。${SITE_NAME}で保存したファイルをえらんでください。`);
   let raw: unknown;
   try {
     raw = JSON.parse(text.replace(/^﻿/, ''));
@@ -146,7 +142,7 @@ export function readBackup(text: string, now: Date, opts: ReadOptions = {}): Rea
   if (!isObj(raw) || raw.app !== BACKUP_APP || raw.kind !== BACKUP_KIND) return refuse(NOT_BACKUP);
   if (typeof raw.version !== 'number' || !Number.isInteger(raw.version) || raw.version < 1) return refuse(NOT_BACKUP);
   if (raw.version > BACKUP_VERSION) return refuse('このサイトより新しい版で保存したファイルです。何も変えていません。');
-  const why = checkProfile(raw.profile) ?? checkApps(raw.apps, opts.applyIds) ?? checkWatch(raw.watch, now);
+  const why = checkProfile(raw.profile) ?? checkApps(raw.apps) ?? checkWatch(raw.watch, now);
   if (why) return refuse(`${why}${KEEP}`);
   // 保存した日時は、読み込む中身ではなく、見せるだけの印。読めない・扱えない日時なら、出さない
   const t = typeof raw.savedAt === 'string' && isUsableIso(raw.savedAt) ? Date.parse(raw.savedAt) : NaN;
@@ -156,23 +152,6 @@ export function readBackup(text: string, now: Date, opts: ReadOptions = {}): Rea
     // 「設定の要約をAIに送る」は、ファイルに何と書いてあっても、オフで読む
     data: { profile: { ...cleanProfile(raw.profile), sendToAi: false }, apps: cleanAppRecords(raw.apps), watch: cleanWatch(raw.watch, now) }
   };
-}
-
-/** 保存する場所（lib/storage.ts の storage と同じ形） */
-export interface KeyStore {
-  get(key: string): unknown;
-  set(key: string, value: unknown): void;
-}
-
-/**
- * 読んだ中身を、起動のときに読む場所（profile・apps・watch）へ書く。書けたか読み返して確かめる。
- * 書けなければ false（保存できないブラウザーの設定など）。画面は、このあと読み込み直して、起動のときと同じ道で読む
- */
-export function writeBackup(d: BackupData, st: KeyStore): boolean {
-  st.set('profile', d.profile);
-  st.set('apps', d.apps);
-  st.set('watch', d.watch);
-  return JSON.stringify(st.get('profile')) === JSON.stringify(d.profile) && JSON.stringify(st.get('watch')) === JSON.stringify(d.watch) && JSON.stringify(st.get('apps')) === JSON.stringify(d.apps);
 }
 
 /**

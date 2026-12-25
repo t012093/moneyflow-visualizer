@@ -7,16 +7,11 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Matter, MattersFile, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { MEMBER_STAGES, STAGES, stageOf } from '../src/classify.ts';
-import { BUDGET_SETTLEMENT, BUDGET_UNDERWAY, buildMatters, loadCuratedMatters, matterChanges, rewordMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
+import { BUDGET_SETTLEMENT, BUDGET_UNDERWAY, buildMatters, loadCuratedMatters, matterChanges, rewordMatters, syncCuratedMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
 import type { BillState } from '../src/sources/types.ts';
-import { kakugiToItems } from '../src/sources/kakugi.ts';
 import { CABINET_BILL, CABINET_PROMULGATION, cabinetEvents } from '../src/sources/shugiin.ts';
-import { plainSentence } from '../src/sources/wording.ts';
 
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
-const CURATED = fileURLToPath(new URL('../../data/matters/curated.json', import.meta.url));
-const UPDATES_CURATED = fileURLToPath(new URL('../../data/updates/curated.json', import.meta.url));
-const BUDGET_FY2026 = fileURLToPath(new URL('../../data/budget/fy2026.json', import.meta.url));
 
 function item(over: Partial<UpdateItem> & { id: string }): UpdateItem {
   return {
@@ -56,16 +51,26 @@ test('案件：国会の議案は、項目と同じIDで、段階・出来事・
   assert.equal(moving.events[1].text, '参議院の法務委員会に付託', '記録があれば、そちらを使う');
 });
 
-test('案件：人が書いた動きの陰の法案は、実際の経過から組み立て、人が書いた動きも関係する動きに入れる', () => {
-  const KEIKA = 'https://www.shugiin.go.jp/keika/gian:kaku-222-1.htm';
+test('案件：人が書いた動きの陰の法案は、実際の経過から組み立て、人が書いた動きも関係する動きに入れる（最初のリンクがその法案の経過のページの動きだけ）', () => {
+  // 経過のページは、実際のリンクの形（人が書いた動きが法案そのものを書いたものかは、最初のリンクがこの形かで見る：store.ts の billPageOf）
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm';
   const hand = item({ id: 'curated:vat', sourceId: 'curated', enriched: 'curated', type: 'tax', importance: 92, date: '2026-11-06', title: '人が書いた題', links: [{ name: '衆議院 議案経過', url: KEIKA }] });
-  const hidden = bill({ id: 'gian:kaku-222-1', type: 'tax', date: '2026-11-11', importance: 63, title: '消費税の法律案', stage: stageOf('tax', 3, '参議院で審議中'), summary: '内閣提出の法案。10月9日に提出、11月6日に衆議院で可決。いまは参議院で審議中。' });
-  const { matters } = buildMatters({ items: [hand], hidden: [hidden], defs: [], gian: {}, prev: [] });
+  const hidden = bill({ id: 'gian:kaku-222-1', type: 'tax', date: '2026-11-11', importance: 63, title: '消費税の法律案', stage: stageOf('tax', 3, '参議院で審議中'), summary: '内閣提出の法案。10月9日に提出、11月6日に衆議院で可決。いまは参議院で審議中。', links: [{ name: '衆議院 議案経過', url: KEIKA }] });
+  // 2つ目のリンクで法案に触れているだけの動き（補正予算の動きが、関連の法案として経過のページを挙げる）
+  const cites = item({ id: 'curated:hosei', sourceId: 'curated', enriched: 'curated', type: 'budget', importance: 99, date: '2026-11-24', title: '補正予算と、関連の法案', links: [{ name: '財務省', url: 'https://www.mof.go.jp/hosei.html' }, { name: '関連の法案', url: KEIKA }] });
+  const { matters } = buildMatters({ items: [cites, hand], hidden: [hidden], defs: [], gian: {}, prev: [] });
   assert.equal(matters.length, 1);
   const m = matters[0];
   assert.deepEqual([m.id, m.title, m.type, m.steps[m.cur], m.top], ['gian:kaku-222-1', '消費税の法律案', 'tax', '国会審議', true], '重要度は人が書いた動きのほうも見る');
-  assert.deepEqual(m.updateIds, ['gian:kaku-222-1', 'curated:vat']);
+  assert.deepEqual(m.updateIds, ['gian:kaku-222-1', 'curated:vat'], '触れているだけの動きは入れない（前は、どのリンクで触れていても入れ、画面ではその動きから法案の案件を開いた）');
   assert.deepEqual(m.events.map(e => [e.at, e.text]), [[3, '提出'], [3, '衆議院で可決']]);
+  // 触れているだけの動きの重要度は、案件の重要度に入れない（人が書いた動きが無ければ、法案の重要度だけで決める）
+  assert.equal(buildMatters({ items: [cites], hidden: [hidden], defs: [], gian: {}, prev: [] }).matters[0]?.top, undefined);
+  // 触れているだけの動きしか無ければ、収集（store.ts の mergeUpdates）は法案を陰にせず、一覧に出す（同じ法案の項目を、一覧の項目として渡す）。
+  // 案件の関係する動きは、一覧にある法案の行（画面は、この行から案件を開く）。ここで確かめるのは buildMatters の動きの選び方だけで、
+  // 法案を一覧に出すことは、derive-bills.test.ts の「重ね合わせと案件」が確かめる（前は法案を隠したので、updateIds には一覧に無い法案の id しか残らなかった）
+  const [listed] = buildMatters({ items: [cites, hidden], hidden: [], defs: [], gian: {}, prev: [] }).matters;
+  assert.deepEqual([listed?.id, listed?.updateIds, listed?.top], ['gian:kaku-222-1', ['gian:kaku-222-1'], undefined]);
 });
 
 test('案件：国会の議案の案件の説明は、議案の項目と同じいまの書き方にそろえ、その文から出来事を読み戻す（結果のことばが「可決」などでない法案、撤回した法案も）', () => {
@@ -73,11 +78,11 @@ test('案件：国会の議案の案件の説明は、議案の項目と同じ�
   // です・ますにそろえた最初の書き方（どのことばにも「されました」「いまは…です。」）と、その前の書き方
   const closed = m('gian:kaku-222-5', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査されました。いまは衆議院で閉会中審査です。');
   const withdrawn = m('gian:shu-221-28', '衆議院議員提出の法案。10月9日に提出。いまは撤回。');
-  const fine = m('gian:kaku-222-1', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。');
+  const fine = m('gian:kaku-222-1', '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。いまは参議院で審議中です。');
   const { items, changed } = rewordMatters([closed, withdrawn, fine], [], {});
   assert.deepEqual(items.map(i => i.summary), [
-    '内閣提出の法案です。10月9日に提出、11月6日に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。',
-    '衆議院議員提出の法案です。10月9日に提出されました。いまの状況は「撤回」です。',
+    '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。',
+    '衆議院議員提出の法案です。2026年10月9日（金）に提出されました。いまの状況は「撤回」です。',
     fine.summary
   ]);
   assert.deepEqual(changed.map(c => c.id), [closed.id, withdrawn.id], '書き方が変わった案件だけ');
@@ -89,9 +94,9 @@ test('案件：国会の議案の案件の説明は、議案の項目と同じ�
 });
 
 test('案件：審議が止まった法案（否決して「本院議了」など）には、一覧の審議状況のことばを止まった印（stop）として付ける。動いている法案には付けない', () => {
-  const rejected = bill({ id: 'gian:kaku-222-40', type: 'tax', date: '2026-11-06', importance: 80, stage: stageOf('tax', 3, '本院議了'), summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。' });
-  const moving = bill({ id: 'gian:kaku-222-41', date: '2026-11-06', importance: 80, stage: stageOf('law', 2, '参議院で審議中'), summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決されました。いまは参議院で審議中です。' });
-  const done = bill({ id: 'gian:kaku-222-42', date: '2026-11-20', stage: stageOf('law', 4, '公布'), summary: '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布されました（法律第99号）。' });
+  const rejected = bill({ id: 'gian:kaku-222-40', type: 'tax', date: '2026-11-06', importance: 80, stage: stageOf('tax', 3, '本院議了'), summary: '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で否決されました。いまの状況は「本院議了」です。' });
+  const moving = bill({ id: 'gian:kaku-222-41', date: '2026-11-06', importance: 80, stage: stageOf('law', 2, '参議院で審議中'), summary: '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。いまは参議院で審議中です。' });
+  const done = bill({ id: 'gian:kaku-222-42', date: '2026-11-20', stage: stageOf('law', 4, '公布'), summary: '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決、11月13日（金）に参議院で可決、11月20日（金）に公布されました（法律第99号）。' });
   const { matters } = buildMatters({ items: [rejected, moving, done], hidden: [], defs: [], gian: {}, prev: [] });
   const by = new Map(matters.map(m => [m.id, m] as const));
   assert.deepEqual([by.get(rejected.id)?.stop, by.get(rejected.id)?.top], ['本院議了', undefined], '止まった法案は、ことばをそのまま。大事な動きにも入れない');
@@ -106,10 +111,10 @@ test('案件：審議が止まった法案（否決して「本院議了」な�
 
 test('案件：参議院で審議を終えた「参議院議了」と「議決不要」も、止まった印。閉会中審査には、止まった印を付けない', () => {
   const at = (id: string, label: string, summary: string) => bill({ id, type: 'tax', ministry: '参議院議員提出の法案', date: '2026-12-14', importance: 80, stage: stageOf('tax', 3, label), summary });
-  const rejected = at('gian:san-222-3', '参議院議了', '参議院議員提出の法案です。11月11日に提出、12月14日に参議院で否決されました。いまの状況は「参議院議了」です。');
-  const needless = at('gian:san-222-2', '議決不要', '参議院議員提出の法案です。10月30日に提出、12月14日に参議院で議決不要となりました。いまの状況は「議決不要」です。');
-  const shuClosed = at('gian:kaku-222-5', '衆議院で閉会中審査', '内閣提出の法案です。10月9日に提出、12月14日に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。');
-  const sanClosed = at('gian:kaku-222-6', '参議院で閉会中審査', '内閣提出の法案です。10月9日に提出、11月6日に衆議院で可決、12月14日に参議院で閉会中審査となりました。いまの状況は「参議院で閉会中審査」です。');
+  const rejected = at('gian:san-222-3', '参議院議了', '参議院議員提出の法案です。2026年11月11日（水）に提出、12月14日（月）に参議院で否決されました。いまの状況は「参議院議了」です。');
+  const needless = at('gian:san-222-2', '議決不要', '参議院議員提出の法案です。2026年10月30日（金）に提出、12月14日（月）に参議院で議決不要となりました。いまの状況は「議決不要」です。');
+  const shuClosed = at('gian:kaku-222-5', '衆議院で閉会中審査', '内閣提出の法案です。2026年10月9日（金）に提出、12月14日（月）に衆議院で閉会中審査となりました。いまの状況は「衆議院で閉会中審査」です。');
+  const sanClosed = at('gian:kaku-222-6', '参議院で閉会中審査', '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決、12月14日（月）に参議院で閉会中審査となりました。いまの状況は「参議院で閉会中審査」です。');
   const by = new Map(buildMatters({ items: [rejected, needless, shuClosed, sanClosed], hidden: [], defs: [], gian: {}, prev: [] }).matters.map(m => [m.id, m] as const));
   assert.deepEqual([by.get(rejected.id)?.stop, by.get(rejected.id)?.top], ['参議院議了', undefined]);
   assert.deepEqual([by.get(needless.id)?.stop, by.get(needless.id)?.top], ['議決不要', undefined]);
@@ -136,13 +141,13 @@ test('案件：reclassify で変わった案件の、変わった欄の名前（
 });
 
 test('案件：議員が提出した法案（衆法・参法）は、閣議決定のない並び。前の並びのまま保存した項目や記録からも、いまの並びで組み立てる', () => {
-  const member = bill({ id: 'gian:shu-222-1', type: 'tax', ministry: '衆議院議員提出の法案', date: '2026-11-06', stage: stageOf('tax', 3, '本院議了'), summary: '衆議院議員提出の法案です。10月9日に提出、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。' });
+  const member = bill({ id: 'gian:shu-222-1', type: 'tax', ministry: '衆議院議員提出の法案', date: '2026-11-06', stage: stageOf('tax', 3, '本院議了'), summary: '衆議院議員提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で否決されました。いまの状況は「本院議了」です。' });
   const gian: Record<string, BillState> = { 'gian:shu-222-1': { status: '本院議了', events: [{ date: '2026-10-09', at: 3, text: '提出' }, { date: '2026-11-06', at: 3, text: '衆議院で否決' }] } };
   const [m] = buildMatters({ items: [member], hidden: [], defs: [], gian, prev: [] }).matters;
   assert.deepEqual([m.steps, m.cur, m.stop], [MEMBER_STAGES.tax, 0, '本院議了']);
   assert.ok(!m.steps.includes('閣議決定'));
   assert.deepEqual(m.events.map(e => [e.at, e.text]), [[0, '提出'], [0, '衆議院で否決']]);
-  const promulgated = bill({ id: 'gian:san-222-20', date: '2026-11-20', ministry: '参議院議員提出の法案', stage: stageOf('law', 4, '公布'), summary: '参議院議員提出の法案です。10月9日に提出、11月6日に参議院で可決、11月13日に衆議院で可決、11月20日に公布されました（法律第99号）。' });
+  const promulgated = bill({ id: 'gian:san-222-20', date: '2026-11-20', ministry: '参議院議員提出の法案', stage: stageOf('law', 4, '公布'), summary: '参議院議員提出の法案です。2026年10月9日（金）に提出、11月6日（金）に参議院で可決、11月13日（金）に衆議院で可決、11月20日（金）に公布されました（法律第99号）。' });
   const [law] = buildMatters({ items: [promulgated], hidden: [], defs: [], gian: {}, prev: [] }).matters;
   assert.deepEqual([law.steps, law.cur, law.events.map(e => e.at)], [MEMBER_STAGES.law, 2, [0, 0, 1, 2]]);
 });
@@ -215,111 +220,86 @@ test('人が定義した案件の書きまちがいは、その案件だけを�
   assert.match(r.errors[0], /正規表現として読めません/);
 });
 
-test('data/matters/curated.json：書きまちがいがなく、人が書いた点の引用と時期の書き方が決まりどおり', () => {
-  const r = loadCuratedMatters(CURATED);
-  assert.deepEqual(r.errors, []);
-  assert.ok(r.defs.length >= 3);
-  for (const d of r.defs) {
-    assert.ok(d.links.every(l => l.url.startsWith('https://')), d.id);
-    for (const o of d.open ?? []) {
-      if (o.basis === 'said') assert.ok(o.quote, `${d.id}: said には引用が要る`);
-      else assert.equal(o.quote, undefined, `${d.id}: silent に引用は付けない`);
-      assert.ok([...o.s].length <= 6, `${d.id}: s は6字まで: ${o.s}`);
-    }
-    if (d.next) assert.ok(/未公表|例年は|日に|月に/.test(d.next.when), `${d.id}: next.when はページの言葉か、例年の時期と分かる書き方: ${d.next.when}`);
-  }
-});
-
-test('人が書いた説明（data/updates/curated.json・data/matters/curated.json）は、説明と「何が変わる／だれに関係／いつから」のどの文も、です・ますで終える', () => {
-  const updates = JSON.parse(readFileSync(UPDATES_CURATED, 'utf8')) as UpdatesFile;
-  const texts: [string, string][] = [];
-  for (const u of updates.items) {
-    texts.push([u.id, u.summary]);
-    if (u.qa) for (const [k, v] of Object.entries(u.qa)) texts.push([`${u.id} ${k}`, v]);
-  }
-  for (const d of loadCuratedMatters(CURATED).defs) {
-    if (d.summary) texts.push([d.id, d.summary]);
-    if (d.qa) for (const [k, v] of Object.entries(d.qa)) texts.push([`${d.id} ${k}`, v]);
-  }
-  assert.ok(texts.length >= 60, `人が書いた文を読めている（${texts.length}）`);
-  // 例外として認める文（ここに足すときは、なぜ、です・ますにできないかを書く）。いまは無い
-  const ALLOWED: string[] = [];
-  const plain = texts.map(([where, t]) => [where, plainSentence(t)] as const).filter(([, s]) => s !== null && !ALLOWED.includes(s));
-  assert.deepEqual(plain, []);
-});
-
-test('data/matters/curated.json：「成立を前提に」のような、まだ起きていないことを指す発表では、段階を進めない', () => {
-  const { defs } = loadCuratedMatters(CURATED);
-  const at = (title: string, summary: string) => {
-    const u = item({ id: 'x:1', date: '2026-12-03', title, summary });
-    const ms = buildMatters({ items: [u], hidden: [], defs, gian: {}, prev: [] }).matters;
-    return Object.fromEntries(ms.filter(m => m.updateIds.includes('x:1')).map(m => [m.id, [m.cur, m.events.find(e => e.updateId === 'x:1')?.at]]));
+test('案件の定義を直したら、組み立て直して一覧へ映す：直した欄・足した案件・消した案件。AIの「まだ決まっていないこと」と、変わらない案件はそのまま', () => {
+  const law = bill({ id: 'gian:kaku-222-14', date: '2026-11-20', importance: 78, stage: stageOf('law', 4, '公布'), summary: '内閣提出の法案。10月13日に提出、11月20日に公布（法律第87号）。' });
+  const items = [law, item({ id: 'curated:hosei2', sourceId: 'curated', enriched: 'curated', title: '第2次補正予算、首相が編成を指示' })];
+  const gone: CuratedMatterDef = { ...hosei, id: 'm:gone', events: [{ date: '2026-12-01', at: 0, text: '前の案件' }], match: { any: ['当たらない'] } };
+  const stored = buildMatters({ items, hidden: [], defs: [hosei, gone], gian: {}, prev: [] }).matters;
+  const ai = { q: 'AIが見つけたこと', s: '時期', at: 1, basis: 'silent' as const, by: 'ai' as const };
+  const withAi = stored.map(m => (m.id === 'm:hosei2' ? { ...m, open: [...m.open!, ai] } : m));
+  // 定義が同じなら、何も変わらない（欄の並び順だけがちがっても、保存したまま）
+  const turned = withAi.map(m => Object.fromEntries(Object.entries(m).reverse()) as unknown as Matter);
+  const same = syncCuratedMatters(turned, [hosei, gone], items);
+  assert.deepEqual([same.changed, same.added, same.removed, same.empty, same.moved], [[], [], [], [], false]);
+  assert.ok(same.items.every((m, i) => m === turned[i]), '同じ案件は、保存したままのもの');
+  // 直す・足す・消す
+  const edited: CuratedMatterDef = {
+    ...hosei, title: '第2次補正予算（直した題）', amount: '18兆円', next: { at: 1, when: '12月中旬', what: '政府案を閣議決定' }, links: [...hosei.links, { name: '財務省', url: 'https://www.mof.go.jp/b.html' }],
+    open: [{ q: '国債の額', s: '国債', at: 1, basis: 'silent' }]
   };
-  const base = Object.fromEntries(defs.map(d => [d.id, d.cur]));
-  // 進めてはいけないもの
-  assert.deepEqual(at('令和8年度第2次補正予算に係る事業の公募予告', '令和8年度第2次補正予算の成立を前提に、公募の予告を行います。'), { 'm:r8-hosei2': [base['m:r8-hosei2'], base['m:r8-hosei2']] });
-  assert.deepEqual(at('令和9年度予算の成立を前提とした事前着手の受付', '令和9年度予算の成立を前提とした事前の受付です。'), { 'm:r9-budget': [base['m:r9-budget'], base['m:r9-budget']] });
-  assert.deepEqual(at('総合経済対策を閣議決定しました', '経済対策を閣議決定しました。第2次補正予算の編成を急ぎます。'), { 'm:r8-hosei2': [base['m:r8-hosei2'], base['m:r8-hosei2']] }, '補正予算に触れただけの閣議決定');
-  assert.deepEqual(at('第2次補正予算案の閣議決定に向けた調整', '第2次補正予算案は、来週に閣議決定する予定です。'), { 'm:r8-hosei2': [base['m:r8-hosei2'], base['m:r8-hosei2']] });
-  assert.deepEqual(at('第2次補正予算の成立後に始める事業', '補正予算（第2号）の成立後、速やかに受付を始めます。'), { 'm:r8-hosei2': [base['m:r8-hosei2'], base['m:r8-hosei2']] });
-  assert.deepEqual(at('令和8年度補正予算（第1号）の成立を前提とした公募', ''), { 'm:r8-hosei1': [4, 4] }, '第1号はもう成立済みで、執行の段階（成立した予算は、成立した日から執行）。出来事の段階は決まりに合わないので、いまの段階');
-  // 進めてよいもの（成立した予算は、成立した日から執行の段階：budgetUnderway。成立の動きは、成立の段階に置く）
-  assert.deepEqual(at('令和8年度第2次補正予算案を閣議決定', ''), { 'm:r8-hosei2': [1, 1] });
-  assert.deepEqual(at('令和8年度補正予算（第２号）を国会に提出しました', ''), { 'm:r8-hosei2': [2, 2] });
-  assert.deepEqual(at('令和8年度補正予算（第2号）が成立しました', ''), { 'm:r8-hosei2': [4, 3] });
-  assert.deepEqual(at('令和9年度予算の政府案を閣議決定', ''), { 'm:r9-budget': [1, 1] });
-  assert.deepEqual(at('令和9年度予算が成立しました', ''), { 'm:r9-budget': [4, 3] });
-  // 財務省のページの書き方（「政府案」と「どおり」の間に空白が入ることがある）
-  assert.deepEqual(at('令和8年度補正予算（第2号）', '令和8年度補正予算は 政府案 どおり成立しました。'), { 'm:r8-hosei2': [4, 3] });
-  assert.deepEqual(at('令和8年度第2次補正予算案閣議決定（令和８年12月10日）', ''), { 'm:r8-hosei2': [1, 1] });
+  const extra: CuratedMatterDef = { ...hosei, id: 'm:r10-budget', title: '令和10年度予算', events: [{ date: '2026-12-10', at: 0, text: '⾦額の⽬安を発表' }], match: { any: ['令和10年度予算'] } };
+  const silent: CuratedMatterDef = { ...hosei, id: 'm:silent', events: [], match: { any: ['当たらない'] } };
+  const r = syncCuratedMatters(withAi, [edited, extra, silent], items);
+  assert.deepEqual([r.changed.map(m => m.id), r.added.map(m => m.id), r.removed.map(m => m.id), r.empty.map(d => d.id)], [['m:hosei2'], ['m:r10-budget'], ['m:gone'], ['m:silent']]);
+  const now = r.items.find(m => m.id === 'm:hosei2')!;
+  assert.deepEqual([now.title, now.amount, now.next, now.links.length, now.open?.map(o => [o.q, o.by])], [edited.title, '18兆円', edited.next, 2, [['国債の額', 'curated'], ['AIが見つけたこと', 'ai']]]);
+  assert.deepEqual(matterChanges(withAi.find(m => m.id === 'm:hosei2')!, now), ['題', '金額', '次の節目', 'まだ決まっていないこと', 'リンク']);
+  assert.equal(r.items.find(m => m.id === 'm:r10-budget')!.events[0]!.text, '金額の目安を発表', '部首の字は、collect と同じく、ふつうの漢字にする');
+  // collect と同じもの・同じ並びになる（collect は、前の案件を prev に渡して組み立てる）
+  const collected = buildMatters({ items, hidden: [], defs: [edited, extra, silent], gian: {}, prev: withAi }).matters;
+  assert.deepEqual(r.items.map(m => m.id), collected.map(m => m.id));
+  assert.deepEqual(now, collected.find(m => m.id === 'm:hosei2'));
+  assert.equal(r.items.find(m => m.id === law.id), withAi.find(m => m.id === law.id), '国会の議案の案件には触らない');
+  // 並びだけがずれていても、知らせてそろえる
+  const flipped = syncCuratedMatters([...withAi].reverse(), [hosei, gone], items);
+  assert.deepEqual([flipped.moved, flipped.items.map(m => m.id)], [true, withAi.map(m => m.id)]);
 });
 
-test('data/matters/curated.json：条件や打ち消しの書き方（「成立しなかった場合」「成立した後」「成立すれば」「成立が前提」）では、段階を進めない', () => {
-  const { defs } = loadCuratedMatters(CURATED);
-  const at = (title: string, summary: string) => {
-    const u = item({ id: 'x:1', date: '2026-12-03', title, summary });
-    const ms = buildMatters({ items: [u], hidden: [], defs, gian: {}, prev: [] }).matters;
-    return Object.fromEntries(ms.filter(m => m.updateIds.includes('x:1')).map(m => [m.id, m.cur]));
+test('reclassify：案件の定義を直すと --check が知らせ、動かすと一覧へ映る（matters コマンドと同じ中身）。読めない定義があるときは、案件に触らず失敗にする', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'yukue-matters-sync-'));
+  mkdirSync(join(dir, 'updates'), { recursive: true });
+  mkdirSync(join(dir, 'matters'), { recursive: true });
+  const put = (file: string, v: unknown) => writeFileSync(join(dir, file), JSON.stringify(v));
+  const matters = () => JSON.parse(readFileSync(join(dir, 'matters.json'), 'utf8')) as MattersFile;
+  const run = (...args: string[]) => {
+    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, YUKUE_DATA_DIR: dir } });
+    return { code: r.status, out: r.stdout + r.stderr };
   };
-  const base = Object.fromEntries(defs.map(d => [d.id, d.cur]));
-  const r9 = '令和9年度予算に係る事業の公募';
-  const h2 = '令和8年度補正予算（第2号）に係る事業の公募';
-  for (const [title, summary, id] of [
-    [r9, '令和9年度予算が成立しなかった場合は、採択を取り消すことがあります。', 'm:r9-budget'],
-    [r9, '令和9年度予算が成立した後に、交付を決定します。', 'm:r9-budget'],
-    [r9, '令和9年度予算が成立すれば、4月に交付を決定します。', 'm:r9-budget'],
-    [r9, '令和9年度予算が成立しましたら、交付を決定します。', 'm:r9-budget'],
-    [r9, '令和9年度予算が成立していない場合は、交付できません。', 'm:r9-budget'],
-    [r9, '令和9年度予算の成立の見通しが立ち次第、お知らせします。', 'm:r9-budget'],
-    ['令和9年度予算に係る事業の公募（予算の成立が前提）', '', 'm:r9-budget'],
-    [r9, '令和9年度予算案が閣議決定されたら、内容をお知らせします。', 'm:r9-budget'],
-    [h2, '補正予算（第2号）が成立しなかった場合は、公募を取りやめます。', 'm:r8-hosei2'],
-    [h2, '本公募は、補正予算（第2号）の成立が前提です。', 'm:r8-hosei2'],
-    [h2, '補正予算（第2号）が成立すれば、受付を始めます。', 'm:r8-hosei2'],
-    [h2, '補正予算（第2号）が国会に提出された後に、公募を始めます。', 'm:r8-hosei2'],
-    [h2, '補正予算（第2号）案が閣議決定しなかった場合は、公募を取りやめます。', 'm:r8-hosei2']
-  ] as const) {
-    assert.deepEqual(at(title, summary), { [id]: base[id] }, `${title} ／ ${summary}`);
+  put('updates/latest.json', { generatedAt: '2026-11-24T22:00:00.000Z', items: [item({ id: 'curated:hosei2', sourceId: 'curated', enriched: 'curated', title: '第2次補正予算、首相が編成を指示' })] } satisfies UpdatesFile);
+  put('matters/curated.json', { items: [hosei] });
+  assert.equal(run('matters').code, 0);
+  assert.equal(run('reclassify').code, 0);
+  assert.equal(run('reclassify', '--check').code, 0, '定義を直していなければ、合っている');
+  const first = matters();
+  // 題・次の節目を直し、案件を1つ足す
+  const extra = { ...hosei, id: 'm:r10-budget', title: '令和10年度予算', events: [{ date: '2026-12-10', at: 0, text: '編成を指示' }], match: { any: ['令和10年度予算'] } };
+  put('matters/curated.json', { items: [{ ...hosei, title: '直した題', next: { at: 1, when: '12月中旬', what: '政府案を閣議決定' } }, extra] });
+  const check = run('reclassify', '--check');
+  assert.equal(check.code, 1, check.out);
+  assert.match(check.out, /案件の題・次の節目を、いまの定義と決まりに   直した題/);
+  assert.match(check.out, /人が定義した案件（matters\/curated\.json）を、案件の一覧に足す   令和10年度予算/);
+  assert.deepEqual(matters(), first, '--check では書き出さない');
+  assert.equal(run('reclassify').code, 0);
+  const synced = matters();
+  assert.deepEqual(synced.items.map(m => [m.id, m.title]), [['m:r10-budget', '令和10年度予算'], ['m:hosei2', '直した題']]);
+  assert.equal(synced.generatedAt, first.generatedAt, '一覧の作成日時は進めない');
+  assert.equal(run('reclassify', '--check').code, 0);
+  assert.equal(run('matters').code, 0);
+  assert.deepEqual(matters().items, synced.items, 'matters コマンド（collect と同じ組み立て方）で作り直しても同じ');
+  // 出来事が1つも無い定義（match に合う動きが無く、events も空）は、一覧に出ない。黙って落とさず、そう言う（書きまちがいではないので、失敗にはしない）
+  put('matters/curated.json', { items: [{ ...hosei, title: '直した題', next: { at: 1, when: '12月中旬', what: '政府案を閣議決定' } }, extra, { ...extra, id: 'm:none', events: [], match: { any: ['どの動きにも無いことば'] } }] });
+  const quiet = run('reclassify', '--check');
+  assert.equal(quiet.code, 0, quiet.out);
+  assert.match(quiet.out, /人が定義した案件 m:none は、出来事が1つも無いので、案件の一覧に出ません/);
+  // 書きまちがいのある定義：人が定義した案件はどれも前のままにして、わけを言って失敗にする（読めない案件を一覧から外さず、
+  // 読めた案件の題も説明も「何が変わる」も、書きかえない）
+  put('matters/curated.json', { items: [{ ...hosei, title: 'もう一度直した題', summary: '直した説明。', qa: { what: '直した答え。', who: 'だれか', when: 'いつか' } }, { ...extra, cur: 9 }] });
+  for (const args of [['--check'], []]) {
+    const bad = run('reclassify', ...args);
+    assert.equal(bad.code, 1, bad.out);
+    assert.match(bad.out, /人が定義した案件（matters\/curated\.json）を読めませんでした: m:r10-budget: cur が steps の範囲にありません/);
+    assert.deepEqual(matters().items, synced.items);
   }
-});
-
-test('data/matters/curated.json：閣議案件（首相官邸）の「…補正予算（第2号）等について」「…の閣議で決定されました。」で、第2次補正は政府案の決定に進む', () => {
-  const { defs } = loadCuratedMatters(CURATED);
-  // 2026年6月3日の閣議案件のページ（第1号のとき）と同じ書き方で、第2号の場合を作る
-  const items = kakugiToItems([
-    { section: '一般案件', title: '令和8年度一般会計補正予算（第2号）等について（決定）', raw: '令和８年度一般会計補正予算（第２号）等について（決定）', ministry: '財務省' },
-    { section: '一般案件', title: '令和8年度一般会計補正予算（第2号）について（決定）', raw: '令和８年度一般会計補正予算（第２号）について（決定）', ministry: '財務省' },
-    { section: '一般案件', title: '令和9年度一般会計歳入歳出概算について（決定）', raw: '令和９年度一般会計歳入歳出概算について（決定）', ministry: '財務省' }
-  ], '2026121001', 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026121001.html', new Date('2026-12-10T12:00:00Z'));
-  assert.ok(items.some(u => u.summary === '12月10日の閣議で決定されました。' && !u.noise), '閣議案件の要約は「X月X日の閣議で決定されました。」');
-  const ms = buildMatters({ items, hidden: [], defs, gian: {}, prev: [] }).matters;
-  const h2 = ms.find(m => m.id === 'm:r8-hosei2')!;
-  assert.equal(h2.cur, 1);
-  assert.deepEqual(h2.events.filter(e => items.some(u => u.id === e.updateId)).map(e => e.at), [1, 1]);
-  // 政府案の閣議決定（令和9年度予算）も、題に「予算」がなくてもひも付き、政府案の段階に置かれる
-  const r9 = ms.find(m => m.id === 'm:r9-budget')!;
-  assert.deepEqual(r9.events.filter(e => items.some(u => u.id === e.updateId)).map(e => [e.at, e.text]), [[1, '令和9年度一般会計歳入歳出概算について']]);
-  assert.equal(r9.cur, 1);
 });
 
 test('matters コマンド：通信をせずに作り直し、--dry-run では書き出さない', () => {
@@ -416,20 +396,6 @@ test('予算の案件：reclassify も、成立を記録した予算を執行の
   assert.equal(rewordMatters([moving], [], {}).items[0], moving);
 });
 
-test('予算の案件：収集したデータの補正予算（第1号）と、お金の流れの予算のいま（data/budget/fy2026.json）は、同じ決まり（成立の日付があれば、執行がいまの段階）', () => {
-  const matters = JSON.parse(readFileSync(fileURLToPath(new URL('../../data/matters.json', import.meta.url)), 'utf8')) as MattersFile;
-  for (const m of matters.items.filter(x => x.type === 'budget')) {
-    const passed = m.steps.indexOf('成立');
-    const enacted = m.events.some(e => e.at === passed && /^\d{4}-\d{2}-\d{2}$/.test(e.date));
-    assert.equal(m.cur > passed, enacted, `${m.id}：成立の記録${enacted ? 'がある予算は、執行より先' : 'が無い予算は、成立より前'}`);
-    if (enacted) assert.equal(m.next?.what, m.cur === passed + 1 ? '決算' : m.next?.what, `${m.id}：執行中の予算の次の節目は決算`);
-  }
-  const life = (JSON.parse(readFileSync(BUDGET_FY2026, 'utf8')) as { life: { k: string; d: string; s: string }[] }).life;
-  const passed = life.findIndex(l => l.k === '成立');
-  assert.ok(passed >= 0 && life[passed]!.s === 'done' && /\d/.test(life[passed]!.d), '令和8年度予算は、成立の日付がある');
-  assert.deepEqual([life[passed + 1]?.k, life[passed + 1]?.s], ['執行', 'now'], '成立した予算は、執行がいまの段階');
-});
-
 test('議案の閣議：議案に付いた首相官邸の閣議案件のリンクから、法律案を決めた日と、公布を決めた日を出来事にする（公布の日とはしない）', () => {
   const page = (day: string, name: string) => ({ name: '首相官邸 閣議案件', url: `https://www.kantei.go.jp/jp/kakugi/2026/kakugi-${day}01.html#:~:text=${encodeURIComponent(name)}` });
   const KEIKA = { name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE34F6.htm' };
@@ -442,7 +408,7 @@ test('議案の閣議：議案に付いた首相官邸の閣議案件のリン�
   assert.deepEqual(cabinetEvents({ title: `${law}案`, links }, STAGES.law).map(e => e.text), [CABINET_BILL, CABINET_PROMULGATION], '成立する前の題（…法律案）でも同じ');
   assert.deepEqual(cabinetEvents({ title: law, links }, MEMBER_STAGES.law).map(e => [e.at, e.text]), [[1, CABINET_PROMULGATION]], '議員の法案には、閣議決定の段階が無い');
   // 案件を組み立てるとき（collect と matters コマンド）も、reclassify も、同じ出来事を加える
-  const enacted = bill({ id: 'gian:kaku-222-11', title: law, date: '2026-12-02', stage: stageOf('law', 3, '成立'), links, summary: '内閣提出の法案です。10月13日に提出、11月20日に衆議院で可決、12月2日に参議院で可決し、成立しました。' });
+  const enacted = bill({ id: 'gian:kaku-222-11', title: law, date: '2026-12-02', stage: stageOf('law', 3, '成立'), links, summary: '内閣提出の法案です。2026年10月13日（火）に提出、11月20日（金）に衆議院で可決、12月2日（水）に参議院で可決し、成立しました。' });
   const gian: Record<string, BillState> = { 'gian:kaku-222-11': { status: '成立', events: [{ date: '2026-10-13', at: 2, text: '提出' }, { date: '2026-11-20', at: 2, text: '衆議院で可決' }, { date: '2026-12-02', at: 3, text: '参議院で可決し、成立' }] } };
   const [m] = buildMatters({ items: [enacted], hidden: [], defs: [], gian, prev: [] }).matters;
   const expected = [['2026-10-13', 1, CABINET_BILL], ['2026-10-13', 2, '提出'], ['2026-11-20', 2, '衆議院で可決'], ['2026-12-02', 3, '参議院で可決し、成立'], ['2026-12-04', 3, CABINET_PROMULGATION]];

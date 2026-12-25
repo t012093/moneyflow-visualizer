@@ -135,6 +135,26 @@ describe('会話の進行（サーバーのAI）', () => {
     ]);
   });
 
+  it('質問の例や画面の中のボタンで聞いても、打ちかけのことばは残る。打ったことばを送ったときは、欄を空にする', async () => {
+    const { chat } = setup([STREAMS.text!, STREAMS.text!]);
+    chat.setInput('打ちかけのことば');
+    await chat.ask('防衛費は？');
+    expect(chat.getState().input).toBe('打ちかけのことば');
+    chat.setInput(' 消費税は？ ');
+    await chat.ask(chat.getState().input);
+    expect(chat.getState().input).toBe('');
+  });
+
+  it('答えているあいだに、ほかの所から聞かれたら、重ねて聞かずに、閉じていれば開いて見せる', async () => {
+    const { store, chat, sent } = setup([STREAMS.text!]);
+    const first = chat.ask('防衛費は？');
+    store.setDock(false);
+    await chat.ask('消費税は？');
+    expect(store.getState().dock).toBe(true);
+    await first;
+    expect(sent).toHaveLength(1);
+  });
+
   it('答えを控えた（refusal）：届いていた文を消して、知らせだけを残す', async () => {
     const { chat } = setup([STREAMS.refusal!], 1);
     const texts: string[] = [];
@@ -393,7 +413,7 @@ describe('会話の進行（かんたん応答）', () => {
   });
 
   describe('答えが届いたときの画面の動き：聞いたときと同じ画面（同じアドレス）にいるときだけ。待つ長さを過ぎた答えは、ボタンだけ', () => {
-    const Q = '半導体の補助金は？';
+    const Q = '半導体の支援は？';
     /** 届かない大きなファイル（止まった通信） */
     const stalled = () => new Promise<never>(() => undefined);
     const make = (provider: ChatProvider) => {

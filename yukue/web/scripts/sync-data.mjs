@@ -1,10 +1,12 @@
 // yukue/data のうち、画面が読むファイルだけを public/data に写す。
 // 正本は ../data（収集システムが書きかえる）。public/data は git に入れない。
 // 収集システムの内部の記録（data/state など）や過去分（data/updates/archive）は、公開する側には写さない。
+// JSON として読めないファイルがあれば、ここで止める（ビルドも止まるので、公開した画面は前の版のまま残る）。
 // 使い方： npm run sync-data   （dev と build の前に自動で動く）
 import { cp, mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { jsonTrouble } from '../../shared/jsonTrouble.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = resolve(here, '../../data');
@@ -29,30 +31,34 @@ await mkdir(dest, { recursive: true });
 
 let copied = 0;
 const missing = [];
-for (const [key, path] of Object.entries(files)) {
+/** JSON として読めなかったファイルと、そのわけ（何行めか：shared/jsonTrouble.ts） */
+const broken = [];
+
+/** 1つ写す。JSON として読めないものは、写さずに控える */
+async function copy(path) {
   const from = join(src, path);
-  if (!(await exists(from))) {
-    missing.push({ key, path });
-    continue;
+  const text = await readFile(from, 'utf8');
+  try {
+    JSON.parse(text);
+  } catch {
+    broken.push(`data/${path}（${jsonTrouble(text)}）`);
+    return;
   }
-  const to = join(dest, path);
-  await mkdir(dirname(to), { recursive: true });
-  await cp(from, to);
+  await mkdir(dirname(join(dest, path)), { recursive: true });
+  await cp(from, join(dest, path));
   copied++;
+}
+
+for (const [key, path] of Object.entries(files)) {
+  if (await exists(join(src, path))) await copy(path);
+  else missing.push({ key, path });
 }
 
 // 要るときに読むファイル：1つずつのファイルと、フォルダーの中の .json
 const lazyMissing = [];
 for (const path of lazy.files) {
-  const from = join(src, path);
-  if (!(await exists(from))) {
-    lazyMissing.push(path);
-    continue;
-  }
-  const to = join(dest, path);
-  await mkdir(dirname(to), { recursive: true });
-  await cp(from, to);
-  copied++;
+  if (await exists(join(src, path))) await copy(path);
+  else lazyMissing.push(path);
 }
 for (const dir of lazy.dirs) {
   let names = [];
@@ -65,11 +71,7 @@ for (const dir of lazy.dirs) {
     lazyMissing.push(dir + '/');
     continue;
   }
-  await mkdir(join(dest, dir), { recursive: true });
-  for (const name of names) {
-    await cp(join(src, dir, name), join(dest, dir, name));
-    copied++;
-  }
+  for (const name of names) await copy(`${dir}/${name}`);
 }
 
 console.log(`[sync-data] ${copied} 件を ${relative(process.cwd(), dest) || dest} に写しました`);
@@ -77,5 +79,14 @@ if (lazyMissing.length) console.warn(`[sync-data] まだ取り込まれていな
 for (const m of missing) console.warn(`[sync-data] 見つかりません: ${join(relative(process.cwd(), src), m.path)}`);
 if (missing.some(m => REQUIRED.includes(m.key))) {
   console.error('[sync-data] 必須のデータが足りません（budget / updates / programs）');
+  process.exit(1);
+}
+if (broken.length) {
+  // GitHub の上では、実行のまとめのページにも出す
+  const onGitHub = process.env.GITHUB_ACTIONS === 'true';
+  for (const b of broken) {
+    const said = `JSON になっていないファイルがあるので、ビルドを止めます：${b.replace(/\s+/g, ' ')}`;
+    console.error(onGitHub ? `::error title=データを読めません::${said}。公開した画面は、前の版のままです` : `[sync-data] ${said}`);
+  }
   process.exit(1);
 }

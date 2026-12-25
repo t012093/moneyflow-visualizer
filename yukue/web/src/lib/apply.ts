@@ -4,7 +4,7 @@ import { dayText, parseYmd } from './dates.ts';
 import { isHttps } from './updates.ts';
 
 export interface AppRecord {
-  /** 最後にえらんだ段階（content.ts の ASTEPS の番号。0：対象の確認 〜 3：提出。その制度にない段階のこともある：applySteps・stepIn） */
+  /** 最後にえらんだ段階（content.ts の ASTEPS の番号。0：対象を確かめる 〜 3：提出する。その制度にない段階のこともある：applySteps・stepIn） */
   step: number;
   /** そろえたものの印 */
   checks: Record<string, boolean>;
@@ -63,9 +63,13 @@ export function localDraft(spec: DraftSpec, q1: string, q2: string): Record<stri
   return out;
 }
 
-/** 下書きが1つでも入っているか */
+/** 下書きを作ってあるか（どの欄も消して空にしたものも、作ってある：書き直すところで、欄は出したまま） */
 export const hasDraft = (spec: DraftSpec | null | undefined, rec: AppRecord): boolean =>
-  !!spec && spec.parts.some(x => !!rec.draft[x.id]);
+  !!spec && spec.parts.some(x => Object.hasOwn(rec.draft, x.id));
+
+/** 下書きに文が入っているか（置きかえると消えるもの・コピーできるものがあるか） */
+export const hasDraftText = (spec: DraftSpec | null | undefined, rec: AppRecord): boolean =>
+  !!spec && spec.parts.some(x => !!rec.draft[x.id]?.trim());
 
 /** コピー用に、下書きを1つの文章にまとめる */
 export const draftText = (spec: DraftSpec, rec: AppRecord): string =>

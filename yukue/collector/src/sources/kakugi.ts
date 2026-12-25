@@ -1,8 +1,9 @@
 import { parse } from 'node-html-parser';
 import type { Stage, UpdateItem, UpdateType } from '../../../shared/types.ts';
 import { cabinetOrder, classify, importanceOf, stageOf, STAGES, themeOf } from '../classify.ts';
-import { extractAmount, shortId, shortJaDate, toHalfWidth } from '../text.ts';
+import { extractAmount, shortId, toHalfWidth } from '../text.ts';
 import type { Source } from './types.ts';
+import { JA_DAY, jaDate } from './wording.ts';
 
 const INDEX = 'https://www.kantei.go.jp/jp/kakugi/index.html';
 
@@ -94,25 +95,25 @@ function decisionOf(section: string, mark: CabinetMark | undefined): CabinetDeci
 }
 
 /**
- * 説明の1文目の、閣議での扱いの言い方（「12月4日の閣議で決定されました。」「…閣議で、資料として配布されました。」）。
- * 説明は、です・ますで書く（sources/wording.ts の plainSentence）
+ * 説明の1文目の、閣議での扱いの言い方（「2026年12月4日（金）の閣議で決定されました。」「…閣議で、資料として配布されました。」）。
+ * 説明は、です・ますで、日付は年と曜日も書く（sources/wording.ts の plainSentence と jaDate）
  */
 const howOf = (day: string, decision: CabinetDecision): string => (decision === '配布' ? `${day}の閣議で、資料として配布されました。` : `${day}の閣議で${decision}されました。`);
-/** 公布・法律案・政令の欄の、説明の1文目（「12月4日の閣議で、政令が決定されました。」） */
+/** 公布・法律案・政令の欄の、説明の1文目（「2026年12月4日（金）の閣議で、政令が決定されました。」） */
 const sectionHow = (day: string, what: '公布' | '法律案' | '政令'): string =>
   what === '法律案' ? `${day}の閣議で、法律案が決定されました。国会に提出されます。` : `${day}の閣議で、${what}が決定されました。`;
 /**
  * 集めたときに書く説明の1文目（howOf と sectionHow）。当て直すときは、ここを書き直し、続く文は残す。
- * です・ますにそろえる前の言い方（「12月4日の閣議で決定。」「…、公布を決定。」「…、法律案を決定。国会に提出される。」）も読む。
- * 1が日付、2が決定・了解・報告、3が配布、4が公布・政令、5が法律案
+ * 年と曜日を書く前の言い方（「12月4日の閣議で決定されました。」）と、です・ますにそろえる前の言い方（「12月4日の閣議で決定。」「…、公布を決定。」
+ * 「…、法律案を決定。国会に提出される。」）も読む。1が決定・了解・報告、2が配布、3が公布・政令、4が法律案
  */
-const HOW = /^(\d+月\d+日)の閣議で(?:(決定|了解|報告)(?:されました)?。|、資料として(配布)(?:されました)?。|、(公布|政令)(?:を決定|が決定されました)。|、(法律案)(?:を決定。国会に提出される|が決定されました。国会に提出されます)。)/;
-/** 読んだ1文目（HOW）を、同じ扱いのまま、いまの言い方にする */
-function howAgain(m: RegExpExecArray): string {
-  const day = m[1]!;
-  if (m[2]) return howOf(day, m[2] as CabinetDecision);
-  if (m[3]) return howOf(day, '配布');
-  return sectionHow(day, (m[4] ?? m[5]) as '公布' | '法律案' | '政令');
+const HOW = new RegExp(`^${JA_DAY}の閣議で(?:(決定|了解|報告)(?:されました)?。|、資料として(配布)(?:されました)?。|、(公布|政令)(?:を決定|が決定されました)。|、(法律案)(?:を決定。国会に提出される|が決定されました。国会に提出されます)。)`);
+/** 読んだ1文目（HOW）を、同じ扱いのまま、いまの言い方にする。閣議の日は、項目の日付（date。kakugiToItems） */
+function howAgain(m: RegExpExecArray, date: string): string {
+  const day = jaDate(date);
+  if (m[1]) return howOf(day, m[1] as CabinetDecision);
+  if (m[2]) return howOf(day, '配布');
+  return sectionHow(day, (m[3] ?? m[4]) as '公布' | '法律案' | '政令');
 }
 
 /**
@@ -138,7 +139,7 @@ export function cabinetFields(title: string, ministry: string, decision: Cabinet
  * 公布・法律案・政令の欄は、欄で段階が決まる。ほかの欄は、閣議での扱い（cabinetFields）
  */
 export function cabinetItem(title: string, ministry: string, section: string, mark: CabinetMark | undefined, date: string): { type: UpdateType; stage?: Stage; how: string; boost: number } {
-  const day = shortJaDate(date);
+  const day = jaDate(date);
   if (/^公布/.test(section)) {
     const type: UpdateType = TAX.test(title) ? 'tax' : 'law';
     return { type, stage: type === 'tax' ? stageOf('tax', 4, '公布') : stageOf('law', 4), how: sectionHow(day, '公布'), boost: 6 };
@@ -210,7 +211,7 @@ export function kakugiToItems(items: KakugiItem[], key: string, url: string, now
  *   （説明の2文目からは残す。「同じ種類の案件が、ほかに3件あります。」など）
  * - 持たない項目（欄を保存する前に集め、ページを読み直せなかったもの）は、集めたときに書いた説明の1文目（HOW）から
  *   閣議での扱いを読み戻す。公布・法律案・政令の欄の言い方（「公布が決定されました」など）なら、種類や段階には触らない。
- *   説明の1文目が言う扱いは書き換えない（欄が分からないので、保存したときの扱いのままにする）。言い方だけ、いまの言い方（です・ます）にする
+ *   説明の1文目が言う扱いは書き換えない（欄が分からないので、保存したときの扱いのままにする）。言い方だけ、いまの言い方（です・ますと、年と曜日のある日付）にする
  * 分野は、欄の有る無しや説明の1文目によらず、どの項目も集めたとき（kakugiToItems）と同じ1つの呼び方（themeOf に題と担当府省）で決め直す
  * （前の決まりで発表元から付けた分野を、いまの決まりが付けないのに残さない）
  */
@@ -227,8 +228,8 @@ export function rederiveKakugiItem(given: UpdateItem): UpdateItem {
   }
   const m = HOW.exec(item.summary);
   if (!m) return item;
-  const summary = item.summary.replace(HOW, howAgain(m));
-  const decision = (m[2] ?? m[3]) as CabinetDecision | undefined;
+  const summary = item.summary.replace(HOW, howAgain(m, item.date));
+  const decision = (m[1] ?? m[2]) as CabinetDecision | undefined;
   if (!decision) return summary === item.summary ? item : { ...item, summary };
   const { type, stage } = cabinetFields(item.title, item.ministry, decision);
   const next: UpdateItem = { ...item, summary, type, importance: importanceOf(type, stage, item.title, item.amount, !!item.noise, 6) };
@@ -264,7 +265,7 @@ export function fillSections(items: UpdateItem[], pageUrl: string, parsed: Kakug
 /**
  * 保存した閣議案件が、ページの欄と印に合っているか（reclassify --check と、データのテストで確かめる）。合わない項目ごとに、合わないところを文で返す。
  * - 配布・報告の欄の案件と、（報告）の印の案件は、段階を持たず、説明に「決定」と書かない
- * - （決定）（了解）の印のある、一般案件・国会提出案件・人事などの欄の案件は、説明の1文目が「…の閣議で決定されました。」「…の閣議で了解されました。」。
+ * - （決定）（了解）の印のある、一般案件・国会提出案件・人事などの欄の案件は、説明の1文目が「（項目の日付）の閣議で決定されました。」「…の閣議で了解されました。」。
  *   段階の並びに閣議の段階がある種類（制度・法律・税）なら、段階はちょうど「閣議決定」「閣議了解」（予算の並びには閣議の段階がない）
  * 公布・法律案・政令の欄は、欄で段階が決まる（cabinetItem）ので、ここでは見ない
  */
@@ -277,7 +278,7 @@ export function cabinetMismatches(items: UpdateItem[]): string[] {
       if (i.stage) wrong.push(`配った資料や報告に、段階「${i.stage.label}」が付いています`);
       if (/決定/.test(i.summary)) wrong.push('配った資料や報告の説明に「決定」と書いてあります');
     } else if (i.mark && !/^(?:公布|法律案|政令)/.test(i.section)) {
-      if (!new RegExp(`^\\d+月\\d+日の閣議で${i.mark}されました。`).test(i.summary)) wrong.push(`説明の1文目が「…の閣議で${i.mark}されました。」ではありません`);
+      if (!i.summary.startsWith(`${jaDate(i.date)}の閣議で${i.mark}されました。`)) wrong.push(`説明の1文目が「…の閣議で${i.mark}されました。」ではありません`);
       if ((i.type === 'system' || i.type === 'law' || i.type === 'tax') && i.stage?.label !== `閣議${i.mark}`) wrong.push(`段階が「閣議${i.mark}」ではありません（${i.stage?.label ?? '段階なし'}）`);
     }
     if (wrong.length) out.push(`${i.id}（${i.section}${i.mark ? `／${i.mark}` : ''}）${i.title.slice(0, 30)}：${wrong.join('。')}`);

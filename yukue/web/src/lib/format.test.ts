@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountParts, amountText, choOf, fmtCho, fmtOku, fmtYen, makeFormatters, n1, okuParts, textWidth, totalOf, yoyOf } from './format.ts';
+import { amountParts, amountText, choOf, fmtCho, fmtOku, fmtYen, makeFormatters, n1, okuParts, totalOf } from './format.ts';
 
 const fmt = makeFormatters(122.31, 1.2243e8);
 
@@ -86,35 +86,30 @@ describe('金額の書き方', () => {
     expect(fmt.by('pc')(8.98)).toBe(fmt.pc(8.98));
     expect(fmt.by('man')(8.98)).toBe('734円');
   });
-
-  it('前年度からの増減は、最後の2つの値から', () => {
-    expect(yoyOf([115.2, 122.3])).toBe('+6.2%');
-    expect(yoyOf([97.5, 97.7, 101.5, 102.7, 106.6, 107.6, 114.4, 112.6])).toBe('−1.6%');
-    expect(yoyOf([6.1, 6.1])).toBe('+0.0%');
-    expect(yoyOf([5])).toBeNull();
-    expect(yoyOf(null)).toBeNull();
-    expect(yoyOf(undefined)).toBeNull();
-  });
-
-  it('文字幅の見積もり：全角は 1.03、半角は 0.6 文字ぶん', () => {
-    expect(textWidth('消費税')).toBeCloseTo(3 * 1.03 * 12, 5);
-    expect(textWidth('26.7')).toBeCloseTo(4 * 0.6 * 12, 5);
-    expect(textWidth('兆', 10)).toBeCloseTo(10.3, 5);
-    expect(textWidth('')).toBe(0);
-  });
 });
 
 describe('円の金額（Jグランツの補助上限額）', () => {
   it('万円と億円で書く', () => {
     expect(fmtYen(2_000_000)).toBe('200万円');
     expect(fmtYen(5_000_000)).toBe('500万円');
-    expect(fmtYen(12_345_678)).toBe('1,235万円');
+    expect(fmtYen(12_345_678)).toBe('1,234万5,678円');
     expect(fmtYen(55_000)).toBe('5.5万円');
     expect(fmtYen(100_000_000)).toBe('1億円');
     expect(fmtYen(25_000_000_000)).toBe('250億円');
     expect(fmtYen(150_000_000)).toBe('1億5,000万円');
-    expect(fmtYen(99_999_900)).toBe('1億円');
+    expect(fmtYen(99_999_900)).toBe('9,999万9,900円');
     expect(fmtYen(9_800)).toBe('9,800円');
+  });
+
+  it('上限の額は、切り上げない（千円の位までなら万円の小数1桁、それより細かければ円まで）', () => {
+    // Jグランツの記録にある上限額（data/programs/jgrants.json）
+    expect(fmtYen(2_725_000)).toBe('272.5万円');
+    expect(fmtYen(2_798_000)).toBe('279.8万円');
+    expect(fmtYen(2_212_849_000)).toBe('22億1,284.9万円');
+    expect(fmtYen(443_200)).toBe('44万3,200円');
+    expect(fmtYen(100_000_500)).toBe('1億500円');
+    expect(fmtYen(100_005_000)).toBe('1億5,000円');
+    expect(fmtYen(9_999.6)).toBe('9,999円');
   });
 
   it('分からないとき（null・0・負の数）は null', () => {

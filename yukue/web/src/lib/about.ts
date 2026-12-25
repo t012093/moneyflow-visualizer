@@ -8,6 +8,8 @@ import files from '../data/files.json';
 import type { MissingFile } from '../data/load.ts';
 import type { RunReport, SourceStatus, UpdateItem } from '../types.ts';
 import { collectedText, daysBetween, jstDayOf } from './dates.ts';
+import { entryValueOf, withEntryValue } from './entryState.ts';
+import { pieces } from './format.ts';
 
 /* ---------- 節 ---------- */
 
@@ -31,11 +33,42 @@ export function aboutSectionOf(arg: string): AboutSectionId | null {
   return ABOUT_SECTIONS.find(s => s.id === id)?.id ?? null;
 }
 
+/**
+ * 開いている本文（たたんだ説明）の名前を、履歴の項目（history.state）に書いておく名前。
+ * 「戻る」・読み込み直しで、離れたときと同じ文が同じ高さに見えるように（components/Folds.tsx の useFoldMemory）。state のほかの値は消さない
+ */
+const OPEN_FOLDS = 'abOpen';
+
+/** 履歴の項目の state に、開いている本文の名前を書き足したもの */
+export const withOpenFolds = (state: unknown, names: readonly string[]): Record<string, unknown> => withEntryValue(state, OPEN_FOLDS, [...names]);
+
+/** 書いてある本文の名前。書いていない（はじめて来た）・形がちがうときは null */
+export function openFoldsOf(state: unknown): string[] | null {
+  const names = entryValueOf(state, OPEN_FOLDS);
+  return Array.isArray(names) && names.every((n): n is string => typeof n === 'string') ? names : null;
+}
+
 /* ---------- 情報源の記録 ---------- */
 
 /** 続けて失敗している回数の書き方。2回以上のときだけ（1回だけの失敗には、回数を出さない） */
 export const failStreak = (s: Pick<SourceStatus, 'failures'>): string | null =>
   s.failures != null && s.failures > 1 ? `${s.failures.toLocaleString('ja-JP')}回つづけて失敗` : null;
+
+/**
+ * 集められなかったわけを、ふつうのことばで。記録の error（応答の番号、英語のエラー、住所の入った文）は、そのまま見せない。
+ * 分からないものは、分からないと言う
+ */
+export function failReason(s: Pick<SourceStatus, 'error'>): string {
+  const e = s.error ?? '';
+  const code = Number(/^HTTP (\d{3})/.exec(e)?.[1] ?? 0);
+  if ([401, 403, 429].includes(code)) return '相手のサイトが、自動での取得を受け付けませんでした';
+  if (code === 404 || code === 410) return 'いつものページが見つかりませんでした';
+  if (code >= 500) return '相手のサイトが、応えられない状態でした';
+  if (/作りが変わった|形が変わった|読み取れませんでした|として読めま/.test(e)) return '相手のページの作りが変わったらしく、読み取れませんでした';
+  if (/時間切れ|timeout|timed out/i.test(e)) return '時間までに、返事がありませんでした';
+  if (e.startsWith('取得できませんでした')) return '相手のサイトにつながりませんでした';
+  return 'わけは、収集の記録からは分かりません';
+}
 
 /** 人が手で取り込む情報源か（収集の記録の refresh が manual。毎週の自動実行では取りに行かない） */
 export const isManual = (s: Pick<SourceStatus, 'refresh'>): boolean => s.refresh === 'manual';
@@ -78,7 +111,7 @@ export function routineOnlyIds(
 }
 
 /** まとめの一言：「1つは、定例の発表しか届いていません」。なければ null */
-export const routineNote = (n: number): string | null => (n > 0 ? `${n.toLocaleString('ja-JP')}つは、定例の発表しか届いていません` : null);
+export const routineNote = (n: number): string | null => (n > 0 ? `${pieces(n)}は、定例の発表しか届いていません` : null);
 
 /**
  * 手で取り込む情報源の一言：「手で更新 ・ 最後に取り込んだのは 12月3日（木）5:33（15日前）」（日時は、集めた日時と同じ形：lib/dates.ts の collectedText）。
@@ -131,7 +164,7 @@ export function sourceOverview(lists: readonly (readonly SourceStatus[] | null |
 
 /* ---------- 収集の記録：情報源の数と、いつ集めたか（ホームの一行と、このページで同じものを使う） ---------- */
 
-/** 記録の読み込みの状態。absent：まだ置かれていない／failed：読めなかった */
+/** 記録の読み込みの状態。absent：ファイルは読めたが、記録がまだ無い／failed：読めなかった */
 export type RecordState = 'loading' | 'ready' | 'absent' | 'failed';
 
 export interface RunRecord {
@@ -156,8 +189,38 @@ export interface CollectionGroup {
   sources: number;
   /** 直近の記録で取れなかった情報源の数 */
   failing: number;
-  /** 最後に取れた日時（ISO）。どれからも取れていなければ null */
+  /**
+   * この記録のデータを、いつまでに集めたと言える日時（ISO。groupAsOf）：直近の記録で取れた情報源（と、手で取り込む情報源）の、
+   * 取れた日時のうち、いちばん古いもの。どれからも取れていなければ null
+   */
   lastOk: string | null;
+}
+
+/**
+ * 記録の一行に書く日時（ISO）：直近の記録で取れた情報源の、取れた日時（手で取り込む情報源は、取れた・失敗にかかわらず、最後に取り込んだ日時）の
+ * うち、いちばん古いもの。
+ * 1つの記録に、取り込んだ日のちがう情報源があっても（事業と支出先は手で12月3日、データの目録は12月14日）、新しいほうの日で記録の全体を
+ * 新しく見せない。取れなかった情報源は、一行の「（Nつは取れませんでした）」で言う（その最後に取れた日時は、情報源ごとの表）。
+ * 取れた情報源が無ければ、取れなかった情報源の最後に取れた日時のうち、いちばん新しいもの。どれも無ければ null
+ */
+export function groupAsOf(sources: readonly SourceStatus[]): string | null {
+  // 手で取り込む情報源は、取れた・失敗にかかわらず、最後に取り込んだ日時（manualText と同じ）のデータを載せている
+  const read = sources.filter(s => s.ok || isManual(s)).map(s => (isManual(s) ? (s.lastOk ?? (s.ok ? s.checkedAt : undefined)) : (s.checkedAt ?? s.lastOk)));
+  return oldestIso(read) ?? latestIso(sources.map(s => s.lastOk));
+}
+
+/** いちばん古い日時（ISO の文字列どうしをくらべる。読めない日時は数えない）。なければ null */
+export function oldestIso(values: readonly (string | null | undefined)[]): string | null {
+  let best: string | null = null;
+  let bestMs = Infinity;
+  for (const v of values) {
+    const ms = v ? Date.parse(v) : NaN;
+    if (Number.isFinite(ms) && ms < bestMs) {
+      best = v ?? null;
+      bestMs = ms;
+    }
+  }
+  return best;
 }
 
 export interface CollectionStatus {
@@ -179,7 +242,7 @@ export function collectionStatus(updates: RunRecord, datasets: RunRecord): Colle
     const r = records[key];
     const list = r.state === 'ready' ? (r.report?.sources ?? []) : [];
     const o = sourceOverview([list]);
-    return { key, label, state: r.state === 'ready' && !r.report ? 'failed' : r.state, sources: o.sources, failing: o.failing, lastOk: o.lastOk };
+    return { key, label, state: r.state === 'ready' && !r.report ? 'failed' : r.state, sources: o.sources, failing: o.failing, lastOk: groupAsOf(list) };
   });
   const all = sourceOverview(COLLECTION_GROUPS.map(({ key }) => (records[key].state === 'ready' ? records[key].report?.sources : null)));
   return {
@@ -203,7 +266,7 @@ export function groupLine(g: CollectionGroup, today: string): string {
   if (g.state === 'failed') return '収集の記録を読み込めませんでした';
   if (!g.sources) return '収集の記録は、まだありません';
   const at = collectedText(g.lastOk, today);
-  const fail = g.failing ? `（${g.failing}つは取れませんでした）` : '';
+  const fail = g.failing ? `（${pieces(g.failing)}は取れませんでした）` : '';
   return at ? `${at} ・ ${g.sources}の情報源${fail}` : `${g.sources}の情報源から、まだ取れていません`;
 }
 
@@ -256,7 +319,7 @@ export const DATA_NAMES: Readonly<Record<DataKey, string>> = {
   calendar: '締切と予定',
   jgrants: '受付中の補助金',
   run: '収集の記録',
-  matters: 'ウォッチの案件'
+  matters: '法案と予算の案件'
 };
 
 /** ファイルの置き場所（data/ の下の path）から、画面での呼び名 */
@@ -266,11 +329,10 @@ export function dataName(path: string): string {
 }
 
 /**
- * 読めなかったデータの一言：「受付中の補助金（まだありません）」「収集の記録（読み込めませんでした）」。
- * まだないのか、読めなかったのかは、読み込みが付けた kind で分ける（わけの文の言い回しでは分けない）
+ * 読めなかったデータの一言：「収集の記録（読み込めませんでした）」。置かれていないものも、見に来た人には同じ
  */
-export function missingText(m: Pick<MissingFile, 'path' | 'kind'>): string {
-  return `${dataName(m.path)}（${m.kind === 'absent' ? 'まだありません' : '読み込めませんでした'}）`;
+export function missingText(m: Pick<MissingFile, 'path'>): string {
+  return `${dataName(m.path)}（読み込めませんでした）`;
 }
 
 /* ---------- 出典と利用の条件 ---------- */
@@ -284,14 +346,11 @@ export interface DataCredit {
   license: string;
   /** 出典の書き方（yukue/docs/datasets.md の「出典と利用の条件」から写したもの） */
   credit: string;
-  /** このサイトで、どう加工しているか（同じところから写したもの。「CSV」だけは、ふつうのことば「ダウンロードした表」にしている） */
+  /** このサイトで、どう加工しているか（同じところから写したもの。「CSV」だけは、ふつうのことば「ダウンロードした表」にしている。ちがいがそれだけかは、about.test.ts が見る） */
   processed: string;
   /** 文の出どころ（報告と点検のため） */
   origin: string;
 }
-
-/** 文書の「CSV」を、画面ではふつうのことばにする（DATA_CREDITS の processed。テストで、文書の文とこの置きかえだけがちがうことを確かめる） */
-export const PLAIN_CSV: readonly [string, string] = ['CSV の数字', 'ダウンロードした表の数字'];
 
 /**
  * 公共データ利用規約で使っているデータの出典。文は yukue/docs/datasets.md の「出典と利用の条件」、
@@ -319,6 +378,58 @@ export const DATA_CREDITS: readonly DataCredit[] = [
 /** 2つのデータを使うときの決まり（yukue/docs/datasets.md:128） */
 export const DATA_CREDIT_RULE = '画面やデータを使うときは、出典と、加工していることを示してください。';
 
+/* ---------- 政策の動きを集めているサイトの、利用の条件 ---------- */
+
+/** 公共データ利用規約（第1.0版）の本文のページ（デジタル庁）。名前は DATA_CREDITS の license と同じ */
+export const PUBLIC_DATA_LICENSE = { name: '公共データ利用規約（第1.0版）', url: 'https://www.digital.go.jp/resources/open_data/public_data_license_v1.0' } as const;
+
+export interface SiteTerms {
+  /** 収集システムの情報源のID（runs/latest.json の sources）。1つのサイトから、いくつかの情報源を集めていることがある */
+  ids: readonly string[];
+  /** 画面に出す名前（サイトの持ち主） */
+  name: string;
+  /** そのサイトが、利用の条件を書いているページ */
+  url: string;
+}
+
+/**
+ * 公共データ利用規約（第1.0版）を使っている、政策の動きの集め先。名前とページは yukue/docs/data-terms.md の表と同じ
+ * （それぞれのサイトのページを読んで確かめたもの。思い出して書かない。情報源を足したら、ここと文書に足す：どちらも、テストで確かめる）
+ */
+export const NEWS_TERMS: readonly SiteTerms[] = [
+  { ids: ['kantei', 'kakugi'], name: '首相官邸', url: 'https://www.kantei.go.jp/jp/terms.html' },
+  { ids: ['cao'], name: '内閣府', url: 'https://www.cao.go.jp/notice/rule.html' },
+  { ids: ['digital'], name: 'デジタル庁', url: 'https://www.digital.go.jp/copyright-policy' },
+  { ids: ['soumu'], name: '総務省', url: 'https://www.soumu.go.jp/menu_kyotsuu/policy/tyosaku.html' },
+  { ids: ['moj'], name: '法務省', url: 'https://www.moj.go.jp/hisho06_00280.html' },
+  { ids: ['mof'], name: '財務省', url: 'https://www.mof.go.jp/about_mof/notice/index.html' },
+  { ids: ['nta'], name: '国税庁', url: 'https://www.nta.go.jp/chuijiko/copy.htm' },
+  { ids: ['mext'], name: '文部科学省', url: 'https://www.mext.go.jp/b_menu/1351168.htm' },
+  { ids: ['mhlw'], name: '厚生労働省', url: 'https://www.mhlw.go.jp/chosakuken/index.html' },
+  { ids: ['maff'], name: '農林水産省', url: 'https://www.maff.go.jp/j/use/link.html' },
+  { ids: ['mlit', 'mlitpress'], name: '国土交通省', url: 'https://www.mlit.go.jp/link.html' },
+  { ids: ['env'], name: '環境省', url: 'https://www.env.go.jp/mail.html' },
+  { ids: ['mod'], name: '防衛省', url: 'https://www.mod.go.jp/j/info/contents.html' },
+  { ids: ['fsa'], name: '金融庁', url: 'https://www.fsa.go.jp/rules/index.html' },
+  { ids: ['caa'], name: '消費者庁', url: 'https://www.caa.go.jp/terms_of_use/' },
+  { ids: ['cfa'], name: 'こども家庭庁', url: 'https://www.cfa.go.jp/copyright-policy' },
+  { ids: ['jbaudit'], name: '会計検査院', url: 'https://www.jbaudit.go.jp/general/term.html' },
+  { ids: ['pubcomment'], name: 'e-Govパブリック・コメント', url: 'https://public-comment.e-gov.go.jp/contents/terms' }
+];
+
+/** 国会の議案の集め先（衆議院ホームページ）。公共データ利用規約ではなく、自分の決まりを持つ */
+export const DIET_TERMS: SiteTerms = { ids: ['shugiin'], name: '衆議院ホームページ', url: 'https://www.shugiin.go.jp/internet/itdb_annai.nsf/html/statics/link.html' };
+
+/**
+ * 集めたものを、このサイトでどう加工しているか。どれも yukue/docs/data-terms.md と同じ文（テストで確かめる）。
+ * 公共データ利用規約は、編集・加工したことと、だれがしたかを書くように求めている
+ */
+export const NEWS_PROCESSED = '発表の題・日付・リンクを取り込み、種類・分野・段階・要約を付けるなど、加工しています';
+export const DIET_PROCESSED = '法案の名前と審議の経過を読み取り、説明の文は、このサイトで書いています';
+export const GRANTS_PROCESSED = '補助金の名前・上限額・締切などを取り込み、書き方をそろえるなど、加工しています';
+
+/* ---------- 書体 ---------- */
+
 export interface FontCredit {
   name: string;
   /** 書体の LICENSE の1行目の著作権の表示 */
@@ -332,10 +443,15 @@ export interface FontCredit {
  * （表は、各パッケージの LICENSE の1行目と package-lock.json から写したもの。テストで、表と package-lock.json の両方と照らし合わせる）。
  */
 export const FONT_CREDITS: readonly FontCredit[] = [
-  { name: 'IBM Plex Sans JP', copyright: 'Copyright 2018 IBM Corp.', pkg: '@fontsource/ibm-plex-sans-jp' },
-  { name: 'IBM Plex Mono', copyright: 'Copyright 2017 IBM Corp.', pkg: '@fontsource/ibm-plex-mono' },
-  { name: 'Zen Old Mincho', copyright: 'Copyright 2021 The Zen Old Mincho Project Authors', pkg: '@fontsource/zen-old-mincho' }
+  { name: 'Zen Kaku Gothic New', copyright: 'Copyright 2022 The Zen Project Authors', pkg: '@fontsource/zen-kaku-gothic-new' },
+  { name: 'Outfit', copyright: 'Copyright 2021 The Outfit Project Authors', pkg: '@fontsource/outfit' }
 ];
 
 /** 使う条件。リンク先は、各 LICENSE に書かれた案内の場所（http://scripts.sil.org/OFL）の https（README の「書体」） */
 export const FONT_LICENSE = { name: 'SIL Open Font License 1.1', url: 'https://scripts.sil.org/OFL' } as const;
+
+/**
+ * 文を文節の切れ目で折るための表（src/lib/phrase/model.json）。名前・著作権の表示・使う条件は、src/lib/phrase/README.md と
+ * LICENSE-budoux.txt と同じ（条件の全文は、サイトといっしょに配る：components/about/Credits.tsx）
+ */
+export const PHRASE_CREDIT = { name: 'BudouX', copyright: 'Copyright 2021 Google LLC', license: 'Apache License 2.0', url: 'https://github.com/google/budoux' } as const;

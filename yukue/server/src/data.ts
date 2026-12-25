@@ -23,6 +23,7 @@ import type {
   UpdateItem,
   UpdateType
 } from '../../shared/types.ts';
+import { holdsTerm, searchText, staffLimit } from '../../shared/words.ts';
 import { field, isHttps, norm, YMD_RE, type Field } from './text.ts';
 
 /**
@@ -93,6 +94,7 @@ const UpdateS = z.object({
   amount: optStr,
   stage: Stage.optional().catch(undefined),
   deadline: Ymd.optional().catch(undefined),
+  deadlineTime: optStr,
   qa: Qa.optional().catch(undefined),
   links: Links,
   sourceId: z.string().catch(''),
@@ -130,7 +132,7 @@ const MatterS = z.object({
   qa: Qa.optional().catch(undefined),
   events: z.array(z.unknown()).catch([]).transform(v => v.flatMap(e => { const r = MatterEventS.safeParse(e); return r.success ? [r.data] : []; })),
   open: z.array(z.unknown()).optional().catch(undefined).transform(v => (v ? v.flatMap(p => { const r = OpenPointS.safeParse(p); return r.success ? [r.data] : []; }) : undefined)),
-  next: z.object({ at: z.number().int().min(0), when: z.string(), s: optStr, what: z.string(), note: optStr }).optional().catch(undefined),
+  next: z.object({ at: z.number().int().min(0), when: z.string(), until: optStr, s: optStr, what: z.string(), note: optStr }).optional().catch(undefined),
   links: Links,
   updateIds: z.array(z.string()).catch([]),
   origin: z.enum(['bill', 'curated']).catch('curated'),
@@ -160,9 +162,21 @@ const Day = Ymd.refine(v => {
 });
 /** 締切より前に済ませる手順の期限（shared/types.ts の ProgramCutoff）。読めないものは捨てずに、制度ごと外す（画面の load.ts と同じ） */
 const CutoffS = z.object({ date: Day, what: z.string().trim().min(1) });
+/** 制度の前の名前（公式のページが「旧：…」と書いているもの）。読めないものがあれば、それだけを外す（画面の load.ts と同じ） */
+const AkaS = z.object({ name: z.string().trim().min(1), now: z.string().trim().min(1), src: Link });
+const AkaListS = z
+  .array(z.unknown())
+  .optional()
+  .catch(undefined)
+  .transform(xs => {
+    const read = (xs ?? []).flatMap(x => AkaS.safeParse(x).data ?? []);
+    return read.length ? read : undefined;
+  });
+
 const ProgramS = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
+  aka: AkaListS,
   kind: z.string().catch(''),
   aud: z.array(z.enum(AUDIENCES)).catch([]),
   theme: ThemeS,
@@ -192,9 +206,12 @@ const JGrantS = z.object({
   maxAmount: optNum,
   start: Ymd.nullable().catch(null),
   end: Ymd.nullable().catch(null),
+  endTime: optStr,
   employees: z.string().nullable().catch(null),
   url: z.string().refine(isHttps),
-  // 採択のあとの手続きや練習用の窓口に、収集システムが付ける印（公募として数えない・並べない）
+  // 公式の説明から読んだこと：文と、読んだ日。締切を説明の日にしたものだけ、Jグランツに載っている日（と時刻）も（収集システムが付ける）
+  told: z.object({ quote: z.string().min(1), read: Ymd, listed: Ymd.optional(), listedTime: optStr }).optional().catch(undefined),
+  // 新しい申請を受け付けていない窓口に、収集システムが付ける印（公募として数えない・並べない）
   procedure: z.boolean().optional().catch(undefined)
 });
 
@@ -403,7 +420,7 @@ const parseBudget: Parser<Budget> = (raw, log) => {
   const o = obj(raw);
   const fy = FyS.safeParse(o?.fy);
   if (!o || !fy.success) {
-    log('budget/fy2026.json：年度の情報（fy）が読めません');
+    log('budget/current.json：年度の情報（fy）が読めません');
     return null;
   }
   const src = each(o.src, FlowSourceS, 'budget の財源', log);
@@ -465,7 +482,7 @@ const parseCurated: Parser<Indexed<Prog>[]> = (raw, log) => {
   if (!Array.isArray(arr)) return null;
   return each(arr, ProgramS, 'programs/curated.json', log).map(p => ({
     item: p,
-    fields: [field(p.name, 3), field(p.kind, 1.5), field(p.who, 1.5), field(p.by, 1.2), field(p.amt + ' ' + p.amtNote, 1), field((p.criteria ?? []).join('\n'), 1), field(p.statusText, 0.5)]
+    fields: [field([p.name, ...(p.aka ?? []).map(a => a.name)].join('\n'), 3), field(p.kind, 1.5), field(p.who, 1.5), field(p.by, 1.2), field(p.amt + ' ' + p.amtNote, 1), field((p.criteria ?? []).join('\n'), 1), field(p.statusText, 0.5)]
   }));
 };
 
@@ -473,7 +490,7 @@ const parseJGrants: Parser<JGrantsIdx> = (raw, log) => {
   const o = obj(raw);
   if (!o || !Array.isArray(o.items)) return null;
   const items = each(o.items, JGrantS, 'programs/jgrants.json', log);
-  return { generatedAt: str(o.generatedAt), list: items.map(g => ({ item: g, fields: [field(g.title, 3), field(g.area, 1), field(g.employees, 0.5)] })) };
+  return { generatedAt: str(o.generatedAt), list: items.map(g => ({ item: g, fields: [field(g.title, 3), field(g.area, 1), field(staffLimit(g.employees), 0.5)] })) };
 };
 
 const parseCalendar: Parser<CalendarEntry[]> = (raw, log) => {
@@ -687,7 +704,7 @@ export class DataStore {
     this.maxShards = o.maxShards ?? 6;
     const f = <T>(rel: string, p: Parser<T>) => new JsonFile(join(this.dir, rel), p, this.opts);
     this.files = {
-      budget: f('budget/fy2026.json', parseBudget),
+      budget: f('budget/current.json', parseBudget),
       updates: f('updates/latest.json', parseUpdates),
       curated: f('programs/curated.json', parseCurated),
       jgrants: f('programs/jgrants.json', parseJGrants),
@@ -783,5 +800,5 @@ export function ministryName(idx: RsIdx, id: string): string {
   return idx.ministries.get(id)?.name ?? id;
 }
 
-/** 名前の比べ方（府省庁・機関の名前を、ことばの一部でも当てる） */
-export const looselyIncludes = (hay: string, needle: string): boolean => norm(hay).includes(norm(needle));
+/** 名前の比べ方（府省庁・機関の名前を、ことばの一部でも、「厚労省」のような短い言い方でも当てる） */
+export const looselyIncludes = (hay: string, needle: string): boolean => holdsTerm(searchText(hay), norm(needle));

@@ -3,7 +3,7 @@ import { program } from '../test/fixtures.ts';
 import { newAppRecord } from '../lib/apply.ts';
 import { readCount } from '../lib/ime.ts';
 import { applyStepOf, applyTarget } from './ApplyView.tsx';
-import { countNote, digitsOnly, meApplyStep } from './MeView.tsx';
+import { countNote } from '../components/ProfileForm.tsx';
 
 const APPLY = { where: '窓口', whereNote: '', url: 'https://example.go.jp/', needs: [], draft: null };
 const programs = [program({ id: 'jidou' }), program({ id: 'jizoku-p', apply: APPLY }), program({ id: 'gyomu', apply: APPLY })];
@@ -61,36 +61,19 @@ describe('申請の準備：どの段階を出すか', () => {
     // 受付中なら、いままでどおり
     expect(applyStepOf(WITH, 'jizoku-p', rec(2), false)).toBe(2);
   });
-
-  it('マイページの行の段階は、押して開く段階と同じ（受付が終わった回の「下書き」の記録なら「そろえるもの」）', () => {
-    const TODAY = '2026-12-18';
-    const ap = { where: '窓口', whereNote: '', url: 'https://example.go.jp/', ...WITH };
-    const closed = program({ id: 'jizoku-p', status: 'closed', statusText: '受付終了', apply: ap });
-    const past = program({ id: 'jizoku-p', status: 'open', statusText: '受付中', deadline: '2026-12-15', apply: ap });
-    const open = program({ id: 'jizoku-p', status: 'open', statusText: '受付中', deadline: '2026-12-25', apply: ap });
-    for (const p of [closed, past, open]) {
-      const over = p !== open;
-      for (const n of [0, 1, 2, 3]) expect(meApplyStep(p, rec(n), TODAY)).toBe(applyStepOf(ap, '', rec(n), over));
-    }
-    expect(meApplyStep(closed, rec(2), TODAY)).toBe(1);
-    expect(meApplyStep(past, rec(2), TODAY)).toBe(1);
-    expect(meApplyStep(open, rec(2), TODAY)).toBe(2);
-    // 申請の準備ができない制度は「対象の確認」
-    expect(meApplyStep(program({ id: 'jidou' }), rec(2), TODAY)).toBe(0);
-  });
 });
 
 describe('マイページ：数の入力', () => {
   it('全角の数字も受け取り、はじめの数字のまとまりだけを6けたまで残す（マイナスの数は残さない）', () => {
-    expect(digitsOnly('１２')).toBe('12');
-    expect(digitsOnly('3人')).toBe('3');
+    expect(readCount('１２').digits).toBe('12');
+    expect(readCount('3人').digits).toBe('3');
     // 前は数字を全部つないで、-1 を 1、1e3 を 13、1.5 を 15 にしていた
-    expect(digitsOnly('-1')).toBe('');
-    expect(digitsOnly('1e3')).toBe('1');
-    expect(digitsOnly('1.5')).toBe('1');
-    expect(digitsOnly('1,200')).toBe('1200');
-    expect(digitsOnly('1234567')).toBe('123456');
-    expect(digitsOnly('')).toBe('');
+    expect(readCount('-1').digits).toBe('');
+    expect(readCount('1e3').digits).toBe('1');
+    expect(readCount('1.5').digits).toBe('1');
+    expect(readCount('1,200').digits).toBe('1200');
+    expect(readCount('1234567').digits).toBe('123456');
+    expect(readCount('').digits).toBe('');
   });
 
   it('読めなかった字は、黙って落とさず1行で言う（読めた字だけなら何も言わない）', () => {

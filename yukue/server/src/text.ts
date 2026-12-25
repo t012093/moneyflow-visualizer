@@ -1,61 +1,73 @@
 /**
  * 日本語の文字合わせと、金額・日付の書き方。どれも純粋な関数。
  */
+import { foldText, hasWay, hasWord, searchText, waysOf, waysSaid, type Way } from '../../shared/words.ts';
+import { fmtYen as yenText } from '../../shared/yen.ts';
 
 /**
- * 比べるための形にそろえる：全角・半角（NFKC）、大文字・小文字、カタカナ・ひらがな。
+ * 比べるための形にそろえる：全角・半角（NFKC）、大文字・小文字、カタカナ・ひらがな、前の字体といまの字体（画面の「さがす」と同じ shared/words.ts）。
  * 「ﾎｼﾞｮｷﾝ」「ほじょきん」「ホジョキン」は同じになる。
  */
-export function norm(s: string): string {
-  return s
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+export const norm = foldText;
+
+/** 検索のことば1つ */
+export interface Term {
+  /** 比べるための形（norm） */
+  text: string;
+  /** 打ったままの形（人に言うとき。全角・半角だけそろえる） */
+  said: string;
+  /** ほかの書き方（「厚労省」の「厚生労働省」。shared/words.ts の表）。どれかで合えば、合ったとする */
+  ways: readonly Way[];
 }
 
 /** 検索のことばを、空白（全角も）と読点で区切る。すべてを含むものを探す（AND） */
-export function terms(query: string | undefined | null): string[] {
-  if (!query) return [];
-  return [...new Set(norm(query).split(/[\s,、，]+/).filter(Boolean))];
+export function terms(query: string | undefined | null): Term[] {
+  const words = (query ?? '').normalize('NFKC').split(/[\s,、，]+/).filter(Boolean);
+  return once(words.map(termOf));
 }
+const termOf = (w: string): Term => ({ text: norm(w), said: w, ways: waysOf(w) });
+const once = (ts: readonly Term[]): Term[] => ts.filter((t, i) => ts.findIndex(x => x.text === t.text) === i);
 
 /**
- * 合うものがなかったときに、ゆるめて探し直すことば。
- * 「防衛費」「社会保障費」のような「〇〇費」は、予算の名前では「防衛」「社会保障関係費」と書かれることが多いので、
- * 終わりの「費」を外す（外したあとが2字以上のときだけ）。ゆるめられることばがなければ null。
+ * 合うものがなかったときに外す、語の終わり。
+ *   ・「防衛費」「社会保障費」のような「〇〇費」は、予算の名前では「防衛」「社会保障関係費」と書かれることが多い
+ *   ・「省エネ補助金」「空き家の補助金」のような「〇〇補助金」は、題では「省エネ設備の導入を支援する補助金」のように、はなれて書かれることが多い
  */
-export function looserTerms(ts: readonly string[]): string[] | null {
-  let changed = false;
-  const out = ts.map(t => {
-    if (t.length >= 3 && t.endsWith('費')) {
-      changed = true;
-      return t.slice(0, -1);
-    }
-    return t;
-  });
-  return changed ? [...new Set(out)] : null;
+const LOOSE_END = /費$|の?(?:補助金|助成金)$/;
+
+/** ことば1つをゆるめたもの（「防衛費」→「防衛」、「省エネ補助金」→「省エネ」）。外したあとが1字になるもの（「旅費」）と、外す終わりの無いものは null */
+export function looserTerm(t: Term): Term | null {
+  const rest = t.said.replace(LOOSE_END, '');
+  return rest !== t.said && rest.length >= 2 ? termOf(rest) : null;
 }
 
-/** 探す対象の欄。text は norm() したもの、w はその欄の重み */
+/** 合うものがなかったときに、ゆるめて探し直すことば。ゆるめられることばがなければ null */
+export function looserTerms(ts: readonly Term[]): Term[] | null {
+  const out = ts.map(looserTerm);
+  return out.some(Boolean) ? once(out.map((t, i) => t ?? ts[i]!)) : null;
+}
+
+/** 探す対象の欄。text はそろえたもの（searchText）、w はその欄の重み */
 export interface Field {
   text: string;
   w: number;
 }
 
-export const field = (text: string | null | undefined, w: number): Field => ({ text: norm(text ?? ''), w });
+export const field = (text: string | null | undefined, w: number): Field => ({ text: searchText(text ?? ''), w });
 
 /**
  * どれだけ合っているか。どれかのことばがどの欄にもなければ 0。
- * ことばごとに、含んでいる欄の重みのうち大きいものを足す。欄がそのことばで始まるときは少し上げる。
+ * ことばごとに、含んでいる欄の重みのうち大きいものを足す。欄がそのことばで始まるときは少し上げる。ほかの書き方で合ったときも、同じ点数にする。
  */
-export function score(fields: readonly Field[], ts: readonly string[]): number {
+export function score(fields: readonly Field[], ts: readonly Term[]): number {
   if (!ts.length) return 1;
   let total = 0;
   for (const t of ts) {
     let best = 0;
     for (const f of fields) {
-      if (!f.text.includes(t)) continue;
-      const w = f.text.startsWith(t) ? f.w * 1.2 : f.w;
+      const way = hasWord(f.text, t.text) ? t.text : t.ways.find(w => hasWay(f.text, w))?.fold;
+      if (way === undefined) continue;
+      const w = f.text.startsWith(way) ? f.w * 1.2 : f.w;
       if (w > best) best = w;
     }
     if (best === 0) return 0;
@@ -63,6 +75,14 @@ export function score(fields: readonly Field[], ts: readonly string[]): number {
   }
   return total;
 }
+
+/** 欄に、ことばがそのままでは無く、ほかの書き方で合っているときの、その書き方 */
+export const waysIn = (fields: readonly Field[], ts: readonly Term[]): Way[] =>
+  ts.flatMap(t => (t.ways.length && !fields.some(f => hasWord(f.text, t.text)) ? t.ways.filter(w => fields.some(f => hasWay(f.text, w))) : []));
+
+/** ほかの書き方で合ったものがあるときの1文（「「厚労省」は「厚生労働省」でもさがしました。」）。無ければ ''。言う順は、ことばの順 */
+export const saidWays = (query: string | undefined, ts: readonly Term[], used: ReadonlySet<Way>): string =>
+  used.size ? waysSaid(query ?? '', ts.flatMap(t => t.ways.filter(w => used.has(w)))) : '';
 
 /** 件数の上限：既定10件、最大30件 */
 export function capLimit(limit: number | undefined, def = 10, max = 30): number {
@@ -125,19 +145,11 @@ export const choOf = (x: Amountish): number => (exactFits(x) ? x.exact.oku / 1e4
  */
 export const amountText = (x: Amountish): string => (exactFits(x) ? fmtOku(x.exact.oku) : (x.v >= 1 ? n1(x.v) : x.v.toFixed(2)) + '兆円');
 
-/** 円の値を書く（表示用に丸める。例：3,493万円、5.9億円、1,535億円、14.7兆円） */
-export function fmtYen(yen: number | null | undefined): string | null {
-  if (yen == null || !Number.isFinite(yen)) return null;
-  const sign = yen < 0 ? '−' : '';
-  const a = Math.abs(yen);
-  if (a < 1e4) return sign + group(Math.round(a)) + '円';
-  if (a < 1e8) return sign + group(Math.round(a / 1e4)) + '万円';
-  if (a < 1e12) {
-    const oku = a / 1e8;
-    return sign + (oku >= 100 ? group(Math.round(oku)) : n1(oku).replace(/\.0$/, '')) + '億円';
-  }
-  return sign + n1(a / 1e12) + '兆円';
-}
+/** 円の値を書く（読みやすい桁に丸める。例：3,493万円、5.9億円、1,535億円、2.54兆円。画面と同じ shared/yen.ts）。数でなければ null */
+export const fmtYen = (yen: number | null | undefined): string | null => (yen == null || !Number.isFinite(yen) ? null : yenText(yen));
+
+/** 支出先の金額。0 は、金額が書かれていないもの（画面と同じく「0円」とは書かない） */
+export const paidText = (yen: number): string | null => (yen === 0 ? '金額の記載なし' : fmtYen(yen));
 
 /** 兆円の値を、人口1人あたりの円にして書く（例：約31.9万円） */
 export function perPerson(v: number, pop: number): string | null {
@@ -186,6 +198,25 @@ export function calendarWhenText(date: string, when: string, today: string): str
   const m = /^(\d{1,2})[./](\d{1,2})(?:\s*[（(]?[日月火水木金土][)）]?)?$/.exec(w);
   const same = !!m && YMD_RE.test(date) && Number(m[1]) === Number(date.slice(5, 7)) && Number(m[2]) === Number(date.slice(8, 10));
   return !w || same ? (YMD_RE.test(date) ? dayText(date, today) : w) : w;
+}
+
+const WHEN_MONTH = /(?:(\d{4})年)?(\d{1,2})月(?:(上旬|初旬|中旬)|(\d{1,2})日(?!ごろ|頃|前後))?/g;
+
+/**
+ * 予定が、いつまで「これから」か（この日を過ぎたら、これからの予定ではない）。日の決まった予定は、その日。日の決まっていない予定は、
+ * ことばの時期の終わりまで（「12月下旬」なら12月31日）。画面の web/src/lib/dates.ts の calendarEnd と同じ（そろっていることは画面のテストで確かめる）
+ */
+export function calendarEndDate(date: string, when: string): string {
+  const w = when.trim();
+  if (!YMD_RE.test(date) || calendarWhenText(date, w, date) !== w) return date;
+  const [dy, dm] = [Number(date.slice(0, 4)), Number(date.slice(5, 7))];
+  const last = [...w.normalize('NFKC').matchAll(WHEN_MONTH)].at(-1);
+  const m = last ? Number(last[2]) : dm;
+  const y = last?.[1] ? Number(last[1]) : dy + (m - dm > 6 ? -1 : dm - m > 6 ? 1 : 0);
+  const part = last?.[3];
+  const day = part ? (part === '中旬' ? 20 : 10) : last?.[4] ? Number(last[4]) : new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const end = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return m >= 1 && m <= 12 && day >= 1 && day <= 31 && end > date ? end : date;
 }
 
 /** YYYY-MM-DD に日数を足す */

@@ -1,6 +1,7 @@
 /** 画面にそのまま出す決まった文言と選択肢。データ（yukue/data）に入っていないものをここに置く。 */
 import type { Audience, SourceLink, SourceStatus, ThemeId, UpdateType } from './types.ts';
-import type { IconName } from './components/Icons.tsx';
+import type { TabIconName } from './components/Icons.tsx';
+import { SITE_NAME, SITE_TAG } from '../../shared/site.ts';
 
 export type ViewId =
   | 'home'
@@ -49,46 +50,57 @@ export const VIEW_NAMES: Record<ViewId, string> = {
   search: 'さがす'
 };
 
-/** サイトの名前（ページの題の最後に付ける） */
-export const SITE_TITLE = 'ゆくえ（仮称）';
+/** サイトの名前と札（決める場所は yukue/shared/site.ts だけ。文の中で名のるときも、ここから取る） */
+export { SITE_NAME, SITE_TAG, SITE_TITLE } from '../../shared/site.ts';
 
-/** ナビの行き先。label は上のナビとヘッダーの名前、tab は下のタブ（スマホ）の短い名前、icon はアイコン */
+/** 名前が仮であることの1文（名前が決まったら ''。shared/site.ts の SITE_TAG） */
+export const NAME_NOTE: string = SITE_TAG ? `「${SITE_NAME}」は仮の名前です。` : '';
+
+/**
+ * メニューの行き先。label は上のメニューの名前。
+ *   long … 上のメニューのせまい幅で隠す部分（前と後ろ）。隠しても、読み上げの名前は label のまま
+ *   tab  … 下のメニュー（電話の幅）の短い名前。無いものは、下のメニューに出さない（ウォッチとマイページは、電話の幅では上に出す）
+ */
 export interface NavItem {
   view: ViewId;
   label: string;
-  icon: IconName;
-  tab?: string;
+  /** せまい幅で隠す、label のはじめの部分・終わりの部分（「お金の」「をさがす」） */
+  long?: { before?: string; after?: string };
+  tab?: { name: string; icon: TabIconName };
 }
 
-/** 上の文字のナビ（920px 以上）。この順に並べる。tab があるものは、下のタブにも出す（ウォッチと「AIとつなぐ」は、狭い幅ではヘッダーのアイコン） */
+/** 上のことばのメニュー（この順）。ホームは、上ではロゴ、下のメニューではいちばん左 */
+export const NAV_HOME: NavItem = { view: 'home', label: 'ホーム', tab: { name: 'ホーム', icon: 'home' } };
 export const NAV_MAIN: readonly NavItem[] = [
-  { view: 'home', label: 'ホーム', icon: 'home', tab: 'ホーム' },
-  { view: 'flow', label: 'お金の流れ', icon: 'flow', tab: '流れ' },
-  { view: 'updates', label: '政策の動き', icon: 'pulse', tab: '動き' },
-  { view: 'find', label: '制度をさがす', icon: 'gift', tab: '制度' },
-  { view: 'watch', label: 'ウォッチ', icon: 'eye' },
-  { view: 'connect', label: 'AIとつなぐ', icon: 'plug' }
+  { view: 'flow', label: 'お金の流れ', long: { before: 'お金の' }, tab: { name: '流れ', icon: 'flow' } },
+  { view: 'updates', label: '政策の動き', long: { before: '政策の' }, tab: { name: '動き', icon: 'updates' } },
+  { view: 'find', label: '制度をさがす', long: { after: 'をさがす' }, tab: { name: '制度', icon: 'find' } },
+  { view: 'watch', label: 'ウォッチ' },
+  { view: 'me', label: 'マイページ' }
+];
+/** 虫めがね（どの幅でも、上のメニューに） */
+export const NAV_SEARCH: NavItem = { view: 'search', label: 'さがす' };
+/** ページの終わりのメニュー（どの画面にも） */
+export const NAV_FOOT: readonly NavItem[] = [
+  { view: 'projects', label: '事業と支出先' },
+  { view: 'search', label: 'さがす' },
+  { view: 'connect', label: 'AIとつなぐ' },
+  { view: 'about', label: 'このサイトについて' }
 ];
 
-/** ヘッダーの右側。さがす（広い幅では入力欄）、事業と支出先、このサイトについて、マイページ */
-export const NAV_SEARCH: NavItem = { view: 'search', label: 'さがす', icon: 'search' };
-export const NAV_PROJECTS: NavItem = { view: 'projects', label: '事業と支出先', icon: 'layers' };
-export const NAV_ABOUT: NavItem = { view: 'about', label: 'このサイトについて', icon: 'note' };
-export const NAV_ME: NavItem = { view: 'me', label: 'マイページ', icon: 'user' };
-
 /** 動きの種類。'news' は、どれにも当てはまらない発表 */
-export const TYPES: Record<UpdateType, { n: string; i: IconName }> = {
-  law: { n: '法律', i: 'law' },
-  budget: { n: '予算', i: 'yen' },
-  tax: { n: '税', i: 'pct' },
-  system: { n: '制度', i: 'flag' },
-  grant: { n: '補助金', i: 'gift' },
-  news: { n: '発表', i: 'news' }
+export const TYPES: Record<UpdateType, { n: string }> = {
+  law: { n: '法律' },
+  budget: { n: '予算' },
+  tax: { n: '税' },
+  system: { n: '制度' },
+  grant: { n: '補助金' },
+  news: { n: '発表' }
 };
 export const TYPE_IDS = Object.keys(TYPES) as UpdateType[];
 export const isUpdateType = (v: string): v is UpdateType => Object.hasOwn(TYPES, v);
 /** 知らない種類が来たら「発表」として扱う */
-export const typeInfo = (t: string): { n: string; i: IconName } => (isUpdateType(t) ? TYPES[t] : TYPES.news);
+export const typeInfo = (t: string): { n: string } => (isUpdateType(t) ? TYPES[t] : TYPES.news);
 
 /** 分野のID（型と同じ一覧を、実行時の確認にも使う） */
 const THEME_KEYS: Record<ThemeId, true> = {
@@ -157,12 +169,18 @@ export const LV = {
 } as const;
 export type MatchLevel = keyof typeof LV;
 
-export const ASTEPS = ['対象の確認', 'そろえるもの', '下書き', '提出'] as const;
+/** 設定とくらべた制度の、5つの組（分け方は lib/find.ts の groupPrograms）。d は見出しの下の文 */
+export const GROUPS = {
+  now: { n: 'いま申請できそう', d: '締切が近い順です。' },
+  cond: { n: '条件を確かめれば使える', d: '設定だけでは決まらない条件が、残っている制度です。' },
+  when: { n: '必要なとき・これから', d: '必要になったときに使える制度と、これから受付や対象になる制度です。' },
+  over: { n: '受付が終わった', d: 'いまの回の受付が、終わった制度です。' },
+  no: { n: '対象外の見込み', d: '対象がちがう制度です。設定を変えると、合うことがあります。' }
+} as const;
 
-export const PREFS: readonly string[] =
-  '北海道 青森県 岩手県 宮城県 秋田県 山形県 福島県 茨城県 栃木県 群馬県 埼玉県 千葉県 東京都 神奈川県 新潟県 富山県 石川県 福井県 山梨県 長野県 岐阜県 静岡県 愛知県 三重県 滋賀県 京都府 大阪府 兵庫県 奈良県 和歌山県 鳥取県 島根県 岡山県 広島県 山口県 徳島県 香川県 愛媛県 高知県 福岡県 佐賀県 長崎県 熊本県 大分県 宮崎県 鹿児島県 沖縄県'.split(
-    ' '
-  );
+export const ASTEPS = ['対象を確かめる', '書類をそろえる', '下書きをつくる', '提出する'] as const;
+
+export { PREFS } from '../../shared/regions.ts';
 
 /** 一覧を少しずつ出すときの1回ぶんの件数 */
 export const PAGE_SIZE = 60;
@@ -172,7 +190,7 @@ export const FETCH_KIND: Record<SourceStatus['kind'], string> = { rss: '新着�
 
 /** 「このサイトについて」：提出は本人が行う理由 */
 export const LAW_NOTE =
-  '他人の依頼を受け、報酬を得て官公署に出す書類を作ることは、行政書士法で行政書士に限られています。2026年1月施行の改正で「いかなる名目によるかを問わず」と明記されました。雇用関係の助成金（キャリアアップ助成金など）は、社会保険労務士法で社会保険労務士の業務です。総務省の回答例では、利用者が自分の判断で書類を作るための道具なら、作成者は利用者本人とされています。一方、AIが文章の中身まで書くことについての公式の見解は、まだ見当たりません。そのため、ゆくえは本人が自分で書いて自分で出すのを助ける道具にとどめ、送信の代行はしません。';
+  `他人の依頼を受け、報酬を得て官公署に出す書類を作ることは、行政書士法で行政書士に限られています。2026年1月施行の改正で「いかなる名目によるかを問わず」と明記されました。雇用関係の助成金（キャリアアップ助成金など）は、社会保険労務士法で社会保険労務士の業務です。総務省の回答例では、利用者が自分の判断で書類を作るための道具なら、作成者は利用者本人とされています。一方、AIが文章の中身まで書くことについての公式の見解は、まだ見当たりません。そのため、${SITE_NAME}は本人が自分で書いて自分で出すのを助ける道具にとどめ、送信の代行はしません。`;
 
 export const LAW_LINKS: readonly SourceLink[] = [
   { name: '行政書士法（e-Gov）', url: 'https://laws.e-gov.go.jp/law/326AC1000000004' },
@@ -197,7 +215,7 @@ export const CHAT_FOOTNOTE = 'AIではなく、決まった規則で答えます
 
 /**
  * 設定の要約をAIに送るかどうかの切りかえ（components/AiSwitch.tsx。マイページ・申請の準備・「AIに聞く」の3か所に出す）と、その約束。
- * 「このサイトについて」の「設定とプライバシー」も、この文をそのまま出す。yukue/docs/server.md と web/README.md も同じ文で書く（aiSwitch.test.ts で確かめる）。
+ * 「このサイトについて」の「設定とプライバシー」も、この文をそのまま出す。yukue/docs/server.md と web/README.md も同じ文で書く（components/AiSwitch.test.ts で確かめる）。
  */
 export const AI_PROFILE_SWITCH = '設定の要約をAIに送る';
 /** 約束：はじめはオフ。オンにしたときだけ、AIが答えるときに送る */

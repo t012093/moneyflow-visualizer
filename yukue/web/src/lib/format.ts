@@ -7,6 +7,9 @@ export const n1 = (v: number): string => (Math.round(v * 10) / 10).toFixed(1);
 
 const group = (n: number): string => n.toLocaleString('ja-JP');
 
+/** 「7つ」「12個」：ものの数え方（9つまでは「つ」）。内訳・使いみち・書類の数は、どれもこれで書く */
+export const pieces = (n: number): string => (n < 10 ? `${n}つ` : `${n}個`);
+
 /** 金額を、数字と単位に分けたもの（数字を大きく、単位を小さく見せるとき） */
 export interface AmountParts {
   /** 数字の部分（「456」「13.9」） */
@@ -93,32 +96,8 @@ export function makeFormatters(total: number, pop: number): Formatters {
   return { cho: fmtCho, pc, man, pct, by: unit => (unit === 'pc' ? pc : unit === 'man' ? man : fmtCho) };
 }
 
-/** 前年度からの増減（最後の2つの値から）。値が足りなければ null */
-export function yoyOf(trend: readonly number[] | null | undefined): string | null {
-  if (!trend || trend.length < 2) return null;
-  const a = trend[trend.length - 2];
-  const b = trend[trend.length - 1];
-  if (a == null || b == null || a === 0) return null;
-  const p = ((b - a) / a) * 100;
-  return (p >= 0 ? '+' : '−') + Math.abs(p).toFixed(1) + '%';
-}
+/** 割合（0〜1）を「35.6%」の形に */
+export const sharePct = (share: number): string => (Number.isFinite(share) ? (share * 100).toFixed(1) : '0.0') + '%';
 
-/** 図のラベルの幅のめやす（px）。全角は 1.03 文字、半角は 0.6 文字ぶんとして数える */
-export function textWidth(s: string, fontSize = 12): number {
-  let w = 0;
-  for (const ch of String(s)) w += (ch.charCodeAt(0) > 255 ? 1.03 : 0.6) * fontSize;
-  return w;
-}
-
-/** 円の金額を「万円」「億円」で書く（Jグランツの補助上限額など）。分からないときは null */
-export function fmtYen(yen: number | null | undefined): string | null {
-  if (yen == null || !Number.isFinite(yen) || yen <= 0) return null;
-  if (yen < 1e4) return group(Math.round(yen)) + '円';
-  const man = yen / 1e4;
-  // 100万円からは万円の単位に丸める。それより小さいときは 0.1万円まで
-  const rounded = man >= 100 ? Math.round(man) : Math.round(man * 10) / 10;
-  if (rounded < 10000) return group(rounded) + '万円';
-  const oku = Math.floor(rounded / 10000);
-  const rest = rounded - oku * 10000;
-  return group(oku) + '億' + (rest > 0 ? group(rest) + '万' : '') + '円';
-}
+/** 円の金額を、丸めずに「万円」「億円」で書く（Jグランツの補助上限額）。AIの道具・収集システムと同じ shared/yen.ts の capText */
+export { capText as fmtYen } from '../../../shared/yen.ts';

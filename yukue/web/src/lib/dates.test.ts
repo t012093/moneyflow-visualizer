@@ -1,19 +1,24 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { calendarWhenText as serverCalendarWhen, dayText as serverDayText } from '../../../server/src/text.ts';
+import { calendarEndDate as serverCalendarEnd, calendarWhenText as serverCalendarWhen, dayText as serverDayText } from '../../../server/src/text.ts';
+import { addDays } from '../test/days.ts';
 import {
-  addDays,
+  FAR_DEADLINE_YEARS,
   ageText,
+  calendarEnd,
   calendarWhen,
   collectedParts,
   collectedText,
+  collectedWhat,
   dateTimeText,
   dayCompact,
   dayText,
   daysBetween,
   daysLeft,
+  deadlineDayLabel,
   deadlineLabel,
   eventDateLabel,
+  farDeadline,
   fyFull,
   fyLabel,
   fyWest,
@@ -28,8 +33,7 @@ import {
   timeText,
   todayJst,
   trackDate,
-  untilLabel,
-  yearCompact
+  untilLabel
 } from './dates.ts';
 
 /*
@@ -134,12 +138,11 @@ describe('短い形（線・印・表のます目だけ）：「12.05」「2026.
     expect(dayCompact('未定', '2026-12-05')).toBe('未定');
   });
 
-  it('月はいつも年つき「2026.04」、年は「2027年」。範囲の終わりは「〜2026.04」と書けるように、月の形だけを返す', () => {
+  it('月はいつも年つき「2026.04」。範囲の終わりは「〜2026.04」と書けるように、月の形だけを返す', () => {
     expect(monthCompact('2026-04')).toBe('2026.04');
     expect(monthCompact('2025-08')).toBe('2025.08');
     expect(`〜${monthCompact('2026-04')}`).toBe('〜2026.04');
     expect(monthCompact('2026-13')).toBe('2026-13');
-    expect(yearCompact(2027)).toBe('2027年');
   });
 
   it('段階の線の日付：日は dayCompact、月は monthCompact', () => {
@@ -175,6 +178,31 @@ describe('月と出来事の日付（文で）', () => {
     expect(calendarWhen({ date: '2026-12-25', when: '12月下旬' }, '2026-12-05')).toEqual({ text: '12月下旬', exact: false });
     // 短い形でも、date とちがう日なら、その日とは言わない（データのことばのまま）
     expect(calendarWhen({ date: '2026-12-14', when: '12.15 火' }, '2026-12-05')).toEqual({ text: '12.15 火', exact: false });
+  });
+
+  it('予定がいつまで「これから」か：日の決まった予定はその日、決まっていない予定は、ことばの時期の終わり', () => {
+    for (const [date, when, end] of [
+      ['2026-12-14', '12.14 月', '2026-12-14'],
+      ['2026-12-14', '', '2026-12-14'],
+      ['2026-12-25', '12月下旬', '2026-12-31'],
+      ['2026-12-05', '12月上旬', '2026-12-10'],
+      ['2026-12-15', '12月中旬', '2026-12-20'],
+      ['2027-02-15', '2月', '2027-02-28'],
+      ['2027-02-15', '例年は2月ごろ', '2027-02-28'],
+      ['2026-12-28', '12月下旬〜1月上旬', '2027-01-10'],
+      ['2027-01-03', '12月下旬', '2027-01-03'],
+      ['2026-12-10', '2027年1月', '2027-01-31'],
+      ['2026-12-15', '12月20日まで', '2026-12-20'],
+      ['2026-12-15', '12月20日ごろ', '2026-12-31'],
+      ['2027-04-10', '春', '2027-04-30'],
+      ['2026-12-05', '日程は未公表', '2026-12-31'],
+      // 並べ替えのための日より前にはならない
+      ['2026-12-25', '12月中旬', '2026-12-25'],
+      ['読めない', '12月下旬', '読めない']
+    ] as const) {
+      expect(calendarEnd({ date, when }), `${date} ${when}`).toBe(end);
+      expect(serverCalendarEnd(date, when), `サーバー ${date} ${when}`).toBe(end);
+    }
   });
 });
 
@@ -266,6 +294,38 @@ describe('締切：「締切 12月21日（月）・あと16日」', () => {
     expect(leftText(0)).toBe('きょうまで');
     expect(leftText(-3)).toBe('締切を過ぎました');
   });
+
+  it('「あとN日」を別に大きく出す所の横は「締切 12月21日（月）」まで（時刻は日のすぐあと）', () => {
+    expect(deadlineDayLabel('2026-12-21', '2026-12-05')).toBe('締切 12月21日（月）');
+    expect(deadlineDayLabel('2026-12-15', '2026-12-05', '17時')).toBe('締切 12月15日（火）17時');
+    expect(deadlineDayLabel('2027-01-22', '2026-12-05')).toBe('締切 2027年1月22日（金）');
+  });
+
+  it('きょうから10年より先の締切は、締切の定めがないものとして扱う（Jグランツの記録にある遠い仮の日付）', () => {
+    // 2026年12月の記録の締切は、2032年12月31日までと、2040年12月31日・2042年5月6日・2124年3月31日に分かれる
+    const today = '2026-12-17';
+    expect(farDeadline('2124-03-31', today)).toBe(true);
+    expect(farDeadline('2042-05-06', today)).toBe(true);
+    expect(farDeadline('2040-12-31', today)).toBe(true);
+    expect(farDeadline('2032-12-31', today)).toBe(false);
+    expect(farDeadline('2027-01-22', today)).toBe(false);
+    // 線は、きょうからちょうど10年の日（その日までは、ふつうの締切）
+    expect(farDeadline('2036-12-17', today)).toBe(false);
+    expect(farDeadline('2036-12-18', today)).toBe(true);
+    expect(farDeadline(null, today)).toBe(false);
+    expect(farDeadline('12月中', today)).toBe(false);
+    expect(FAR_DEADLINE_YEARS).toBe(10);
+  });
+});
+
+describe('いつ集めたかの文の主語（collectedWhat）', () => {
+  it('補助金の日時が動きと同じなら「動きと補助金」。ちがう日時・届いていない・読めないなら「動き」だけ', () => {
+    const at = '2026-12-16T19:30:13.035Z';
+    expect(collectedWhat(at, at, '2026-12-17')).toBe('動きと補助金');
+    // 補助金を取れなかった日は、前に取れたものを載せている（収集システムは、取れた日だけ補助金のファイルを書く）
+    expect(collectedWhat(at, '2026-12-16T09:32:13.877Z', '2026-12-17')).toBe('動き');
+    for (const none of ['', null, undefined, 'x']) expect(collectedWhat(at, none, '2026-12-17')).toBe('動き');
+  });
 });
 
 describe('2けたの年を書かない', () => {
@@ -278,7 +338,6 @@ describe('2けたの年を書かない', () => {
         ...days.flatMap(d => [dayText(d, today), dayCompact(d, today), eventDateLabel(d, today), trackDate(d, today), deadlineLabel(d, today) ?? '']),
         ...months.flatMap(m => [monthText(m, today), monthCompact(m), trackDate(m, today)]),
         collectedText(COLLECTED, today) ?? '',
-        yearCompact(2027),
         fyFull(2026),
         fyFull(2017)
       ];
@@ -291,9 +350,9 @@ describe('2けたの年を書かない', () => {
     for (const s of ['12.05', '2026.12.05', '2026.04', '2027年', '令和8年度', '令和10年']) expect(s).not.toMatch(TWO_DIGIT_YEAR);
   });
 
-  it('お金の流れの段階の線（data/budget/fy2026.json の life。手で書いた日付）は、決まりの短い形（「2025.08」「2025.12.26」「〜2026.04」「2027年」）か、ことば', () => {
+  it('お金の流れの段階の線（data/budget/current.json の life。手で書いた日付）は、決まりの短い形（「2025.08」「2025.12.26」「〜2026.04」「2027年」）か、ことば', () => {
     // 日付は財務省「令和８年度予算」のページ（概算要求 令和7年8月、政府案 令和7年12月26日、成立 令和8年4月7日）と docs/budget-sources.md による
-    const file = JSON.parse(readFileSync(new URL('../../../data/budget/fy2026.json', import.meta.url), 'utf8')) as { life: { k: string; d: string }[] };
+    const file = JSON.parse(readFileSync(new URL('../../../data/budget/current.json', import.meta.url), 'utf8')) as { life: { k: string; d: string }[] };
     expect(file.life.length).toBeGreaterThan(0);
     for (const s of file.life) {
       expect(s.d, s.k).not.toMatch(TWO_DIGIT_YEAR);

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SITE_NAME } from '../content.ts';
 import { CONNECTOR_NAME, CONNECTOR_TOOLS, codeHttpCommand, codeStdioCommand, desktopConfig, installCommand, mcpUrl, REPO_PLACEHOLDER, stdioScript } from '../lib/connector.ts';
 import { ConnectView } from './ConnectView.tsx';
 
@@ -22,22 +23,33 @@ const textOf = (html: string): string =>
     .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&');
 
+/** 押すと開く行の見出し（上から） */
+const heads = (html: string): string[] => [...html.matchAll(/<details class="fold-row"><summary><span class="fold-h ja">(.*?)<\/span>/g)].map(m => textOf(m[1]!));
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
 describe('AIとつなぐ：はじめに見せるもの', () => {
-  it('道具の数と「読むだけ」を、数で見せる。見出しは「、」のあとでだけ折り返す', () => {
-    const html = render();
-    expect(textOf(html)).toContain(`道具${serverFile.tools.length}種類読むだけ`);
-    expect(html).toContain('ほかのAIから、<wbr/>ゆくえのデータを調べる');
+  it('道具の数と「読むだけ」を、数で見せる。答えの1文にも、その数', () => {
+    const text = textOf(render());
+    expect(text).toContain(`道具${serverFile.tools.length}種類読むだけ`);
+    expect(text).toContain(`${serverFile.tools.length}の道具で、ほかのAIから${SITE_NAME}のデータを調べられます。`);
+  });
+
+  it('使える方法を先に置く（公開の場所が無ければ、手元 → 公開の場所）', () => {
+    const order = (): string[] => [...render().matchAll(/<section class="k-sec" id="(cn-[a-z]+)"/g)].map(m => m[1]!);
+    vi.stubEnv('VITE_YUKUE_MCP_URL', '');
+    expect(order()).toEqual(['cn-can', 'cn-local', 'cn-hosted', 'cn-tools']);
+    vi.stubEnv('VITE_YUKUE_MCP_URL', 'https://yukue-connector.invalid/mcp');
+    expect(order()).toEqual(['cn-can', 'cn-hosted', 'cn-local', 'cn-tools']);
   });
 
   it('アプリごとの手順は、アプリの名前のついた開閉にたたむ（開いた状態では出さない）', () => {
     vi.stubEnv('VITE_YUKUE_MCP_URL', 'https://yukue-connector.invalid/mcp');
     const html = render();
-    const apps = [...html.matchAll(/<details class="cn-app"><summary>.*?<span>([^<]*)<\/span><\/summary>/g)].map(m => m[1]);
+    const apps = heads(html).slice(0, 8);
     expect(apps).toEqual(['Claude（ウェブ・デスクトップ）の Pro・Max', 'Claude の Team・Enterprise', 'Claude Code', 'そのほかのアプリ', 'はじめに：要るものを入れる', 'Claude Desktop', 'Claude Code', 'そのほかのアプリ']);
     expect(html).not.toMatch(/<details[^>]* open/);
   });
@@ -52,13 +64,13 @@ describe('AIとつなぐ：道具の一覧', () => {
   it('画面には、その道具がちょうど全部、同じ順で出る（ほかの道具は出ない）', () => {
     const html = render();
     // 1行に名前（日本語の名前と道具の名前）、説明は開閉の中
-    const names = [...html.matchAll(/<li class="cn-tool"><details><summary>.*?<span class="cn-tool-t">([^<]*)<\/span><code>([^<]*)<\/code><\/summary><p>([^<]*)<\/p><\/details><\/li>/g)].map(m => ({
-      title: m[1],
+    const names = [...html.matchAll(/<summary><span class="fold-h ja">((?:(?!<\/span>).)*)<\/span><code class="cn-code">([^<]*)<\/code><\/summary><div class="fold-b"><p>((?:(?!<\/p>).)*)<\/p>/g)].map(m => ({
+      title: textOf(m[1]!),
       name: m[2],
-      summary: m[3]
+      summary: textOf(m[3]!)
     }));
     expect(names).toEqual(serverFile.tools.map(t => ({ title: t.title, name: t.name, summary: t.summary })));
-    expect(textOf(html)).toContain(`${serverFile.tools.length}種類・どれも読むだけ`);
+    expect(textOf(html)).toContain(`コネクターの道具${serverFile.tools.length}種類どれも読むだけです。`);
   });
 });
 
@@ -68,7 +80,7 @@ describe('AIとつなぐ：公開しているコネクター', () => {
     const t = textOf(render());
     expect(t).toContain('いまは公開していません。');
     // 手元の方法には、ソースコードが要ることも言う（「いまでも使えます」とだけは言わない）
-    expect(t).toContain('ゆくえのソースコードがあれば使えます');
+    expect(t).toContain(`${SITE_NAME}のソースコードがあれば使えます`);
     expect(t).toMatch(/公開の場所なし/);
     expect(t).toMatch(/つなぎ方1通り/);
     expect(t).not.toContain('Add custom connector');

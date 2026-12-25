@@ -11,14 +11,16 @@ import { BASIS, canonicalKey, nearCondition, type Condition } from '../lib/watch
 import { useApp, useUi } from '../state/context.ts';
 import type { Matter, ThemeId } from '../types.ts';
 import { Ic } from './Icons.tsx';
+import { Ja } from './Kit.tsx';
 import { SaveNote, StaleLine, useStale } from './Unsaved.tsx';
 import { AiTag } from './UpdateBits.tsx';
 
 /**
  * ウォッチが保存できていないあいだ、案件・締切・待ち受けの「している・していない」が、このブラウザーに保存されている中身とちがうか
- * （ちがえば、このタブの中だけのこと。タブを閉じると、保存されている中身にもどる）。保存できていれば、どれも false
+ * （ちがえば、このタブの中だけのこと。タブを閉じると、保存されている中身にもどる）。保存できていれば、どれも false。
+ * cond の same は、同じ待ち受けの見分け方（lib/watch.ts の nearCondition・namedCondition）
  */
-export function useWatchKept(): { matter: (id: string) => boolean; deadline: (key: string) => boolean; cond: (c: Condition) => boolean } {
+export function useWatchKept(): { matter: (id: string) => boolean; deadline: (key: string) => boolean; cond: (c: Condition, same?: typeof nearCondition) => boolean } {
   const { store, model } = useApp();
   const st = useUi();
   const stored = st.unsaved.includes('watch') ? store.storedWatch() : null;
@@ -30,12 +32,20 @@ export function useWatchKept(): { matter: (id: string) => boolean; deadline: (ke
       const k = canonicalKey(index, key);
       return store.isDeadlineWatched(key) !== stored.deadlines.some(d => canonicalKey(index, d.key) === k);
     },
-    cond: c => !!stored && !!nearCondition(st.watch.conds, c) !== !!nearCondition(stored.conds, c)
+    cond: (c, same = nearCondition) => !!stored && !!same(st.watch.conds, c) !== !!same(stored.conds, c)
   };
 }
 
-/** 「ウォッチ中」の言い方。このブラウザーに保存できていなければ、このタブの中だけのことだと言う */
-export const watchingLabel = (off: boolean): string => (off ? 'ウォッチ中（このタブだけ）' : 'ウォッチ中');
+/** 「ウォッチ中」の言い方。このブラウザーに保存できていなければ、このタブの中だけのことだと言う（せまい列でも、かっこの中では折れない） */
+export const watchingLabel = (off: boolean, word = 'ウォッチ中'): ReactNode =>
+  off ? (
+    <span>
+      {word}
+      <span className="nb">（このタブだけ）</span>
+    </span>
+  ) : (
+    word
+  );
 
 /** ボタンの並び（WatchActs）の中にあるとき：知らせの1行の id と、操作を包む関数（しなかった操作を、並びで見分ける） */
 const RowCtx = createContext<{ noteId: string; act: (fn: () => unknown) => void } | null>(null);
@@ -60,9 +70,10 @@ export function WatchActs({ className, matter, deadline, children }: { className
 }
 
 /**
- * 1つの入口の、知らせの出し方。並び（WatchActs）の中なら、並びが出す。並びの外なら、入口のすぐあとに出す（ボタンの並びの最後の行に、幅いっぱい）
+ * 1つの入口の、知らせの出し方。並び（WatchActs）の中なら、並びが出す。並びの外なら、入口のすぐあとに出す（ボタンの並びの最後の行に、幅いっぱい）。
+ * 制度の「次の回を待つ」（components/ProgramAct.tsx）も使う
  */
-function useEntry(kept: boolean): { act: (fn: () => unknown) => void; describedBy: string | undefined; notes: ReactNode } {
+export function useEntry(kept: boolean): { act: (fn: () => unknown) => void; describedBy: string | undefined; notes: ReactNode } {
   const row = useContext(RowCtx);
   const own = useStale();
   const ownId = useId();
@@ -88,8 +99,8 @@ export function WatchButton({ id }: { id: string }) {
   const on = st.watch.matters.some(m => m.id === id);
   return (
     <>
-      <button className="btn btn-ghost" type="button" aria-pressed={on} aria-describedby={describedBy} onClick={() => act(() => store.toggleMatter(id))}>
-        <Ic name={on ? 'check' : 'eye'} />
+      <button className="tog" type="button" aria-pressed={on} aria-describedby={describedBy} onClick={() => act(() => store.toggleMatter(id))}>
+        <Ic name={on ? 'check' : 'plus'} />
         {on ? watchingLabel(kept) : 'ウォッチする'}
       </button>
       {notes}
@@ -99,9 +110,10 @@ export function WatchButton({ id }: { id: string }) {
 
 /**
  * 「締切をウォッチ／ウォッチ中」。dkey は jg:… / up:… / prog:…。
- * name は、カードの名前の要素のID（読み上げで、どの補助金・制度のボタンかが分かるように、説明に添える。制度のカードと同じ）
+ * name は、行の名前の要素のID（読み上げで、どの補助金・制度のボタンかが分かるように、説明に添える）。
+ * word は、していないときの言い方（ウォッチできるものが締切だけの、制度をさがすの行では「ウォッチする」）
  */
-export function DeadlineButton({ dkey, name }: { dkey: string; name?: string }) {
+export function DeadlineButton({ dkey, name, word = '締切をウォッチ' }: { dkey: string; name?: string; word?: string }) {
   const { store } = useApp();
   const st = useUi();
   const kept = useWatchKept().deadline(dkey);
@@ -111,9 +123,9 @@ export function DeadlineButton({ dkey, name }: { dkey: string; name?: string }) 
   const desc = [name, describedBy].filter(Boolean).join(' ') || undefined;
   return (
     <>
-      <button className="btn btn-ghost" type="button" aria-pressed={on} aria-describedby={desc} onClick={() => act(() => store.toggleDeadline(dkey))}>
-        <Ic name={on ? 'check' : 'clock'} />
-        {on ? watchingLabel(kept) : '締切をウォッチ'}
+      <button className="tog" type="button" aria-pressed={on} aria-describedby={desc} onClick={() => act(() => store.toggleDeadline(dkey))}>
+        <Ic name={on ? 'check' : 'plus'} />
+        {on ? watchingLabel(kept) : word}
       </button>
       {notes}
     </>
@@ -145,18 +157,16 @@ export function StandThemeButton({ theme }: { theme: ThemeId }) {
   if (saved) {
     return (
       <>
-        <ul className="chk">
-          {/* 保存できていなければ、チェックのかわりに朱の点。このタブの中だけのことだと言う */}
-          <li className={off ? undefined : 'ok'}>
-            {off ? <i className="keep-dot" aria-hidden="true" /> : <Ic name="check" />}
-            <span>
-              {off ? `「${saved.q}」を待ち受けています（このタブだけ）。` : `「${saved.q}」を待ち受けています。`}
-              <button className="lnk" type="button" ref={linkRef} aria-describedby={off ? noteId : undefined} onClick={() => store.showWatch('ws-' + saved.id)}>
-                ウォッチで見る
-              </button>
-            </span>
-          </li>
-        </ul>
+        {/* 保存できていなければ、確かめた印のかわりに点（「保存できていません」の印と同じ）。このタブの中だけのことだと言う */}
+        <p className="w-stand">
+          {off ? <i className="keep-dot" aria-hidden="true" /> : <Ic name="check" />}
+          <span>
+            {off ? `「${saved.q}」を待ち受けています（このタブだけ）。` : `「${saved.q}」を待ち受けています。`}
+            <button className="lnk" type="button" id={`thw-${theme}`} ref={linkRef} aria-describedby={off ? noteId : undefined} onClick={() => store.showWatch('ws-' + saved.id)}>
+              ウォッチで見る
+            </button>
+          </span>
+        </p>
         {off && <SaveNote keys={['watch']} what="この待ち受け" id={noteId} />}
       </>
     );
@@ -164,7 +174,7 @@ export function StandThemeButton({ theme }: { theme: ThemeId }) {
   return (
     <div>
       <button
-        className="qbtn"
+        className="tog"
         type="button"
         aria-describedby={off ? `thn-${theme} ${noteId}` : `thn-${theme}`}
         onClick={() => {
@@ -172,10 +182,10 @@ export function StandThemeButton({ theme }: { theme: ThemeId }) {
           setFocusLink(true);
         }}
       >
-        <Ic name="bell" />
+        <Ic name="plus" />
         この分野の補助金を待ち受ける
       </button>
-      <p className="cap" id={`thn-${theme}`}>
+      <p className="k-hint" id={`thn-${theme}`}>
         {THEME_SCOPE_NOTE}
       </p>
       {/* ほかの画面で外したのに、保存できていない（タブを閉じると、待ち受けにもどる） */}
@@ -189,21 +199,29 @@ export function StandThemeButton({ theme }: { theme: ThemeId }) {
  * 札は、札の説明（「このサイトについて」）へのリンク
  */
 export function OpenPoints({ m }: { m: Matter }) {
-  if (!m.open) return <p className="d-empty">この案件の未定の点は、まだ整理されていません</p>;
-  if (!m.open.length) return <p className="d-empty">この案件で、未定とされている点はありません</p>;
+  if (!m.open) return <p className="k-hint">この案件の未定の点は、まだ整理されていません。</p>;
+  if (!m.open.length) return <p className="k-hint">この案件で、未定とされている点はありません。</p>;
   return (
     <ul className="wo">
       {m.open.map((o, i) => (
         <li key={i}>
           <span className="wo-q">
-            <b>{o.q}</b>
+            <b>
+              <Ja text={o.q} />
+            </b>
             {o.by === 'ai' && <AiTag arranged link />}
           </span>
           <span className="wo-b">
             <span className={`basis ${o.basis}`}>{BASIS[o.basis]}</span>
-            {o.quote && <span>{`「${o.quote}」`}</span>}
+            {o.quote && (
+              <span>
+                <Ja text={`「${o.quote}」`} />
+              </span>
+            )}
           </span>
-          <small>{`分かる時期の目安：${o.due || 'まだ示されていません'}`}</small>
+          <span className="wo-d">
+            <Ja text={`分かる時期の目安：${o.due || 'まだ示されていません'}`} />
+          </span>
         </li>
       ))}
     </ul>

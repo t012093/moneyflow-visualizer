@@ -1,0 +1,83 @@
+/** 何も見つからなかったとき：帯の1文（見つからなかったこと）の下に、つぎにできることと、何をさがしたか */
+import type { ReactNode } from 'react';
+import { plainSearchArg } from '../../lib/search/arg.ts';
+import { quoteText } from '../../lib/search/engine.ts';
+import { KIND_NAMES, SEARCH_KINDS } from '../../lib/search/types.ts';
+import { noHitHelp, PART_DONE, PART_NAME, stateWord } from '../../lib/search/view.ts';
+import { routeHref } from '../../state/route.ts';
+import { LOAD_FAILED } from '../FileNote.tsx';
+import { P, Section } from '../Kit.tsx';
+import type { ResultsProps } from './SearchResults.tsx';
+
+/** 「ことばを減らす」の札に見せる長さ。札は折り返さないので、320px の幅に入る長さまで（行き先は、そのことばの全部でさがす） */
+const WORD_CHIP_MAX = 16;
+
+export function NoHits({ results, data, onClear }: ResultsProps) {
+  const { states, grants, retry } = data;
+  const help = noHitHelp(results.query, states, grants);
+  const searched = SEARCH_KINDS.filter(k => states[k] === 'ready');
+  // 受付中の補助金をまださがせていなければ、制度と補助金は「人が確かめた制度だけ」をさがした
+  const names = searched.map(k => (k === 'programs' && help.part ? `${KIND_NAMES[k]}（${PART_DONE}だけ）` : KIND_NAMES[k]));
+  const waits = [...help.loading.map(k => KIND_NAMES[k]), ...(help.part === 'loading' ? [PART_NAME] : [])];
+  const skipped = [
+    ...(help.part === 'failed' ? [{ name: PART_NAME, word: LOAD_FAILED.word as string, again: retry('programs') }] : []),
+    ...help.skipped.map(k => ({ name: KIND_NAMES[k], word: stateWord(states[k]), again: retry(k) }))
+  ];
+  return (
+    <Section id="sx-s-none" headId="sx-nh" className="sx-nohit" title="さがし方を変える">
+      <dl className="k-dl">
+        {help.words.length > 0 && (
+          <Line name="ことばを減らす">
+            <span className="chips">
+              {help.words.map(w => (
+                <a key={w} className="chip" href={routeHref('search', plainSearchArg(w))}>
+                  {quoteText(w, WORD_CHIP_MAX)}
+                </a>
+              ))}
+            </span>
+          </Line>
+        )}
+        <Line name="書き方を変える">
+          <P>ひらがなとカタカナ、全角と半角は区別しません。「子ども」と「子供」、「厚労省」と「厚生労働省」のような、よくある書き方のちがいは、両方をさがします。ほかの言い方も、ためしてください。</P>
+        </Line>
+        <Line name="さがしたもの">
+          <P>{`${names.join('、')}（${searched.length}種類）`}</P>
+        </Line>
+        {skipped.length > 0 && (
+          <Line name="さがせなかった種類">
+            {skipped.map(s => (
+              <p className="sx-skip" key={s.name}>
+                <span>{`${s.name}（${s.word}）`}</span>
+                {s.again && (
+                  <button className="lnk" type="button" onClick={s.again}>
+                    {LOAD_FAILED.retry}
+                    <span className="sr">：{s.name}</span>
+                  </button>
+                )}
+              </p>
+            ))}
+          </Line>
+        )}
+        {waits.length > 0 && (
+          <Line name="読み込み中">
+            <P>{`${waits.join('、')}は、読み終わると、ここに結果が出ます。`}</P>
+          </Line>
+        )}
+      </dl>
+      <div className="k-acts">
+        <button className="btn btn-ghost" type="button" onClick={onClear}>
+          ことばを消す
+        </button>
+      </div>
+    </Section>
+  );
+}
+
+function Line({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt>{name}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}

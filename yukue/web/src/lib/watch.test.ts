@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { jgrant, matter, program, programs, update } from '../test/fixtures.ts';
 import { WATCH_PHRASES } from '../test/watchPhrases.ts';
 import type { Matter, ThemeId } from '../types.ts';
+import { matterStage } from './updates.ts';
 import { statusLine } from './find.ts';
 import {
+  matterMoved,
+  orderChanges,
   baseLabel,
   buildWatchIndex,
   cleanWatch,
@@ -23,20 +26,25 @@ import {
   changeMeta,
   cleanCondition,
   COND_FIELDS,
+  freshHits,
+  isAhead,
   isFreshEvent,
-  isFreshHit,
   isSavable,
+  namedCondition,
   nearCondition,
   noAudNote,
   readCond,
   readsNothing,
   resolveMatterIds,
+  seenDeadline,
   standPhrase,
   stoppedNote,
   stoppedRecord,
   stoppedState,
   summarizeWatch,
+  swapOf,
   updateKey,
+  watchedAt,
   watchedDeadline,
   watchedMatter,
   wordGroupFacts,
@@ -49,6 +57,7 @@ import {
   wordLines,
   wordSets,
   type Condition,
+  type WatchedMatter,
   type WatchState
 } from './watch.ts';
 
@@ -267,6 +276,28 @@ describe('ことばを条件に読みかえる', () => {
       expect(dropFromCond(x, 'kind', 0).words, p).toEqual(c.words);
       expect(condGap(dropFromCond(x, 'kind', 0)), p).toEqual({ missing: [], extra: [] });
     }
+  });
+
+  it('同じことばでも、マイページの設定がちがえば、同じ待ち受けではない（引っこしたあとの「省エネの補助金」）。足すと、前のものと入れかわる', () => {
+    const at = (pref: string, kind: '' | 'biz' = '') => readCond('省エネの補助金', { kind, pref });
+    const tokyo = at('東京都');
+    for (const c of [at('大阪府'), at(''), at('東京都', 'biz')]) {
+      expect(c.id).toBe(tokyo.id);
+      expect(nearCondition([tokyo], c)).toBeNull();
+      expect(swapOf([tokyo], c)).toBe(tokyo);
+    }
+    expect(swapOf([tokyo], at('東京都'))).toBeNull();
+    expect(swapOf([tokyo], readCond('住宅の補助金'))).toBeNull();
+    // 前の読み方で保存したもの（「省エネ」を捨てた）は、名前が言うことがちがう：入れかえずに、それを使う（ちがいは gapNote が言う）
+    const old: Condition = { ...readCond('省エネの補助金'), words: [], group: undefined };
+    expect(nearCondition([old], at('大阪府'))).toBe(old);
+    expect(swapOf([old], at('大阪府'))).toBeNull();
+  });
+
+  it('制度の「次の回を待つ」：同じ名前か、同じことばのものがあれば、設定や地域がちがっても、もう待ち受けている', () => {
+    const c = readCond('業務改善助成金', { kind: '', pref: '大阪府' });
+    for (const s of [readCond('業務改善助成金', { kind: 'biz', pref: '東京都' }), readCond('業務改善の助成金'), readCond('東京都の業務改善の助成金')]) expect(namedCondition([s], c), s.q).toBe(s);
+    for (const q of ['人材開発の助成金', '業務改善の給付', '事業者向けの業務改善の助成金']) expect(namedCondition([readCond(q)], c), q).toBeNull();
   });
 
   it('地域だけ、対象だけがちがう条件は、別の待ち受けとして足せる', () => {
@@ -503,7 +534,30 @@ describe('条件に合うものをさがす', () => {
     expect(keys(readCond('栃木県のDXの補助金'))).toEqual(['jg:multi']);
   });
 
-  it('採択のあとの手続き・練習用の窓口（procedure）は、索引に入れず、待ち受けに合わせず、新しい補助金として知らせない', () => {
+  it('ことばは「さがす」と同じ字のそろえ方で見て、関係のない語の途中は数えない。ほかの書き方（shared/words.ts の SAME）は足さない', () => {
+    const list = [
+      jgrant({ id: 'kurume', title: '久留米市の小規模事業者の補助金', end: '2026-12-20' }),
+      jgrant({ id: 'rice', title: '米の生産を広げる補助金', end: '2026-12-21' }),
+      jgrant({ id: 'waste', title: 'ごみの減量の補助金', end: '2026-12-22' }),
+      jgrant({ id: 'event', title: 'EVENT 開催の補助金', end: '2026-12-23' }),
+      jgrant({ id: 'ev', title: 'ＥＶ導入の補助金', end: '2026-12-24' }),
+      jgrant({ id: 'car', title: '電気自動車の補助金', end: '2026-12-25' })
+    ];
+    const ix = buildWatchIndex({ updates: [], updatesAt: '', jgrants: list, jgrantsAt: '', programs: [] });
+    const of = (...words: string[]): Condition => ({ id: 'c', q: words.join(' '), kind: [], words, aud: [], theme: [], area: [] });
+    const ids = (c: Condition): string[] => hitsOf(c, ix, TODAY, themeName).map(h => h.c.id);
+    expect(ids(of('米'))).toEqual(['rice']);
+    expect(ids(of('ゴミ'))).toEqual(['waste']);
+    expect(ids(of('EV'))).toEqual(['ev']);
+    expect(ids(of('電気自動車'))).toEqual(['car']);
+    // 見張り（どのことばが題に無いか）も、同じ見方
+    const seen = (w: string): boolean | undefined => wordGroupFacts(of(w), ix, TODAY, themeName)[0]?.seen;
+    expect(['米', 'ゴミ', 'EV', 'VEN', '電気'].map(seen)).toEqual([true, true, true, false, true]);
+    const kurume = buildWatchIndex({ updates: [], updatesAt: '', jgrants: list.slice(0, 1), jgrantsAt: '', programs: [] });
+    expect(['米', '久留米'].map(w => wordGroupFacts(of(w), kurume, TODAY, themeName)[0]?.seen)).toEqual([false, true]);
+  });
+
+  it('新しい申請を受け付けていない窓口（procedure）は、索引に入れず、待ち受けに合わせず、新しい補助金として知らせない', () => {
     const proc = [
       jgrant({ id: 'koufu', title: '［第十回］省エネ補助金（交付申請等）', start: '2026-11-28', end: '2026-12-20', procedure: true }),
       jgrant({ id: 'renshu', title: '申請練習用 省エネ補助金【補助金の支払いはありません】', start: '2026-11-28', end: null, procedure: true })
@@ -572,14 +626,14 @@ describe('条件に合うものをさがす', () => {
     expect(hits[0]?.why).toBe('分野が「産業・エネルギー」');
   });
 
-  it('新しく出たもの：Jグランツは前回より後に受付が始まったもの（これからのものは、まだ数えない）、動きは前回より後に見つけたもの', () => {
-    const c = (k: string) => index.byKey.get(k)!;
-    expect(isFreshHit(c('jg:tokyo'), SEEN, TODAY)).toBe(true);
-    expect(isFreshHit(c('jg:shoene'), SEEN, TODAY)).toBe(false);
-    expect(isFreshHit(c('jg:later'), SEEN, TODAY)).toBe(false);
-    expect(isFreshHit(c('up:mhlw:dx'), SEEN, TODAY)).toBe(true);
-    expect(isFreshHit(c('up:curated:gx'), SEEN, TODAY)).toBe(false);
-    expect(isFreshHit(c('prog:hojo'), SEEN, TODAY)).toBe(false);
+  it('新しく出たもの（見せたものの控えが無い、前に保存した待ち受け）：Jグランツは前回より後に受付が始まったもの（これからのものは、まだ数えない）、動きは前回より後に見つけたもの', () => {
+    const fresh = (k: string) => freshHits(readCond('省エネ'), [{ c: index.byKey.get(k)!, why: '', noAud: false }], SEEN, TODAY).get(k) ?? null;
+    expect(fresh('jg:tokyo')).toBe('itself');
+    expect(fresh('jg:shoene')).toBeNull();
+    expect(fresh('jg:later')).toBeNull();
+    expect(fresh('up:mhlw:dx')).toBe('itself');
+    expect(fresh('up:curated:gx')).toBeNull();
+    expect(fresh('prog:hojo')).toBeNull();
   });
 
   it('待ち受けの例は、いまのデータで合うものがある話題だけ。合う数の多い順で、待ち受け中のものは出さない', () => {
@@ -756,6 +810,115 @@ describe('締切', () => {
     expect(tiles[4]).toMatchObject({ title: 'もう載っていない補助金', c: null });
     // 時計を進めると、日数も変わる
     expect(deadlineTiles(w, index, '2026-12-10')[0]).toMatchObject({ key: 'jg:shoene', left: 0 });
+  });
+
+  describe('前に置いたJグランツの窓口が、新しい申請を受け付けていない窓口（procedure）と分かったとき', () => {
+    // 11月に受付中として並んでいたときに置いた。いまのデータでは、公募が終わった補助金の窓口（日付は残っている）
+    const shut = jgrant({ id: 'shut', title: '終わった補助金（20次締切）', start: '2026-06-01', end: '2026-12-10', maxAmount: 5000000, area: '全国', procedure: true });
+    const w: WatchState = {
+      ...emptyWatch(new Date('2026-11-20T00:00:00.000Z')),
+      deadlines: [
+        { key: 'jg:shut', title: '前の名前', date: '2026-12-11' },
+        { key: 'jg:shoene', title: '', date: '2026-12-10' }
+      ]
+    };
+    const at = (state: WatchState, items = [...grants, shut], today = TODAY) => {
+      const ix = buildWatchIndex({ updates, updatesAt: '', jgrants: items, jgrantsAt: '', programs: progs });
+      return { ix, sum: summarizeWatch(state, ix, { matterOf: () => null, themeName }, today) };
+    };
+
+    it('行は残し、名前と日付はJグランツの記録から。まだ申し込める締切のあとに並べ、これからの締切に数えず、近づいたとも知らせない', () => {
+      const { sum } = at(w);
+      expect(sum.deadlines.map(d => [d.key, isAhead(d), deadlineRank(d)])).toEqual([['jg:shoene', true, 0], ['jg:shut', false, 2]]);
+      const d = sum.deadlines[1]!;
+      expect(d).toMatchObject({ title: '終わった補助金（20次締切）', end: '2026-12-10', c: null, shut: { area: '全国', amount: '上限 500万円', urlName: 'Jグランツ' } });
+      expect(deadlinePhrase(d, TODAY)).toBe('新しい申請を受け付けていない窓口です（Jグランツの記載は12月10日（木）まで）');
+      expect(sum.upcoming.map(u => u.target)).toEqual(['wd-jg:shoene']);
+      expect(sum.changes.filter(c => c.target === 'wd-jg:shut').map(c => c.text)).toEqual(['新しい申請を受け付けていない窓口です']);
+      expect(sum.changes.some(c => c.of === d.title && /締切/.test(c.text))).toBe(false);
+      // 日付の無い知らせは、もう起きたことのほうに並べる（これから来る締切の前）
+      const past = { key: 'ev:1', kind: 'matter' as const, date: '2026-12-01', text: '成立', of: '法案', target: 'wm-1' };
+      const told = sum.changes.find(c => c.target === 'wd-jg:shut')!;
+      const near = { ...told, key: 'jg:near', undated: undefined, text: '締切が近づいています（あと3日）', date: '2026-12-05', target: 'wd-jg:near' };
+      expect(orderChanges([near, past, told], TODAY).map(c => c.key)).toEqual(['jg:shut', 'ev:1', 'jg:near']);
+    });
+
+    it('そうと分かったことを、日付は言わずに1回だけ知らせる。「確認ずみにする」のあとは知らせず、また受け付けて、もう一度そうなれば、また知らせる', () => {
+      const first = at(w);
+      expect(first.sum.changes.find(c => c.target === 'wd-jg:shut')).toMatchObject({ kind: 'deadline', undated: true, of: '終わった補助金（20次締切）' });
+      const seen: WatchState = { ...w, deadlines: w.deadlines.map(d => seenDeadline(first.ix, d)) };
+      expect(seen.deadlines).toEqual([{ ...w.deadlines[0], shut: true }, w.deadlines[1]]);
+      // 保存して読み直しても残る
+      expect(cleanWatch(JSON.parse(JSON.stringify(seen)), new Date(SEEN)).deadlines).toEqual(seen.deadlines);
+      expect(at(seen).sum.changes.some(c => c.target === 'wd-jg:shut')).toBe(false);
+      // また受け付けはじめた（印が無くなった）ら、ふつうの締切にもどり、控えの印も消える
+      const { procedure: _, ...open } = shut;
+      const again = at(seen, [...grants, open]);
+      expect(again.sum.deadlines.find(d => d.key === 'jg:shut')).toMatchObject({ shut: null, left: 8, c: { id: 'shut' } });
+      expect(seenDeadline(again.ix, seen.deadlines[0]!)).toEqual(w.deadlines[0]);
+    });
+
+    it('並び：まだ申し込める締切、受け付けていない窓口（載っている日の近い順）、過ぎた締切（新しく過ぎた順）', () => {
+      const practice = jgrant({ id: 'practice', title: '練習用の窓口', end: '2027-03-31', procedure: true });
+      const many: WatchState = {
+        ...w,
+        deadlines: ['practice', 'old', 'shut', 'recent', 'shoene'].map(id => ({ key: 'jg:' + id, title: id, date: id === 'old' ? '2026-11-01' : '2026-12-01' }))
+      };
+      expect(at(many, [...grants, shut, practice]).sum.deadlines.map(d => d.key)).toEqual(['jg:shoene', 'jg:shut', 'jg:practice', 'jg:recent', 'jg:old']);
+    });
+
+    it('Jグランツの記録に締切の時刻があれば、載っている日と時刻を言う', () => {
+      const d = at(w, [...grants, { ...shut, endTime: '17:00' }]).sum.deadlines.find(x => x.key === 'jg:shut')!;
+      expect(d.time).toBe('17時');
+      expect(deadlinePhrase(d, TODAY)).toBe('新しい申請を受け付けていない窓口です（Jグランツの記載は12月10日（木）17時まで）');
+    });
+
+    it('遠い仮の日付（きょうから10年より先）の窓口も、「締切の定めなし」ではなく、受け付けていないと言う', () => {
+      const long = { ...shut, end: '2040-12-31' };
+      const d = at(w, [...grants, long]).sum.deadlines.find(x => x.key === 'jg:shut')!;
+      expect(d).toMatchObject({ far: false, shut: { id: 'shut' } });
+      expect(deadlinePhrase(d, TODAY)).toBe('新しい申請を受け付けていない窓口です（Jグランツの記載は2040年12月31日（月）まで）');
+    });
+
+    it('Jグランツに載っている日を過ぎたら、ほかの過ぎた締切と同じに言う。人が確かめた制度が同じ窓口を指していれば、その制度の受付の状態で言う', () => {
+      const { sum } = at(w, [...grants, shut], '2026-12-12');
+      const d = sum.deadlines.find(x => x.key === 'jg:shut')!;
+      expect(deadlinePhrase(d, '2026-12-12')).toBe('12月10日（木）まで（締切を過ぎました）');
+      expect(sum.changes.some(c => c.target === 'wd-jg:shut')).toBe(false);
+      const p = program({ id: 'same', name: '同じ補助金の制度', deadline: '2026-12-20', link: { name: 'Jグランツ', url: 'https://www.jgrants-portal.go.jp/subsidy/shut' } });
+      const ix = buildWatchIndex({ updates: [], updatesAt: '', jgrants: [shut], jgrantsAt: '', programs: [p] });
+      expect(deadlineTiles(w, ix, TODAY).find(x => x.key === 'jg:shut')).toMatchObject({ title: '同じ補助金の制度', end: '2026-12-20', shut: null, c: { src: 'program' } });
+    });
+  });
+
+  it('前に置いた、Jグランツの遠い仮の締切（きょうから10年より先）：あと何日かを言わず「定めなし」と記載の日付。これからの締切には数えない', () => {
+    const FAR = jgrant({ id: 'far', title: '受付を続ける補助金', end: '2124-03-31' });
+    const ix = buildWatchIndex({ updates: [], jgrants: [FAR, jgrant({ id: 'near', title: '近い補助金', end: '2026-12-10' })], jgrantsAt: '', updatesAt: '', programs: [] });
+    const w: WatchState = {
+      ...emptyWatch(new Date(SEEN)),
+      deadlines: [
+        { key: 'jg:far', title: '受付を続ける補助金', date: '2124-03-31' },
+        // データから消えた補助金の控え
+        { key: 'jg:gone', title: 'もう載っていない補助金', date: '2042-05-07' },
+        { key: 'jg:near', title: '近い補助金', date: '2026-12-10' }
+      ]
+    };
+    const tiles = deadlineTiles(w, ix, TODAY);
+    expect(tiles.map(t => [t.key, t.far, deadlineRank(t)])).toEqual([
+      ['jg:near', false, 0],
+      ['jg:gone', true, 0],
+      ['jg:far', true, 0]
+    ]);
+    expect(tiles.map(t => deadlinePhrase(t, TODAY))).toEqual([
+      '12月10日（木）まで（あと8日）',
+      '締切の定めなし（Jグランツの記載は2042年5月7日（水））',
+      '締切の定めなし（Jグランツの記載は2124年3月31日（金））'
+    ]);
+    const sum = summarizeWatch(w, ix, { matterOf: () => null, themeName: t => t }, TODAY);
+    expect(sum.upcoming.map(r => [r.text, r.of])).toEqual([['近い補助金の締切', 'あと8日']]);
+    expect(JSON.stringify([sum.changes, sum.upcoming])).not.toMatch(/あと\d{4,}日/);
+    // 記載のもとを名指す言い方なので、Jグランツでない締切には使わない
+    expect(deadlineTiles({ ...w, deadlines: [{ key: 'up:x', title: '遠い締切の発表', date: '2042-05-07' }] }, ix, TODAY)[0]!.far).toBe(false);
   });
 });
 
@@ -987,15 +1150,15 @@ describe('前回見たときからの変化', () => {
   it('案件の新しい出来事、待ち受けに新しく合ったもの、締切が近づいたもの、段階が進んだものを、1件ずつ数える', () => {
     const sum = summarizeWatch(base, index, deps, TODAY);
     expect(sum.seenDay).toBe('2026-11-25');
-    // 新しい順。東京都の補助金は、2つの待ち受けに合っても1件
+    // もう起きたことを新しい順に。東京都の補助金は、2つの待ち受けに合っても1件
     expect(sum.changes.map(c => [c.kind, c.key, c.date, c.text])).toEqual([
-      // 前回（11月25日）から、締切まで14日以内に入った（12月10日の14日前は11月26日）。日付は締切の日なので、いちばん上
-      ['deadline', 'jg:shoene', '2026-12-10', '締切が近づいています（あと8日）'],
       // 法律案の出来事（11月20日の日付）は、もとの動きを前回より後（11月30日）に見つけたので、新しい出来事。
       // 待ち受けに出てきたことと同じ1つの出来事なので、1件に数える（段階が進んだことは、出来事があるので別に数えない）
       ['cond', 'up:gian:shoene', '2026-11-30', '「省エネ法の一部を改正する法律案」が出ました'],
       ['cond', 'jg:tokyo', '2026-11-28', '「【東京都】省エネ型設備の導入支援」の受付が始まりました'],
-      ['matter', 'ev:m:hosei2:1', '2026-11-28', '政府案を閣議決定']
+      ['matter', 'ev:m:hosei2:1', '2026-11-28', '政府案を閣議決定'],
+      // 前回（11月25日）から、締切まで14日以内に入った（12月10日の14日前は11月26日）。これから来る日なので、もう起きたことのあと
+      ['deadline', 'jg:shoene', '2026-12-10', '締切が近づいています（あと8日）']
     ]);
     expect(sum.changes.find(c => c.key === 'jg:tokyo')?.target).toBe('ws-' + base.conds[0]!.id);
     expect(sum.changes.find(c => c.key === 'ev:m:hosei2:1')?.target).toBe('wm-m:hosei2');
@@ -1029,6 +1192,28 @@ describe('前回見たときからの変化', () => {
     const w: WatchState = { ...base, matters: [{ id: 'm:quiet', cur: 1, title: '' }], conds: [], deadlines: [] };
     const sum = summarizeWatch(w, index, deps, TODAY);
     expect(sum.changes.map(c => [c.kind, c.key, c.text])).toEqual([['matter', 'stage:m:quiet', '段階が「国会に提出」に進みました']]);
+  });
+
+  it('段階が進んだことの日付は、その段階に進んだ日（段階の線と同じ日）。記録に無ければ、無いと言う（きょう進んだようには言わない）', () => {
+    // 前回見たのは 11月25日。執行に進んだ記録は 11月10日のもので、控えはまだ「成立」のまま（あとから段階の読み方が変わった・控えが古い）
+    const budget = matter({
+      id: 'm:hosei',
+      title: '補正予算',
+      steps: ['編成', '国会審議', '成立', '執行'],
+      cur: 3,
+      events: [
+        { date: '2026-11-01', at: 2, text: '成立' },
+        { date: '2026-11-10', at: 3, text: '執行を開始' },
+        { date: '2026-11-20', at: 3, text: '第1次の配分' }
+      ],
+      updatedAt: '2026-11-20'
+    });
+    const w: WatchState = { ...base, seen: '2026-11-25T03:00:00.000Z', matters: [{ id: budget.id, cur: 2, step: '成立', title: '' }], conds: [], deadlines: [] };
+    const of = (m: Matter) => summarizeWatch(w, index, { matterOf: id => (id === m.id ? m : null), themeName }, TODAY).changes;
+    expect(of(budget).map(c => [c.date, c.undated, c.text])).toEqual([['2026-11-10', undefined, '段階が「執行」に進みました']]);
+    expect(matterStage(budget, new Map())?.reachedOn[3]?.date).toBe('2026-11-10');
+    const silent = { ...budget, events: budget.events.slice(0, 1) };
+    expect(of(silent).map(c => [c.undated, c.text])).toEqual([[true, '段階が「執行」に進みました']]);
   });
 
   it('出来事の新しさは、もとの動きを見つけた日時で見る（前回見た日より前の日付でも、前回より後に集まったものは新しい）', () => {
@@ -1103,9 +1288,9 @@ describe('前回見たときからの変化', () => {
     it('索引：動きの候補と、AIが書いた動きのID。Jグランツの補助金にまとめたものは、補助金の題（札なし）と、知らせる題（札あり）', () => {
       expect(ix.byKey.get('up:' + AI)?.ai).toBe(true);
       expect(ix.byKey.get('up:pc:human')?.ai).toBe(false);
-      expect([...ix.aiIds]).toEqual([AI, 'up:jg-ai']);
+      expect([...ix.aiTitles]).toEqual([AI, 'up:jg-ai']);
       const jg = ix.byKey.get('jg:shoene');
-      expect([jg?.title, jg?.ai, jg?.news]).toEqual([grants[0]!.title, false, { title: 'AIの題：省エネ補助金の公募', firstSeen: '2026-11-30T00:00:00.000Z', ai: true }]);
+      expect([jg?.title, jg?.ai, jg?.news]).toEqual([grants[0]!.title, false, { key: 'up:up:jg-ai', title: 'AIの題：省エネ補助金の公募', firstSeen: '2026-11-30T00:00:00.000Z', ai: true }]);
     });
 
     it('締切の札：データの題がAIの題なら ai。ウォッチの控えの題だけのもの（データに無い）は付けない', () => {
@@ -1139,9 +1324,9 @@ describe('前回見たときからの変化', () => {
       // 締切：題がAIのもの
       const dl = summarizeWatch({ ...empty, deadlines: [{ key: 'up:' + AI, title: '', date: '2026-12-11' }, { key: 'up:pc:human', title: '', date: '2026-12-12' }] }, ix, dps, TODAY);
       expect(flag(dl.changes)).toEqual([
-        ['締切が近づいています（あと10日）', '人の題：省令の改正案への意見募集', null],
-        // 1行目はサイトの文。札は2行目の題のあと
-        ['締切が近づいています（あと9日）', T, { second: T }]
+        // 近い順。1行目はサイトの文。札は2行目の題のあと
+        ['締切が近づいています（あと9日）', T, { second: T }],
+        ['締切が近づいています（あと10日）', '人の題：省令の改正案への意見募集', null]
       ]);
       // これから：締切の行と、案件の次の節目
       const now = '2026-12-02T03:00:00.000Z';
@@ -1167,6 +1352,164 @@ describe('前回見たときからの変化', () => {
   it('Jグランツから集めた動きのキーは、その補助金と同じ', () => {
     expect(updateKey('jgrants:abc')).toBe('jg:abc');
     expect(updateKey('mof:1')).toBe('up:mof:1');
+  });
+});
+
+describe('段階の控えは、段階の名前でくらべる（議員が提出した法案の段階の並びが変わったあとも）', () => {
+  // 議員が提出した法案（衆法・参法）の段階の並びは、前は種類ごとの並び（収集システムの STAGES）で、いまは提出から始まる並び（MEMBER_STAGES）。
+  // この変更より前に保存した控えは、番号だけ（前の並びの番号）
+  const LAW_BEFORE = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
+  /** 衆法。提出と衆議院の可決は、前回見た日（11月25日）より前。議決の日の無いまま、一覧の審議状況が「成立」になった（成立に置いた出来事は無い） */
+  const shu = (over: Partial<Matter> = {}): Matter =>
+    matter({
+      id: 'gian:shu-222-6',
+      title: '議員が提出した法律案',
+      type: 'law',
+      origin: 'bill',
+      steps: ['国会審議', '成立', '公布', '施行'],
+      cur: 1,
+      events: [
+        { date: '2026-10-09', at: 0, text: '提出' },
+        { date: '2026-11-06', at: 0, text: '衆議院で可決' }
+      ],
+      updatedAt: '2026-11-06',
+      ...over
+    });
+  /** 参法の税の法律案。いまの並びは「国会審議・成立・施行」（前の並びでは、国会審議は3、成立は4） */
+  const san = (over: Partial<Matter> = {}): Matter =>
+    matter({ id: 'gian:san-222-2', title: '議員が提出した税の法律案', type: 'tax', origin: 'bill', steps: ['国会審議', '成立', '施行'], cur: 1, events: [{ date: '2026-10-30', at: 0, text: '提出' }], updatedAt: '2026-10-30', ...over });
+  /** 番号だけの、前に保存した控え */
+  const old = (id: string, cur: number): WatchedMatter => ({ id, cur, title: '' });
+  /** 控え1つと案件1つの、前回見たとき（11月25日）からの変化 */
+  const changesOf = (wm: WatchedMatter, m: Matter) =>
+    summarizeWatch({ ...emptyWatch(new Date(SEEN)), matters: [wm] }, index, { matterOf: id => (id === m.id ? m : null), themeName }, TODAY).changes.map(c => [c.kind, c.key, c.text]);
+  const advanced = (m: Matter, step: string) => [['matter', 'stage:' + m.id, `段階が「${step}」に進みました`]];
+
+  it('国会審議のころに足した前の控え（番号2）は、議決の日の無いまま成立になったら、段階が「成立」に進んだと言う', () => {
+    // 前は番号のままくらべた（1 > 2 にならない）ので言わず、新しい出来事も無いので、変化が1つも出なかった
+    expect(watchedAt(old('gian:shu-222-6', 2), shu())).toBe(0);
+    expect(changesOf(old('gian:shu-222-6', 2), shu())).toEqual(advanced(shu(), '成立'));
+  });
+
+  it('前の控えの番号は、前の並びの段階の名前で、いまの並びの番号に読みかえる（成立のままなら言わない。公布に進めば言う）。税の並びも同じ', () => {
+    // 成立のころの控え（前の並びの3）：いまも成立（1）
+    expect(watchedAt(old('gian:shu-222-6', 3), shu())).toBe(1);
+    expect(changesOf(old('gian:shu-222-6', 3), shu())).toEqual([]);
+    // 公布（いまの並びの2）に進んだ：国会審議のころ（2）からも、成立のころ（3）からも言う（前は 2 > 2、2 > 3 にならず、言わなかった）
+    for (const cur of [2, 3]) expect(changesOf(old('gian:shu-222-6', cur), shu({ cur: 2 })), String(cur)).toEqual(advanced(shu(), '公布'));
+    // 公布のころの控え（前の並びの4）：いまも公布（2）
+    expect(changesOf(old('gian:shu-222-6', 4), shu({ cur: 2 }))).toEqual([]);
+    // 税：前の並びの国会審議（3）から、いまの並びの成立（1）に進んだ。成立のころの控え（4）は、いまも成立
+    expect(watchedAt(old('gian:san-222-2', 3), san())).toBe(0);
+    expect(changesOf(old('gian:san-222-2', 3), san())).toEqual(advanced(san(), '成立'));
+    expect(watchedAt(old('gian:san-222-2', 4), san())).toBe(1);
+    expect(changesOf(old('gian:san-222-2', 4), san())).toEqual([]);
+    // 前の並びの外の番号は、分からない（-1）。何も言わない
+    expect(watchedAt(old('gian:shu-222-6', 6), shu({ cur: 3 }))).toBe(-1);
+    expect(changesOf(old('gian:shu-222-6', 6), shu({ cur: 3 }))).toEqual([]);
+    // 前の並びでは、議員の法案を国会審議より前に置かなかったので、それより小さい番号（法律の0・1、税の0〜2）は、いまの並びで書いた控えが
+    // 段階の名前を落として保存し直されたもの（入れかえの前から開いていたタブの前の版が、名前を持たない形で保存し直す）。いまの並びで読む
+    // （前の並びで読むと、検討・閣議決定は、いまの並びに無いので -1 になり、成立に進んでも言わない）
+    expect(watchedAt(old('gian:shu-222-6', 0), shu())).toBe(0);
+    expect(changesOf(old('gian:shu-222-6', 0), shu())).toEqual(advanced(shu(), '成立'));
+    expect(watchedAt(old('gian:shu-222-6', 1), shu())).toBe(1);
+    expect(changesOf(old('gian:shu-222-6', 1), shu())).toEqual([]);
+    for (const cur of [0, 1, 2]) expect(watchedAt(old('gian:san-222-2', cur), san({ cur: 2 })), String(cur)).toBe(cur);
+    expect(changesOf(old('gian:san-222-2', 0), san())).toEqual(advanced(san(), '成立'));
+  });
+
+  it('名前の無い控えの法律の番号2：控えの題が法律の名前（成立したあと）なら、いまの並びの公布。「…案」と、題の無い控えなら、前の並びの国会審議', () => {
+    const law = shu({ cur: 2, title: '議員が提出した法律' });
+    const saved = (title: string): WatchedMatter => ({ ...old(law.id, 2), title });
+    // 公布のころの控えが、段階の名前を落として保存し直された（入れかえの前から開いていたタブ）。いまも公布なので、何も言わない
+    for (const t of ['議員が提出した法律', '特定の契約の履行の確保に関する特別措置法']) {
+      expect(watchedAt(saved(t), law), t).toBe(2);
+      expect(changesOf(saved(t), law), t).toEqual([]);
+    }
+    for (const t of ['議員が提出した法律案', '']) {
+      expect(watchedAt(saved(t), law), t).toBe(0);
+      expect(changesOf(saved(t), law), t).toEqual(advanced(law, '公布'));
+    }
+    // 税の番号3（前の並びの国会審議）は、いまの並びには無い番号なので、題によらず、前の並び
+    expect(watchedAt({ ...old('gian:san-222-2', 3), title: '議員が提出した税の法律' }, san())).toBe(0);
+    // 番号3（前の並びの成立）も、題によらず、前の並び（いまの並びの施行の控えはできない）
+    expect(watchedAt({ ...old(law.id, 3), title: '議員が提出した法律' }, law)).toBe(1);
+  });
+
+  it('いまの控えは段階の名前を持ち、名前でくらべる。いまの並びに無い名前なら、何も言わない', () => {
+    // 足したとき（・「確認しました」のとき）の控え：番号と段階の名前
+    const added = watchedMatter('gian:shu-222-6', shu({ cur: 0 }), index, SEEN);
+    expect(added).toMatchObject({ id: 'gian:shu-222-6', cur: 0, step: '国会審議', title: '議員が提出した法律案', shown: { at: SEEN } });
+    expect(changesOf(added, shu())).toEqual(advanced(shu(), '成立'));
+    expect(changesOf(watchedMatter('gian:shu-222-6', shu(), index, SEEN), shu())).toEqual([]);
+    // 名前は番号より先：番号が、いまの並びの別の段階（2は公布）を指していても、名前の段階の番号でくらべる
+    expect(watchedAt({ cur: 2, step: '国会審議' }, shu())).toBe(0);
+    // いまの並びに無い名前（並びが変わって無くなった段階）は、分からない
+    const gone: WatchedMatter = { id: 'gian:shu-222-6', cur: 0, step: '委員会審査', title: '' };
+    expect(watchedAt(gone, shu({ cur: 3 }))).toBe(-1);
+    expect(changesOf(gone, shu({ cur: 3 }))).toEqual([]);
+    // 段階の控えが分からない（-1）控えは、名前があっても分からない
+    expect(watchedAt({ cur: -1, step: '国会審議' }, shu())).toBe(-1);
+  });
+
+  it('段階の並びの変わっていない案件の、名前の無い前の控えは、前と同じに番号でくらべる（内閣が提出した法案、前の並びのままのデータの衆法）', () => {
+    const kaku = shu({
+      id: 'gian:kaku-222-1',
+      title: '内閣が提出した法律案',
+      steps: LAW_BEFORE,
+      cur: 3,
+      events: [
+        { date: '2026-10-09', at: 2, text: '提出' },
+        { date: '2026-11-06', at: 2, text: '衆議院で可決' }
+      ]
+    });
+    expect(watchedAt(old(kaku.id, 2), kaku)).toBe(2);
+    expect(changesOf(old(kaku.id, 2), kaku)).toEqual(advanced(kaku, '成立'));
+    expect(changesOf(old(kaku.id, 3), kaku)).toEqual([]);
+    // 並びの外の番号は、分からない（前も、進んだとは言わなかった）
+    expect(watchedAt(old(kaku.id, 6), kaku)).toBe(-1);
+    // 衆法でも、データがまだ前の並びのまま（前の並びの3が成立）なら、番号のまま
+    const before = shu({ steps: LAW_BEFORE, cur: 3, events: kaku.events });
+    expect(watchedAt(old(before.id, 2), before)).toBe(2);
+    expect(changesOf(old(before.id, 2), before)).toEqual(advanced(before, '成立'));
+    expect(changesOf(old(before.id, 3), before)).toEqual([]);
+  });
+
+  it('段階の名前の控えの読み直し：空でない60文字までの文字列だけを、そのまま残す。書いた控えは、保存して読み直しても同じ。案件のIDをそろえ直したら、名前も持たせない', () => {
+    const now = new Date('2026-12-02T03:00:00.000Z');
+    const w = cleanWatch(
+      {
+        matters: [
+          { id: 'm:a', cur: 0, step: '国会審議', title: 'A' },
+          { id: 'm:b', cur: 1, step: 3, title: 'B' },
+          { id: 'm:c', cur: 1, step: '', title: 'C' },
+          { id: 'm:d', cur: 1, step: 'あ'.repeat(61), title: 'D' },
+          { id: 'm:e', cur: 1, step: 'あ'.repeat(60), title: 'E' },
+          { id: 'm:f', cur: 1, title: 'F' }
+        ]
+      },
+      now
+    );
+    expect(w.matters).toEqual([
+      { id: 'm:a', cur: 0, step: '国会審議', title: 'A' },
+      { id: 'm:b', cur: 1, title: 'B' },
+      { id: 'm:c', cur: 1, title: 'C' },
+      { id: 'm:d', cur: 1, title: 'D' },
+      { id: 'm:e', cur: 1, step: 'あ'.repeat(60), title: 'E' },
+      { id: 'm:f', cur: 1, title: 'F' }
+    ]);
+    // 書いた控え（watchedMatter）は、保存して読み直しても同じ（ファイルに保存した控えも、読み直しで変わらない：lib/backup.ts の checkWatch）
+    const saved: WatchState = { ...emptyWatch(now), matters: [watchedMatter('gian:shu-222-6', shu(), index, SEEN)] };
+    expect(saved.matters).toMatchObject([{ id: 'gian:shu-222-6', cur: 1, step: '成立', title: '議員が提出した法律案' }]);
+    expect(cleanWatch(JSON.parse(JSON.stringify(saved)), now)).toEqual(saved);
+    // 読み直しで残らない長い名前は書かない。段階の無い案件（発表1件）にも、名前は無い
+    const none = { at: SEEN, keys: [] };
+    expect(watchedMatter('m:long', { id: 'm:long', cur: 0, title: 'L', steps: ['あ'.repeat(61)], events: [] }, index, SEEN)).toEqual({ id: 'm:long', cur: 0, title: 'L', shown: none });
+    expect(watchedMatter('mof:1', { id: 'mof:1', cur: 0, title: '発表', steps: [], events: [] }, index, SEEN)).toEqual({ id: 'mof:1', cur: 0, title: '発表', shown: none });
+    // 案件のIDをそろえ直したら、段階の控えは分からない（番号は -1、名前は持たない）。見せた出来事も、別の案件のものなので、日時だけ残す。
+    // そろえ直さない控えは、そのまま
+    expect(resolveMatterIds(saved, () => 'm:other').matters).toEqual([{ id: 'm:other', cur: -1, title: '議員が提出した法律案', shown: { at: SEEN } }]);
+    expect(resolveMatterIds(saved, id => id)).toBe(saved);
   });
 });
 
@@ -1391,16 +1734,18 @@ describe('控えの題を、AIが書いたか（データから消えたあと�
   const gone = buildWatchIndex({ updates: [], updatesAt: '2026-12-01T21:00:00.000Z', jgrants: [], jgrantsAt: '', programs: [] });
 
   it('控えを書くとき：AIが書いた題なら ai: true、人の題には印を付けない（無いまま）', () => {
-    expect(watchedMatter('pc:ai', { id: 'pc:ai', cur: 1, title: AI_UP.title }, live)).toEqual({ id: 'pc:ai', cur: 1, title: AI_UP.title, ai: true });
-    expect(watchedMatter('pc:human', { id: 'pc:human', cur: 1, title: HUMAN_UP.title }, live)).toEqual({ id: 'pc:human', cur: 1, title: HUMAN_UP.title });
-    expect(watchedDeadline(live, 'up:pc:ai')).toEqual({ key: 'up:pc:ai', title: AI_UP.title, date: '2026-12-19', ai: true });
-    expect(watchedDeadline(live, 'up:pc:human')).toEqual({ key: 'up:pc:human', title: HUMAN_UP.title, date: '2026-12-20' });
+    const steps = ['検討', '意見募集', '決定', '開始'];
+    const none = { at: SEEN, keys: [] };
+    expect(watchedMatter('pc:ai', { id: 'pc:ai', cur: 1, title: AI_UP.title, steps, events: [] }, live, SEEN)).toEqual({ id: 'pc:ai', cur: 1, step: '意見募集', title: AI_UP.title, ai: true, shown: none });
+    expect(watchedMatter('pc:human', { id: 'pc:human', cur: 1, title: HUMAN_UP.title, steps, events: [] }, live, SEEN)).toEqual({ id: 'pc:human', cur: 1, step: '意見募集', title: HUMAN_UP.title, shown: none });
+    expect(watchedDeadline(live, 'up:pc:ai', SEEN)).toEqual({ key: 'up:pc:ai', title: AI_UP.title, date: '2026-12-19', ai: true, shown: { at: SEEN } });
+    expect(watchedDeadline(live, 'up:pc:human', SEEN)).toEqual({ key: 'up:pc:human', title: HUMAN_UP.title, date: '2026-12-20', shown: { at: SEEN } });
     // データに締切の無いものは書かない
-    expect(watchedDeadline(gone, 'up:pc:ai')).toBeNull();
+    expect(watchedDeadline(gone, 'up:pc:ai', SEEN)).toBeNull();
   });
 
   it('締切の札：データにあればデータの題の印、データから消えたら控えの印。印の無い前の控えには付けない', () => {
-    const d = watchedDeadline(live, 'up:pc:ai')!;
+    const d = watchedDeadline(live, 'up:pc:ai', SEEN)!;
     const w: WatchState = { ...emptyWatch(new Date(SEEN)), deadlines: [d, { key: 'up:pc:old', title: '前に保存した控えの題', date: '2026-12-21' }] };
     expect(deadlineTiles(w, live, TODAY).map(t => [t.key, t.ai])).toEqual([['up:pc:ai', true], ['up:pc:old', false]]);
     const after = deadlineTiles(w, gone, TODAY);
@@ -1416,7 +1761,7 @@ describe('控えの題を、AIが書いたか（データから消えたあと�
   });
 
   it('消えた締切の行（変化・これからの締切）も、控えの印で札を付ける', () => {
-    const w: WatchState = { ...emptyWatch(new Date(SEEN)), deadlines: [watchedDeadline(live, 'up:pc:ai')!] };
+    const w: WatchState = { ...emptyWatch(new Date(SEEN)), deadlines: [watchedDeadline(live, 'up:pc:ai', SEEN)!] };
     const sum = summarizeWatch(w, gone, { matterOf: () => null, themeName }, '2026-12-10');
     expect(sum.changes.map(c => [c.text, c.of, c.ai])).toEqual([['締切が近づいています（あと9日）', AI_UP.title, { second: AI_UP.title }]]);
     const calm = summarizeWatch({ ...w, seen: '2026-12-10T00:00:00.000Z' }, gone, { matterOf: () => null, themeName }, '2026-12-10');
@@ -1462,30 +1807,33 @@ describe('控えの題を、AIが書いたか（データから消えたあと�
   });
 });
 
-describe('審議が止まった案件の説明（ウォッチのカードの「審議の状況」の欄・かんたん応答）', () => {
+describe('審議が止まった案件の説明（ウォッチの案件の「審議の状況」の欄・かんたん応答）', () => {
   const ev = (date: string, text: string) => ({ date, at: 0, text });
+  // ここの案件は、どれも国会の議案の案件（origin が bill）。止まった印の無い前のファイルで、いちばん新しい出来事の文から止まったと読むのは、
+  // 議案の案件だけ（人が定義した案件の出来事の文には、集めた発表の題も入るので読まない：lib/updates.ts の matterStop）
+  const bill = 'bill' as const;
   it('否決・審議未了などは、記録だけを言う：止まったことを記録した出来事とその日、一覧の審議状況のことば。この先のことは言わない', () => {
-    const m = { stop: '本院議了', events: [ev('2026-10-09', '提出'), ev('2026-11-06', '衆議院で否決')] };
+    const m = { origin: bill, stop: '本院議了', events: [ev('2026-10-09', '提出'), ev('2026-11-06', '衆議院で否決')] };
     expect(stoppedNote(m, '2026-12-09')).toBe('11月6日（金）に衆議院で否決されました。いまの状況は「本院議了」です');
     expect(stoppedRecord(m, '2026-12-09')).toEqual({ told: '11月6日（金）に衆議院で否決されました', label: '本院議了' });
     // 「されました」を付けられないことばには「となりました」。年がちがえば年も
-    expect(stoppedNote({ stop: '未了', events: [ev('2026-06-20', '参議院で審議未了')] }, '2027-01-10')).toBe('2026年6月20日（土）に参議院で審議未了となりました。いまの状況は「未了」です');
+    expect(stoppedNote({ origin: bill, stop: '未了', events: [ev('2026-06-20', '参議院で審議未了')] }, '2027-01-10')).toBe('2026年6月20日（土）に参議院で審議未了となりました。いまの状況は「未了」です');
     // 止まったことを記録した出来事が無い・文が審議状況のことばと同じなら、審議状況だけ
-    expect(stoppedNote({ stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('いまの状況は「本院議了」です');
-    expect(stoppedNote({ stop: '否決', events: [ev('2026-11-06', '否決')] }, '2026-12-09')).toBe('いまの状況は「否決」です');
-    // 印の無い前のファイルでも、いちばん新しい出来事の文で読む
-    expect(stoppedNote({ events: m.events }, '2026-12-09')).toBe('11月6日（金）に衆議院で否決されました。いまの状況は「否決」です');
-    for (const note of [stoppedNote(m, '2026-12-09'), stoppedNote({ events: m.events }, '2026-12-09')]) expect(note).not.toMatch(/この先|次の|見込み|進みません/);
+    expect(stoppedNote({ origin: bill, stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('いまの状況は「本院議了」です');
+    expect(stoppedNote({ origin: bill, stop: '否決', events: [ev('2026-11-06', '否決')] }, '2026-12-09')).toBe('いまの状況は「否決」です');
+    // 印の無い前のファイルの議案でも、いちばん新しい出来事の文で読む
+    expect(stoppedNote({ origin: bill, events: m.events }, '2026-12-09')).toBe('11月6日（金）に衆議院で否決されました。いまの状況は「否決」です');
+    for (const note of [stoppedNote(m, '2026-12-09'), stoppedNote({ origin: bill, events: m.events }, '2026-12-09')]) expect(note).not.toMatch(/この先|次の|見込み|進みません/);
   });
 
   it('参議院で否決して「参議院議了」・「議決不要」も、記録だけを言う。どのことばも日本語の文になる（「議決不要されました」とは言わない）。閉会中審査は止まっていない', () => {
-    const rejected = { stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
+    const rejected = { origin: bill, stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
     expect(stoppedNote(rejected, '2026-12-17')).toBe('12月14日（月）に参議院で否決されました。いまの状況は「参議院議了」です');
-    const needless = { stop: '議決不要', events: [ev('2026-10-30', '提出'), ev('2026-12-14', '参議院で議決不要')] };
+    const needless = { origin: bill, stop: '議決不要', events: [ev('2026-10-30', '提出'), ev('2026-12-14', '参議院で議決不要')] };
     expect(stoppedNote(needless, '2026-12-17')).toBe('12月14日（月）に参議院で議決不要となりました。いまの状況は「議決不要」です');
-    // 印の無い前のファイルでも、出来事の文の同じことばで読む
-    expect(stoppedNote({ events: needless.events }, '2026-12-17')).toBe('12月14日（月）に参議院で議決不要となりました。いまの状況は「議決不要」です');
-    expect(stoppedNote({ events: rejected.events }, '2026-12-17')).toBe('12月14日（月）に参議院で否決されました。いまの状況は「否決」です');
+    // 印の無い前のファイルの議案でも、出来事の文の同じことばで読む
+    expect(stoppedNote({ origin: bill, events: needless.events }, '2026-12-17')).toBe('12月14日（月）に参議院で議決不要となりました。いまの状況は「議決不要」です');
+    expect(stoppedNote({ origin: bill, events: rejected.events }, '2026-12-17')).toBe('12月14日（月）に参議院で否決されました。いまの状況は「否決」です');
     // ことばごとに：「されました」は、されたことを言うことば（否決）だけ
     for (const [stop, text, told] of [
       ['本院議了', '衆議院で否決', '衆議院で否決されました'],
@@ -1493,32 +1841,57 @@ describe('審議が止まった案件の説明（ウォッチのカードの「�
       ['議決不要', '参議院で議決不要', '参議院で議決不要となりました'],
       ['未了', '衆議院で審議未了', '衆議院で審議未了となりました']
     ] as const) {
-      const note = stoppedNote({ stop, events: [ev('2026-12-14', text)] }, '2026-12-17');
+      const note = stoppedNote({ origin: bill, stop, events: [ev('2026-12-14', text)] }, '2026-12-17');
       expect(note, stop).toBe(`12月14日（月）に${told}。いまの状況は「${stop}」です`);
       expect(note).not.toMatch(/不要されました|未了されました|この先|次の|見込み/);
     }
-    for (const closed of ['衆議院で閉会中審査', '参議院で閉会中審査']) expect(stoppedNote({ events: [ev('2026-12-14', closed)] }, '2026-12-17'), closed).toBeNull();
+    for (const closed of ['衆議院で閉会中審査', '参議院で閉会中審査']) expect(stoppedNote({ origin: bill, events: [ev('2026-12-14', closed)] }, '2026-12-17'), closed).toBeNull();
   });
 
-  it('ウォッチのカードの「審議の状況」の欄は、文にせず形で：止まったことを記録した日、一覧の審議状況のことば、その出来事（要約の文はくり返さない）', () => {
-    const rejected = { stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
+  it('ウォッチの案件の「審議の状況」の欄は、文にせず形で：止まったことを記録した日、一覧の審議状況のことば、その出来事（要約の文はくり返さない）', () => {
+    const rejected = { origin: bill, stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
     expect(stoppedState(rejected, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日（月）', label: '参議院議了', event: '参議院で否決' });
     // 年がちがえば年も
     expect(stoppedState(rejected, '2027-01-10')?.day).toBe('2026年12月14日（月）');
-    // 印の無い前のファイル：出来事の文の中のことば
-    expect(stoppedState({ events: rejected.events }, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日（月）', label: '否決', event: '参議院で否決' });
+    // 印の無い前のファイルの議案：出来事の文の中のことば
+    expect(stoppedState({ origin: bill, events: rejected.events }, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日（月）', label: '否決', event: '参議院で否決' });
     // 出来事の文が審議状況のことばと同じなら、出来事は出さない。止まったことを記録した出来事が無ければ、日も出さない
-    expect(stoppedState({ stop: '撤回', events: [ev('2026-06-01', '提出'), ev('2026-06-10', '撤回')] }, '2026-12-17')).toEqual({ date: '2026-06-10', day: '6月10日（水）', label: '撤回', event: null });
-    expect(stoppedState({ stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-17')).toEqual({ date: null, day: null, label: '本院議了', event: null });
+    expect(stoppedState({ origin: bill, stop: '撤回', events: [ev('2026-06-01', '提出'), ev('2026-06-10', '撤回')] }, '2026-12-17')).toEqual({ date: '2026-06-10', day: '6月10日（水）', label: '撤回', event: null });
+    expect(stoppedState({ origin: bill, stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-17')).toEqual({ date: null, day: null, label: '本院議了', event: null });
     // 動いている案件・閉会中審査は null
-    expect(stoppedState({ events: [ev('2026-12-14', '参議院で可決')] }, '2026-12-17')).toBeNull();
-    expect(stoppedState({ events: [ev('2026-12-14', '衆議院で閉会中審査')] }, '2026-12-17')).toBeNull();
+    expect(stoppedState({ origin: bill, events: [ev('2026-12-14', '参議院で可決')] }, '2026-12-17')).toBeNull();
+    expect(stoppedState({ origin: bill, events: [ev('2026-12-14', '衆議院で閉会中審査')] }, '2026-12-17')).toBeNull();
   });
 
   it('撤回・廃案は、いままでの文のまま。動いている案件は null', () => {
-    expect(stoppedNote({ stop: '撤回', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('この案件は「撤回」となり、この先の段階には進みません');
-    expect(stoppedNote({ events: [ev('2026-10-09', '提出'), ev('2026-10-20', '衆議院で撤回')] }, '2026-12-09')).toBe('この案件は「撤回」となり、この先の段階には進みません');
-    expect(stoppedNote({ stop: '廃案', events: [] }, '2026-12-09')).toBe('この案件は「廃案」となり、この先の段階には進みません');
-    expect(stoppedNote({ events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBeNull();
+    expect(stoppedNote({ origin: bill, stop: '撤回', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('この案件は「撤回」となり、この先の段階には進みません');
+    expect(stoppedNote({ origin: bill, events: [ev('2026-10-09', '提出'), ev('2026-10-20', '衆議院で撤回')] }, '2026-12-09')).toBe('この案件は「撤回」となり、この先の段階には進みません');
+    expect(stoppedNote({ origin: bill, stop: '廃案', events: [] }, '2026-12-09')).toBe('この案件は「廃案」となり、この先の段階には進みません');
+    expect(stoppedNote({ origin: bill, events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBeNull();
+  });
+});
+
+describe('ウォッチの行のための決まり', () => {
+  it('変化の並び：もう起きたことを新しい順に、そのあとに、これから来る締切を近い順に（過ぎた締切は、起きたことの側）', () => {
+    const c = (kind: 'matter' | 'cond' | 'deadline', date: string) => ({ kind, date, key: `${kind}${date}`, text: '', of: '', target: '' });
+    const list = [c('deadline', '2026-12-20'), c('matter', '2026-11-28'), c('deadline', '2026-12-02'), c('deadline', '2026-12-01'), c('cond', '2026-11-30')];
+    expect(orderChanges(list, TODAY).map(x => x.date)).toEqual(['2026-12-01', '2026-11-30', '2026-11-28', '2026-12-02', '2026-12-20']);
+    expect(list[0]!.date).toBe('2026-12-20');
+  });
+
+  it('いま合うもの：受付が終わった制度は、締切の日が先でも数えない', () => {
+    const at = (status: 'open' | 'closed') =>
+      buildWatchIndex({ updates: [], updatesAt: '', jgrants: [], jgrantsAt: '', programs: [program({ id: 'e', name: '省エネ設備の更新補助', kind: '補助金', status, deadline: '2026-12-31' })] });
+    expect(hitsOf(readCond('省エネの補助金'), at('open'), TODAY, themeName).map(h => h.c.id)).toEqual(['e']);
+    expect(hitsOf(readCond('省エネの補助金'), at('closed'), TODAY, themeName)).toEqual([]);
+  });
+
+  it('前回から動いた案件：新しい出来事があるか、段階が進んだとき。中身が無ければ言わない', () => {
+    const m = matter({ id: 'm:x', cur: 1, events: [{ date: '2026-11-20', at: 1, text: '決定' }] });
+    const w = { id: 'm:x', cur: 1, title: '', step: m.steps[1] };
+    expect(matterMoved({ w, m }, index, SEEN)).toBe(false);
+    expect(matterMoved({ w: { ...w, cur: 0, step: m.steps[0] }, m }, index, SEEN)).toBe(true);
+    expect(matterMoved({ w, m: { ...m, events: [...m.events, { date: '2026-11-28', at: 1, text: '公表' }] } }, index, SEEN)).toBe(true);
+    expect(matterMoved({ w, m: null }, index, SEEN)).toBe(false);
   });
 });

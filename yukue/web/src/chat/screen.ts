@@ -3,7 +3,7 @@ import { AUD, VIEW_NAMES } from '../content.ts';
 import type { Model } from '../data/model.ts';
 import { exampleConditions } from '../lib/watch.ts';
 import { todayJst } from '../lib/dates.ts';
-import { aiWritten, matterAi } from '../lib/updates.ts';
+import { aiTitle, matterAiTitle } from '../lib/updates.ts';
 import { argText } from '../state/route.ts';
 import { applyProgramOf, currentFlow, findModeOf, type UiState } from '../state/store.ts';
 import type { Matter } from '../types.ts';
@@ -13,21 +13,21 @@ import { ptName } from './watch.ts';
 export function screenLabel(model: Model, st: UiState): string {
   let t = VIEW_NAMES[st.view];
   if (st.view === 'flow') {
-    const open = st.path[0] ? model.useById.get(st.path[0]) : undefined;
-    if (open) t += ' › ' + open.name;
-    const name = currentFlow(model, st).node?.name;
-    if (name && (!open || name !== open.name)) t += ' › ' + name;
+    const page = currentFlow(model, st);
+    if (page.kind === 'use' || page.kind === 'item') t += ' › ' + page.use.name;
+    if (page.kind === 'item') t += ' › ' + page.item.name;
+    if (page.kind === 'src') t += ' › ' + page.source.name;
   }
   if (st.view === 'updates' && st.openUp) {
     const u = model.upById.get(st.openUp);
     if (u) t += ' › ' + u.title;
   }
-  // ウォッチの画面でアドレスが指している案件（#watch/案件。案件のカードの「その後は？」が「この件」で聞く相手）
+  // ウォッチの画面でアドレスが指している案件（#watch/案件。案件の「その後は？」が「この件」で聞く相手）
   const m = watchMatterOf(model, st);
   if (m) t += ' › ' + m.title;
   if (st.view === 'find') {
     const mode = findModeOf(st);
-    if (mode === 'jgrants') t += ' › 受付中の補助金（Jグランツ）';
+    if (mode === 'jgrants') t += ' › 受付中の補助金';
     else if (mode === 'match') t += ' › あなたに合う制度';
     else if (st.aud !== 'all') t += ' › ' + AUD[st.aud];
   }
@@ -45,13 +45,16 @@ function watchMatterOf(model: Model, st: UiState): Matter | null {
 
 /**
  * いま見ている画面の言い方（screenLabel）の終わりが、AIが書いた題か（政策の動きで開いている項目の題、
- * ウォッチの画面でアドレスが指している案件の、AIが書いた動きから写した題）。
+ * ウォッチの画面でアドレスが指している案件の題）。
  * そうなら、画面の1行（components/Dock.tsx）で、その題のすぐあとに「AI要約」の札を付ける
  */
 export function screenAi(model: Model, st: UiState): boolean {
-  if (st.view === 'updates') return !!st.openUp && aiWritten(model.upById.get(st.openUp));
+  if (st.view === 'updates') {
+    const u = st.openUp ? model.upById.get(st.openUp) : undefined;
+    return !!u && aiTitle(u);
+  }
   const m = watchMatterOf(model, st);
-  return !!m && matterAi(m, model.upById);
+  return !!m && matterAiTitle(m, model.upById);
 }
 
 /** ウォッチの画面の質問の例：追っている案件（なければ候補）の進み具合、データにある話題の待ち受け、締切 */
@@ -65,7 +68,7 @@ function watchSuggestions(model: Model, st: UiState, today: string): string[] {
   // 質問の例には札を付けられない（押すと、そのまま聞いた文になる）ので、AIが書いた題（AIが書いた動きから写した案件の名前）は引かない。
   // そのときは、ウォッチの一覧を聞く（答えでは、その題に［AI要約］が付く）
   return [
-    m && !matterAi(m, model.upById) ? `「${m.title}」は、その後どうなった？` : 'いま何をウォッチしている？',
+    m && !matterAiTitle(m, model.upById) ? `「${m.title}」は、その後どうなった？` : 'いま何をウォッチしている？',
     ex ? `${ex.phrase}が出たら教えて` : '待ち受けって何？',
     '締切が近いものは？'
   ];
@@ -80,13 +83,12 @@ export const BRIEF_QUESTION = '最近の大きな動きをまとめて教えて'
 /** 入力欄の上に出す質問の例。today（日本時間）は、ウォッチの例を選ぶのに使う */
 export function suggestions(model: Model, st: UiState, today: string = todayJst()): string[] {
   if (st.view === 'flow') {
-    const nd = currentFlow(model, st).node;
-    // 分野をえらんでいるとき、または分野の内訳を開いているとき（内訳の項目をえらんでいても）は、その分野について聞く
-    const group = (nd ? model.useById.get(nd.id) : undefined) ?? (st.path[0] ? model.useById.get(st.path[0]) : undefined);
-    if (group) {
-      return [`${group.name}は何に使われているの？`, `${group.name}に関係する最近の動きは？`, 'いちばん大きい支出は？'];
+    const page = currentFlow(model, st);
+    // 使いみちと、その内訳のページでは、その使いみち（分野）について聞く
+    if (page.kind === 'use' || page.kind === 'item') {
+      return [`${page.use.name}は何に使われているの？`, `${page.use.name}に関係する最近の動きは？`, 'いちばん大きい支出は？'];
     }
-    if (nd && model.srcById.has(nd.id)) return [`${nd.name}は全体のどれくらい？`, '税収はどこから来ている？', 'いちばん大きい支出は？'];
+    if (page.kind === 'src') return [`${page.source.name}は全体のどれくらい？`, '税収はどこから来ている？', 'いちばん大きい支出は？'];
     return ['いちばん大きい支出は？', '国の借金の返済にいくら使っている？', '税収はどこから来ている？'];
   }
   if (st.view === 'updates') {

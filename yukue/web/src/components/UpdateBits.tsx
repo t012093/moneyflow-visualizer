@@ -1,25 +1,25 @@
 /**
- * 政策の動きを出すところ（政策の動きのカード、お金の流れの「関連する動き」、さがすの行、ウォッチの案件、ホーム）で使う小さな印。
+ * 政策の動きを出すところ（政策の動きの行、お金の流れの「関連する動き」、さがすの行、ウォッチの案件、ホーム）で使う小さな印。
  * 公募・意見募集の、きょうの状態（lib/updates.ts の callState）、段階の印（行の大きさの StageMark と、開いた中の段階の線 StageLine）と、
  * AIが書いた文の札（「このサイトについて」の「AI要約」などの札）。
  */
 import { Fragment, type CSSProperties } from 'react';
 import { AI_HELP_LINK, AI_SECTION_ID, AI_TITLE, AI_WORD, aiHelpLine, aiMarkName, type AiKind } from '../lib/aiMark.ts';
-import { aiWritten, stepLabel, type CallState, type RowStage, type Twin } from '../lib/updates.ts';
+import { aiTitle, stepLabel, type CallState, type RowStage, type Twin } from '../lib/updates.ts';
 import { routeHref, textArg } from '../state/route.ts';
 import type { Program } from '../types.ts';
-import { CutChip, CutPast } from './FindBits.tsx';
+import { CutChip, CutPast } from './CutLine.tsx';
 import { KeepDates } from './KeepDates.tsx';
-import '../styles/updates.css';
+import { Ja } from './Kit.tsx';
 
-// 途中で折らないことば（日付・短いかっこ書き・年度・残りの日数）は、制度の手順の期限の1文（FindBits.tsx の CutPast）でも使うので、
+// 途中で折らないことば（日付・短いかっこ書き・年度・残りの日数）は、制度の手順の期限の1文（CutLine.tsx）でも使うので、
 // 別の小さなファイル（KeepDates.tsx）に置き、ここからも、これまでどおり読み込めるようにする
 export { KeepDates };
 
 /**
- * 公募・意見募集の、きょうの状態の丸い印（受付中は緑の点、終わったものは白抜きの点と灰色の字）。
+ * 公募・意見募集の、きょうの状態のことば（受付中は太い字、終わったものは静かな色）。
  * 同じ公募の制度の、締切より前の手順の期限を過ぎたら（lib/updates.ts の CallState の cut）、公式の「公募中」の横に
- * 「制度をさがす」と同じひとこと（「依頼済みの人だけ」）の印を並べる
+ * 「制度をさがす」と同じひとこと（「依頼済みの人だけ」）を並べる
  */
 export function CallChip({ s }: { s: CallState }) {
   const chip = <span className={`st ${s.phase === 'open' ? 'open' : 'closed'} up-st`}>{s.word}</span>;
@@ -40,8 +40,8 @@ export interface StoppedStep {
 
 /**
  * 審議が止まった案件（lib/updates.ts の matterStage・updateStage の stopped）の、止まった段階より先の段階の形。止まっていない案件と、止まった段階までは null。
- * ウォッチの案件の段階の線（views/WatchView.tsx の StageTrack）、政策の動きの段階の線（StageLine）、行の段階の点（StageDots）で、同じ形にする：
- * class は stp（これから進む道としては描かない。前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。styles.css の .life の決まり）、
+ * ウォッチの案件の段階の線（components/watch/StageTrack.tsx）、政策の動きの段階の線（StageLine）、行の段階の点（StageDots）で、同じ形にする：
+ * class は stp（これから進む道としては描かない。前の段階とつなぐ線を引かず、点は着いていない段階と同じ、ふつうの輪。styles/kit.css の .life の決まり）、
  * 段階の線では、その段階の読み上げに sr の一言を添える（行の点は読み上げない）
  */
 export function stoppedStep(st: Pick<RowStage, 'at' | 'stopped'>, i: number): StoppedStep | null {
@@ -55,7 +55,7 @@ export function stoppedStep(st: Pick<RowStage, 'at' | 'stopped'>, i: number): St
 export type StepForm = 'done' | 'nr' | 'now' | 'go' | 'stp' | '';
 
 /**
- * i 番めの段階の形。ウォッチの案件の段階の線（views/WatchView.tsx の StageTrack）、政策の動きの段階の線（StageLine）、行の段階の点（StageDots）は、
+ * i 番めの段階の形。ウォッチの案件の段階の線（components/watch/StageTrack.tsx）、政策の動きの段階の線（StageLine）、行の段階の点（StageDots）は、
  * どれもこれで決める。いま立っている段階より前（着いた段階より前と、進めている段階があるときの着いた段階）は、日付のある記録
  * （lib/updates.ts の recorded：その段階に置いた出来事）がある段階だけを済みの形にし、記録の無い段階は記録なしの形（済みの形にしない。
  * 発表1件の動きのように、前の段階の記録を持たないものは、前の段階がどれも記録なし）。いまの段階の形は、記録があってもなくても同じ
@@ -72,9 +72,11 @@ export const UNRECORDED_MARK = '記録なし';
 
 /**
  * 行の段階の点の読み上げに添える、前の段階の記録のこと（記録なしの段階があるときだけ）：
- * 前の段階がどれも記録なしなら「前の段階の記録はありません」、一部なら「前の段階のうちN段階は、記録がありません」
+ * 前の段階がどれも記録なしなら「前の段階の記録はありません」、一部なら「前の段階のうちN段階は、記録がありません」。
+ * 記録の有無がまだ分からないとき（unsure）は、何も言わない
  */
-export function unrecordedNote(st: Pick<RowStage, 'reached' | 'at' | 'stopped' | 'recorded'>): string {
+export function unrecordedNote(st: Pick<RowStage, 'reached' | 'at' | 'stopped' | 'recorded' | 'unsure'>): string {
+  if (st.unsure) return '';
   const before = Array.from({ length: st.at }, (_, i) => stepForm(st, i));
   const nr = before.filter(f => f === 'nr').length;
   if (!nr) return '';
@@ -83,7 +85,7 @@ export function unrecordedNote(st: Pick<RowStage, 'reached' | 'at' | 'stopped' |
 
 /**
  * 行の段階の点の class（段階の形 stepForm から。済みは塗りの点 on、記録なしは unrec、いまの段階は cur）。
- * 記録なしの class は、ほかの部品の class（「0件」の欄の .nr：styles/states.css）と重ならない名前にする（重なると、その欄の形が点に付く）
+ * 記録なしの class は、ほかの部品の class（「0件」の欄の .nr：styles.css）と重ならない名前にする（重なると、その欄の形が点に付く）
  */
 const DOT_CLASS: Record<StepForm, string | undefined> = { done: 'on', nr: 'unrec', now: 'cur', go: 'go', stp: 'stp', '': undefined };
 
@@ -92,7 +94,7 @@ const DOT_CLASS: Record<StepForm, string | undefined> = { done: 'on', nr: 'unrec
  * 点線の輪（記録なし。読み上げでは、前の段階の記録が無いことを添える：unrecordedNote）、いまの段階は輪の点、
  * 進めている段階（着いた段階より先で、動きのあるところ。lib/updates.ts の matterStage）は半分の塗りの点と点線でつなぐ。
  * 審議が止まった案件の、止まった段階より先の点は、段階の線と同じ止まった形（stoppedStep：前の点とつなぐ線が無い、ふつうの輪）。
- * 形は stepForm で決め、見た目は styles/updates.css の .sg-d（ウォッチの案件の段階の線 .life と同じ色と形）
+ * 形は stepForm で決め、見た目は styles/kit.css の .sg-d（ウォッチの案件の段階の線 .life と同じ色と形）
  */
 export function StageDots({ st }: { st: RowStage }) {
   const go = st.at > st.reached;
@@ -109,10 +111,10 @@ export function StageDots({ st }: { st: RowStage }) {
 }
 
 /**
- * 段階の印（行の大きさ）：いまの段階のことばの札と、段階の位置（StageDots）。政策の動きの行、さがすの行、ホームの行、
- * ウォッチに足す候補の札で、どれもこれを使う。ことばは、どの画面も同じ（lib/updates.ts の matterStage・updateStage の word）。
- * 公募・意見募集で、きょうの状態が分かるもの（call）は、ことばの札の代わりに状態の札（CallChip）。札の形は、どちらも同じ丸い札（.st）で、
- * 状態の点は、状態があるときだけ。段階の無いものには出さない（呼ぶ側で st が無ければ出さない）。
+ * 段階の印（行の大きさ）：いまの段階のことば（太い字）と、段階の位置（StageDots）。政策の動きの行、さがすの行、ホームの行、
+ * ウォッチに足す候補の行で、どれもこれを使う。ことばは、どの画面も同じ（lib/updates.ts の matterStage・updateStage の word）。
+ * 公募・意見募集で、きょうの状態が分かるもの（call）は、段階のことばの代わりに状態のことば（CallChip。どちらも .st）。
+ * 段階の無いものには出さない（呼ぶ側で st が無ければ出さない）。
  * いまの段階の日付が記録に無いとき（lib/updates.ts の undated。一覧では「成立」なのに、成立させた議決の日が記録に無い法案）は、点のあとに
  * UNDATED_MARK を添える（行の日付や一覧の日の見出しを、この段階の日と読ませない。さがすの行の日付は「最後の記録」の日）
  */
@@ -129,11 +131,16 @@ export function StageMark({ st, call }: { st: RowStage; call?: CallState | null 
 /** いまの段階の日付が記録に無いことを、段階の印に添えることば（StageMark） */
 export const UNDATED_MARK = '日付は未記録';
 
+/** 段階の線の列の数：--n は段階の数、--n1 はそれより1つ少ない数（終わりの列は、ことばの幅だけ。styles/kit.css の .life） */
+export const lineVars = (n: number): CSSProperties => ({ '--n': n, '--n1': Math.max(1, n - 1) }) as CSSProperties;
+/** 段階の線の class：5段階からは、電話の幅で縦にならべる（styles/kit.css の .life.is-many） */
+export const lineClass = (n: number, more: string): string => `life ${n > 4 ? 'is-many ' : ''}${more}`;
+
 /** 段階の線の li の class（段階の形 stepForm から。記録なしは unrec。進めている段階は、いまの段階の形に半分の塗り：now go） */
 export const LINE_CLASS: Record<StepForm, string | undefined> = { done: 'done', nr: 'unrec', now: 'now', go: 'now go', stp: 'stp', '': undefined };
 
 /**
- * 段階の線（政策の動きの開いた中）。ウォッチの案件の段階の線と同じ形（styles.css の .life）で、段階の名前を並べ、
+ * 段階の線（政策の動きの開いた中）。ウォッチの案件の段階の線と同じ形（styles/kit.css の .life）で、段階の名前を並べ、
  * いまの段階には、行の印と同じことば（「閣議決定」「政府案を編成中」。段階の名前の「決定」「政府案」の代わりに）。
  * 段階の名前は、状態を言わない呼び名（「公募中」→「公募」）。折れるのは句の切れ目だけ（Phrases）。
  * いまの段階より前で、日付のある記録の無い段階は、済みの形にせず、記録なしの形と「記録なし」のことば（stepForm。発表1件の動きは、前の段階がどれも記録なし）。
@@ -141,7 +148,7 @@ export const LINE_CLASS: Record<StepForm, string | undefined> = { done: 'done', 
  */
 export function StageLine({ steps, st }: { steps: readonly string[]; st: RowStage }) {
   return (
-    <ol className="life wn up-life" style={{ '--n': st.n } as CSSProperties} aria-label="この動きの段階">
+    <ol className={lineClass(st.n, 'wn up-life')} style={lineVars(st.n)} aria-label="この動きの段階">
       {steps.map((x, i) => {
         const form = stepForm(st, i);
         const past = stoppedStep(st, i);
@@ -152,7 +159,7 @@ export function StageLine({ steps, st }: { steps: readonly string[]; st: RowStag
             </span>
             {/* 進めている段階（属する案件が、まだ着いていない段階）は、ウォッチの段階の線と同じく、半分の塗りの点と点線（.go） */}
             {form === 'go' && <span className="sr">（まだ着いていません。進めているところです）</span>}
-            {form === 'nr' && <span className="tk-d tk-unrec">{UNRECORDED_MARK}</span>}
+            {form === 'nr' && !st.unsure && <span className="tk-d tk-unrec">{UNRECORDED_MARK}</span>}
             {past && <span className="sr">{past.sr}</span>}
           </li>
         );
@@ -162,9 +169,9 @@ export function StageLine({ steps, st }: { steps: readonly string[]; st: RowStag
 }
 
 /**
- * 公募と同じ回の制度の、締切より前に済ませる手順の期限（題の下の1行。たたんだままでも出す。政策の動きのカードと、ウォッチの案件のカード）。
+ * 公募と同じ回の制度の、締切より前に済ませる手順の期限（題の下の1行。たたんだままでも出す。政策の動きの行と、ウォッチの案件の行）。
  * ことばと形は「制度をさがす」のもの（まだなら期限とあと何日、過ぎたら締め切られたことと、依頼した人だけが申請できること）。
- * その制度を「制度をさがす」で開くリンクを添える（見出しのボタンの外に置く）。札と文の形は styles/find.css（使う画面が読み込む）
+ * その制度を「制度をさがす」で開くリンクを添える（見出しのボタンの外に置く）
  */
 export function CallCut({ p, today }: { p: Program; today: string }) {
   return (
@@ -185,7 +192,7 @@ const AI_HELP_HREF = routeHref('about', AI_SECTION_ID);
  * AIが書いた題・要約・説明に付ける札。kind は、AIが書いた文（summary）、AIが整理した「まだ決まっていないこと」の点（arranged。
  * arranged だけでもよい）、AIが資料から作ったポイント（made）。ことばと押す前に出る文は lib/aiMark.ts のもの（チャットの答えの
  * ［AI要約］・（AIが整理）と同じことば）。置く所は、どの画面も、AIが書いた題・文のすぐあとか、AIが整理した点のまとまりの頭。
- * 形は、分類の札（.tag の四角い札）とちがう、点線のふちの丸い札に星の印（styles/updates.css の .up-ai）。
+ * 形は、ほかのどのことばともちがう、細いふちの小さな丸い札（styles.css の .up-ai。札はこれだけ）。
  * link なら、札そのものが「このサイトについて」の札の説明（#about/about-rules）へのリンク（読み上げの名前は、何の札かと、説明を開くこと）。
  * 札がリンクやボタンの中にあるとき（行全体が押せるもの）は link にしない（入れ子にしない）。そのときは、開いた先に説明の1行（AiHelp）を置く。
  * onClick は、リンクの札を押したとき、移る前にすること（「AIに聞く」の中の札：本文にかぶせて開いていれば閉じる。閉じないと、開いた説明に
@@ -205,7 +212,7 @@ export function AiTag({ kind, arranged = false, link = false, onClick }: { kind?
 }
 
 /**
- * 札がリンクやボタンの中にある行（政策の動きのカードの題、さがす・ホームの行）を開いた先に置く、札の説明の1行
+ * 札がリンクやボタンの中にある行（政策の動きの行の題、さがす・ホームの行）を開いた先に置く、札の説明の1行
  * （「「AI要約」の札：AIが、発表のページと資料から作った文です。札の説明」。終わりの「札の説明」が、札のリンクと同じ行き先へのリンク）
  */
 export function AiHelp({ kind = 'summary' }: { kind?: AiKind }) {
@@ -224,19 +231,19 @@ export function AiHelp({ kind = 'summary' }: { kind?: AiKind }) {
  * （「題の締切」なら題のあと、2行目の「追っている案件 ・ 題 ・ 未定」なら題のあと。サイトや人が書いた「の締切」「・ 未定」の横には付けない）。
  * 題をかぎかっこで囲んだ文（「「題」が出ました」）では、札は閉じかっこのあと（「題」［AI要約］が出ました）。かっこの中に札を入れない。
  * ai が無ければ文だけ。文の中に見つからないときは、札を落とさないように、文の終わりに付ける。
- * 文の中の短いかっこ書きと日付と年度と残りの日数は、途中で折らない（KeepDates）
+ * 文は、題のように文節の切れ目で折る（Kit.tsx の Ja。日付と短いかっこ書きは、途中で折らない）
  */
 export function AiAfter({ text, ai }: { text: string; ai?: string | null }) {
-  if (!ai) return <KeepDates text={text} />;
+  if (!ai) return <Ja text={text} title />;
   const at = text.indexOf(ai);
   // かぎかっこで囲んだ題なら、閉じかっこまでを題の側に
   const quoted = at > 0 && text[at - 1] === '「' && text[at + ai.length] === '」';
   const end = at < 0 ? text.length : at + ai.length + (quoted ? 1 : 0);
   return (
     <>
-      <KeepDates text={text.slice(0, end)} />
+      <Ja text={text.slice(0, end)} title />
       <AiTag />
-      <KeepDates text={text.slice(end)} />
+      <Ja text={text.slice(end)} title />
     </>
   );
 }
@@ -289,7 +296,7 @@ export function phraseParts(text: string): [string, boolean][][] {
 
 /**
  * 段階の線の上の短い言い方（段階の名前「政府案を決定」、次の節目の時期「日程は未公表」）を、句の切れ目でだけ折れるようにする。
- * 句の切れ目（phraseParts）に折れ目（wbr）を置き、字のあいだでは折らない（styles.css の .tk-l・.tk-x の word-break:keep-all）。
+ * 句の切れ目（phraseParts）に折れ目（wbr）を置き、字のあいだでは折らない（styles/kit.css の .life li の word-break:keep-all）。
  * ウォッチの案件の段階の線と、政策の動きの段階の線（StageLine）で使う。
  * 狭い画面の6つの段階でも、「国会に提｜出」「受け｜付け開始」のようには折れない。
  * 1つの句が列より長いときだけ、隣の列にはみ出さないように句の中で折る（overflow-wrap:anywhere）。そのときも、「、」などの
@@ -317,9 +324,9 @@ export function Phrases({ text }: { text: string }) {
 }
 
 /**
- * 同じ件の知らせ（別の情報源が、同じ件を別の動きとして出したもの：lib/updates.ts の twinOf）への1行。動きのカードの開いた中に出す。
+ * 同じ件の知らせ（別の情報源が、同じ件を別の動きとして出したもの：lib/updates.ts の twinOf）への1行。動きの行の開いた中に出す。
  * 相手が記録している締切を借りたとき（lib/updates.ts の twinDeadline）は、その締切が相手の記録であることを言う。
- * 相手の題は、相手の動きの番地（#updates/動き）へのリンク。相手の題をAIが書いていれば、題のあとに札
+ * 相手の題は、相手の動きの番地（#updates/動き）へのリンク。相手の題をAIが書いていれば、題のあとに札（発表元の題のままなら付けない）
  */
 export function TwinLine({ twin, borrowed }: { twin: Twin; borrowed: boolean }) {
   return (
@@ -328,7 +335,7 @@ export function TwinLine({ twin, borrowed }: { twin: Twin; borrowed: boolean }) 
       <a className="lnk" href={routeHref('updates', textArg(twin.item.id))}>
         {twin.item.title}
       </a>
-      {aiWritten(twin.item) && <AiTag link />}
+      {aiTitle(twin.item) && <AiTag link />}
     </p>
   );
 }

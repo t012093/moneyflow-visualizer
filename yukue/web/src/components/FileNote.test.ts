@@ -5,11 +5,10 @@ import { appData } from '../test/fixtures.ts';
 import { fileNames, fileWaits, watchNeeds } from './FileNote.tsx';
 
 describe('起動のあとに届くファイルの1行（FileNote）', () => {
-  it('待っているものと、読めなかったものを分ける。まだ置かれていないもの（absent）と、読めたものは入れない', () => {
+  it('待っているものと、読めなかったものを分ける。読めたものは入れない', () => {
     let data = appData({ waiting: [] });
     data = waitFile(data, 'calendar');
     data = landFile(data, { key: 'jgrants', ok: false, kind: 'failed', reason: '' });
-    data = landFile(data, { key: 'briefing', ok: false, kind: 'absent', reason: '' });
     data = landFile(data, { key: 'run', ok: false, kind: 'shape', reason: '' });
     expect(fileWaits(data, ['calendar', 'jgrants', 'briefing', 'run', 'matters'])).toEqual({ waiting: ['calendar'], failed: ['jgrants', 'run'] });
     // 部品が要らないファイルのことは言わない

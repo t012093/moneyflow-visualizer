@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import type { ServerResponse } from 'node:http';
 import { connect, type AddressInfo, type Socket } from 'node:net';
@@ -895,6 +895,18 @@ describe('HTTP：止めるとき（stop。main.ts が SIGTERM・SIGINT で呼ぶ
 describe('サーバーを起動して止める（main.ts）', () => {
   const SERVER_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+  test('設定をまちがえたとき：起動せず、直す所を1行で言う（終了コード 1）', () => {
+    const r = spawnSync(process.execPath, ['src/main.ts'], {
+      cwd: SERVER_DIR,
+      encoding: 'utf8',
+      timeout: 60_000,
+      env: { ...process.env, HOST: '127.0.0.1', PORT: '0', YUKUE_DATA_DIR: FIXTURE_DIR, YUKUE_ALLOWED_ORIGINS: 'yukue.example' }
+    });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /^設定を使えないので、起動しません：YUKUE_ALLOWED_ORIGINS は、[^\n]*いまの値：yukue\.example）\n$/);
+  });
+
   test('SIGTERM：新しく受け付けるのをやめ、答えている途中の質問に最後まで答えてから、そのつながりを閉じて終える（終了コード 0）', async () => {
     // AIの鍵は渡さない（外にはつながない）。テスト用のデータで、空いているポートに起動する
     const env: NodeJS.ProcessEnv = { ...process.env, HOST: '127.0.0.1', PORT: '0', YUKUE_DATA_DIR: FIXTURE_DIR };
@@ -910,8 +922,9 @@ describe('サーバーを起動して止める（main.ts）', () => {
       await until(() => /起動しました：http:\/\/127\.0\.0\.1:\d+/.test(out), `サーバーが起動する\n${out}`);
       const port = /起動しました：http:\/\/127\.0\.0\.1:(\d+)/.exec(out)![1];
       const c = await raw(`http://127.0.0.1:${port}`);
-      // 質問の頭だけを送る。100 Continue が返る＝サーバーが質問を受け取った（本文は、止めはじめてから送る）
-      const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_calendar', arguments: { limit: 1 } } });
+      // 質問の頭だけを送る。100 Continue が返る＝サーバーが質問を受け取った（本文は、止めはじめてから送る）。
+      // 起動したサーバーは本物の時計で動くので、答えが日付で変わらない道具で聞く（予定の道具だと、テスト用の予定の日が過ぎたら落ちる）
+      const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'show_flow', arguments: {} } });
       c.socket.write(`POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: ${Buffer.byteLength(body)}\r\nExpect: 100-continue\r\n\r\n`);
       await until(() => /^HTTP\/1\.1 100 /.test(c.text()), '100 Continue が届く');
       child.kill('SIGTERM');
@@ -925,8 +938,8 @@ describe('サーバーを起動して止める（main.ts）', () => {
       assert.equal(more.length, 0);
       assert.equal(r!.status, 200);
       assert.ok(r!.complete, '答えは最後まで届いた');
-      const rpc = JSON.parse(r!.body) as { result: { structuredContent: { items: unknown[] } } };
-      assert.equal(rpc.result.structuredContent.items.length, 1);
+      const rpc = JSON.parse(r!.body) as { result: { structuredContent: { total: { text: string } } } };
+      assert.equal(rpc.result.structuredContent.total.text, '122.3兆円');
     } finally {
       if (exit === undefined) child.kill('SIGKILL');
     }

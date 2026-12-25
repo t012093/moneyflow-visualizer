@@ -13,18 +13,20 @@ import { asViewAction, type ChatEffect, type ReplyAction, type ViewAction } from
 export function runViewAction(store: AppStore, action: ViewAction): void {
   switch (action.kind) {
     case 'flow':
-      store.selectFlow(action.id, { drill: action.drill });
+      // 使いみちのページには内訳も並ぶので、内訳まで開く指定（action.drill）があっても、同じページを開く
+      store.selectFlow(action.id);
       break;
     case 'updates':
-      store.showUpdates(action.type, action.theme);
+      store.showUpdates(action.type, action.theme, action.query);
       break;
     case 'update':
       store.openUpdate(action.id);
       break;
     case 'programs':
-      // 立場のかわりに 'jgrants' なら、受付中の補助金（Jグランツ）の一覧（かんたん応答の「受付中の補助金（Jグランツ）を表示」）。
-      // どちらも、一覧の上の絞りこみ（Jグランツのことばと地域、合う制度の段階）を外して開く（答えの数と、開いた一覧の数が同じになるように）
-      if (action.aud === 'jgrants') store.showJGrantList();
+      // 立場のかわりに 'jgrants' なら、受付中の補助金（Jグランツ）の一覧（かんたん応答の「受付中の補助金を表示」）。
+      // どちらも、一覧の上の絞りこみ（Jグランツのことばと地域）を外して開く（答えの数と、開いた一覧の数が同じになるように）。
+      // 話題や地域で聞かれた答え（chat/grantTopic.ts）のボタンは、そのことばと地域で絞って開く
+      if (action.aud === 'jgrants') store.showJGrantList(action.query, action.area);
       else store.showPrograms(action.aud, !!action.matched);
       break;
     case 'view':
@@ -34,7 +36,7 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
       store.startApply(action.id);
       break;
     case 'watch':
-      // 案件のIDだけなら、#watch/案件 で開く（ウォッチ中ならそのカード、まだなら上の中身のカードまで動かす）
+      // 案件のIDだけなら、#watch/案件 で開く（ウォッチ中ならその行、まだなら上に出る中身まで動かす）
       if (action.id && !action.target) store.showMatter(action.id);
       else store.showWatch(action.target ?? (action.id ? 'wm-' + action.id : undefined));
       break;
@@ -56,7 +58,7 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
 
 /**
  * 答えのもとにするファイルを読めなかったときに、答えの下に付ける「もう一度読み込む」（そのファイルだけを読み直す）。
- * ほかのボタンと並ぶので、どのファイルかを名前で言う（「ウォッチの案件をもう一度読み込む」）
+ * ほかのボタンと並ぶので、どのファイルかを名前で言う（「法案と予算の案件をもう一度読み込む」）
  */
 export const retryAct = (file: OptionalKey): ReplyAction => ({ label: `${DATA_NAMES[file]}をもう一度読み込む`, run: { kind: 'retry', file } });
 
@@ -71,7 +73,7 @@ export function retryOutcome(file: OptionalKey, status: FileStatus): string {
   const name = DATA_NAMES[file];
   if (status.state === 'waiting') return `${name}を読み込んでいます…`;
   if (status.state === 'ready') return `${name}を読み込めました。もう一度聞いてください。`;
-  return status.file.kind === 'absent' ? `${name}は、まだありません。` : `${name}を読み込めませんでした。`;
+  return `${name}を読み込めませんでした。`;
 }
 
 /** ウォッチを書きかえる。書いたあと、ウォッチがこのブラウザーに保存できているかを返す（できていなければ false） */

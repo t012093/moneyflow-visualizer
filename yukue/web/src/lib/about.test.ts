@@ -1,15 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import type { MissingFile } from '../data/load.ts';
 import type { RunReport, SourceStatus } from '../types.ts';
 import { collectedText } from './dates.ts';
 import {
   ABOUT_SECTIONS,
   JGRANTS_PORTAL,
-  PLAIN_CSV,
   collectionStatus,
+  groupAsOf,
   groupLine,
+  oldestIso,
   sourceName,
   sourcePage,
   DATA_NAMES,
@@ -19,10 +19,20 @@ import {
   plainCiteName,
   DATA_CREDIT_RULE,
   DATA_CREDITS,
+  DIET_PROCESSED,
+  DIET_TERMS,
   FONT_CREDITS,
+  PHRASE_CREDIT,
   FONT_LICENSE,
+  GRANTS_PROCESSED,
   LAW_SECTION_ID,
+  NEWS_PROCESSED,
+  NEWS_TERMS,
+  PUBLIC_DATA_LICENSE,
   aboutSectionOf,
+  openFoldsOf,
+  withOpenFolds,
+  failReason,
   failStreak,
   isManual,
   latestIso,
@@ -54,6 +64,15 @@ describe('節の id', () => {
     expect(aboutSectionOf('main')).toBeNull();
     expect(aboutSectionOf('about-')).toBeNull();
   });
+
+  it('開いている本文の名前は、履歴の項目に書き、ほかの値は消さない。書いていない・形がちがうときは null', () => {
+    const state = withOpenFolds({ ykPos: 'a' }, ['about-rules/段階', 'about-credits/news']);
+    expect(state).toEqual({ ykPos: 'a', abOpen: ['about-rules/段階', 'about-credits/news'] });
+    expect(openFoldsOf(state)).toEqual(['about-rules/段階', 'about-credits/news']);
+    // どれもたたんで離れたときは、空の並び（はじめて来たときの null とは、ちがう）
+    expect(openFoldsOf(withOpenFolds(null, []))).toEqual([]);
+    for (const odd of [null, undefined, 'x', [], {}, { abOpen: 'about-rules' }, { abOpen: [1] }]) expect(openFoldsOf(odd)).toBeNull();
+  });
 });
 
 describe('情報源の記録', () => {
@@ -62,6 +81,18 @@ describe('情報源の記録', () => {
     expect(failStreak({ failures: 1 })).toBeNull();
     expect(failStreak({ failures: 3 })).toBe('3回つづけて失敗');
     expect(failStreak({ failures: 1200 })).toBe('1,200回つづけて失敗');
+  });
+
+  it('集められなかったわけは、ふつうのことばで（応答の番号・英語・住所は見せない）。分からないものは、分からないと言う', () => {
+    const say = (error?: string): string => failReason({ error });
+    expect(say('HTTP 403 https://www.example.go.jp/')).toBe('相手のサイトが、自動での取得を受け付けませんでした');
+    expect(say('HTTP 404 https://www.example.go.jp/')).toBe('いつものページが見つかりませんでした');
+    expect(say('HTTP 503 https://www.example.go.jp/')).toBe('相手のサイトが、応えられない状態でした');
+    expect(say('新着の並びを読み取れませんでした（ページの作りが変わった可能性があります）')).toBe('相手のページの作りが変わったらしく、読み取れませんでした');
+    expect(say('フィードとして読めませんでした（RSS・RDF・Atom のいずれでもない）')).toBe('相手のページの作りが変わったらしく、読み取れませんでした');
+    expect(say('取得できませんでした: https://www.example.go.jp/（The operation was aborted due to timeout）')).toBe('時間までに、返事がありませんでした');
+    expect(say('取得できませんでした: https://www.example.go.jp/（fetch failed）')).toBe('相手のサイトにつながりませんでした');
+    for (const e of [undefined, '', 'TypeError: x is not a function', 'HTTP 418 https://www.example.go.jp/']) expect(say(e)).toBe('わけは、収集の記録からは分かりません');
   });
 
   it('いまの状態：取れた・1回だけ失敗・続けて失敗', () => {
@@ -111,6 +142,7 @@ describe('情報源の記録', () => {
     expect(sourceState({ ok: false, failures: 3 }, true)).toBe('failing');
     expect(sourceState({ ok: true, refresh: 'manual' }, true)).toBe('manual');
     expect(routineNote(1)).toBe('1つは、定例の発表しか届いていません');
+    expect(routineNote(10)).toBe('10個は、定例の発表しか届いていません');
     expect(routineNote(0)).toBeNull();
   });
 
@@ -161,16 +193,38 @@ describe('収集の記録のまとめ（ホームの一行と、このサイト�
   const datasets = report([src({ id: 'rs', kind: 'file', checkedAt: '2026-12-02T20:33:08.090Z' }), src({ id: 'catalog', kind: 'api', checkedAt: '2026-12-02T17:11:32.278Z' })]);
   const ready = (r: RunReport) => ({ state: 'ready' as const, report: r });
 
-  it('2つの記録をまとめて数え、記録ごとに最後に取れた日時を出す', () => {
+  it('2つの記録をまとめて数え、記録ごとに、取れた情報源のうち、いちばん古い取れた日時を出す', () => {
     const c = collectionStatus(ready(updates), ready(datasets));
     expect([c.sources, c.failing, c.loading, c.unread.length]).toEqual([5, 1, false, 0]);
     expect(c.kinds).toEqual({ rss: 1, html: 1, api: 2, file: 1 });
+    // 動き：取れた2つのうち古いほう（取れなかった jgrants の11月20日は、一行の「1つは取れませんでした」で言う）。
+    // 事業と目録：同じ日に取れた2つのうち、古いほう（目録の 17:11。事業の 20:33 で、記録の全体を新しく見せない）
     expect(c.groups.map(g => [g.key, g.sources, g.failing, g.lastOk])).toEqual([
-      ['updates', 3, 1, '2026-11-24T22:38:54.219Z'],
-      ['datasets', 2, 0, '2026-12-02T20:33:08.090Z']
+      ['updates', 3, 1, '2026-11-24T22:35:43.761Z'],
+      ['datasets', 2, 0, '2026-12-02T17:11:32.278Z']
     ]);
     // 8日前に集めた動きと、きょう集めた事業を、それぞれの日で書く（どちらかの日で全体を言わない）
-    expect(c.groups.map(g => groupLine(g, TODAY))).toEqual(['11月25日（水）7:38（8日前） ・ 3の情報源（1つは取れませんでした）', '12月3日（木）5:33（きょう） ・ 2の情報源']);
+    expect(c.groups.map(g => groupLine(g, TODAY))).toEqual(['11月25日（水）7:35（8日前） ・ 3の情報源（1つは取れませんでした）', '12月3日（木）2:11（きょう） ・ 2の情報源']);
+  });
+
+  it('1つの記録に取り込んだ日のちがう情報源があれば、古いほうの日で書く（新しいほうの日で、記録の全体を新しく見せない）', () => {
+    // 実際にあった形（runs/datasets.json）：事業と支出先は手で12月3日に取り込み、データの目録は12月14日に集めた
+    const big = report([
+      src({ id: 'rs', kind: 'file', refresh: 'manual', checkedAt: '2026-12-02T20:33:08.090Z', lastOk: '2026-12-02T20:33:08.090Z' }),
+      src({ id: 'catalog', kind: 'api', checkedAt: '2026-12-14T09:11:31.269Z', lastOk: '2026-12-14T09:11:31.269Z' })
+    ]);
+    const g = collectionStatus(ready(updates), ready(big)).groups[1]!;
+    expect(g.lastOk).toBe('2026-12-02T20:33:08.090Z');
+    expect(groupLine(g, '2026-12-18')).toBe('12月3日（木）5:33（15日前） ・ 2の情報源');
+    // 手で取り込む情報源は、失敗の印があっても、最後に取り込んだ日時のデータを載せている（失敗とは数えない）
+    const stale = report([src({ id: 'rs', kind: 'file', refresh: 'manual', ok: false, failures: 1, lastOk: '2026-12-02T20:33:08.090Z' }), src({ id: 'catalog', kind: 'api', checkedAt: '2026-12-14T09:11:31.269Z' })]);
+    expect(collectionStatus(ready(updates), ready(stale)).groups[1]!.lastOk).toBe('2026-12-02T20:33:08.090Z');
+    // どれからも取れていなければ、最後に取れた日時のうち新しいほう（一行は「（2つは取れませんでした）」と言う）
+    const none = report([src({ id: 'a', ok: false, failures: 2, lastOk: '2026-11-20T00:00:00Z' }), src({ id: 'b', ok: false, failures: 1, lastOk: '2026-11-22T00:00:00Z' })]);
+    const n = collectionStatus(ready(none), ready(big)).groups[0]!;
+    expect([n.lastOk, groupLine(n, TODAY)]).toEqual(['2026-11-22T00:00:00Z', '11月22日（日）9:00（11日前） ・ 2の情報源（2つは取れませんでした）']);
+    expect(groupAsOf([])).toBeNull();
+    expect(oldestIso(['2026-12-14T09:11:31.269Z', 'x', null, '2026-12-02T20:33:08.090Z'])).toBe('2026-12-02T20:33:08.090Z');
   });
 
   it('読めない記録は数に入れず、読めなかったと言う（0とは言わない）。読み込み中は数を決めない', () => {
@@ -247,7 +301,7 @@ describe('人が読むページと、資料の名前', () => {
   });
 
   it('実際の予算のデータ：どの出典にも人が読める https のページがあり、名前に RSS・API がない', () => {
-    const budget = readJson(repo('data/budget/fy2026.json')) as { sources: { id: string; name: string; url: string }[] };
+    const budget = readJson(repo('data/budget/current.json')) as { sources: { id: string; name: string; url: string }[] };
     expect(budget.sources.length).toBeGreaterThan(0);
     for (const s of budget.sources) {
       expect(humanPage(s.url), s.id).toMatch(/^https:\/\//);
@@ -269,22 +323,10 @@ describe('読めなかったデータの、ふつうの名前', () => {
     expect(dataName('nope.json')).toBe('データの一部');
   });
 
-  it('まだないときと、読めなかったときを分けて言い、ファイルの名前も応答の番号も出さない', () => {
-    expect(missingText({ path: files.jgrants ?? '', kind: 'absent' })).toBe('受付中の補助金（まだありません）');
-    expect(missingText({ path: files.run ?? '', kind: 'failed' })).toBe('収集の記録（読み込めませんでした）');
-    expect(missingText({ path: files.briefing ?? '', kind: 'shape' })).toBe('動きのまとめ（読み込めませんでした）');
-    for (const kind of ['absent', 'failed', 'shape'] as const) {
-      for (const path of Object.values(files)) expect(missingText({ path, kind })).not.toMatch(/\d{3}|\.json/);
-    }
-  });
-
-  it('まだないか、読めなかったかは、わけの文ではなく kind で決める（文の言い回しが変わっても、出し方は変わらない）', () => {
-    const path = files.jgrants ?? '';
-    // 「見つかりませんでした」と書いてあっても、通信の失敗なら「読み込めませんでした」
-    const failed: MissingFile = { path, kind: 'failed', reason: 'データが見つかりませんでした' };
-    const absent: MissingFile = { path, kind: 'absent', reason: 'なにか別の言い方' };
-    expect(missingText(failed)).toBe('受付中の補助金（読み込めませんでした）');
-    expect(missingText(absent)).toBe('受付中の補助金（まだありません）');
+  it('読めなかったことを、ファイルの名前も応答の番号も出さずに言う', () => {
+    expect(missingText({ path: files.run ?? '' })).toBe('収集の記録（読み込めませんでした）');
+    expect(missingText({ path: files.briefing ?? '' })).toBe('動きのまとめ（読み込めませんでした）');
+    for (const path of Object.values(files)) expect(missingText({ path })).not.toMatch(/\d{3}|\.json/);
   });
 });
 
@@ -304,7 +346,7 @@ describe('出典と利用の条件は、リポジトリにある文とデータ�
     expect(part.indexOf('## 出典と利用の条件')).toBe(0);
     expect(part).toContain(DATA_CREDIT_RULE);
     // 加工の説明は、文書の文の「CSV の数字」だけを、ふつうのことばにしたもの
-    const plain = part.replaceAll(PLAIN_CSV[0], PLAIN_CSV[1]);
+    const plain = part.replaceAll('CSV の数字', 'ダウンロードした表の数字');
     for (const c of DATA_CREDITS) {
       expect(part).toContain(`「${c.credit}」`);
       expect(plain).toContain(c.processed);
@@ -313,13 +355,39 @@ describe('出典と利用の条件は、リポジトリにある文とデータ�
     }
   });
 
+  it('政策の動き・議案の集め先の利用の条件：名前・情報源・ページは、docs/data-terms.md の表と同じ', () => {
+    const doc = readFileSync(repo('docs/data-terms.md'), 'utf8');
+    // 表の行：| 集め先 | `id`・`id` | 利用の条件のページ | …
+    const rows = [...doc.matchAll(/^\| ([^|]+) \| ((?:`[a-z0-9_-]+`・?)+) \| (\S+) \|/gm)].map(m => ({ name: m[1], ids: [...(m[2] ?? '').matchAll(/`([^`]+)`/g)].map(x => x[1]), url: m[3] }));
+    expect(rows.length).toBeGreaterThan(3);
+    // Jグランツの行は、公開APIの仕様のページ（画面には、Jグランツのサイトへのリンクを出す）
+    expect(rows.filter(r => !r.ids.includes('jgrants'))).toEqual([...NEWS_TERMS, DIET_TERMS].map(t => ({ name: t.name, ids: [...t.ids], url: t.url })));
+    for (const t of [...NEWS_TERMS, DIET_TERMS]) expect(new URL(t.url).protocol).toBe('https:');
+    expect(new Set([...NEWS_TERMS, DIET_TERMS].map(t => t.name)).size).toBe(NEWS_TERMS.length + 1);
+  });
+
+  it('実際の収集の記録：動き・議案・補助金のどの情報源にも、利用の条件が書いてある（足したばかりで、まだ1度も集めていない情報源は、記録にない）', () => {
+    const run = readJson(repo('data/runs/latest.json')) as RunReport;
+    const known = [...NEWS_TERMS, DIET_TERMS].flatMap(t => t.ids);
+    expect(new Set(known).size).toBe(known.length);
+    expect(run.sources.length).toBeGreaterThan(10);
+    expect(run.sources.map(s => s.id).filter(id => id !== 'jgrants' && !known.includes(id))).toEqual([]);
+  });
+
+  it('規約の名前と、加工の説明は、docs/data-terms.md と同じ', () => {
+    const doc = readFileSync(repo('docs/data-terms.md'), 'utf8');
+    expect(DATA_CREDITS.every(c => c.license === PUBLIC_DATA_LICENSE.name)).toBe(true);
+    expect(doc).toContain(`[${PUBLIC_DATA_LICENSE.name}](${PUBLIC_DATA_LICENSE.url})`);
+    for (const s of [NEWS_PROCESSED, DIET_PROCESSED, GRANTS_PROCESSED]) expect(doc, s).toContain(s);
+  });
+
   it('書体：名前・著作権の表示・パッケージと版・使う条件は、README の「書体」の表と package-lock.json に記録したもの', () => {
     const lock = readJson(web('package-lock.json')) as { packages: Record<string, { version?: string; license?: string }> };
     const fonts = readFileSync(web('src/fonts.ts'), 'utf8');
     const readme = readFileSync(web('README.md'), 'utf8');
     const part = readme.slice(readme.indexOf('### 書体'));
     expect(part.indexOf('### 書体')).toBe(0);
-    expect(FONT_CREDITS).toHaveLength(3);
+    expect(FONT_CREDITS).toHaveLength(2);
     for (const f of FONT_CREDITS) {
       const pkg = lock.packages[`node_modules/${f.pkg}`];
       expect(pkg?.license).toBe('OFL-1.1');
@@ -331,5 +399,15 @@ describe('出典と利用の条件は、リポジトリにある文とデータ�
     expect(part).toContain('http://scripts.sil.org/OFL');
     expect(FONT_LICENSE.url).toBe('https://scripts.sil.org/OFL');
     expect(part).toContain(FONT_LICENSE.url);
+  });
+
+  it('文の折り返しの表：名前・著作権の表示・使う条件は、いっしょに配る全文（LICENSE-budoux.txt）と、フォルダーの説明と同じ', () => {
+    const text = readFileSync(web('src/lib/phrase/LICENSE-budoux.txt'), 'utf8');
+    const note = readFileSync(web('src/lib/phrase/README.md'), 'utf8');
+    expect(text.split('\n').slice(0, 2)).toEqual([`${PHRASE_CREDIT.name} (${PHRASE_CREDIT.url})`, PHRASE_CREDIT.copyright]);
+    expect(text).toMatch(/Apache License\s+Version 2\.0, January 2004/);
+    expect(PHRASE_CREDIT.license).toBe('Apache License 2.0');
+    expect(note).toContain(PHRASE_CREDIT.copyright);
+    expect(note).toContain(PHRASE_CREDIT.url);
   });
 });

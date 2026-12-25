@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { parse } from 'node-html-parser';
 import { z } from 'zod';
+import { clockText } from '../../shared/clock.ts';
 import type { UpdateItem } from '../../shared/types.ts';
 import { importanceOf, STAGES, type StagedType } from './classify.ts';
 import { ENRICH_MODEL } from './config.ts';
@@ -71,7 +72,7 @@ export function createClaudeEnricher(client: Anthropic = new Anthropic(), model 
             `日付：${item.date}`,
             `題：${item.originalTitle ?? item.title}`,
             item.stage ? `集めた日の段階（規則による判定）：${item.stage.label}` : '',
-            item.deadline ? `締切（集めたデータの値）：${jaDate(item.deadline)}` : '',
+            item.deadline ? `締切（集めたデータの値）：${jaDate(item.deadline)}${clockText(item.deadlineTime)}` : '',
             `本文（先頭の抜粋）：\n${pageText || '（本文は取得できませんでした。題だけで判断してください）'}`
           ].filter(Boolean).join('\n')
         }]
@@ -92,14 +93,17 @@ export function mainText(html: string, max = 6000): string {
 }
 
 export function applyEnrichment(item: UpdateItem, r: EnrichedFields): UpdateItem {
-  const typeChanged = r.type !== item.type;
+  // 国会の議案（法律・税）は、AIがほかの種類（制度・ニュースなど）と答えても、法律か税のまま。ほかの種類の並びには「成立」「公布」が無く、
+  // 段階が消えるので、経過を読み直すたびに段階が変わったことになり、集め直した項目に入れかえて、またAIへ送ることになる
+  const type = item.sourceId === 'shugiin' && (item.type === 'law' || item.type === 'tax') && r.type !== 'law' && r.type !== 'tax' ? item.type : r.type;
+  const typeChanged = type !== item.type;
   // 種類が変わったときは、段階の並びが合わなくなるので、合うものだけ残す
-  const kept = !typeChanged ? item.stage : r.type !== 'news' && item.stage && STAGES[r.type as StagedType].includes(item.stage.label)
-    ? { steps: STAGES[r.type as StagedType], index: STAGES[r.type as StagedType].indexOf(item.stage.label), label: item.stage.label }
+  const kept = !typeChanged ? item.stage : type !== 'news' && item.stage && STAGES[type as StagedType].includes(item.stage.label)
+    ? { steps: STAGES[type as StagedType], index: STAGES[type as StagedType].indexOf(item.stage.label), label: item.stage.label }
     : undefined;
   // 国会の議案の法律・税は、提出した者の種類と、新しい種類の並びの上の、同じ名前の段階に置く（議員が提出した法案は、閣議決定のない並び：
   // sources/shugiin.ts の billStageAgain。段階の呼び名は審議状況のことばのまま）
-  const stage = item.sourceId === 'shugiin' && item.stage && (r.type === 'law' || r.type === 'tax') ? billStageAgain({ id: item.id, type: r.type, stage: item.stage }) : kept;
+  const stage = item.sourceId === 'shugiin' && item.stage && (type === 'law' || type === 'tax') ? billStageAgain({ id: item.id, type, stage: item.stage }) : kept;
   const importance = Math.max(0, Math.min(100, Math.round(r.importance)));
   const next: UpdateItem = {
     ...item,
@@ -107,9 +111,9 @@ export function applyEnrichment(item: UpdateItem, r: EnrichedFields): UpdateItem
     originalTitle: item.originalTitle ?? item.title,
     summary: r.summary.trim(),
     qa: { what: r.what.trim(), who: r.who.trim(), when: r.when.trim() },
-    type: r.type,
+    type,
     theme: r.theme,
-    importance: r.noise ? Math.min(importance, importanceOf(r.type, stage, '', undefined, true)) : importance,
+    importance: r.noise ? Math.min(importance, importanceOf(type, stage, '', undefined, true)) : importance,
     enriched: 'ai'
   };
   if (stage) next.stage = stage; else delete next.stage;
@@ -198,15 +202,19 @@ function checkedLately(item: UpdateItem, now: Date): boolean {
  * その項目はAIの文を使わず、規則で作った題と説明のまま残す。このとき、試した印（enrichChecked）を付けて、ENRICH_RETRY_DAYS 日は対象にしない
  * （同じ項目を、収集のたびにAIへ送り直さない。使われない答えの項目が、上限 limit の枠をふさぎ続けない）。
  * AIの答えは毎回ちがうので、ENRICH_RETRY_DAYS 日たったら、もう一度対象にもどす（また使えなければ、印の日時を付け直して、次も同じだけ待つ。
- * モデルや指示の文を変えたあと、発表のページの本文が変わったあとも、これでやり直される）。題か段階が変われば、
- * 集め直した項目に印は無いので、待たずに試す（store.ts の mergeUpdates）。通信やAIの失敗と、AIが答えを返さなかったときは、印を付けない（次の回にやり直す）。
+ * モデルや指示の文を変えたあと、発表のページの本文が変わったあとも、これでやり直される）。題か段階が変われば（国会の議案は、日付が変わったときも：
+ * 経過のページに、成立させた議決の日があとから載ったとき）、集め直した項目に印は無いので、待たずに試す（store.ts の mergeUpdates）。通信やAIの失敗と、AIが答えを返さなかったときは、印を付けない（次の回にやり直す）。
  * AIの文を使った項目からは、印を外す。
+ * 人が書いた動き（sourceId が curated）は、対象にしない。法案を指す動きの写しは、人が書いた段階が法案の実際の経過より前のままのとき、
+ * 法案の規則で作った題と説明を出し、書き手の印も rules になる（store.ts の liveHand）が、それもAIへ送らない
+ * （AIが整えると、写しが、人が書いた動きと法案の項目から作り直した姿（store.ts の syncCurated）と合わなくなり、集めた一覧が reclassify --check を通らない。
+ * 収集のたびに、同じ写しをAIへ送り直すことにもなる）。
  * http には、資料を集める段と共有するページの入れ物（derive/pages.ts の PageCache）も渡せる。同じページは1回の実行で1度だけ取る。
  * changed は、この回に変えた項目の id（AIの文にした項目と、試した印を付けた項目。保管用ファイルにも、この姿で書く）
  */
 export async function enrichItems(items: UpdateItem[], enricher: Enricher, http: Pick<PoliteClient, 'get'>, opts: EnrichOptions): Promise<{ items: UpdateItem[]; done: number; changed: string[] }> {
   const targets = items
-    .filter(i => i.enriched === 'rules' && !checkedLately(i, opts.now) && !i.noise && i.importance >= opts.minImportance)
+    .filter(i => i.sourceId !== 'curated' && i.enriched === 'rules' && !checkedLately(i, opts.now) && !i.noise && i.importance >= opts.minImportance)
     .sort((a, b) => b.date.localeCompare(a.date) || b.importance - a.importance)
     .slice(0, opts.limit);
   const out = new Map(items.map(i => [i.id, i] as const));

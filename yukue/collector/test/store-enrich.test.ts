@@ -9,7 +9,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import { applyEnrichment, createClaudeEnricher, ENRICH_RETRY_DAYS, enrichItems, isReadablePage, mainText, plainWording, staleWording, type Enricher, type EnrichedFields } from '../src/enrich.ts';
 import { PoliteClient } from '../src/http.ts';
 import { grantToItem } from '../src/sources/jgrants.ts';
-import { alike, archiveItems, buildBriefing, linkTwins, mergeUpdates, readArchive, rebuildFromArchive, reclassify, sameDecision, sameNotice, TWIN_MARK, twinPairs, within, writeArchive } from '../src/store.ts';
+import { alike, archiveItems, buildBriefing, linkTwins, mergeUpdates, readArchive, rebuildFromArchive, reclassify, sameDecision, sameNotice, syncCurated, TWIN_MARK, twinPairs, within, writeArchive } from '../src/store.ts';
 import { addDays } from '../src/text.ts';
 
 const NOW = new Date('2026-11-24T16:00:00Z'); // 日本時間 11月25日
@@ -40,12 +40,57 @@ test('重ね合わせ：AIが整えた項目は、段階が変わらないかぎ
   assert.deepEqual([after.title, after.enriched, after.stage?.label], ['消費税法案', 'rules', '成立']);
 });
 
-test('重ね合わせ：人が整えた項目は常に残し、同じ一次情報を指す収集分は出さない', () => {
-  const curated = item({ id: 'curated:x', sourceId: 'curated', enriched: 'curated', importance: 90, links: [{ name: '衆議院', url: 'https://www.shugiin.go.jp/keika/1.htm' }] });
-  const dup = item({ id: 'gian:kaku-222-9', sourceId: 'shugiin', links: [{ name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/keika/1.htm' }] });
+test('重ね合わせ：国会の議案は、題と段階が同じでも、日付が変わったら、集め直した項目に入れかえる（AIが整えた項目も）。ほかの情報源の項目は、前の日付を保つ', () => {
+  // 一覧が「成立」になった日に集めた項目（経過のページには衆議院の議決までしか無く、日付は衆議院の議決の日）と、
+  // 参議院の議決の日が載ったあとに集め直した項目（題と段階は同じ「成立」。日付は、成立させた議決の日）
+  const derived = { docs: [{ title: '概要', url: 'https://www.shugiin.go.jp/a.pdf', kind: 'pdf' as const }], docsChecked: '2026-11-08T00:00:00.000Z' };
+  const old = item({
+    id: 'gian:shu-222-6', sourceId: 'shugiin', type: 'law', importance: 75, date: '2026-11-06', firstSeen: '2026-11-07T22:05:08.299Z',
+    title: '豪雪地帯対策特別措置法の一部を改正する法律', originalTitle: '豪雪地帯対策特別措置法の一部を改正する法律案', stage: stageOf('law', 3),
+    summary: '衆議院議員提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決されました。成立した日は、この記録にはまだありません（衆議院の議案経過で確かめられます）。',
+    enrichChecked: '2026-11-08T22:00:00.000Z', ...derived
+  });
+  const again = item({
+    id: old.id, sourceId: 'shugiin', type: 'law', importance: 75, date: '2026-11-13', firstSeen: NOW.toISOString(),
+    title: old.title, originalTitle: old.originalTitle, stage: stageOf('law', 3),
+    summary: '衆議院議員提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決、11月13日（金）に参議院で可決されました。'
+  });
+  assert.equal(old.stage?.label, '成立');
+  const r = mergeUpdates([old], [], [again], NOW);
+  assert.deepEqual([r.items[0].date, r.items[0].summary], ['2026-11-13', again.summary], '前は、日付も説明も前のまま（題と段階が同じなので）');
+  assert.deepEqual([r.items[0].firstSeen, r.items[0].docs, r.items[0].docsChecked], [old.firstSeen, derived.docs, derived.docsChecked], '最初に見つけた日時と、付けた資料は保つ');
+  assert.equal(r.items[0].enrichChecked, undefined, 'AIによる整形を試した印は引きつがない（もう一度試す）');
+  assert.deepEqual([r.touched.map(t => t.id), r.addedIds], [[old.id], []], '触った項目に入れる（保管用ファイルにも書く）。新しく加わったものには数えない');
+  // AIが整えた項目でも、同じ（AIの文は、前の日付のときのことを言っている）
+  const ai = { ...old, title: 'やさしい題', summary: 'AIが書いた説明です。', enriched: 'ai' as const };
+  const rewritten = mergeUpdates([ai], [], [again], NOW);
+  assert.deepEqual([rewritten.items[0].title, rewritten.items[0].date, rewritten.items[0].summary, rewritten.items[0].enriched], [again.title, '2026-11-13', again.summary, 'rules']);
+  assert.deepEqual(rewritten.touched.map(t => t.id), [old.id]);
+  // 日付も同じなら、いままでどおり（AIが整えた項目は書き戻さず、試した印は保ち、触った項目に入れない）
+  const same = { ...again, date: old.date };
+  assert.deepEqual([mergeUpdates([ai], [], [same], NOW).items[0].title, mergeUpdates([ai], [], [same], NOW).touched.length], ['やさしい題', 0]);
+  assert.deepEqual([mergeUpdates([old], [], [same], NOW).items[0].enrichChecked, mergeUpdates([old], [], [same], NOW).touched.length], [old.enrichChecked, 0]);
+  // ほかの情報源の項目は、日付がちがっても前の日付を保つ（日付のないフィードの項目が、取りに行くたびに「きょう」へ動かないように）
+  const feed = item({ id: 'mof:a', date: '2026-11-20', enrichChecked: '2026-11-21T22:00:00.000Z' });
+  const moved = mergeUpdates([feed], [], [item({ id: 'mof:a', date: '2026-11-24' })], NOW);
+  assert.deepEqual([moved.items[0].date, moved.items[0].enrichChecked, moved.touched.length], ['2026-11-20', feed.enrichChecked, 0]);
+  assert.equal(mergeUpdates([{ ...feed, title: 'やさしい題', originalTitle: 'mof:a', enriched: 'ai' }], [], [item({ id: 'mof:a', date: '2026-11-24' })], NOW).items[0].title, 'やさしい題');
+});
+
+test('重ね合わせ：人が整えた項目は常に残し、同じ一次情報を指す収集分は出さない（国会の議案は、人が書いた動きの最初のリンクがその経過のページのときだけ）', () => {
+  // 経過のページは、実際の形（…/gian/keika/….htm）にする。人が書いた動きが法案そのものかは、最初のリンクがこの形かで見る（store.ts の billPageOf）
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE34CE.htm';
+  const curated = item({ id: 'curated:x', sourceId: 'curated', enriched: 'curated', importance: 90, links: [{ name: '衆議院 議案経過', url: KEIKA }] });
+  const dup = item({ id: 'gian:kaku-222-9', sourceId: 'shugiin', links: [{ name: '衆議院 議案経過', url: KEIKA }] });
   const r = mergeUpdates([], [curated], [dup, item({ id: 'mof:c' })], NOW);
   assert.deepEqual(r.items.map(i => i.id), ['curated:x', 'mof:c']);
   assert.deepEqual(r.addedIds, ['mof:c']);
+  assert.deepEqual(r.shadowed.map(s => [s.bill.id, s.curatedId]), [['gian:kaku-222-9', 'curated:x']]);
+  // 2つ目以降のリンクで指しているとき：ほかの情報源の項目は、いままでどおり出さない。国会の議案は出す（前は、どのリンクで指していても隠し、
+  // 法案の行が無く、一覧のどの行からも、その案件を開けなかった：derive-bills.test.ts）
+  const cites = item({ id: 'curated:y', sourceId: 'curated', enriched: 'curated', importance: 90, links: [{ name: '財務省', url: 'https://www.mof.go.jp/y.html' }, { name: '関連の発表', url: 'https://www.mof.go.jp/mof:c.html' }, { name: '関連の法案', url: KEIKA }] });
+  const later = mergeUpdates([], [cites], [dup, item({ id: 'mof:c' })], NOW);
+  assert.deepEqual([later.items.map(i => i.id), later.addedIds, later.shadowed], [['curated:y', 'gian:kaku-222-9'], ['gian:kaku-222-9'], []]);
 });
 
 test('重ね合わせ：同じ法律は、閣議の公布決定を国会の議案のほうにまとめる', () => {
@@ -74,6 +119,96 @@ test('重ね合わせ：題が「…法案」で終わる法案も、閣議の�
   // 名前のちがう法律は、まとめない
   const other = item({ id: 'gian:kaku-222-13', sourceId: 'shugiin', type: 'law', date: '2026-12-02', title: '特定船舶保険契約の履行の確保に関する特別措置法案', links: link });
   assert.deepEqual(mergeUpdates([], [], [cabinet, other], NOW).items.map(i => i.id).sort(), ['gian:kaku-222-13', 'kakugi:2026120401:95fbb6d2c3bd']);
+});
+
+test('重ね合わせ：閣議の公布の決定は成立した議案に、ほかの閣議の案件はまだ成立していない閣法にまとめる。同じ題の議案がいくつもあって1本に決まらないとき・当てはまる議案が無いときは、まとめない', () => {
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/';
+  const T = '公職選挙法の一部を改正する法律案';
+  const bill = (id: string, label: string, index: number, done = false) => item({
+    id, sourceId: 'shugiin', type: 'law', importance: 60, date: '2026-11-20', title: done ? T.replace(/案$/, '') : T, ...(done ? { originalTitle: T } : {}),
+    stage: { steps: ['国会審議', '成立', '公布', '施行'], index, label }, links: [{ name: '衆議院 議案経過', url: `${KEIKA}${id}.htm` }]
+  });
+  // いまの一覧（2026-12-20）には、この題の議員の法案が3本ある（衆法 222-8・衆法 221-35・参法 222-7。どれも審議中）。ここでは、衆法 222-8 が成立したとする
+  const enacted = bill('gian:shu-222-8', '成立', 1, true);
+  const lower = bill('gian:shu-221-35', '衆議院で審議中', 0);
+  const upper = bill('gian:san-222-7', '参議院で審議中', 0);
+  const kantei = (at: string) => ({ name: '首相官邸 閣議案件', url: `https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026112401.html#:~:text=${at}` });
+  // 閣議で公布を決めた法律（段階の呼び名は「公布」）と、国会への提出を決めた法律案（段階は閣議決定）
+  const promulgation = item({ id: 'kakugi:2026112401:a', sourceId: 'kakugi', type: 'law', importance: 60, title: T.replace(/案$/, ''), stage: stageOf('law', 4), links: [kantei('a')] });
+  const submission = item({ id: 'kakugi:2026112401:b', sourceId: 'kakugi', type: 'law', importance: 60, title: T, stage: stageOf('law', 1), links: [kantei('b')] });
+  const links = (items: UpdateItem[]) => Object.fromEntries(items.map(i => [i.id, i.links.slice(1).map(l => l.url.slice(-1))]));
+
+  // 公布の決定は、成立した衆法 222-8 に（前は、同じ題の議案のうち最後のもの、参法 222-7 に付いた）
+  const r = mergeUpdates([enacted, lower, upper], [], [promulgation], NOW);
+  assert.deepEqual(links(r.items), { 'gian:shu-222-8': ['a'], 'gian:shu-221-35': [], 'gian:san-222-7': [] });
+  // 参法 222-7 の経過を集め直しても、ほかの法案のリンクは付かない
+  const again = mergeUpdates(r.items, [], [{ ...upper, stage: { ...upper.stage!, label: '衆議院で審議中' } }], NOW);
+  assert.deepEqual(links(again.items), { 'gian:shu-222-8': ['a'], 'gian:shu-221-35': [], 'gian:san-222-7': [] });
+  // 国会への提出の決定は、まだ成立していない内閣提出の議案（閣法）に。議員の法案しか無ければ、まとめず、閣議の案件のまま一覧に残す
+  const members = mergeUpdates([enacted, lower, upper], [], [submission], NOW);
+  assert.deepEqual([links(members.items), members.items.some(i => i.id === submission.id)], [{ 'gian:shu-222-8': [], 'gian:shu-221-35': [], 'gian:san-222-7': [], [submission.id]: [] }, true]);
+  const cabinetBill = bill('gian:kaku-222-30', '衆議院で審議中', 0);
+  const one = mergeUpdates([enacted, lower, cabinetBill], [], [submission], NOW);
+  assert.deepEqual([links(one.items), one.items.some(i => i.id === submission.id)], [{ 'gian:shu-222-8': [], 'gian:shu-221-35': [], 'gian:kaku-222-30': ['b'] }, false]);
+  // 審議が止まった閣法（前の国会で審議未了になった、同じ題の法案など）には、まとめない。出し直した閣法が一覧に載れば、そちらにまとめる
+  // （前は、止まった閣法も「まだ成立していない閣法」として、出し直す決定のリンクを付け、閣議の案件を外していた）
+  for (const label of ['審議未了', '撤回', '否決']) {
+    const dead = bill('gian:kaku-221-40', label, 0);
+    assert.deepEqual(links(mergeUpdates([dead], [], [submission], NOW).items), { 'gian:kaku-221-40': [], [submission.id]: [] }, label);
+    assert.deepEqual(links(mergeUpdates([dead, cabinetBill], [], [submission], NOW).items), { 'gian:kaku-221-40': [], 'gian:kaku-222-30': ['b'] }, label);
+  }
+  // まだ成立していない閣法が2本あれば、どちらとも決めない
+  const twoCabinet = mergeUpdates([cabinetBill, bill('gian:kaku-222-31', '参議院で審議中', 0)], [], [submission], NOW);
+  assert.equal(twoCabinet.items.some(i => i.id === submission.id), true);
+  // 公布の決定でも、成立した議案が無ければ、まとめない
+  const none = mergeUpdates([lower, upper], [], [promulgation], NOW);
+  assert.deepEqual([links(none.items), none.items.some(i => i.id === promulgation.id)], [{ 'gian:shu-221-35': [], 'gian:san-222-7': [], [promulgation.id]: [] }, true]);
+  // 同じ題の議案が一覧に1本しか残っていないときも、段階を見る（ほかの同じ題の議案は、日がたって一覧から外れただけのことがある。
+  // 前は、1本なら段階によらずまとめ、成立した法律の公布の決定を、審議中の別の法案に付けた）
+  assert.deepEqual(links(mergeUpdates([lower], [], [promulgation], NOW).items), { 'gian:shu-221-35': [], [promulgation.id]: [] });
+  assert.deepEqual(links(mergeUpdates([lower], [], [submission], NOW).items), { 'gian:shu-221-35': [], [submission.id]: [] });
+  assert.deepEqual(links(mergeUpdates([enacted], [], [promulgation], NOW).items), { 'gian:shu-222-8': ['a'] });
+  // 公布まで記録した議案も、成立した議案（閣議の公布の決定と、公布の載った経過のページを、同じ回に読むことがある）
+  const promulgated = bill('gian:shu-222-8', '公布', 2, true);
+  assert.deepEqual(links(mergeUpdates([promulgated, lower, upper], [], [promulgation], NOW).items), { 'gian:shu-222-8': ['a'], 'gian:shu-221-35': [], 'gian:san-222-7': [] });
+  // 法律・税でない議案（前にAIがほかの種類にした項目）と、法律・税でない閣議の案件は、題を見ずに結ばない（前は、どちらも題の鍵が空で、まとめた）
+  const typed = item({ ...lower, id: 'gian:shu-221-36', type: 'system', title: 'AIの題', links: [{ name: '衆議院 議案経過', url: `${KEIKA}gian:shu-221-36.htm` }] });
+  const notice = item({ id: 'kakugi:2026112401:c', sourceId: 'kakugi', type: 'system', importance: 60, title: '〇〇の基本方針について', links: [kantei('c')] });
+  assert.deepEqual(links(mergeUpdates([typed], [], [notice], NOW).items), { 'gian:shu-221-36': [], [notice.id]: [] });
+});
+
+test('重ね合わせ：議案にまとめた閣議の案件のリンクは、議案を集め直しても残す（成立した法案は、公布を記録するまで経過を読み直しつづける）', () => {
+  const name = '特定貨物保険契約及び特定船舶保険契約の履行の確保に関する特別措置法';
+  const own = [{ name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE350A.htm' }, { name: '法案の本文', url: 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209012.htm' }];
+  const kantei = { name: '首相官邸 閣議案件', url: 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026120401.html#:~:text=x' };
+  const bill = item({ id: 'gian:kaku-222-12', sourceId: 'shugiin', type: 'law', date: '2026-11-13', title: name, originalTitle: `${name}案`, stage: stageOf('law', 3), links: own });
+  const cabinet = item({ id: 'kakugi:2026120401:95fbb6d2c3bd', sourceId: 'kakugi', type: 'law', date: '2026-11-20', title: name, stage: stageOf('law', 4), links: [kantei] });
+  // 閣議の公布の決定を、議案にまとめる（閣議の案件は一覧から外れ、リンクだけが議案に残る）
+  const merged = mergeUpdates([bill], [], [cabinet], NOW).items;
+  assert.deepEqual([merged.map(i => i.id), merged[0].links], [['gian:kaku-222-12'], [...own, kantei]]);
+  // 次の回：経過を読み直したが、何も変わっていない。前は、集め直した項目に入れかえて、閣議の案件のリンクを落とした
+  const again = { ...bill, firstSeen: NOW.toISOString() };
+  assert.deepEqual(mergeUpdates(merged, [], [again], NOW).items[0].links, [...own, kantei]);
+  // 公布が載った（段階が変わった）ときも、日付だけが変わったときも、残す
+  const promulgated = { ...again, date: '2026-11-24', stage: stageOf('law', 4) };
+  assert.deepEqual(mergeUpdates(merged, [], [promulgated], NOW).items[0].links, [...own, kantei]);
+  assert.deepEqual(mergeUpdates(merged, [], [{ ...again, date: '2026-11-18' }], NOW).items[0].links, [...own, kantei]);
+  // 議案が自分で持つリンク（衆議院のサイトの経過と本文）は、集め直したものにする（前の本文のリンクを残さない）
+  const moved = { ...again, links: [own[0], { name: '法案の本文', url: 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22209012a.htm' }] };
+  assert.deepEqual(mergeUpdates(merged, [], [moved], NOW).items[0].links, [...moved.links, kantei]);
+  // 経過のページが別のURLに移った：題も段階も日付も同じでも、AIが整えた項目でも、新しいURLの項目に入れかえる
+  // （前は、AIが整えた項目を前のURLのまま残し、人が書いた動きが前のURLを指しつづけて、法案を陰にしつづけた）
+  const page = { name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE350B.htm' };
+  const polished = merged.map(i => ({ ...i, title: 'AIが整えた題', enriched: 'ai' as const }));
+  const rehomed = mergeUpdates(polished, [], [{ ...again, links: [page, own[1]] }], NOW).items[0];
+  assert.deepEqual([rehomed.links, rehomed.title, rehomed.enriched], [[page, own[1], kantei], name, 'rules']);
+  assert.equal(mergeUpdates(polished, [], [again], NOW).items[0].title, 'AIが整えた題', 'URLが同じなら、AIが整えた項目のまま');
+  // 経過のページが、衆議院のサイトの別のホストに移っても、前の経過のページのリンクは引き継がない（衆議院のサイトのリンクは、議案が自分で持つ）。閣議のリンクは引き継ぐ
+  const otherHost = { name: '衆議院 議案経過', url: 'https://kokkai.shugiin.go.jp/keika/1DE350B.htm' };
+  assert.deepEqual(mergeUpdates(merged, [], [{ ...again, links: [otherHost, own[1]] }], NOW).items[0].links, [otherHost, own[1], kantei]);
+  // ほかの情報源の項目は、いままでどおり、集め直したリンクにする
+  const feed = item({ id: 'mof:a', links: [{ name: '財務省', url: 'https://www.mof.go.jp/a.html' }, { name: '官邸', url: 'https://www.kantei.go.jp/a.html' }] });
+  assert.deepEqual(mergeUpdates([feed], [], [item({ id: 'mof:a' })], NOW).items[0].links, [{ name: '財務省', url: 'https://www.mof.go.jp/mof:a.html' }]);
 });
 
 test('重ね合わせ：古いものは一覧から外し、新しい順・重要度順に並べる', () => {
@@ -132,6 +267,22 @@ test('きょうのまとめ：同じ発表元が同じ日に出した、題が�
   const treasury = { ...use, id: 'kakugi:treasury', type: 'system' as const, importance: 58, title: '令和8年度第2・四半期における国庫の状況を国会及び国民に報告することについて' };
   assert.equal(sameNotice(use, treasury), true);
   assert.deepEqual(buildBriefing([use, treasury, policy, low], null, NOW).items.map(i => i.id), ['kakugi:1', 'kakugi:use', 'mof:low']);
+
+  // 題が終わりのかっこの中だけちがう知らせも、同じ知らせ（実際にあった組：厚生労働省、2026年12月15日。
+  // かっこの外が短く、2文字の組の重なりでは似ていると見えない）。かっこの外がちがえば、別の知らせ
+  const fund = (id: string, title: string) => item({ id: `mhlw:${id}`, sourceId: 'mhlw', type: 'budget', importance: 63, date: '2026-11-25', title });
+  const pension = fund('pension', '決算に関する情報（年金特別会計）');
+  const labour = fund('labour', '決算に関する情報（労働保険特別会計）');
+  const outline = fund('outline', '令和7年度決算の概要');
+  assert.equal(alike(pension.title, labour.title), false, '題の2文字の組の重なりだけでは、同じとは見えない');
+  assert.deepEqual([sameNotice(pension, labour), sameNotice(labour, pension)], [true, true]);
+  assert.equal(sameNotice({ ...pension, title: '決算に関する情報(年金特別会計)' }, { ...labour, title: '決算に関する情報 （労働保険特別会計）' }), true, '全角と半角、空白のちがいは見ない');
+  assert.equal(sameNotice(pension, { ...labour, title: '予算に関する情報（労働保険特別会計）' }), false);
+  assert.equal(sameNotice(pension, outline), false);
+  assert.equal(sameNotice({ ...pension, title: '（年金特別会計）' }, { ...labour, title: '（労働保険特別会計）' }), false, 'かっこの前に何もない題');
+  assert.equal(sameNotice(pension, { ...labour, sourceId: 'mof' }), false, '発表元がちがう');
+  assert.equal(sameNotice(pension, { ...labour, date: '2026-11-24' }), false, '日がちがう');
+  assert.deepEqual(buildBriefing([outline, pension, labour, policy, low], null, NOW).items.map(i => i.id), ['kakugi:1', 'mhlw:outline', 'mhlw:pension'], '2つ目の席は、別のことに回す');
 
   // 同じ知らせとは見ないもの：発表元がちがう、日がちがう、どちらかが法律か税
   const variants: [string, Partial<UpdateItem>][] = [['発表元', { sourceId: 'mof' }], ['日', { date: '2026-11-24' }], ['法律', { type: 'law' }], ['税', { type: 'tax' }]];
@@ -253,7 +404,41 @@ test('AIの整形：国会の議案の段階は、提出した者の種類の並
   // 内閣が提出した法案（閣法）は、種類ごとの並びの同じ名前の段階に
   const cabinet = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'law', stage: stageOf('law', 2, '参議院で審議中') });
   assert.deepEqual(applyEnrichment(cabinet, { ...fields, type: 'tax' }).stage, stageOf('tax', 3, '参議院で審議中'));
-  assert.equal(applyEnrichment(cabinet, { ...fields, type: 'news' }).stage, undefined, 'ニュースには段階が無い');
+});
+
+test('AIの整形：国会の議案は、AIがほかの種類（制度・ニュースなど）と答えても、法律・税のまま（段階を残す）。成立した法案の経過を読み直しても、AIへ送り直さない', async () => {
+  const fields = { title: '題', summary: '要約です。', what: '何がです。', who: 'だれにです。', when: 'いつです。', theme: 'whole', importance: 80, noise: false } as const;
+  const cabinet = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'law', stage: stageOf('law', 2, '参議院で審議中') });
+  for (const type of ['system', 'news', 'grant', 'budget'] as const) {
+    const r = applyEnrichment(cabinet, { ...fields, type });
+    // 前は、AIの答えた種類になり、その並びに無い段階は消えた（ニュースには段階が無い）
+    assert.deepEqual([r.type, r.stage, r.enriched, r.title], ['law', cabinet.stage, 'ai', '題'], type);
+  }
+  const tax = item({ id: 'gian:shu-222-4', sourceId: 'shugiin', type: 'tax', stage: { steps: ['国会審議', '成立', '施行'], index: 1, label: '公布' } });
+  assert.deepEqual([applyEnrichment(tax, { ...fields, type: 'system' }).type, applyEnrichment(tax, { ...fields, type: 'system' }).stage], ['tax', tax.stage]);
+  // ほかの情報源の項目は、いままでどおり、AIの答えた種類にする
+  assert.equal(applyEnrichment(item({ id: 'kakugi:1', sourceId: 'kakugi', type: 'law', stage: stageOf('law', 1) }), { ...fields, type: 'system' }).type, 'system');
+
+  // 成立した法案（公布はまだ。公布を記録するまで、1日に1回経過を読み直す：sources/shugiin.ts の followUpBills と dueBills）を、AIが「制度」と答えた
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE3456.htm';
+  const enacted = item({
+    id: 'gian:kaku-222-7', sourceId: 'shugiin', type: 'law', importance: 80, date: '2026-11-20', title: '◯◯の整備に関する法律', originalTitle: '◯◯の整備に関する法律案',
+    summary: '内閣提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決、11月20日（金）に参議院で可決されました。', stage: stageOf('law', 3), links: [{ name: '衆議院 議案経過', url: KEIKA }]
+  });
+  const sent: string[] = [];
+  const enricher: Enricher = { async enrich(it) { sent.push(it.id); return { ...fields, type: 'system' }; } };
+  const http = { get: async () => { throw new Error('通信しない'); } };
+  const first = mergeUpdates([], [], [enacted], NOW);
+  const made = await enrichItems(first.items, enricher, http, { limit: 5, minImportance: 50, now: NOW, log: () => {} });
+  const ai = made.items[0];
+  assert.deepEqual([sent, ai.enriched, ai.type, ai.stage], [[enacted.id], 'ai', 'law', enacted.stage]);
+  // 次の回：経過を読み直したが、何も変わっていない。AIの文のまま残し（前は、段階が消えていたので、段階が変わったことにして、
+  // 集め直した項目に入れかえ、保管用ファイルにも書いた）、AIへ送り直さない（前は、読み直すたびに送り直した）
+  const again = mergeUpdates(made.items, [], [{ ...enacted, firstSeen: '2026-11-25T00:00:00.000Z' }], NOW);
+  assert.deepEqual([again.items, again.touched], [[ai], []]);
+  sent.length = 0;
+  const next = await enrichItems(again.items, enricher, http, { limit: 5, minImportance: 50, now: NOW, log: () => {} });
+  assert.deepEqual([sent, next.changed], [[], []]);
 });
 
 test('AIの整形：重要度の高い順に上限まで処理し、失敗した項目はそのまま残す', async () => {
@@ -287,6 +472,38 @@ test('AIの整形：重要度の高い順に上限まで処理し、失敗した
   assert.equal(seen[2].split('|')[1], '', 'PDFは本文を取りに行かない');
   assert.equal(pages.length, 2);
   assert.match(logs[0], /mof:boom/);
+});
+
+test('AIの整形：人が書いた動きは、AIへ送らない。法案の規則の文を出している写し（書き手の印が rules）も', async () => {
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm';
+  // 人が「国会審議」と書いた法案が成立した：一覧の写しは、法案の規則で作った題と説明になり、書き手の印も rules になる（store.ts の liveHand）
+  const hand = item({ id: 'curated:vat', sourceId: 'curated', enriched: 'curated', type: 'tax', importance: 92, date: '2026-11-06', title: '消費税率を下げる法案、参議院で審議中', summary: '人が書いた要約です。', stage: stageOf('tax', 3), links: [{ name: '衆議院 議案経過', url: KEIKA }] });
+  const bill = item({ id: 'gian:kaku-222-1', sourceId: 'shugiin', type: 'tax', importance: 80, title: '消費税法', originalTitle: '消費税法案', summary: '内閣提出の法案です。2026年11月24日（火）に参議院で可決されました。', stage: stageOf('tax', 4), links: [{ name: '衆議院 議案経過', url: KEIKA }] });
+  const other = item({ id: 'gian:kaku-222-5', sourceId: 'shugiin', type: 'law', importance: 70, title: '別の法律案', stage: stageOf('law', 2, '衆議院で審議中'), links: [{ name: '衆議院 議案経過', url: KEIKA.replace('1DE342E', '1DE3442') }] });
+  const merged = mergeUpdates([], [hand], [bill, other], NOW);
+  const copy = merged.items.find(i => i.id === 'curated:vat')!;
+  assert.deepEqual([copy.sourceId, copy.title, copy.summary, copy.enriched, copy.importance, copy.noise], ['curated', bill.title, bill.summary, 'rules', 92, undefined], 'AIで整える条件（rules・重要度・定型でない）には合う写し');
+  const got: string[] = [];
+  const enricher: Enricher = {
+    async enrich(it) {
+      got.push(it.id);
+      return { title: 'AIの題', summary: 'AIの要約です。', what: '変わることです。', who: '関係する人です。', when: '時期です。', type: 'budget', theme: 'whole', importance: 99, noise: false };
+    }
+  };
+  const http = new PoliteClient({
+    userAgent: 'yukue-collector/0.1 (test)', minIntervalMs: 0, timeoutMs: 1000, state: {}, respectRobots: false,
+    fetchImpl: (async () => new Response('<main>本文</main>')) as typeof fetch
+  });
+  const r = await enrichItems(merged.items, enricher, http, { limit: 5, minImportance: 50, now: NOW, log: () => {} });
+  assert.deepEqual(got, ['gian:kaku-222-5'], 'AIへ送るのは、集めた項目だけ（前は、写しも送っていた）');
+  assert.equal(r.items.find(i => i.id === 'curated:vat'), copy, '写しは、そのまま');
+  assert.deepEqual([r.done, r.changed], [1, ['gian:kaku-222-5']]);
+  // AIの段のあとの一覧を当て直しても、写しは変わらない（前は、AIが題・説明・種類・重要度を書きかえ、reclassify --check が通らなかった）
+  assert.deepEqual(syncCurated(r.items, [hand], merged.shadowed.map(s => s.bill)).changed, []);
+  // 人が書いた動きに rules の印が付いていても、送らない（人が書いた動きかどうかは、情報源の id で見る）
+  got.length = 0;
+  await enrichItems([{ ...hand, enriched: 'rules' }], enricher, http, { limit: 5, minImportance: 50, now: NOW, log: () => {} });
+  assert.deepEqual(got, []);
 });
 
 test('AIの整形：本文を取りに行くのは、国の機関のサイトのページだけ', async () => {
@@ -523,7 +740,7 @@ test('重ね合わせ：議員の法案を前の並び（閣議決定のある�
   const old = item({
     id: 'gian:shu-222-2', sourceId: 'shugiin', type: 'law', importance: 75, ministry: '衆議院議員提出の法案',
     title: '〇〇法の一部を改正する法律', originalTitle: '〇〇法の一部を改正する法律案',
-    summary: '衆議院議員提出の法案です。10月9日に提出、11月6日に衆議院で可決、11月13日に参議院で可決、11月20日に公布されました（法律第81号）。',
+    summary: '衆議院議員提出の法案です。2026年10月9日（金）に提出、11月6日（金）に衆議院で可決、11月13日（金）に参議院で可決、11月20日（金）に公布されました（法律第81号）。',
     links: [{ name: '衆議院', url: 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE0001.htm' }],
     stage: stageOf('law', 4, '公布'), enrichChecked: marked
   });
@@ -581,6 +798,18 @@ test('作り直し：保管用ファイルから、一覧から外れていた�
   const r = rebuildFromArchive([kept], [], readArchive(dir), NOW);
   assert.deepEqual(r.items.map(i => [i.id, i.title]), [['mof:kept', '一覧にあるほうの題'], ['gian:kaku-222-9', '一覧から外れていた法案']]);
   assert.deepEqual(readArchive(join(dir, 'missing')), []);
+});
+
+test('作り直し：もう法案にまとめた閣議の案件は、法案がそのあと成立・公布・撤回まで進んでいても、別の項目として戻さない', () => {
+  const title = '港湾の脱炭素化の推進に関する法律案';
+  const cabinet = item({ id: 'kakugi:2026111301:abc', sourceId: 'kakugi', type: 'law', importance: 60, date: '2026-11-13', title, stage: stageOf('law', 1), links: [{ name: '首相官邸 閣議案件', url: 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026111301.html#:~:text=a' }] });
+  const bill = item({ id: 'gian:kaku-222-40', sourceId: 'shugiin', type: 'law', importance: 60, date: '2026-11-17', title, stage: stageOf('law', 2), links: [{ name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/keika/40.htm' }] });
+  const merged = mergeUpdates([bill], [], [cabinet], NOW).items;
+  assert.deepEqual(merged.map(i => [i.id, i.links.map(l => l.name)]), [[bill.id, ['衆議院 議案経過', '首相官邸 閣議案件']]]);
+  for (const stage of [stageOf('law', 2), stageOf('law', 3), stageOf('law', 4), { ...stageOf('law', 2), label: '撤回' }]) {
+    const now = merged.map(i => ({ ...i, stage }));
+    assert.deepEqual(rebuildFromArchive(now, [], [cabinet], NOW).items, now, stage.label);
+  }
 });
 
 /* ---------- 同じ件の知らせ（別々の情報源が出した、同じ件の項目） ---------- */

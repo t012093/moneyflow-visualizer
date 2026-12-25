@@ -211,7 +211,7 @@ function ciSummary(s: SourceStatus, dryRun: boolean, now: Date, notServed: boole
   if (!file) return;
   const result = !s.ok ? `× ${(s.error ?? '').replace(/\s+/g, ' ')}` : s.unchanged ? '○ 前回から変更なし' : `○ 取得 ${count(s.fetched)}件 ・ 追加 ${count(s.added)}件`;
   try {
-    appendFileSync(file, `### ゆくえ データの取り込み：${s.name}（${jstDate(now)}）\n\n${result}（${(s.ms / 1000).toFixed(1)}秒）${dryRun ? ' ／ 試運転（書き出しなし）' : ''}\n\n`);
+    appendFileSync(file, `### データの取り込み：${s.name}（${jstDate(now)}）\n\n${result}（${(s.ms / 1000).toFixed(1)}秒）${dryRun ? ' ／ 試運転（書き出しなし）' : ''}\n\n`);
   } catch { /* まとめが書けなくても、取り込みそのものは続ける */ }
   if (!s.ok && !notServed) console.log(`::warning title=取り込めなかったデータ::${s.name}: ${(s.error ?? '').replace(/\r?\n/g, ' ')}`);
 }

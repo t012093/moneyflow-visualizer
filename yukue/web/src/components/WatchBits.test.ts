@@ -14,7 +14,8 @@ describe('まだ決まっていないことの一覧（OpenPoints）の、AIが�
       { q: 'AIが整理した点', s: 'AIの点', at: 1, basis: 'silent', by: 'ai' }
     ]
   });
-  const items = (): string[] => renderToStaticMarkup(createElement(OpenPoints, { m })).split('</li>');
+  // 文節の切れ目（components/Kit.tsx の Ja が置く <wbr> と <ja-t>）は、くらべる前に外す
+  const items = (): string[] => renderToStaticMarkup(createElement(OpenPoints, { m })).replace(/<wbr\/?>|<\/?ja-t>/g, '').split('</li>');
 
   it('札は、段階の線と同じ共通の札（AiTag の arranged）。ことばは1つの定数（AI_ARRANGED）から。点の名前のすぐあとで、札の説明へのリンク', () => {
     const shared = renderToStaticMarkup(createElement(AiTag, { arranged: true, link: true }));

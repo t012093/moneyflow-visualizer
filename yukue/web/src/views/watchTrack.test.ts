@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { phraseParts } from './WatchView.tsx';
+import { phraseParts } from '../components/UpdateBits.tsx';
 
 /** 句ごとの文字（折れ目は「｜」）。前の字と離さないところは［］でくくる */
 const shown = (text: string): string => phraseParts(text).map(p => p.map(([x, glued]) => (glued ? `［${x}］` : x)).join('')).join('｜');

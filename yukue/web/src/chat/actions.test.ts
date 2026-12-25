@@ -17,12 +17,15 @@ function setup() {
 
 describe('答えに付いた操作で、画面を動かす（すべての種類）', () => {
   const cases: [ViewAction, string, Record<string, unknown>][] = [
-    // 内訳を開く操作は、図の上で開いたときと同じ：いちばん大きい内訳をえらび、アドレスはその内訳（lib/flowNav.ts の breakdownPatch）
-    [{ kind: 'flow', id: 'defense', drill: true }, 'flow/f-equip', { view: 'flow', path: ['defense'], sel: 'f-equip', arg: 'f-equip' }],
-    [{ kind: 'flow', id: 'defense', drill: false }, 'flow/defense', { view: 'flow', path: [], sel: 'defense', arg: 'defense' }],
+    // 使いみちのページには内訳も並ぶので、内訳を開く操作（drill）も、同じページを開く
+    [{ kind: 'flow', id: 'defense', drill: true }, 'flow/defense', { view: 'flow', arg: 'defense' }],
+    [{ kind: 'flow', id: 'defense', drill: false }, 'flow/defense', { view: 'flow', arg: 'defense' }],
     [{ kind: 'updates', type: 'law', theme: 'social' }, 'updates/type=law&theme=social', { view: 'updates', upType: 'law', upTheme: 'social', arg: 'type=law&theme=social' }],
+    // ことばでも絞る（動きを話題で聞かれた答え）
+    [{ kind: 'updates', type: 'all', theme: 'all', query: '半導体' }, 'updates/q=%E5%8D%8A%E5%B0%8E%E4%BD%93', { view: 'updates', upType: 'all', upTheme: 'all', upQuery: '半導体' }],
     [{ kind: 'update', id: 'curated:a' }, 'updates/curated%3Aa', { view: 'updates', openUp: 'curated:a' }],
     [{ kind: 'programs', aud: 'biz', matched: true }, 'find', { view: 'find', aud: 'biz', findMode: 'match' }],
+    [{ kind: 'programs', aud: 'jgrants', query: '省エネ', area: '大阪府' }, 'find', { view: 'find', findMode: 'jgrants', jgQuery: '省エネ', jgArea: '大阪府' }],
     [{ kind: 'view', view: 'projects' }, 'projects', { view: 'projects', arg: '' }],
     [{ kind: 'apply', id: 'jidou' }, 'apply/jidou', { view: 'apply', applyId: 'jidou' }],
     [{ kind: 'watch', id: 'm:a' }, 'watch/m%3Aa', { view: 'watch', reveal: { kind: 'watch', id: 'wa-m:a' } }],
@@ -44,15 +47,14 @@ describe('答えに付いた操作で、画面を動かす（すべての種類�
     expect(new Set(cases.map(c => c[0].kind))).toEqual(new Set(CHAT_ACTION_KINDS));
   });
 
-  it('制度の一覧を開く操作は、読む人が前に入れた一覧の絞りこみ（合う制度の段階、Jグランツのことばと地域）を外して開く（答えの数と、開いた一覧の数が同じになるように）', () => {
+  it('制度の一覧を開く操作は、読む人が前に入れた一覧の絞りこみ（Jグランツのことばと地域）を外して開く（答えの数と、開いた一覧の数が同じになるように）', () => {
     const { store, hash } = setup();
-    store.setFindLevel('maybe');
     store.setJgQuery('省エネ');
     store.setJgArea('東京都');
     store.go('home');
     runViewAction(store, { kind: 'programs', aud: 'biz', matched: true });
     expect(hash()).toBe('find');
-    expect(store.getState()).toMatchObject({ view: 'find', aud: 'biz', findMode: 'match', findLevel: '' });
+    expect(store.getState()).toMatchObject({ view: 'find', aud: 'biz', findMode: 'match' });
     store.go('home');
     runViewAction(store, { kind: 'programs', aud: 'jgrants' });
     expect(hash()).toBe('find');
@@ -71,6 +73,8 @@ describe('サーバーから届いた操作を読む', () => {
     expect(readChatAction({ kind: 'flow', id: 'defense', drill: true })).toEqual({ kind: 'flow', id: 'defense', drill: true });
     expect(readChatAction({ kind: 'flow', id: 'defense' })).toEqual({ kind: 'flow', id: 'defense', drill: false });
     expect(readChatAction({ kind: 'updates', type: 'tax', theme: 'all' })).toEqual({ kind: 'updates', type: 'tax', theme: 'all' });
+    // ことばで絞るのは、かんたん応答だけ。サーバーから届いても使わない
+    expect(readChatAction({ kind: 'updates', type: 'all', theme: 'all', query: '半導体' })).toEqual({ kind: 'updates', type: 'all', theme: 'all' });
     expect(readChatAction({ kind: 'update', id: 'curated:vat' })).toEqual({ kind: 'update', id: 'curated:vat' });
     expect(readChatAction({ kind: 'programs', aud: 'biz', matched: true })).toEqual({ kind: 'programs', aud: 'biz', matched: true });
     expect(readChatAction({ kind: 'programs', aud: 'all' })).toEqual({ kind: 'programs', aud: 'all' });

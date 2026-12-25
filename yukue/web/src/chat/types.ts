@@ -17,20 +17,23 @@ import type { SourceLink, ThemeId } from '../types.ts';
  * #project/予算事業ID、#payee/法人番号、#search/ことば など。
  */
 export type ViewAction =
-  /** お金の流れで項目をえらぶ。drill なら内訳まで開く */
+  /** お金の流れの、項目のページを開く。drill（内訳まで開く指定）は受け取るだけ：使いみちのページには、内訳がいつも出る */
   | { kind: 'flow'; id: string; drill: boolean }
-  /** 政策の動きを、種類と分野で絞り込む（'all' は絞り込まない） */
-  | { kind: 'updates'; type: string; theme: string }
+  /** 政策の動きを、種類と分野で絞り込む（'all' は絞り込まない）。query（ことば）は、かんたん応答だけが付ける（サーバーからは届かない） */
+  | { kind: 'updates'; type: string; theme: string; query?: string }
   /** 1件の動きを開く */
   | { kind: 'update'; id: string }
-  /** 制度をさがす を、立場で絞り込む。matched なら「あなたに合う制度」 */
-  | { kind: 'programs'; aud: string; matched?: boolean }
+  /**
+   * 制度をさがす を、立場で絞り込む。matched なら「あなたに合う制度」。aud が 'jgrants' なら、受付中の補助金（Jグランツ）の一覧で、
+   * query（ことば）と area（地域）があれば、それで絞って開く（かんたん応答だけが付ける。サーバーからは届かない）
+   */
+  | { kind: 'programs'; aud: string; matched?: boolean; query?: string; area?: string }
   /** 画面を切り替えるだけ */
   | { kind: 'view'; view: ViewId }
   /** 申請の準備を始める */
   | { kind: 'apply'; id: string }
   /**
-   * ウォッチの画面を開く。id は案件のID（その案件のカードまで動かす）。
+   * ウォッチの画面を開く。id は案件のID（その案件の行まで動かす）。
    * target はウォッチの画面の中の要素の id（待ち受け「ws-…」、締切「wd-…」、欄「w-stand」など）。
    */
   | { kind: 'watch'; id?: string; target?: string }

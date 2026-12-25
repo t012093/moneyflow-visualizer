@@ -9,13 +9,13 @@ import { tidyText } from './text.ts';
 
 /**
  * 画面の親。事業（1件）と支出先（1つ）は「事業と支出先」の下、「事業と支出先」は「お金の流れ」の下、
- * 申請の準備は「制度をさがす」の下。さがす画面は、どのナビの下でもない（ナビのどれにも印を付けない）。
+ * 申請の準備は「マイページ」の下（準備している申請の一覧が、そこにある）。さがす画面は、どのナビの下でもない（ナビのどれにも印を付けない）。
  */
 const PARENT: Partial<Record<ViewId, ViewId>> = {
   projects: 'flow',
   project: 'projects',
   payee: 'projects',
-  apply: 'find'
+  apply: 'me'
 };
 
 /** その画面と、その親たち（近い順） */
@@ -51,8 +51,8 @@ export function docTitle(view: ViewId, detail?: string | null): string {
 
 /* ---------- 「/」で、さがす欄へ ---------- */
 
-/** 自分のさがす欄を持つ画面と、その欄の id（ヘッダーには欄を重ねて出さず、この欄へ移る） */
-const LOCAL_BOX: Partial<Record<ViewId, string>> = { search: 'sxQ', home: 'homeQ' };
+/** 自分のさがす欄を持つ画面と、その欄の id（虫めがねと「/」は、画面を開く代わりに、この欄へ移る） */
+const LOCAL_BOX: Partial<Record<ViewId, string>> = { search: 'sxQ' };
 export const localBoxId = (view: ViewId): string | null => LOCAL_BOX[view] ?? null;
 
 /** キーを押したところ（入力欄か） */
@@ -83,14 +83,12 @@ export interface SlashKey {
 
 /**
  * 「/」を押したときにすること。
- *   'box'    … その画面のさがす欄へ移る（さがす画面とホーム。localBoxId）
- *   'header' … ヘッダーの入力欄へ移る（欄が見えている幅のとき）
- *   'open'   … さがす画面を開く（欄はその画面で、はじめから入力できる）
- *   null     … 何もしない（ほかのキー、修飾キーつき、文字を打つ欄の中、日本語の変換中）
+ *   'box'  … その画面のさがす欄へ移る（さがす画面。localBoxId）
+ *   'open' … さがす画面を開く（欄はその画面で、はじめから入力できる）
+ *   null   … 何もしない（ほかのキー、修飾キーつき、文字を打つ欄の中、日本語の変換中）
  */
-export function slashAction(e: SlashKey, target: KeyTarget | null, view: ViewId, headerField: boolean): 'box' | 'header' | 'open' | null {
+export function slashAction(e: SlashKey, target: KeyTarget | null, view: ViewId): 'box' | 'open' | null {
   if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.defaultPrevented) return null;
   if (isTypingTarget(target)) return null;
-  if (localBoxId(view)) return 'box';
-  return headerField ? 'header' : 'open';
+  return localBoxId(view) ? 'box' : 'open';
 }

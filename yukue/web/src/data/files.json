@@ -1,5 +1,5 @@
 {
-  "budget": "budget/fy2026.json",
+  "budget": "budget/current.json",
   "updates": "updates/latest.json",
   "programs": "programs/curated.json",
   "briefing": "briefing.json",

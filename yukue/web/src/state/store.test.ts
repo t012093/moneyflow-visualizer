@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PAGE_SIZE, type ViewId } from '../content.ts';
-import { POOL_ID } from '../lib/flowModel.ts';
-import { readCond } from '../lib/watch.ts';
+import { readCond, STANDS_MAX } from '../lib/watch.ts';
 import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
 import { DATA_FILES } from '../data/load.ts';
 import { AppStore, applyProgramOf, currentFlow, findModeOf, pointedUpdateId, viewFromHash, type Env } from './store.ts';
@@ -52,80 +51,49 @@ describe('画面の切り替え（URL の #）', () => {
 });
 
 describe('お金の流れ', () => {
-  it('最初は、いちばん上の使いみちをえらんでいる', () => {
+  it('アドレスに項目が無いときは、全体（どの項目もえらんでいない）', () => {
     const { store, model } = setup();
-    const flow = currentFlow(model, store.getState());
-    expect(flow.isRoot).toBe(true);
-    expect(flow.node?.id).toBe('social');
+    expect(currentFlow(model, store.getState())).toEqual({ kind: 'whole' });
+    store.go('flow');
+    expect(currentFlow(model, store.getState())).toEqual({ kind: 'whole' });
   });
 
-  it('えらんである使いみちをもう一度押すと、内訳に進む', () => {
-    const { store, model } = setup();
-    const defense = model.root.cols[2]!.nodes.find(n => n.id === 'defense')!;
-    store.pickNode(defense);
-    expect(store.getState()).toMatchObject({ sel: 'defense', path: [] });
-    store.pickNode(defense);
-    expect(store.getState()).toMatchObject({ sel: 'defense', path: ['defense'] });
-    const flow = currentFlow(model, store.getState());
-    expect(flow.isRoot).toBe(false);
-    expect(flow.model.key).toBe('defense');
-    // 内訳のない使いみちは、何度押しても進まない
-    const debt = model.root.cols[2]!.nodes.find(n => n.id === 'debt')!;
-    store.toRoot();
-    store.pickNode(debt);
-    store.pickNode(debt);
-    expect(store.getState()).toMatchObject({ sel: 'debt', path: [] });
-  });
-
-  it('財源や一般会計を押しても、内訳には進まない', () => {
-    const { store, model } = setup();
-    const pool = model.root.cols[1]!.nodes[0]!;
-    store.pickNode(pool);
-    store.pickNode(pool);
-    expect(store.getState()).toMatchObject({ sel: POOL_ID, path: [] });
-  });
-
-  it('「全体」に戻ると、開いていた使いみちをえらび直す', () => {
-    const { store, model } = setup();
-    store.drill('defense');
-    store.selectNode('f-equip');
-    expect(currentFlow(model, store.getState()).node?.name).toBe('装備品の購入・開発');
-    store.selectNode('f-base');
-    expect(currentFlow(model, store.getState()).node).toMatchObject({ id: 'f-base', kind: 'item' });
-    store.toRoot();
-    expect(store.getState()).toMatchObject({ sel: 'defense', path: [] });
-  });
-
-  it('ほかの画面から項目を指して開く（使いみち・財源・内訳の項目）', () => {
-    const { store, env } = setup({ hash: 'home' });
-    store.setMode('table');
-    // 内訳を開くときは、図の上で開いたときと同じ決まり：いちばん大きい内訳をえらび、アドレスはその内訳（#flow/f-equip）
-    store.selectFlow('defense', { drill: true });
-    expect(store.getState()).toMatchObject({ view: 'flow', sel: 'f-equip', path: ['defense'], mode: 'flow', arg: 'f-equip' });
-    expect(env.hash).toBe('flow/f-equip');
-    // 開かないときは、全体の図でその分野（#flow/defense）
+  it('ほかの画面から項目を指して開く（使いみち・財源・内訳の項目）。アドレスは、その項目そのもの', () => {
+    const { store, model, env } = setup({ hash: 'home' });
     store.selectFlow('defense');
-    expect(store.getState()).toMatchObject({ sel: 'defense', path: [], arg: 'defense' });
+    expect(store.getState()).toMatchObject({ view: 'flow', arg: 'defense' });
     expect(env.hash).toBe('flow/defense');
+    expect(currentFlow(model, store.getState())).toMatchObject({ kind: 'use', use: { id: 'defense' } });
     store.selectFlow('bond');
-    expect(store.getState()).toMatchObject({ sel: 'bond', path: [] });
+    expect(currentFlow(model, store.getState())).toMatchObject({ kind: 'src', source: { id: 'bond' } });
+    // 内訳のページは、親の使いみちも言う
     store.selectFlow('s-care');
-    expect(store.getState()).toMatchObject({ sel: 's-care', path: ['social'] });
-    // 内訳のない使いみちは、drill を指定しても全体の図のまま
-    store.selectFlow('debt', { drill: true });
-    expect(store.getState()).toMatchObject({ sel: 'debt', path: [] });
-    // 知らないIDでも止まらない
+    expect(currentFlow(model, store.getState())).toMatchObject({ kind: 'item', use: { id: 'social' }, item: { id: 's-care' } });
+    // 知らないIDなら、全体
     store.selectFlow('nothing');
-    expect(store.getState().view).toBe('flow');
+    expect(store.getState()).toMatchObject({ view: 'flow', arg: '' });
+    expect(currentFlow(model, store.getState())).toEqual({ kind: 'whole' });
   });
 
-  it('図にないIDをえらんでいたら、最初の項目に読みかえる', () => {
+  it('ページの中の所を指して開ける（「防衛の事業を見る」）。次に開くページには、持ちこさない', () => {
+    const { store } = setup();
+    store.selectFlow('defense', 'fl-pj-defense-h');
+    expect(store.getState()).toMatchObject({ arg: 'defense', reveal: { kind: 'watch', id: 'fl-pj-defense-h' } });
+    store.selectFlow('social');
+    expect(store.getState().reveal).toBeNull();
+    store.selectFlow('defense', 'fl-pj-defense-h');
+    store.show('#flow/f-equip');
+    expect(store.getState().reveal).toBeNull();
+    // 知らない項目では、指さない
+    store.selectFlow('nothing', 'fl-pj-defense-h');
+    expect(store.getState().reveal).toBeNull();
+  });
+
+  it('ほかの画面にいるときは、その画面のアドレスをお金の流れの項目と読まない', () => {
     const { store, model } = setup();
-    store.selectNode('zzz');
-    expect(currentFlow(model, store.getState()).node?.id).toBe('social');
-    store.drill('defense');
-    store.selectNode('zzz');
-    expect(currentFlow(model, store.getState()).node?.id).toBe('defense');
+    store.selectFlow('defense');
+    store.go('updates');
+    expect(currentFlow(model, store.getState())).toEqual({ kind: 'whole' });
   });
 });
 
@@ -189,8 +157,13 @@ describe('政策の動き', () => {
     expect(store.getState().upLimit).toBe(PAGE_SIZE * 2);
     store.setUpTheme('social');
     expect(store.getState()).toMatchObject({ upTheme: 'social', upLimit: PAGE_SIZE, openUp: null });
+    store.setUpQuery('なにか');
     store.showUpdates('law', 'なにか');
-    expect(store.getState()).toMatchObject({ view: 'updates', upType: 'law', upTheme: 'all' });
+    // 無い分野は「すべて」に。前に入れたことばは外す（ことばも言われたら、それで絞る）
+    expect(store.getState()).toMatchObject({ view: 'updates', upType: 'law', upTheme: 'all', upQuery: '' });
+    store.showUpdates('all', 'all', '半導体');
+    expect(store.getState()).toMatchObject({ upType: 'all', upTheme: 'all', upQuery: '半導体' });
+    store.showUpdates('law', 'all');
     store.toggleUp('u1');
     store.toggleUp('u1');
     expect(store.getState().openUp).toBeNull();
@@ -218,7 +191,7 @@ describe('政策の動き', () => {
     expect(env.hash).toBe('updates/type=law&theme=social');
   });
 
-  it('打ったことばと、一覧のカードの開け閉めは、履歴を積まずに書きかえる。ことばの「×」は、えらんで外すので積む', () => {
+  it('打ったことばと、一覧の行の開け閉めは、履歴を積まずに書きかえる。ことばの「×」は、えらんで外すので積む', () => {
     const { store, env, pushed, replaced } = track();
     const q = 'q=' + encodeURIComponent('子育て');
     store.setUpQuery('子育て');
@@ -264,16 +237,16 @@ describe('政策の動き', () => {
     expect(store.getState()).toMatchObject({ upType: 'all', upTheme: 'all', upQuery: '', upAll: false, openUp: null, upLimit: PAGE_SIZE });
   });
 
-  it('1件を指す形から、一覧のカードを開いたり条件を変えたりすると、条件の形になる（「この動き」の節は消える）', () => {
+  it('1件を指す形から、一覧の行を開いたり条件を変えたりすると、条件の形になる（「この動き」の節は消える）', () => {
     const { store, env, model, pushed, replaced } = track('updates/u130');
     expect(pointedUpdateId(model, store.getState())).toBe('u130');
-    // 節のカードの開け閉めは、アドレスを変えない
+    // 節の行の開け閉めは、アドレスを変えない
     store.toggleHere('u130');
     expect(store.getState().openUp).toBeNull();
     store.toggleHere('u130');
     expect(store.getState().openUp).toBe('u130');
     expect(env.hash).toBe('updates/u130');
-    // 一覧のカードを押すと、そのカードを開く（節で開いていた動きでも、一覧のほうで開く）
+    // 一覧の行を押すと、その行を開く（節で開いていた動きでも、一覧のほうで開く）
     store.toggleUp('u2');
     expect(env.hash).toBe('updates/open=u2');
     expect(store.getState().openUp).toBe('u2');
@@ -293,7 +266,7 @@ describe('政策の動き', () => {
     store.setUpAll(true);
     expect(env.hash).toBe('updates/all=1');
     expect(store.getState().openUp).toBeNull();
-    // 条件の形では、開いているカードは、条件を足しても開いたまま（一覧に残れば）
+    // 条件の形では、開いている行は、条件を足しても開いたまま（一覧に残れば）
     store.toggleUp('u2');
     store.setUpAll(false);
     expect(env.hash).toBe('updates/open=u2');
@@ -316,22 +289,6 @@ describe('制度をさがす・申請の準備', () => {
     expect(store.getState()).toMatchObject({ aud: 'all', findMode: 'match' });
   });
 
-  it('合う制度の段階の絞りこみ：ほかの画面へ行って戻っても残る。チャットの答えのボタンで「あなたに合う制度」を開くと（showPrograms の matched）、すべてにもどる', () => {
-    const { store } = setup();
-    store.usePreset('person');
-    expect(store.getState().findLevel).toBe('');
-    store.setFindLevel('when');
-    store.go('home');
-    store.go('find');
-    expect(store.getState()).toMatchObject({ findMode: 'match', findLevel: 'when' });
-    // 「すべての制度」を開くボタンは、段階にさわらない（段階は「あなたに合う制度」の中だけの絞りこみ）
-    store.showPrograms('biz');
-    expect(store.getState()).toMatchObject({ findMode: 'all', findLevel: 'when' });
-    store.go('home');
-    store.showPrograms('person', true);
-    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'match', findLevel: '' });
-  });
-
   it('受付中の補助金（Jグランツ）：読む人が入れたことばと地域は、画面の切りかえでは残る。チャットの答えのボタン（showJGrantList）で開くと外れる', () => {
     const { store, env } = setup();
     store.setFindMode('jgrants');
@@ -345,6 +302,14 @@ describe('制度をさがす・申請の準備', () => {
     store.showJGrantList();
     expect(env.hash).toBe('find');
     expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit: PAGE_SIZE });
+    // 話題や地域で聞かれた答えのボタンは、答えが数えたことばと地域に絞って開く（前に入れたものは残さない）
+    store.setJgQuery('観光');
+    store.setJgArea('東京都');
+    store.go('home');
+    store.showJGrantList('省エネ', '大阪府');
+    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '省エネ', jgArea: '大阪府', jgLimit: PAGE_SIZE });
+    store.showJGrantList('省エネ');
+    expect(store.getState()).toMatchObject({ jgQuery: '省エネ', jgArea: '' });
   });
 
   it('申請の準備：記録を作り、段階と入力を残す', () => {
@@ -368,6 +333,23 @@ describe('制度をさがす・申請の準備', () => {
     expect(store.getState().apps.jidou?.done).toBe('');
     // 下書きの質問がない制度では、下書きは作らない
     expect(store.makeDraft('jidou')).toBe('none');
+  });
+
+  it('申請の準備をやめる・もどす：答えも印も下書きも、やめる前のまま。やめたあとで新しく始めていたら、新しいほうを残す', () => {
+    const { store } = setup();
+    store.startApply('it-dx');
+    store.setAnswer('it-dx', 'q1', '答え');
+    store.setCheck('it-dx', 'n1', true);
+    const before = store.getState().apps['it-dx'];
+    const r = store.takeOut('app', 'it-dx')!;
+    expect(store.getState().apps).toEqual({});
+    expect(store.putBack(r)).toBe(true);
+    expect(store.getState().apps['it-dx']).toEqual(before);
+    const again = store.takeOut('app', 'it-dx')!;
+    expect(store.takeOut('app', 'it-dx')).toBeNull();
+    store.startApply('it-dx');
+    expect(store.putBack(again)).toBe(false);
+    expect(store.getState().apps['it-dx']?.q1).toBe('');
   });
 
   it('設定を消すと、申請の記録も消える', () => {
@@ -395,9 +377,19 @@ describe('制度をさがす・申請の準備', () => {
 });
 
 describe('AIに聞く の開閉', () => {
-  it('広い画面では最初から開く。狭い画面では閉じておく', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('最初は、どの幅でも閉じておく。前に開いたままにしていれば、広い画面では開いて始める（狭い画面では本文にかぶさるので、閉じて始める）', () => {
+    expect(setup({ overlay: false }).store.getState().dock).toBe(false);
+    expect(setup({ overlay: true }).store.getState().dock).toBe(false);
+    vi.stubGlobal('localStorage', fakeStorage());
+    setup({ overlay: false }).store.setDock(true);
     expect(setup({ overlay: false }).store.getState().dock).toBe(true);
     expect(setup({ overlay: true }).store.getState().dock).toBe(false);
+    setup({ overlay: false }).store.setDock(false);
+    expect(setup({ overlay: false }).store.getState().dock).toBe(false);
   });
 
   it('ボタンで開いたときだけ、入力欄にフォーカスを移す', () => {
@@ -437,6 +429,9 @@ describe('ウォッチ', () => {
     return { store: new AppStore(model, env), model };
   }
 
+  /** 見せたものの控え（shown）を除いた中身（控えは「前回からの動き」のテストで見る） */
+  const bare = (list: readonly object[]): object[] => list.map(x => ({ ...x, shown: undefined }));
+
   it('はじめての人は、何もウォッチしていない。前回見た日時は、はじめて開いた日時', () => {
     clock = new Date('2026-12-02T03:00:00.000Z');
     const { store } = make();
@@ -446,31 +441,98 @@ describe('ウォッチ', () => {
     expect(ls.data.has('yukue.watch')).toBe(false);
   });
 
-  it('案件を足す・やめる。動きのIDでも、その動きだけの案件として足せる。段階の控えも残す', () => {
+  it('案件を足す・やめる。動きのIDでも、その動きだけの案件として足せる。段階の控え（番号と段階の名前）も残す', () => {
     const { store } = make();
     expect(store.toggleMatter('gian:a')).toBe(true);
     expect(store.watchMatter('gian:a')).toBe(false);
     expect(store.watchMatter('mof:1')).toBe(true);
     expect(store.watchMatter('どこにもない')).toBe(false);
-    expect(store.getState().watch.matters).toEqual([
-      { id: 'gian:a', cur: 2, title: '議案A' },
+    // 段階の無い発表（mof:1）には、段階の名前は無い
+    expect(bare(store.getState().watch.matters)).toEqual([
+      { id: 'gian:a', cur: 2, step: '国会審議', title: '議案A' },
       { id: 'mof:1', cur: 0, title: '発表' }
     ]);
     expect(store.isWatching('gian:a')).toBe(true);
     expect(store.toggleMatter('gian:a')).toBe(false);
     expect(store.getState().watch.matters.map(m => m.id)).toEqual(['mof:1']);
-    expect(JSON.parse(ls.data.get('yukue.watch')!).matters).toEqual([{ id: 'mof:1', cur: 0, title: '発表' }]);
+    expect(bare(JSON.parse(ls.data.get('yukue.watch')!).matters)).toEqual([{ id: 'mof:1', cur: 0, title: '発表' }]);
   });
 
   it('待ち受けを足す。同じ条件がすでにあれば、足さずにそれを返す。消せる', () => {
     const { store } = make();
-    const a = store.addCondition(readCond('生成AIの補助金'));
-    const b = store.addCondition(readCond('生成ＡＩの補助金'));
-    expect(b.id).toBe(a.id);
-    const c = store.addCondition(readCond('省エネの補助金'));
+    const a = store.addCondition(readCond('生成AIの補助金'))!;
+    expect(store.addCondition(readCond('生成ＡＩの補助金'))).toBe(a);
+    const c = store.addCondition(readCond('省エネの補助金'))!;
     expect(store.getState().watch.conds.map(x => x.q)).toEqual(['省エネの補助金', '生成AIの補助金']);
     store.removeCondition(c.id);
     expect(store.getState().watch.conds.map(x => x.q)).toEqual(['生成AIの補助金']);
+  });
+
+  it('待ち受け：同じことばで、条件のちがうもの（都道府県を変えたあと）は、その場所で入れかえる', () => {
+    const { store } = make();
+    const at = (pref: string) => readCond('省エネの補助金', { kind: '', pref });
+    store.addCondition(at('東京都'));
+    store.addCondition(readCond('住宅の補助金'));
+    expect(store.addCondition(at('大阪府'))?.area).toEqual(['大阪府（マイページから）']);
+    expect(store.getState().watch.conds.map(c => [c.q, c.area[0]])).toEqual([['住宅の補助金', '全国'], ['省エネの補助金', '大阪府（マイページから）']]);
+    expect(make().store.getState().watch).toEqual(store.getState().watch);
+  });
+
+  it('待ち受け：足せる数まで来たら、足さずにウォッチの「待ち受け」へ動く。足したものは、開き直してもどれも残る', () => {
+    const { store } = make();
+    for (let i = 0; i < STANDS_MAX; i++) expect(store.addCondition(readCond(`語${i}の補助金`)), String(i)).not.toBeNull();
+    store.go('home');
+    expect(store.addCondition(readCond('省エネの補助金'))).toBeNull();
+    expect(store.getState()).toMatchObject({ view: 'watch', reveal: { kind: 'watch', id: 'w-sh' } });
+    expect(store.getState().watch.conds).toHaveLength(STANDS_MAX);
+    // すでにあるもの・同じことばのものは、いつでも
+    expect(store.addCondition(readCond('語0の補助金'))?.q).toBe('語0の補助金');
+    expect(store.addCondition(readCond('語0の補助金', { kind: '', pref: '東京都' }))?.area).toEqual(['東京都（マイページから）']);
+    // 外して、ほかを足したあとで「もどす」。1つ多くなっても、次に開いたときに消えない
+    const gone = store.takeOut('cond', store.getState().watch.conds[3]!.id)!;
+    expect(store.addCondition(readCond('省エネの補助金'))).not.toBeNull();
+    expect(store.putBack(gone)).toBe(true);
+    expect(make().store.getState().watch.conds).toHaveLength(STANDS_MAX + 1);
+  });
+
+  it('足しただけでは、変化は増えない。開いたままのタブで「確認ずみにする」を押しても、見せていないものは次に開いたときに知らせる', () => {
+    clock = new Date('2026-11-25T00:00:00.000Z');
+    // 前回は 11月25日。そのあとの出来事・受付開始・近い締切があるものを、12月2日に足す
+    make().store.toggleFollow('social');
+    clock = new Date('2026-12-02T03:00:00.000Z');
+    const grant = jgrant({ id: 'n1', title: '省エネ機器の補助', start: '2026-11-28', end: '2026-12-10' });
+    const bill = (n: number) => matter({ id: 'm:x', title: '議案', cur: 0, events: [{ date: '2026-11-28', at: 0, text: '付託' }, { date: '2026-12-01', at: 0, text: '可決' }].slice(0, n) });
+    const data = (n: number, more: Parameters<typeof jgrant>[0][] = []) => ({ matters: { generatedAt: '', items: [bill(n)] }, jgrants: { generatedAt: '', items: [grant, ...more.map(jgrant)] } });
+    const tab = make(data(1)).store;
+    expect(tab.getState().watch.seen).toBe('2026-11-25T00:00:00.000Z');
+    tab.watchMatter('m:x');
+    tab.addCondition(readCond('省エネの補助金'));
+    tab.toggleDeadline('jg:n1');
+    expect(tab.watchSummary().changes).toEqual([]);
+    // 次の日の昼、開いたままのタブで押す。そのあいだに集まった、12月1日の議決と、11月30日に受付の始まった補助金は、このタブには見えていない
+    clock = new Date('2026-12-03T03:00:00.000Z');
+    tab.checkDay();
+    tab.markSeen();
+    const next = make(data(2, [{ id: 'n2', title: '省エネ改修の補助', start: '2026-11-30', end: '2027-02-28' }])).store;
+    expect(next.watchSummary().changes.map(c => [c.date, c.text])).toEqual([['2026-12-01', '可決'], ['2026-11-30', '「省エネ改修の補助」の受付が始まりました']]);
+    next.markSeen();
+    expect(next.watchSummary().changes).toEqual([]);
+  });
+
+  it('補助金のファイルが届く前に足した・確かめた：届いても、前からあった補助金を新しいとは言わない', () => {
+    clock = new Date('2026-12-02T03:00:00.000Z');
+    const early = make({ jgrants: { generatedAt: '', items: [] }, waiting: [DATA_FILES.jgrants] }).store;
+    const c = early.addCondition(readCond('省エネの補助金'))!;
+    expect(c.shown).toEqual({ at: clock.toISOString() });
+    const { store } = make();
+    expect(store.watchSummary()).toMatchObject({ changes: [], conds: [{ hits: [{ c: { key: 'jg:j1' } }] }] });
+    store.markSeen();
+    expect(store.getState().watch.conds[0]?.shown?.keys).toEqual(['jg:j1']);
+    // 読めなかったときに押しても、前の控えは残る
+    const broken = make({ jgrants: { generatedAt: '', items: [] }, missing: [{ path: DATA_FILES.jgrants, kind: 'failed', reason: '' }] }).store;
+    broken.markSeen();
+    expect(broken.getState().watch.conds[0]?.shown?.keys).toEqual(['jg:j1']);
+    expect(make().store.watchSummary().changes).toEqual([]);
   });
 
   it('締切：締切のあるものだけ足せる。名前と日付の控えを持つ', () => {
@@ -479,13 +541,29 @@ describe('ウォッチ', () => {
     expect(store.toggleDeadline('up:mof:1')).toBe(true);
     expect(store.toggleDeadline('up:gian:a')).toBe(false);
     expect(store.toggleDeadline('jg:nothing')).toBe(false);
+    const shown = { at: clock.toISOString() };
     expect(store.getState().watch.deadlines).toEqual([
-      { key: 'jg:j1', title: '省エネ補助金', date: '2026-12-10' },
-      { key: 'up:mof:1', title: '発表', date: '2026-12-10' }
+      { key: 'jg:j1', title: '省エネ補助金', date: '2026-12-10', shown },
+      { key: 'up:mof:1', title: '発表', date: '2026-12-10', shown }
     ]);
     expect(store.isDeadlineWatched('jg:j1')).toBe(true);
     expect(store.toggleDeadline('jg:j1')).toBe(false);
     expect(store.getState().watch.deadlines.map(d => d.key)).toEqual(['up:mof:1']);
+  });
+
+  it('締切：置いたあとで、新しい申請を受け付けていない窓口と分かったものは、1回だけ知らせる（「確認ずみにする」で控え、開き直しても知らせない）', () => {
+    make().store.toggleDeadline('jg:j1');
+    const now = { jgrants: { generatedAt: '', items: [jgrant({ id: 'j1', title: '省エネ補助金', end: '2026-12-10', procedure: true })] } };
+    const store = make(now).store;
+    expect(store.watchSummary().changes.map(c => c.text)).toEqual(['新しい申請を受け付けていない窓口です']);
+    store.markSeen();
+    expect(store.getState().watch.deadlines).toMatchObject([{ key: 'jg:j1', shut: true }]);
+    expect(make(now).store.watchSummary()).toMatchObject({ changes: [], deadlines: [{ key: 'jg:j1', shut: { id: 'j1' } }] });
+    // 新しくは置けない。外すことと、もどすことはできる
+    const gone = store.takeOut('deadline', 'jg:j1')!;
+    expect(store.toggleDeadline('jg:j1')).toBe(false);
+    expect(store.putBack(gone)).toBe(true);
+    expect(store.watchSummary().changes).toEqual([]);
   });
 
   it('締切：同じ補助金は、Jグランツ・制度・動きのどの入口から押しても1つ。どこでも「ウォッチ中」になる', () => {
@@ -495,11 +573,19 @@ describe('ウォッチ', () => {
       programs: [program({ id: 'p1', name: '省エネ補助金', deadline: '2026-12-10', link: { name: 'Jグランツ', url: JG } })]
     });
     expect(store.toggleDeadline('up:curated:j1')).toBe(true);
-    expect(store.getState().watch.deadlines).toEqual([{ key: 'jg:j1', title: '省エネ補助金', date: '2026-12-10' }]);
+    expect(bare(store.getState().watch.deadlines)).toEqual([{ key: 'jg:j1', title: '省エネ補助金', date: '2026-12-10' }]);
     for (const k of ['jg:j1', 'prog:p1', 'up:curated:j1']) expect(store.isDeadlineWatched(k), k).toBe(true);
     // 別の入口から押すと、やめる
     expect(store.toggleDeadline('prog:p1')).toBe(false);
     expect(store.getState().watch.deadlines).toEqual([]);
+    // 前に、ちがう入口から二度置いていたもの：画面では1行なので、外すと両方なくなり、もどすと両方もどる
+    const twice = [{ key: 'prog:p1', title: '省エネ補助金', date: '2026-12-10' }, { key: 'up:mof:1', title: '発表', date: '2026-12-20' }, { key: 'jg:j1', title: '省エネ補助金', date: '2026-12-10' }];
+    store.restore({ pf: store.getState().pf, apps: {}, watch: { ...store.getState().watch, deadlines: twice } });
+    const r = store.takeOut('deadline', 'jg:j1')!;
+    expect(store.getState().watch.deadlines.map(d => d.key)).toEqual(['up:mof:1']);
+    expect(store.isIn(r)).toBe(false);
+    expect(store.putBack(r)).toBe(true);
+    expect(store.getState().watch.deadlines).toEqual(twice);
   });
 
   it('控えの題がAIの題なら、足したとき・「確認しました」のときに印（ai）も書く。データから消えても、締切の札と案件の札がその印を使う', () => {
@@ -508,23 +594,77 @@ describe('ウォッチ', () => {
     expect(store.watchMatter('pc:ai')).toBe(true);
     expect(store.toggleDeadline('up:pc:ai')).toBe(true);
     expect(store.watchMatter('mof:1')).toBe(true);
-    const saved = JSON.parse(ls.data.get('yukue.watch')!) as { matters: unknown[]; deadlines: unknown[] };
-    expect(saved.matters).toEqual([
-      { id: 'pc:ai', cur: 1, title: AI.title, ai: true },
+    const saved = JSON.parse(ls.data.get('yukue.watch')!) as { matters: object[]; deadlines: object[] };
+    expect(bare(saved.matters)).toEqual([
+      { id: 'pc:ai', cur: 1, step: '意見募集', title: AI.title, ai: true },
       { id: 'mof:1', cur: 0, title: '発表' }
     ]);
-    expect(saved.deadlines).toEqual([{ key: 'up:pc:ai', title: AI.title, date: '2026-12-19', ai: true }]);
-    // 印の無い前の控えも、データにあるうちに「確認しました」を押せば、印が付く
+    expect(bare(saved.deadlines)).toEqual([{ key: 'up:pc:ai', title: AI.title, date: '2026-12-19', ai: true }]);
+    // 印の無い前の控えも、データにあるうちに「確認しました」を押せば、印が付く（段階の名前も）
     ls.data.set('yukue.watch', JSON.stringify({ matters: [{ id: 'pc:ai', cur: 0, title: AI.title }], conds: [], deadlines: [], follow: [], seen: clock.toISOString() }));
     const again = make({ updates: { generatedAt: '', items: [...updates, AI] } }).store;
     again.markSeen();
-    expect(again.getState().watch.matters).toEqual([{ id: 'pc:ai', cur: 1, title: AI.title, ai: true }]);
+    expect(bare(again.getState().watch.matters)).toEqual([{ id: 'pc:ai', cur: 1, step: '意見募集', title: AI.title, ai: true }]);
     // 動きが一覧から消えたあと：締切の札は控えの題と印で
     const gone = make().store;
-    expect(gone.getState().watch.matters).toEqual([{ id: 'pc:ai', cur: 1, title: AI.title, ai: true }]);
+    expect(bare(gone.getState().watch.matters)).toEqual([{ id: 'pc:ai', cur: 1, step: '意見募集', title: AI.title, ai: true }]);
     ls.data.set('yukue.watch', JSON.stringify({ ...JSON.parse(ls.data.get('yukue.watch')!), deadlines: saved.deadlines }));
     const tiles = make().store.watchSummary().deadlines;
     expect(tiles.map(t => [t.title, t.c, t.ai])).toEqual([[AI.title, null, true]]);
+  });
+
+  it('外す・もどす：控え（前回見たときの段階）も場所も、外す前とまったく同じにもどる。同じものがまた足されていたら、それを残す', () => {
+    clock = new Date('2026-12-02T03:00:00.000Z');
+    const { store } = make();
+    store.watchMatter('gian:a');
+    store.watchMatter('mof:1');
+    store.addCondition(readCond('GX'));
+    store.addCondition(readCond('住宅の補助金'));
+    store.toggleDeadline('jg:j1');
+    store.toggleDeadline('up:mof:1');
+    // 前に見たときは、まだ閣議決定だった（いまの段階で足し直すと、「動きました」が消えてしまう）
+    const watch = store.getState().watch;
+    store.restore({ pf: store.getState().pf, apps: {}, watch: { ...watch, matters: watch.matters.map(m => (m.id === 'gian:a' ? { ...m, cur: 1, step: '閣議決定' } : m)) } });
+    const before = store.getState().watch;
+    const saved = ls.data.get('yukue.watch');
+    const moved = store.watchSummary().changes.length;
+    for (const [kind, id] of [['matter', 'gian:a'], ['cond', before.conds[1]!.id], ['deadline', 'jg:j1']] as const) {
+      const r = store.takeOut(kind, id)!;
+      expect(store.isIn(r)).toBe(false);
+      expect(store.getState().watch).not.toEqual(before);
+      expect(store.putBack(r)).toBe(true);
+      expect(store.isIn(r)).toBe(true);
+      expect(store.getState().watch).toEqual(before);
+      expect(ls.data.get('yukue.watch')).toBe(saved);
+      // すでにあるものは、もう一度もどせない（2つにならない）
+      expect(store.putBack(r)).toBe(false);
+    }
+    expect(store.watchSummary().changes.length).toBe(moved);
+    // 外したあとで、また足した：いまの控えを残す
+    const old = store.takeOut('matter', 'gian:a')!;
+    store.watchMatter('gian:a');
+    expect(store.putBack(old)).toBe(false);
+    expect(store.getState().watch.matters.find(m => m.id === 'gian:a')?.step).toBe('国会審議');
+    // 無いものは外せない（保存もしない）
+    const raw = ls.data.get('yukue.watch');
+    expect([store.takeOut('matter', 'どこにもない'), store.takeOut('cond', 'x'), store.takeOut('deadline', 'jg:j2')]).toEqual([null, null, null]);
+    expect(ls.data.get('yukue.watch')).toBe(raw);
+  });
+
+  it('外す：ほかのタブが変えていたら、画面をそれにするだけで外さない。もどす：いまの中身に足す', () => {
+    const { store } = make();
+    store.watchMatter('gian:a');
+    store.watchMatter('mof:1');
+    const other = JSON.parse(ls.data.get('yukue.watch')!) as { matters: { id: string }[] };
+    ls.data.set('yukue.watch', JSON.stringify({ ...other, matters: other.matters.filter(m => m.id !== 'mof:1') }));
+    expect(store.takeOut('matter', 'gian:a')).toBeNull();
+    expect(store.getState().stale).toBeGreaterThan(0);
+    expect(store.getState().watch.matters.map(m => m.id)).toEqual(['gian:a']);
+    const r = store.takeOut('matter', 'gian:a')!;
+    // ほかのタブで、分野を足した
+    ls.data.set('yukue.watch', JSON.stringify({ ...store.getState().watch, follow: ['edu'] }));
+    expect(store.putBack(r)).toBe(true);
+    expect(store.getState().watch).toMatchObject({ follow: ['edu'], matters: [{ id: 'gian:a' }] });
   });
 
   it('案件の一覧ができる前に動きのIDでウォッチしたものは、読み込むときに、その動きを含む案件にそろえる', () => {
@@ -557,30 +697,40 @@ describe('ウォッチ', () => {
 
   it('変化：前回より後の出来事と、近づいた締切。「確認しました」で0件にし、段階の控えもそろえる', () => {
     clock = new Date('2026-11-10T00:00:00.000Z');
-    const { store } = make({
-      matters: {
-        generatedAt: '',
-        items: [
-          matter({ id: 'm:hosei2', title: '第2次補正予算', cur: 1, updateIds: ['curated:hosei2'], events: [{ date: '2026-11-24', at: 0, text: '編成を指示' }, { date: '2026-11-28', at: 1, text: '政府案を決定' }] })
-        ]
-      }
-    });
-    store.watchMatter('m:hosei2');
-    store.toggleDeadline('jg:j1');
-    // 3週間あとに開く（開いたままのタブなら、タブがまた見えたときか0時に、ストアが日付をそろえる：checkDay）
+    const events = [{ date: '2026-11-24', at: 0, text: '編成を指示' }, { date: '2026-11-28', at: 1, text: '政府案を決定' }];
+    const data = (n: number) => ({ matters: { generatedAt: '', items: [matter({ id: 'm:hosei2', title: '第2次補正予算', cur: Math.max(0, n - 1), updateIds: ['curated:hosei2'], events: events.slice(0, n) })] } });
+    const first = make(data(0)).store;
+    first.watchMatter('m:hosei2');
+    first.toggleDeadline('jg:j1');
+    // 3週間あとに、新しいデータで開く
     clock = new Date('2026-12-02T03:00:00.000Z');
-    store.checkDay();
+    const { store } = make(data(2));
     const sum = store.watchSummary();
-    // 新しい順：近づいた締切（日付は締切の日、12/10）、政府案の決定（11/28）、編成の指示（11/24）
+    // もう起きたことを新しい順に（政府案の決定 11/28、編成の指示 11/24）、そのあとに、近づいた締切（12/10）
     expect(sum.changes.map(c => [c.key, c.date])).toEqual([
-      ['jg:j1', '2026-12-10'],
       ['ev:m:hosei2:1', '2026-11-28'],
-      ['ev:m:hosei2:0', '2026-11-24']
+      ['ev:m:hosei2:0', '2026-11-24'],
+      ['jg:j1', '2026-12-10']
     ]);
     expect(store.watchSummary()).toBe(sum);
     store.markSeen();
     expect(store.watchSummary().changes).toEqual([]);
-    expect(store.getState().watch).toMatchObject({ seen: '2026-12-02T03:00:00.000Z', matters: [{ id: 'm:hosei2', cur: 1 }] });
+    expect(store.getState().watch).toMatchObject({ seen: '2026-12-02T03:00:00.000Z', matters: [{ id: 'm:hosei2', cur: 1, step: '政府案を決定' }] });
+  });
+
+  it('前の段階の並びで保存した、議員の法案の番号だけの控えも、段階が進んだことを言う。「確認しました」で、いまの番号と段階の名前を書き、読み込み直しても残る', () => {
+    clock = new Date('2026-12-02T03:00:00.000Z');
+    // 衆法の段階の並びは、前は法律の並び（国会審議は番号2）で、いまは提出から始まる並び（国会審議は0、成立は1）。
+    // 控えは国会審議のころに足したもの。議決の日の無いまま、一覧の審議状況が「成立」になった（新しい出来事は無い）
+    ls.data.set('yukue.watch', JSON.stringify({ matters: [{ id: 'gian:shu-222-6', cur: 2, title: '議員の法律案' }], conds: [], deadlines: [], follow: [], seen: '2026-11-25T00:00:00.000Z' }));
+    const bill = matter({ id: 'gian:shu-222-6', title: '議員の法律案', type: 'law', origin: 'bill', steps: ['国会審議', '成立', '公布', '施行'], cur: 1, events: [{ date: '2026-11-06', at: 0, text: '提出' }], updatedAt: '2026-11-06' });
+    const data = { matters: { generatedAt: '', items: [bill] } };
+    const { store } = make(data);
+    expect(store.watchSummary().changes.map(c => [c.key, c.text])).toEqual([['stage:gian:shu-222-6', '段階が「成立」に進みました']]);
+    store.markSeen();
+    expect(bare(store.getState().watch.matters)).toEqual([{ id: 'gian:shu-222-6', cur: 1, step: '成立', title: '議員の法律案' }]);
+    expect(store.watchSummary().changes).toEqual([]);
+    expect(make(data).store.getState().watch.matters).toEqual(store.getState().watch.matters);
   });
 
   it('動きのIDから、それが属する案件を引いて足す', () => {
@@ -626,7 +776,8 @@ describe('起動のあとに届いたファイル（replaceModel）', () => {
     const next = makeModel(landed);
     store.replaceModel(next, { reveal: true });
     expect(store.model).toBe(next);
-    expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'wa-m:hosei2' });
+    // アドレスで来たときの1件のまま（読み直して位置を戻した画面を、届いたあとで動かさない）
+    expect(store.getState().reveal).toMatchObject({ kind: 'watch', id: 'wa-m:hosei2', arrived: true });
   });
 
   it('読む人が先に操作していたら（打った文字・押したもの）、届いても動かさず、打った文字もそのまま', () => {

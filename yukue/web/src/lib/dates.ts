@@ -68,14 +68,6 @@ export function daysBetween(from: string, to: string): number | null {
   return Math.round((utcOf(b) - utcOf(a)) / DAY_MS);
 }
 
-/** 'YYYY-MM-DD' の n 日あと（n が負なら前）。読めない日付と、扱える範囲の外に出るときは、そのまま返す */
-export function addDays(ymd: string, n: number): string {
-  const p = parseYmd(ymd);
-  if (!p) return ymd;
-  const t = utcOf(p) + n * DAY_MS;
-  return isUsableTime(t - JST_OFFSET_MS) ? new Date(t).toISOString().slice(0, 10) : ymd;
-}
-
 /** ISO 8601 の日時が、日本時間で何日か（'YYYY-MM-DD'）。読めないとき・扱える範囲の外（isUsableTime）のときは null */
 export function jstDayOf(iso: string | null | undefined): string | null {
   if (!iso) return null;
@@ -148,9 +140,6 @@ export function monthCompact(ym: string): string {
   return p ? `${p.y}.${pad2(p.m)}` : ym;
 }
 
-/** 年の短い形：「2027年」 */
-export const yearCompact = (y: number): string => `${y}年`;
-
 /**
  * 出来事の日付を文で（'YYYY-MM-DD' は dayText、日の分からない 'YYYY-MM' は monthText）。
  * どちらでもない書き方（「12月下旬」など）は、そのまま
@@ -182,6 +171,28 @@ export function calendarWhen(c: { date: string; when?: string | null }, today: s
   const when = c.when?.trim() ?? '';
   if (!when || sameDayWhen(when, c.date)) return { text: parseYmd(c.date) ? dayText(c.date, today) : when, exact: !!parseYmd(c.date) };
   return { text: when, exact: false };
+}
+
+/** 予定のことばの中の、月と、その中の時期か日（「12月下旬」「2027年1月」「12月20日」「12月20日ごろ」） */
+const WHEN_MONTH = /(?:(\d{4})年)?(\d{1,2})月(?:(上旬|初旬|中旬)|(\d{1,2})日(?!ごろ|頃|前後))?/g;
+
+/**
+ * 予定が、いつまで「これから」か（YYYY-MM-DD。この日を過ぎたら、一覧から外す）。日の決まった予定は、その日。
+ * 日の決まっていない予定の date は並べ替えのための日なので、ことばの時期の終わりまで：上旬は10日、中旬は20日、下旬と月だけのものは月の終わり。
+ * 時期が2つあれば（「12月下旬〜1月上旬」）あとのほう。読めないことば（「春ごろ」）は、date の月の終わりまで。date より前にはならない
+ */
+export function calendarEnd(c: { date: string; when?: string | null }): string {
+  const p = parseYmd(c.date);
+  const when = c.when?.trim() ?? '';
+  if (!p || !when || sameDayWhen(when, c.date)) return c.date;
+  const last = [...when.normalize('NFKC').matchAll(WHEN_MONTH)].at(-1);
+  const m = last ? Number(last[2]) : p.m;
+  // 年を書いていない月は、date にいちばん近い年の月（date が12月で、ことばが「1月上旬」なら、次の年）
+  const y = last?.[1] ? Number(last[1]) : p.y + (m - p.m > 6 ? -1 : p.m - m > 6 ? 1 : 0);
+  const part = last?.[3];
+  const day = part ? (part === '中旬' ? 20 : 10) : last?.[4] ? Number(last[4]) : new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const end = `${y}-${pad2(m)}-${pad2(day)}`;
+  return parseYmd(end) && end > c.date ? end : c.date;
 }
 
 /* ---------- 時刻・日時・集めた日時 ---------- */
@@ -223,6 +234,15 @@ export function collectedParts(iso: string | null | undefined, today: string): C
   const age = s ? ageText(s.ymd, today) : null;
   return s && time && age ? { day: dayText(s.ymd, today), time, age } : null;
 }
+
+/**
+ * 「いつ集めたか」の文の主語（ホームの見出しの下と、ページの終わり）：補助金（Jグランツ）を集めた日時が動きと同じなら「動きと補助金」。
+ * ちがう日（補助金を取れなかった日は、前に取れたものを載せている）・まだ届いていない・読めないときは「動き」だけ
+ */
+export const collectedWhat = (updatesAt: string | null | undefined, grantsAt: string | null | undefined, today: string): string => {
+  const grants = dateTimeText(grantsAt, today);
+  return grants && grants === dateTimeText(updatesAt, today) ? '動きと補助金' : '動き';
+};
 
 /**
  * 集めた日時と、その古さ：「12月5日（土）7:05（3日前）」。きょうなら「（きょう）」、きのうなら「（きのう）」。
@@ -267,15 +287,26 @@ export function leftText(n: number): string {
   return n > 0 ? `あと${n}日` : n === 0 ? 'きょうまで' : '締切を過ぎました';
 }
 
-/** 「12月14日（月）・あと20日」。きょうが締切なら「12月14日（月）・きょうまで」。過ぎていれば null */
-export function untilLabel(deadline: string | null | undefined, today: string): string | null {
+/** 「12月14日（月）・あと20日」。きょうが締切なら「12月14日（月）・きょうまで」。過ぎていれば null。time は締切の時刻（「17時」。日のすぐあとに） */
+export function untilLabel(deadline: string | null | undefined, today: string, time = ''): string | null {
   const n = daysLeft(deadline, today);
   if (n == null || !deadline) return null;
-  return `${dayText(deadline, today)}・${leftText(n)}`;
+  return `${dayText(deadline, today)}${time}・${leftText(n)}`;
 }
 
-/** 「締切 12月14日（月）・あと20日」。過ぎていれば null。政策の動き・ウォッチ・制度をさがす・ホーム・さがすの締切は、どれもこの形 */
-export function deadlineLabel(deadline: string | null | undefined, today: string): string | null {
-  const s = untilLabel(deadline, today);
+/** 「締切 12月14日（月）・あと20日」（時刻があれば「締切 12月14日（月）17時・あと20日」）。過ぎていれば null。政策の動き・ウォッチ・制度をさがす・ホーム・さがすの締切は、どれもこの形 */
+export function deadlineLabel(deadline: string | null | undefined, today: string, time = ''): string | null {
+  const s = untilLabel(deadline, today, time);
   return s ? `締切 ${s}` : null;
 }
+
+/**
+ * 「締切 12月14日（月）」（time は日のすぐあとに続ける時刻。「締切 12月15日（火）17時」）。
+ * 「あとN日」を数字として別に大きく出す所で、その横に書く形（制度のカードの締切の札、ホームの締切の行。docs/dates.md）
+ */
+export function deadlineDayLabel(deadline: string, today: string, time = ''): string {
+  return `締切 ${dayText(deadline, today)}${time}`;
+}
+
+/** 遠い仮の締切（Jグランツ）か。AIの道具と同じ shared/dates.ts */
+export { FAR_DEADLINE_YEARS, farDeadline } from '../../../shared/dates.ts';

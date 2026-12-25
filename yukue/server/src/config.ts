@@ -82,6 +82,21 @@ function num(env: NodeJS.ProcessEnv, name: string, def: number, min: number, max
   return Math.min(max, Math.max(min, n));
 }
 
+/**
+ * 画面のある場所の一覧。ブラウザーが送ってくる Origin は「https://名前.github.io」のように、最初の / の前までなので、
+ * アドレス欄のものをそのまま入れても（リポジトリの名前や、最後の / が付いていても）合うように、そこまでにする。
+ * 場所として読めないものは、起動のときに言って止める（だれも呼べないまま動いているのに気づけないことがないように）
+ */
+function origins(raw: string | undefined): string[] {
+  const out = new Set<string>();
+  for (const s of (raw ?? '').split(',').map(x => x.trim()).filter(Boolean)) {
+    const url = URL.canParse(s) ? new URL(s) : null;
+    if (!url || !/^https?:$/.test(url.protocol)) throw new Error(`YUKUE_ALLOWED_ORIGINS は、画面の場所を https:// から書いてください（例：https://yukue.example.jp。いまの値：${s}）`);
+    out.add(url.origin);
+  }
+  return [...out];
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const effortRaw = (env.YUKUE_CHAT_EFFORT ?? 'low').trim() as Effort;
   if (!EFFORTS.includes(effortRaw)) throw new Error(`YUKUE_CHAT_EFFORT は ${EFFORTS.join('・')} のどれかにしてください（いまの値：${effortRaw}）`);
@@ -119,10 +134,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       mcpRate: int(env, 'YUKUE_MCP_RATE_LIMIT', 120, 1, 100000),
       mcpRateWindowSec: int(env, 'YUKUE_MCP_RATE_WINDOW_SEC', 60, 1, 86400)
     },
-    allowedOrigins: (env.YUKUE_ALLOWED_ORIGINS ?? '')
-      .split(',')
-      .map(s => s.trim().replace(/\/+$/, ''))
-      .filter(Boolean),
+    allowedOrigins: origins(env.YUKUE_ALLOWED_ORIGINS),
     trustProxy: int(env, 'YUKUE_TRUST_PROXY', 0, 0, 10)
   };
 }

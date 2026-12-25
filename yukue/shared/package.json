@@ -1,0 +1,6 @@
+{
+  "name": "yukue-shared",
+  "private": true,
+  "description": "収集システム・画面・サーバーが共有する、データの形とサイトの名前、JSON の書きまちがいの場所を言う部品（ES モジュールとして読むための印）",
+  "type": "module"
+}

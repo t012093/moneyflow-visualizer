@@ -20,6 +20,8 @@ on:
       - yukue/web/**
       - yukue/data/**
       - yukue/shared/**
+      # 「AIとつなぐ」の画面が読む、道具の一覧
+      - yukue/server/connector-tools.json
       - .github/workflows/yukue-pages.yml
   workflow_dispatch:
 
@@ -130,6 +132,9 @@ jobs:
           # AIの裏側（yukue/server）を公開しているときだけ、そのURLを入れる。空なら、画面のチャットは手元のデータだけで答える
           VITE_YUKUE_API: ${{ vars.YUKUE_API_URL }}
           VITE_YUKUE_MCP_URL: ${{ vars.YUKUE_MCP_URL }}
+          # 運営する人・団体の名前と、連絡先のページ（https）。入れたときだけ「このサイトについて」に出す（yukue/docs/publish.md）
+          VITE_YUKUE_OPERATOR: ${{ vars.YUKUE_OPERATOR }}
+          VITE_YUKUE_CONTACT_URL: ${{ vars.YUKUE_CONTACT_URL }}
 
       - name: Upload
         uses: actions/upload-pages-artifact@v4

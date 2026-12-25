@@ -57,8 +57,6 @@ jobs:
         working-directory: yukue/collector
     env:
       DRY_RUN: ${{ github.event_name == 'push' || inputs.dry_run == true }}
-      # 任意。入れていなければ、既定の名乗りで取りに行く
-      YUKUE_USER_AGENT: ${{ vars.YUKUE_USER_AGENT }}
     outputs:
       changed: ${{ steps.package.outputs.changed }}
       rs: ${{ steps.rs.outcome }}
@@ -81,8 +79,9 @@ jobs:
       - name: Install
         run: npm ci
 
+      # 収集のしくみだけを確かめる（保存したデータ・人が書いたもの・文書のテストは入れない：yukue-collect.yml と同じ）
       - name: Test
-        run: npm test
+        run: npm run test:collect
 
       # 行政事業レビュー。手で実行して「rs」を選んだときだけ。元の CSV が前回から変わっていなければ、作り直さない
       # 終了コード 3 は「サイトがこのコンピューターにファイルを渡さなかった」。注意だけ出して、この段は成功にする
@@ -91,6 +90,10 @@ jobs:
         id: rs
         if: github.event_name == 'workflow_dispatch' && inputs.rs
         continue-on-error: true
+        env:
+          # 任意。入れていなければ、既定の名乗りで取りに行く（渡すのは、取りに行く2つの段だけ）
+          YUKUE_USER_AGENT: ${{ vars.YUKUE_USER_AGENT }}
+          YUKUE_CONTACT_URL: ${{ vars.YUKUE_CONTACT_URL }}
         run: |
           args=()
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
@@ -106,6 +109,9 @@ jobs:
       - name: Data catalogue (catalog --full)
         id: catalog
         continue-on-error: true
+        env:
+          YUKUE_USER_AGENT: ${{ vars.YUKUE_USER_AGENT }}
+          YUKUE_CONTACT_URL: ${{ vars.YUKUE_CONTACT_URL }}
         run: |
           args=(--full)
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi

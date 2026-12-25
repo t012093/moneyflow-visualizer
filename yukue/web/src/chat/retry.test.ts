@@ -12,10 +12,10 @@ const updates = [
 ];
 
 /** 読み込みの今（file の state）だけを変えたデータ */
-const withState = (data: AppData, file: OptionalKey, state: 'waiting' | 'failed' | 'absent' | 'ready'): AppData => ({
+const withState = (data: AppData, file: OptionalKey, state: 'waiting' | 'failed' | 'ready'): AppData => ({
   ...data,
   waiting: state === 'waiting' ? [DATA_FILES[file]] : [],
-  missing: state === 'failed' ? [{ path: DATA_FILES[file], kind: 'failed', reason: LOAD_TEXT.slow }] : state === 'absent' ? [{ path: DATA_FILES[file], kind: 'absent', reason: '' }] : []
+  missing: state === 'failed' ? [{ path: DATA_FILES[file], kind: 'failed', reason: LOAD_TEXT.slow }] : []
 });
 
 /** まとめのファイルが読めなかった画面で、かんたん応答に聞く（狭い画面かどうかは overlay） */
@@ -26,7 +26,7 @@ function setup(overlay = false) {
   const store = new AppStore(buildModel(withState(base.data, 'briefing', 'failed')), env, { retryFile: k => retried.push(k) });
   const chat = new ChatController(store, createLocalProvider(), () => true);
   /** 起動のあとに届いたファイルで、画面のデータが入れかわる（App.tsx の show と同じ） */
-  const land = (state: 'waiting' | 'failed' | 'absent' | 'ready'): void => store.replaceModel(buildModel(withState(base.data, 'briefing', state)));
+  const land = (state: 'waiting' | 'failed' | 'ready'): void => store.replaceModel(buildModel(withState(base.data, 'briefing', state)));
   const last = (): ChatMessage => chat.getState().messages.at(-1)!;
   return { store, chat, retried, land, last };
 }
@@ -98,16 +98,15 @@ describe('答えの下の「もう一度読み込む」（読めなかったフ�
     }
   });
 
-  it('ほかのファイルが届いただけでは、何も足さない。読み直したら置かれていなかったときは「まだありません」', async () => {
+  it('ほかのファイルが届いただけでは、何も足さない', async () => {
     const s = setup();
     await s.chat.ask('きょうの動きをまとめて教えて');
     const before = s.last();
     // 画面のデータは入れかわったが、まとめのファイルは読めないまま
     s.land('failed');
     expect(s.last()).toBe(before);
-    s.land('absent');
-    expect(s.last().fileNote).toBe('動きのまとめは、まだありません。');
-    expect(replyButtons(s.last())).not.toContainEqual(RETRY);
+    expect(s.last().fileNote).toBeUndefined();
+    expect(replyButtons(s.last())).toContainEqual(RETRY);
   });
 });
 
@@ -116,9 +115,9 @@ describe('withFileState（答えの下の1行とボタンを、ファイルの�
   const answer: ChatMessage = {
     id: 3,
     role: 'ai',
-    text: '「令和8年度 第2次補正予算」の中身（ウォッチの案件）を読み込めませんでした。下のボタンで、もう一度読み込めます。',
+    text: '「令和8年度 第2次補正予算」の中身（法案と予算の案件）を読み込めませんでした。下のボタンで、もう一度読み込めます。',
     action: { label: 'ウォッチを開く', run: { kind: 'watch', id: 'm:hosei2' } },
-    actions: [{ label: 'ウォッチの案件をもう一度読み込む', run: { kind: 'retry', file: 'matters' } }],
+    actions: [{ label: '法案と予算の案件をもう一度読み込む', run: { kind: 'retry', file: 'matters' } }],
     note: { kind: 'fallback', text: 'AIにつながらないため、代わりに答えました。' },
     files: [{ key: 'matters', tried: false }]
   };
@@ -134,7 +133,7 @@ describe('withFileState（答えの下の1行とボタンを、ファイルの�
     expect(m.action).toEqual(answer.action);
     expect(m.actions).toBeUndefined();
     expect(m.files).toEqual([{ key: 'matters', tried: true }]);
-    expect(m.fileNote).toBe('ウォッチの案件を読み込めました。もう一度聞いてください。');
+    expect(m.fileNote).toBe('法案と予算の案件を読み込めました。もう一度聞いてください。');
     // AIにつながらずに代わりに答えた、という知らせは、読み直しても消さない（別の1行として足す）
     expect(m.note).toEqual(answer.note);
     expect(withFileState(answer, data('waiting')).note).toEqual(answer.note);
@@ -148,11 +147,11 @@ describe('withFileState（答えの下の1行とボタンを、ファイルの�
     };
     const both: AppData = { ...makeModel().data, waiting: [DATA_FILES.matters], missing: [{ path: DATA_FILES.jgrants, kind: 'failed', reason: LOAD_TEXT.slow }] };
     const m = withFileState(two, both);
-    expect(m.fileNote).toBe('ウォッチの案件を読み込んでいます…');
+    expect(m.fileNote).toBe('法案と予算の案件を読み込んでいます…');
     // 読み直しているファイルのボタンは、同じ場所に置いたまま押せなくする。もう1つのボタンは、そのまま（入れかわらない）
     expect(m.actions).toEqual([{ ...two.actions![0]!, busy: true }, two.actions![1]]);
     const later = withFileState(m, { ...both, waiting: [], missing: [{ path: DATA_FILES.jgrants, kind: 'failed', reason: LOAD_TEXT.slow }] });
-    expect(later.fileNote).toBe('ウォッチの案件を読み込めました。もう一度聞いてください。');
+    expect(later.fileNote).toBe('法案と予算の案件を読み込めました。もう一度聞いてください。');
     expect(later.actions).toEqual([two.actions![1]]);
   });
 
@@ -171,12 +170,12 @@ describe('withFileState（答えの下の1行とボタンを、ファイルの�
       ]
     };
     const during = withFileState(two, { ...failedBoth, waiting: [DATA_FILES.matters], missing: [failedBoth.missing[1]!] });
-    expect(during.actions?.map(a => [a.label, !!a.busy])).toEqual([['ウォッチの案件をもう一度読み込む', true], ['受付中の補助金をもう一度読み込む', false]]);
+    expect(during.actions?.map(a => [a.label, !!a.busy])).toEqual([['法案と予算の案件をもう一度読み込む', true], ['受付中の補助金をもう一度読み込む', false]]);
     const again = withFileState(during, failedBoth);
     expect(again.actions).toEqual(two.actions);
-    expect(again.fileNote).toBe('ウォッチの案件を読み込めませんでした。');
+    expect(again.fileNote).toBe('法案と予算の案件を読み込めませんでした。');
     // 読めないのに、ボタンが無くなっていたら（置かれていないと分かったあと など）、終わりに足す
     const lost = withFileState({ ...two, actions: [two.actions![1]!] }, failedBoth);
-    expect(lost.actions?.map(a => a.label)).toEqual(['受付中の補助金をもう一度読み込む', 'ウォッチの案件をもう一度読み込む']);
+    expect(lost.actions?.map(a => a.label)).toEqual(['受付中の補助金をもう一度読み込む', '法案と予算の案件をもう一度読み込む']);
   });
 });

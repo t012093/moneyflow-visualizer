@@ -5,11 +5,16 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>ゆくえ（仮称）</title>
     <meta name="description" content="国の予算のゆくえと政策の動きを、府省が公表した資料から集めて、ひと目で分かる形にします。" />
-    <meta name="theme-color" content="#f2f4f8" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0c1018" media="(prefers-color-scheme: dark)" />
+    <!-- リンクを送ったときに、相手の画面に出る札（チャットや SNS が読む）。題と説明は、上の2つと同じ文にする（src/lib/site.test.ts が比べる） -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ja_JP" />
+    <meta property="og:title" content="ゆくえ（仮称）" />
+    <meta property="og:description" content="国の予算のゆくえと政策の動きを、府省が公表した資料から集めて、ひと目で分かる形にします。" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b1b2c" media="(prefers-color-scheme: dark)" />
     <link
       rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23c8402d'/%3E%3Cpath d='M5 9.5c3.2 0 3.6 5 7 5s3.8-5 7-5' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-3 -3 38 38'%3E%3Crect x='-3' y='-3' width='38' height='38' rx='8' fill='%23fff'/%3E%3Cg fill='none' stroke-width='3.4'%3E%3Cpath stroke='%2314406b' d='M0.5 0C0.6 10.8 6.8 17.8 10.7 21.5C14.6 25.3 16.1 25.9 16.2 32'/%3E%3Cpath stroke='%232b86ae' d='M5.6 0C5.7 9.3 10.3 14.1 14.2 17.8C18.1 21.6 21.2 24.3 21.3 32'/%3E%3Cpath stroke='%230e2a47' d='M10.8 0C10.8 7.7 13.9 10.4 17.8 14.2C21.7 17.9 26.3 22.7 26.4 32'/%3E%3Cpath stroke='%23d3412a' d='M15.8 0C15.9 6.1 17.4 6.7 21.3 10.5C25.2 14.2 31.4 21.2 31.5 32'/%3E%3C/g%3E%3C/svg%3E"
     />
     <!-- 書体は、このサイトから配る（src/fonts.ts）。画面が使えるようになってから読み、それまでは CSS の代わりの書体で表示する -->
     <!-- ビルドでは、文字コードの meta のすぐ下に、安全の決まり（Content-Security-Policy）と referrer の meta が入る（src/lib/csp.ts、vite.config.ts） -->
@@ -23,7 +28,7 @@
       .boot-name{font-weight:700;font-size:18px;margin:0 0 8px}
       .boot-msg{display:grid;margin:0}
       .boot-msg>span{grid-area:1/1}
-      .boot a{color:var(--accent,LinkText);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+      .boot a{color:var(--ink,LinkText);font-weight:700;text-decoration:underline;text-underline-offset:3px}
       .boot-late{visibility:hidden;animation:boot-late 0s 10s forwards}
       .boot-wait{animation:boot-wait 0s 10s forwards}
       @keyframes boot-late{to{visibility:visible}}

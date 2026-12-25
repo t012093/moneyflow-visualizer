@@ -20,14 +20,14 @@ const url = (key: string) => `https://www.kantei.go.jp/jp/kakugi/2026/kakugi-${k
 const nhk: UpdateItem = {
   id: 'kakugi:2026121101:4882f0e440e7', date: '2026-12-11', type: 'system', theme: 'local',
   title: '日本放送協会令和7年度財産目録、貸借対照表、損益計算書、資本等変動計算書及びキャッシュ・フロー計算書並びにこれらに関する説明書並びに監査委員会及び会計監査人の意見書を国会に提出することについて',
-  summary: '12月11日の閣議で決定されました。', ministry: '総務省', stage: stageOf('system', 2, '閣議決定'),
+  summary: '2026年12月11日（金）の閣議で決定されました。', ministry: '総務省', stage: stageOf('system', 2, '閣議決定'),
   links: [{ name: '首相官邸 閣議案件', url: url('2026121101') }], sourceId: 'kakugi', firstSeen: NOW.toISOString(), importance: 58, enriched: 'rules',
   section: '一般案件', mark: '決定'
 };
 /** 11月17日の回の配布の資料。首長の選挙なので、題のことばで地方 */
 const kumamoto: UpdateItem = {
   id: 'kakugi:2026111701:12711fa9e96f', date: '2026-11-17', type: 'system', theme: 'local', title: '熊本市長選挙結果調',
-  summary: '11月17日の閣議で、資料として配布されました。', ministry: '総務省', links: [{ name: '首相官邸 閣議案件', url: url('2026111701') }],
+  summary: '2026年11月17日（火）の閣議で、資料として配布されました。', ministry: '総務省', links: [{ name: '首相官邸 閣議案件', url: url('2026111701') }],
   sourceId: 'kakugi', firstSeen: NOW.toISOString(), importance: 15, noise: true, enriched: 'rules', section: '配布'
 };
 
@@ -64,7 +64,7 @@ test('閣議案件の分野：欄の有る無しや説明の1文目によらず�
   assert.equal(rederiveKakugiItem(old).theme, 'other', '「…の閣議で決定されました。」');
   assert.equal(rederiveKakugiItem({ ...old, summary: '12月11日の閣議で決定。' }).theme, 'other', '前の言い方の1文目');
   // 公布・法律案・政令の欄の言い方（種類や段階には触らない）
-  const order: UpdateItem = { ...old, summary: '12月11日の閣議で、政令が決定されました。', stage: stageOf('system', 2, '政令を決定') };
+  const order: UpdateItem = { ...old, summary: '2026年12月11日（金）の閣議で、政令が決定されました。', stage: stageOf('system', 2, '政令を決定') };
   assert.deepEqual(rederiveKakugiItem(order), { ...order, theme: 'other' }, '政令の言い方の1文目');
   // 閣議での扱いを読めない1文目
   const plain: UpdateItem = { ...old, summary: '首相官邸の閣議案件のページに載った案件です。' };
