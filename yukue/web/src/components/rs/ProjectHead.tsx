@@ -65,7 +65,9 @@ function Figures({ figures, other, year }: { figures: readonly KeyFigure[]; othe
     <div className="pj-keys">
       <dl className="pj-figs">
         <div className="is-main">
-          <dt>{main.label}</dt>
+          <dt>
+            <Ja text={main.label} />
+          </dt>
           <dd>
             <Yen yen={main.yen} />
           </dd>
@@ -73,7 +75,9 @@ function Figures({ figures, other, year }: { figures: readonly KeyFigure[]; othe
         </div>
         {rest.map(f => (
           <div key={f.key}>
-            <dt>{f.label}</dt>
+            <dt>
+              <Ja text={f.label} />
+            </dt>
             <dd>
               <Yen yen={f.yen} />
             </dd>

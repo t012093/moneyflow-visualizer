@@ -79,7 +79,7 @@ function onPaper() {
   const shown = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('.sr');
   const kind = e => `${e.tagName.toLowerCase()}.${String(e.getAttribute('class') || '').split(' ')[0]}`;
   const all = [...document.body.querySelectorAll('*')].filter(shown);
-  const extra = all.filter(e => e.matches('.dock,.scrim,.tabbar,.keep,.keep-float,.hdr-act,.nav,.tip,.skip,.foot-go,input:not([type="checkbox"]):not([type="radio"]),select,textarea')).map(kind);
+  const extra = all.filter(e => e.matches('.dock,.scrim,.tabbar,.keep,.keep-float,.hdr-act,.nav,.tip,.skip,.foot-go,button.lnk,input:not([type="checkbox"]):not([type="radio"]),select,textarea')).map(kind);
   // ボタンの形（ふちか塗り）をした、サイトの中で押すもの。えらんである札は、条件のことばとして残してよい
   const buttons = all.filter(e => e.matches('button,a:not([target="_blank"])') && e.getAttribute('aria-pressed') !== 'true' && !e.getAttribute('aria-current')).filter(e => {
     const cs = getComputedStyle(e);

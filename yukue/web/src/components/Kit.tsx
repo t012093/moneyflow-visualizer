@@ -13,8 +13,9 @@
 import { Children, createElement, Fragment, isValidElement, useId, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import type { DueView } from '../lib/due.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
-import { folds, phrases, tie } from '../lib/phrase.ts';
+import { folds, phrases } from '../lib/phrase.ts';
 import { Ic } from './Icons.tsx';
+import { Piece } from './KeepDates.tsx';
 import { sideRow } from './sideRow.ts';
 import { focusQuietly } from './viewFocus.ts';
 
@@ -34,31 +35,21 @@ export function Ja({ text, title = false, tail }: { text: string; title?: boolea
   const ps = phrases(text, title);
   return (
     <>
-      {ps.map((p, i) => {
-        const end = i === ps.length - 1 ? tail : undefined;
-        const parts = folds(p);
-        return (
-          <Fragment key={i}>
-            {i > 0 && <wbr />}
-            {parts.length > 1
-              ? createElement('ja-b', null, ...parts.flatMap((q, k) => [k > 0 && <wbr key={k} />, <Piece key={`p${k}`} text={q} tail={k === parts.length - 1 ? end : undefined} />]))
-              : <Piece text={p} tail={end} />}
-          </Fragment>
-        );
-      })}
+      {ps.map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          <Whole text={p} tail={i === ps.length - 1 ? tail : undefined} />
+        </Fragment>
+      ))}
     </>
   );
 }
 
-/** 1つのまとまり：ブラウザーが自分で折る記号の所と、tail の前の2字は、離さない */
-function Piece({ text, tail }: { text: string; tail: ReactNode }) {
-  const at = tail ? Math.min(tie(text), Math.max(0, text.length - 2)) : tie(text);
-  return (
-    <>
-      {at > 0 && text.slice(0, at)}
-      {(at < text.length || tail) && createElement('ja-t', null, text.slice(at), tail)}
-    </>
-  );
+/** 1つのまとまり。列が細いときに折る所（lib/phrase.ts の folds）があるものは、箱（<ja-b>）に。分けたものにも、まだあれば、箱の中の箱に */
+function Whole({ text, tail }: { text: string; tail: ReactNode }) {
+  const parts = folds(text);
+  if (parts.length < 2) return <Piece text={text} tail={tail} />;
+  return createElement('ja-b', null, ...parts.flatMap((q, k) => [k > 0 && <wbr key={k} />, <Whole key={`p${k}`} text={q} tail={k === parts.length - 1 ? tail : undefined} />]));
 }
 
 /** 文字のところを、文節で折る（Ja）。まとまり（<>…</>）の中の文字も。要素（数・太い字・リンク）は、そのまま */
