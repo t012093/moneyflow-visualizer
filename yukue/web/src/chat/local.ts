@@ -15,13 +15,13 @@ import { AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { dayText, daysBetween, fyLabel, fyOf, jstDayOf, parseYmd } from '../lib/dates.ts';
 import { rowAmt, rowWho } from '../lib/due.ts';
-import { cutNextText, cutoffOf, fitList, groupPrograms, isOpenNow, isOver, namesDate, programsFor, statusLine, statusWord, type ProgramGroups } from '../lib/find.ts';
+import { confirmNow, cutNextText, cutoffOf, fitList, groupPrograms, isOpenNow, isOver, namesDate, programsFor, statusLine, statusWord, type ProgramGroups } from '../lib/find.ts';
 import { changeOf, changeSentence, changeText, type Change } from '../lib/flowDetail.ts';
 import { POOL_ID } from '../lib/flowModel.ts';
 import { amountText, choOf, fmtCho, pieces, sharePct, totalOf } from '../lib/format.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { changeWords } from '../lib/money/words.ts';
-import { confirmFor, levelText, matchPrograms, type ProgramMatch } from '../lib/match.ts';
+import { levelText, matchPrograms, type ProgramMatch } from '../lib/match.ts';
 import { cityPref } from '../lib/place.ts';
 import { profileSummary, type KindId } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
@@ -2334,7 +2334,7 @@ function matchNote(p: Program, ctx: ChatContext): string[] {
 
 /**
  * 制度を1つ聞かれたとき：だれが対象の何か、金額・担当・いまの状態を1行ずつ。条件や対象を聞いていれば（制度の行の「条件をAIに確認」も）、
- * 制度を開いた中と同じ「公式ページに書かれている条件」と「自分で確かめること」（この設定の人に出すものだけ：confirmFor）も並べる
+ * 制度を開いた中と同じ「公式ページに書かれている条件」と「自分で確かめること」（この設定の人に、いま出すものだけ：confirmNow）も並べる
  */
 function ansProgram(p: Program, ctx: ChatContext, q: string, who = false): ChatReply {
   const cond = who || COND_RE.test(q);
@@ -2348,7 +2348,7 @@ function ansProgram(p: Program, ctx: ChatContext, q: string, who = false): ChatR
       `・金額：${p.amt}${p.amtNote ? `。${p.amtNote.replace(/。$/, '')}。` : ''}`,
       `・担当：${p.by}`,
       `・いまの状態：${programStateText(p, ctx.today)}`,
-      ...(cond ? [...list('公式ページに書かれている条件', p.criteria ?? []), ...list('自分で確かめること', confirmFor(p, ctx.state.pf))] : []),
+      ...(cond ? [...list('公式ページに書かれている条件', p.criteria ?? []), ...list('自分で確かめること', confirmNow(p, ctx.state.pf, ctx.today))] : []),
       PROGRAM_NOTE
     ].join('\n'),
     ...programAct(p, ctx),

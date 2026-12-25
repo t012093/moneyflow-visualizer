@@ -5,9 +5,11 @@
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { SAVED } = require('../lib/visit.cjs');
+const { COL, PHONES, STEP, widths } = require('../lib/steps.cjs');
 const { BASE, check, skip, listedGrants, getJson, fontsSettled } = require('../lib/kit.cjs');
 const { sameNames } = require('./shared/names.cjs');
 const { pagesOf, storageOf, savedOf, toPage, calm, still } = require('./shared/pages.cjs');
+const { openSaved, people } = require('./shared/records.cjs');
 /*
  * ---------- 受付中の補助金の数は、どの画面でも1つ（AIのサーバーの決まりと同じ） ----------
  * ホームの数・「制度をさがす」の帯と一覧の件数・さがすの「制度・補助金」の行・「このサイトについて」の行が、同じ数で、
@@ -240,11 +242,29 @@ async function hour(R) {
   await at.search.fill('#v-search .k-ask .inp', `${cases.MARK.replace('：', '')} ${HOUR}`);
   const more = at.find.locator(`[id="prog-${item.id}"] .k-more-b`);
   await more.click();
+  /** 制度をさがすの、その制度の行がある節の名前と、画面の上での高さ */
+  const rowAt = id => at.find.evaluate(i => ({ sec: document.getElementById(i)?.closest('.k-sec')?.querySelector('h2')?.textContent ?? '', top: Math.round(document.getElementById(i)?.getBoundingClientRect().top ?? NaN) }), `prog-${id}`);
+  /** 帯が言う、その節（組）の数：「条件を確かめれば使える制度は、ほかに6件です。」 */
+  const bandCount = async sec => Number((await flat(at.find, '#v-find .k-band')).match(new RegExp(`${sec.slice(0, 8)}[^0-9。]*制度は、(?:ほかに)?(\\d+)件`))?.[1]);
+  await at.find.evaluate(() => {
+    window.ykSaid = [];
+    new MutationObserver(() => window.ykSaid.push(document.getElementById('ykSay').textContent.trim())).observe(document.getElementById('ykSay'), { childList: true, characterData: true, subtree: true });
+  });
 
   await context.clock.pauseAt(jst(D, `${HOUR - 1}:59:50`));
   const before = await readAll(at);
   const standBefore = await flat(at.watch, '[id="ws-syn"] .k-txt, [id="ws-syn"]');
   const top = await placeOf(at.apply);
+  // 受付中にだけ言うこと：締切までに出せるかを確かめる文と、出し方の案内
+  const inTime = item.confirm[item.confirm.length - 1];
+  const onlyOpen = async () => {
+    const find = await at.find.locator(`[id="prog-${item.id}"] .fd-dl`).innerText();
+    const apply = await at.apply.locator('#v-apply').innerText();
+    return [find, apply].map(t => t.replace(/\s+/g, '')).map(t => ({ asks: t.includes(inTime), note: t.includes(item.apply.whereNote), others: item.confirm.slice(0, -1).filter(c => t.includes(c)).length }));
+  };
+  const said0 = await onlyOpen();
+  const row0 = { open: await rowAt(item.id), shut: await rowAt(joined.id) };
+  row0.n = await bandCount(row0.open.sec);
   const b = texts(before);
   check(where, `${HOUR}時の前：制度も公募も、どの画面にもある（ホーム・制度をさがす・ウォッチ・マイページ・政策の動き・さがす・お金の流れ）`, ['home', 'find', 'watch', 'me', 'updates', 'search', 'flow'].every(k => before[k].prog.length + before[k].call.length > 0) && before.home.prog.length >= 3 && before.home.call.length >= 2 && before.watch.prog.length && before.watch.call.length && before.search.prog.length && before.search.call.length, Object.fromEntries(Object.entries(before).map(([k, v]) => [k, v.prog ? [v.prog.length, v.call.length] : v])));
   check(where, `${HOUR}時の前：どの行も、締切を「${day}」の「${HOUR}時」と、時刻まで言う`, b.every(r => r.t.includes(`${day}${HOUR}時`)), b.filter(r => !r.t.includes(`${day}${HOUR}時`)));
@@ -259,7 +279,14 @@ async function hour(R) {
   check(where, `${HOUR}時を過ぎると、読み込み直さなくても、「きょう」「${HOUR}時まで（あと…）」と言う行が、どの画面にも無い`, a.every(r => !/きょうまで|^きょう|あと\d+日/.test(r.t) && !r.t.includes('公募中')), a.filter(r => /きょうまで|^きょう|あと\d+日|公募中/.test(r.t)));
   check(where, 'ホーム：これからの締切・使える制度・ウォッチ中の締切から、無くなる', after.home.prog.length === 0 && after.home.call.length === 0 && names.every(n => !after.pond.includes(n)), { rows: after.home, pond: after.pond });
   check(where, `ホームの、締切の日の列：その回の「締切は、きょう${HOUR}時まで」。過ぎると、過ぎたことを言い、ウォッチのボタンは出さない`, before.column.includes(`締切は、きょう${HOUR}時まで`) && before.column.includes('締切をウォッチ') && after.column.includes(`締切の${HOUR}時を過ぎました`) && !after.column.includes('ウォッチ'), { before: before.column, after: after.column });
-  check(where, '制度をさがす：受付が終わった節へ移り、「締切を過ぎました」と言う', after.group === '受付が終わった' && said('find').length === 1 && said('find')[0].startsWith('締切を過ぎました'), { group: after.group, rows: said('find') });
+  const row1 = { open: await rowAt(item.id), shut: await rowAt(joined.id), n: await bandCount(row0.open.sec) };
+  const OVER = '受付が終わった';
+  check(where, '制度をさがす：開いている行は、「締切を過ぎました」になっても、同じ節の、画面の同じ高さにある', row0.open.sec !== OVER && row1.open.sec === row0.open.sec && Math.abs(row1.open.top - row0.open.top) <= 1 && said('find').length === 1 && said('find')[0].startsWith('締切を過ぎました'), { before: row0.open, after: row1.open, rows: said('find') });
+  check(where, '制度をさがす：閉じている行は、受付が終わった節へ移る。帯の数は、どちらも、もう数えない', row0.shut.sec === row0.open.sec && row1.shut.sec === OVER && row1.n === row0.n - 2, { before: row0, after: row1 });
+  const told = await at.find.evaluate(() => window.ykSaid);
+  check(where, '制度をさがす：開いている行の受付が終わったことを、1回だけ読み上げる', JSON.stringify(told) === JSON.stringify(['この制度の受付は、終わりました。']), told);
+  const said1 = await onlyOpen();
+  check(where, `制度をさがす・申請の準備：${HOUR}時を過ぎると、「…までに出せるか」とは聞かず、「余裕をもって申請してください」とも言わない（ほかの確かめることは、そのまま）`, said0.every(x => x.asks && x.note && x.others > 0) && said1.every((x, i) => !x.asks && !x.note && x.others === said0[i].others), { before: said0, after: said1 });
   check(where, 'ウォッチ：制度も公募も「締切を過ぎました」', [after, before].every(o => tiles(o).length === 2) && tiles(after).every(r => r.t.includes('締切を過ぎました')), { after: after.watch, before: before.watch });
   check(where, `ウォッチ：待ち受けに合う制度と公募も、${HOUR}時まで（時刻も言う）。過ぎると、もう合わない`, hits(before).length === 2 && standBefore.includes(`${until}ほか1件`) && hits(before).every(r => r.t.includes(`${day}${HOUR}時`)) && hits(after).length === 0, { row: standBefore, before: hits(before), after: hits(after) });
   check(where, `申請の準備の帯は、受付が終わったことと「締切の${day}${HOUR}時を過ぎました。」、「次の回を待つ」`, after.band.includes('この回の受付は、終わりました。') && after.band.includes(`締切の${day}${HOUR}時を過ぎました。`) && after.band.includes('次の回を待つ'), after.band);
@@ -278,9 +305,26 @@ async function hour(R) {
   check(where, '制度をさがす：開いた「くわしく」は、開いたまま', (await more.getAttribute('aria-expanded')) === 'true' && (await at.find.locator(`[id="prog-${item.id}"] .fd-dl`).count()) === 1, undefined);
   check(where, 'さがす：打っていることばは、そのまま', (await at.search.inputValue('#v-search .k-ask .inp')) === `${cases.MARK.replace('：', '')} ${HOUR}`, await at.search.inputValue('#v-search .k-ask .inp'));
 
+  /* ---- 読み終えた行は、とじて、フォーカスも離れたら、いまの場所へ ---- */
+  await more.click();
+  await context.clock.runFor(500);
+  check(where, '制度をさがす：とじても、フォーカスがあるあいだは、行は動かない', JSON.stringify(await rowAt(item.id)) === JSON.stringify(row1.open), await rowAt(item.id));
+  // ほかの行のボタンを、ゆっくり押す（フォーカスは押しはじめに離れる。押しているあいだに行が動いて、押した所がずれないこと）
+  const other = at.find.locator('#v-find .fd-row:not([id^="prog-syn"]) .k-more-b').first();
+  await other.scrollIntoViewIfNeeded();
+  const box = await other.boundingBox();
+  await at.find.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await at.find.mouse.down();
+  await context.clock.runFor(600);
+  const pressing = await rowAt(item.id);
+  await at.find.mouse.up();
+  await context.clock.runFor(600);
+  const moved = { row: await rowAt(item.id), open: await other.getAttribute('aria-expanded'), was: Math.round(box.y), now: Math.round((await other.boundingBox()).y) };
+  check(where, '制度をさがす：フォーカスが離れたら、受付が終わった節へ移る。押したボタンは動かず、押したことになる', pressing.sec === row0.open.sec && moved.row.sec === OVER && moved.open === 'true' && Math.abs(moved.now - moved.was) <= 1, { pressing, ...moved });
+  await other.click();
+
   /* ---- 読み込み直しても、同じことば ---- */
   await at.search.fill('#v-search .k-ask .inp', cases.MARK.replace('：', ''));
-  await more.click();
   const live = await readAll(at);
   for (const page of Object.values(at)) await page.reload({ waitUntil: 'networkidle' });
   const again = await readAll(at);
@@ -322,7 +366,7 @@ async function hour(R) {
 }
 
 /*
- * ---------- 読み上げの名前：行き先のちがうボタンが、同じ名前にならない（1440px・390px。閉じたままと、ぜんぶ開いて） ----------
+ * ---------- 読み上げの名前：行き先のちがうボタン（押すと開く <summary> も）が、同じ名前にならない（1440px・390px。閉じたままと、ぜんぶ開いて） ----------
  * 重なりやすい形で見る：同じ日に同じことが起きた2つの法案を追っていて（ウォッチとホームに、同じ文の行が2つ並ぶ）、
  * 同じ題の意見募集を2つの府省が出している（政策の動き）
  */
@@ -366,6 +410,112 @@ async function names(R) {
       await sameNames(page, where, `${at}（ぜんぶ開いて）`);
     }
     await context.close();
+  }
+}
+
+/*
+ * ---------- 制度の行の形：どの一覧でも同じ（制度をさがす・マイページ・ウォッチの締切・申請の準備の記録） ----------
+ * どれも同じ部品（Kit.tsx の Row）の行。画面ごとの決まりで形が変わっていないか、幅ごとにくらべる：
+ *   ・1行の名前の高さ（名前が押せるウォッチの締切でも、押せない一覧と同じ。広げるのは、押せる範囲だけ）
+ *   ・見出しが行の上にある幅では、節の数は、見出しのとなり。となりどうしに並ぶ数（マイページの「この設定でくらべた制度」）は、同じ高さ
+ *   ・金額が自分の列に無い幅（720〜1240px）では、金額は、だれのためかのすぐ下。状態・進みぐあい・リンクは、そのあと
+ *   ・どの幅でも、押すものは、目で見た順（上から下、同じ高さなら左から右。列に分かれる幅では、左の列から）に、Tab で進む
+ *   ・ボタンのことばは1行（「（依頼済みの人）」の付くものは2行まで）。右に「ウォッチする」があっても、保存できていなくて、それが長くなっても
+ */
+const LISTS = [
+  { name: '制度をさがす', hash: 'find', row: '#v-find .fd-row' },
+  { name: 'マイページ', hash: 'me', row: '#v-me .k-row[data-app]' },
+  { name: 'ウォッチの締切', hash: 'watch', row: '#v-watch .k-row.wd' },
+  { name: '申請の準備の記録', hash: 'apply', row: '#ap-mine .k-row' },
+  { name: '受付中の補助金', hash: 'find', mode: '受付中の補助金', row: '#v-find .fd-jg' }
+];
+/** いまの画面の行（sel）の形。columns は、行が列に分かれる幅か */
+const shapeOf = (page, sel, columns) =>
+  page.evaluate(
+    ([sel, columns]) => {
+      const box = e => e.getBoundingClientRect();
+      const seen = q => [...document.querySelectorAll(q)].filter(e => box(e).height);
+      const text = e => e.textContent.trim();
+      // 書いてあることばそのものの大きさ（箱が広げてあっても）
+      const ink = e => {
+        const g = document.createRange();
+        g.selectNodeContents(e);
+        return box(g);
+      };
+      const bad = { below: [], uneven: [], back: [], late: [], tall: [] };
+      // 数のまん中が、見出しのことばの高さの中にある（となりに入る幅があるときだけ見る）
+      for (const n of seen('#main .k-cnt')) {
+        const h2 = n.parentElement.querySelector('h2');
+        if (!h2) continue;
+        const [h, c] = [ink(h2), ink(n)];
+        const mid = (c.top + c.bottom) / 2;
+        if (h.width + c.width + 24 < box(n.parentElement).width && (mid < h.top || mid > h.bottom)) bad.below.push(`${text(h2)}：${text(n)}`);
+      }
+      // 同じ段の数（箱の下がそろっているもの）は、数の上もそろう
+      const steps = new Map();
+      for (const li of seen('#main .k-nums > li')) steps.set(Math.round(box(li).bottom), [...(steps.get(Math.round(box(li).bottom)) || []), Math.round(box(li.querySelector('.n')).top)]);
+      bad.uneven = [...steps.values()].filter(tops => Math.max(...tops) - Math.min(...tops) > 1);
+      for (const li of seen(sel)) {
+        const parts = q => [...li.querySelectorAll(q)].filter(e => box(e).height > 1);
+        const say = e => `${text(li.querySelector('h3')).slice(0, 14)}：${text(e).slice(0, 12)}`;
+        // 文書の順（Tab の順）で次のものが、上か、同じ高さの左にもどる。列に分かれる幅では、右の列へ移って、その上から読むのはよい
+        parts('a[href], button').forEach((b, i, all) => {
+          if (!i) return;
+          const [x, y] = [box(all[i - 1]), box(b)];
+          const level = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > Math.min(x.height, y.height) / 2;
+          if (level ? y.left < x.right - 1 : y.top < x.top && !(columns && y.left >= x.right - 1)) bad.back.push(`${say(all[i - 1])} → ${text(b).slice(0, 12)}`);
+        });
+        const [who, amt] = [parts('.k-sub')[0], parts('.k-amt')[0]];
+        if (who && amt) for (const e of parts('.k-prog, .k-state, .w-mid, .fd-why, .fd-same, .fd-cut, .fd-cutpast, .k-more-b')) if (box(e).top < box(amt).bottom - 1 || box(amt).top < box(who).bottom - 1) bad.late.push(say(e));
+        // ボタンの、見えていることば（読み上げだけの名前 .sr より前）の行の数
+        for (const b of parts('.k-act > .btn')) {
+          const word = [...b.childNodes].find(n => n.nodeType === Node.TEXT_NODE);
+          if (word && Math.round(ink(word).height / parseFloat(getComputedStyle(b).lineHeight)) > (word.data.includes('（') ? 2 : 1)) bad.tall.push(say(b));
+        }
+      }
+      return { rows: seen(sel).length, name: Math.min(...seen(`${sel} h3`).map(h => Math.round(box(h).height))), bad };
+    },
+    [sel, columns]
+  );
+async function rows(R) {
+  const all = savedOf(R);
+  // 制度の締切は、1つだけウォッチする（「ウォッチ中」と「ウォッチする」の、両方の行がある）
+  const kept = all['yukue.watch'].deadlines.filter((d, i, ds) => ds.findIndex(x => x.key.startsWith('prog:')) === i || !d.key.startsWith('prog:'));
+  const saved = { ...all, 'yukue.watch': { ...all['yukue.watch'], deadlines: kept }, 'yukue.apps': people(R.data, R.today).apps };
+  for (const width of widths(...PHONES, 768, COL.side, STEP.dock, COL.widest)) {
+    const where = `制度の行の形/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { page, go, done } = await openSaved(R, where, { width, saved });
+    const high = {};
+    const judge = ({ rows: n, bad }, name) => {
+      if (width < COL.side) check(where, `${name}：節の数は、見出しのとなり`, bad.below.length === 0, bad.below);
+      check(where, `${name}：となりどうしの数は、同じ高さ`, bad.uneven.length === 0, bad.uneven);
+      if (width >= COL.rows && width < COL.amount) check(where, `${name}：金額は、だれのためかのすぐ下（状態・リンクより先）`, bad.late.length === 0, { rows: n, late: bad.late.slice(0, 4) });
+      check(where, `${name}：押すものは、目で見た順に Tab で進む`, n > 0 && bad.back.length === 0, { rows: n, back: bad.back.slice(0, 4), n: bad.back.length });
+      check(where, `${name}：ボタンのことばは1行`, bad.tall.length === 0, bad.tall.slice(0, 4));
+    };
+    for (const { name, hash, mode, row } of LISTS) {
+      await go(hash);
+      if (mode) await page.locator('#v-find .fd-modes button', { hasText: mode }).click();
+      await page.waitForSelector(row);
+      await calm(page);
+      await fontsSettled(page);
+      const shape = await shapeOf(page, row, width >= COL.rows);
+      high[name] = shape.name;
+      judge(shape, name);
+    }
+    check(where, '1行の名前の高さが、どの一覧でも同じ', new Set(Object.values(high)).size === 1, high);
+    // 保存できていないとき：「ウォッチ中（このタブだけ）」と、その下の知らせ
+    await page.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException('いっぱい', 'QuotaExceededError');
+      };
+    });
+    await page.locator('#v-find .fd-modes button', { hasText: '合う制度' }).click();
+    await page.locator('#v-find .fd-row .tog[aria-pressed="false"]').first().click();
+    await page.waitForSelector('#v-find .fd-row .keep-note');
+    judge(await shapeOf(page, '#v-find .fd-row', width >= COL.rows), '制度をさがす（保存できていないとき）');
+    await done();
   }
 }
 
@@ -481,4 +631,4 @@ async function rests(R) {
   }
 }
 
-module.exports = { grantCounts, newTab, hour, names, phrases, rests };
+module.exports = { grantCounts, newTab, hour, names, rows, phrases, rests };

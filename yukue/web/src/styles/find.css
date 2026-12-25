@@ -65,8 +65,6 @@
   .fd-pick{padding-top:18px}
   .fd-pick+.k-sec{padding-top:26px}
   .fd-row :is(.fd-why,.fd-same){grid-column:1/-1;font-size:16px}
-  /* 補助金の行には「くわしく」が無いので、ボタンを幅いっぱいまで */
-  .fd-jg .btn{grid-column:1/-1}
   .fd-other .sel{flex:1;min-width:0;max-width:none}
   .fd-other{width:100%}
   /* 立場と地域の札は、横に流れる1列に（最初の画面に、一覧の1件目まで入れる） */

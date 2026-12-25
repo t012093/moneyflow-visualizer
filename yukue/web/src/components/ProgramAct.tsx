@@ -40,9 +40,10 @@ export function ProgramAct({ p, lv, chosen }: { p: Program; lv?: MatchLevel | nu
 
 /**
  * 「次の回を待つ／待ち受け中」：受付が終わった制度の名前を、ウォッチの待ち受けに入れる（条件は lib/prep.ts の waitCond。もう一度押すと外す）。
- * 前に、ちがう設定（都道府県など）で足したものも、同じ待ち受けとみなす（namedCondition）
+ * 前に、ちがう設定（都道府県など）で足したものも、同じ待ち受けとみなす（namedCondition）。
+ * main は、画面に1つだけの、いちばんのボタン（申請の準備の帯）：まだ待っていなければ、塗る
  */
-export function WaitButton({ p }: { p: Program }) {
+export function WaitButton({ p, main }: { p: Program; main?: boolean }) {
   const { store } = useApp();
   const st = useUi();
   const cond = waitCond(p, st.pf.pref);
@@ -51,7 +52,7 @@ export function WaitButton({ p }: { p: Program }) {
   const { act, describedBy, notes } = useEntry(kept);
   return (
     <>
-      <button className="btn btn-ghost" type="button" aria-pressed={!!on} aria-describedby={describedBy} onClick={() => act(() => (on ? store.removeCondition(on.id) : store.addCondition(cond)))}>
+      <button className={main && !on ? 'btn' : 'btn btn-ghost'} type="button" aria-pressed={!!on} aria-describedby={describedBy} onClick={() => act(() => (on ? store.removeCondition(on.id) : store.addCondition(cond)))}>
         {on && <Ic name="check" />}
         {on ? watchingLabel(kept, '待ち受け中') : '次の回を待つ'}
         <span className="sr">：{shortName(p)}</span>

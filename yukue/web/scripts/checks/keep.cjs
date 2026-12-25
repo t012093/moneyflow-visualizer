@@ -7,6 +7,7 @@ const cases = require('../lib/cases.cjs');
 const { openSettings, readField, setField } = require('../lib/settings.cjs');
 const { STEP } = require('../lib/steps.cjs');
 const { BASE, SHOTS, SIZES, check, skip, upFill, progRules } = require('../lib/kit.cjs');
+const { wipeAll } = require('./shared/records.cjs');
 /* ---------- 保存できないとき（保存を止める設定・空きがない）：変えたところでそう言い、「保存しました」と言わない。左下の印から、何が残っていないかと「ファイルに保存」 ---------- */
 async function saving(R) {
   const { browser, data, today } = R;
@@ -548,8 +549,7 @@ async function tabs(R) {
 
   // A で「すべて消す」
   await go(a, 'me');
-  await a.click('#me-keep button:has-text("すべて消す")');
-  await a.click('#me-keep button:has-text("もう一度押すと、すべて消えます")');
+  await wipeAll(a);
   await b.waitForFunction(() => !!document.querySelector('#w-start'), null, { timeout: 5000 }).catch(() => undefined);
   check(where, '「すべて消す」は、ほかのタブの画面からも消える', (await b.locator('#w-start').count()) === 1 && (await b.locator('#w-follow button[aria-pressed="true"]').count()) === 0, undefined);
   /** 保存されている、設定・申請の準備・ウォッチ（「AIに聞く」の開け閉めは、ここでは見ない） */
@@ -728,8 +728,7 @@ async function tabs(R) {
       await qb.close();
     } else skip(where, '申請の準備（そろえるもの）：知らせが届いていないタブで押した印', `${today} に受付中の、そろえるものが2つ以上ある制度が無い`);
     // ほかのタブで、すべて消す。知らせが届いていないタブで、従業員の数に打つ
-    await pa.click('#me-keep button:has-text("すべて消す")');
-    await pa.click('#me-keep button:has-text("もう一度押すと、すべて消えます")');
+    await wipeAll(pa);
     await pb.locator('#pf-staff').focus();
     await pb.keyboard.type('5');
     await pb.waitForTimeout(300);

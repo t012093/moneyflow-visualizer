@@ -6,9 +6,10 @@
    形は、窓の幅ではなく本文の幅（@container main）で変わる：
      1440px から    … いちばん広い形（.k-g の列のあいだ 52px）
      1241〜1439px   … 列のあいだだけ 36px に
-     1024〜1240px   … 左の列を 200px に。金額は名前の下へ
+     1024〜1240px   … 左の列を 200px に。金額は、だれのためかのすぐ下へ
      720〜1023px    … 見出しを行の上に。行の形は同じ
-     719px まで     … 1列。ボタンは左から大きく、ことばのボタンはその右どなり（lib/hooks.ts の useStacked も同じ数） */
+     719px まで     … 1列。金額の右に「くわしく」。その下に、ボタンは左から大きく、小さな操作（ウォッチする・外す）はその右どなり
+                      （lib/hooks.ts の useStacked も同じ数） */
 
 /* ---------- 2列の入れ物 ---------- */
 .k-g{--b:208px;display:grid;grid-template-columns:248px minmax(0,1fr);column-gap:52px;max-width:1440px;margin:0 auto;padding:0 var(--m)}
@@ -338,9 +339,10 @@
   .k-row .k-act{grid-column:calc(var(--nc) + 1)}
   .k-row:not(.is-law) .k-act{grid-row:1/span 7}
   .k-row :is(h3,h4){order:1}
+  /* 金額は、だれのためかのすぐ下（文書の順のまま、.k-sub のあと）。状態・進みぐあい・リンクは、そのあと */
   .k-row .k-sub{order:2}
+  .k-row:not(.no-act) .k-amt{order:2;margin-top:6px}
   .k-row .k-prog,.k-row .k-state{order:3}
-  .k-row:not(.no-act) .k-amt{order:4;margin-top:6px}
   .k-row .k-amt:empty{display:none}
   .k-row .k-more-b{order:5;justify-self:start}
   .k-row .k-more{order:8}
@@ -440,8 +442,17 @@
   .k-row .k-amt.is-none{font-size:16px}
   .k-row .k-amt:empty{display:none}
   .k-row .tog{order:5;grid-column:2;justify-self:end}
+  /* 押すものは、文書の順（Tab で進む順）に見せる：「くわしく」は金額の右。その下の1行に、ボタンと、その右の小さな操作（ウォッチする・外す）。
+     「くわしく」の押せる高さは 44px のまま、行の高さは広げない */
+  .k-row .k-more-b{order:5;grid-column:2;align-self:center;justify-self:end;min-width:44px;margin:-4px 0 -8px 18px;text-align:right}
   .k-row .btn{order:6;grid-column:1;width:100%;max-width:420px;margin-top:10px}
-  .k-row .k-act>.lnk,.k-row .k-more-b{order:7;grid-column:2;align-self:center;justify-self:end;min-width:44px;margin:10px 0 0 18px;text-align:right}
+  .k-row .k-act:not(:has(>:is(.lnk,.tog)))>.btn{grid-column:1/-1}
+  .k-row .k-act>.lnk,.k-row .k-act>.btn~.tog{order:7;grid-column:2;align-self:center;justify-self:end;min-width:44px;margin:10px 0 0 18px;text-align:right}
+  /* 「ウォッチする」と「ウォッチ中」で、となりのボタンの幅が変わらないように */
+  .k-row .k-act>.btn~.tog{min-width:7.4em;justify-content:flex-end}
+  /* 「ウォッチ中（このタブだけ）」は、となりに入らないので、ボタンの下に */
+  .k-row .k-act:has(>.tog .nb)>.btn{grid-column:1/-1}
+  .k-row .k-act>.btn~.tog:has(.nb){grid-column:1/-1;justify-self:center;margin:4px 0 0}
   /* ボタンを押したあとの知らせ（保存できていない・ほかのタブで変わった）は、ボタンの下に */
   .k-row .k-act .keep-in{order:7;grid-column:1/-1;margin-top:12px}
   .k-row .k-more{order:8}
@@ -472,7 +483,7 @@
   .k-field{display:block;padding:14px 0}
   .k-label{margin-bottom:8px;padding-top:0}
   .k-label small{display:inline;margin:0 0 0 10px}
-  .k-nums{grid-template-columns:1fr 1fr;justify-content:stretch;gap:12px 16px}
+  .k-nums{grid-template-columns:1fr 1fr;justify-content:stretch;align-items:end;gap:12px 16px}
   .k-nums .n{font-size:48px}
   .k-nums li{font-size:16px}
   .k-acts .btn{width:100%;max-width:420px}
@@ -480,13 +491,18 @@
   .k-filter{padding-bottom:20px}
   .tbl{font-size:16px}
 }
+/* ごくせまい幅：「ウォッチする」も、となりに入らない */
+@container main (max-width:359.98px){
+  .k-row .k-act:has(>.tog)>.btn{grid-column:1/-1}
+  .k-row .k-act>.btn~.tog{grid-column:1/-1;justify-self:center;margin:4px 0 0}
+}
 
 /* ---------- 指で押すもの ----------
    せまい画面と、指で操作する端末では、押せる範囲を 44px に（ことばのボタンは styles.css） */
 @media (max-width:1023.98px),(pointer:coarse){
   .k-fold-t,.k-det>summary{padding:10px 0}
-  /* 名前だけが押せる行（ほかにボタンのある行）。押せる範囲だけを、上下に広げる */
-  .k-row:not(.is-go) :is(h3,h4) .k-go{padding:8px 0}
+  /* 名前だけが押せる行（ほかにボタンのある行）。押せる範囲だけを、上下に広げる（下の文より前に出して、かぶさらないように） */
+  .k-row:not(.is-go) :is(h3,h4) .k-go{display:inline-block;position:relative;margin:-8px 0;padding:8px 0}
   .k-act .lnk{min-width:44px;text-align:center}
 }
 

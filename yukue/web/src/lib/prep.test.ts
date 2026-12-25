@@ -121,6 +121,15 @@ describe('申請の準備の中身（prepOf）', () => {
     expect(next({})).toBe('次は、下書きを作ります。');
   });
 
+  it('締切を過ぎたら、締切の日までに出せるかは、もう確かめない（数にも入れない）。付けた印は、記録に残る', () => {
+    const p = { ...byId('it-dx'), confirm: ['会社の名簿があるか', '2027年1月7日17時までに交付申請を出せるか'], deadline: '2027-01-07' };
+    const checks = Object.fromEntries(p.confirm.map(c => [checkKey(c), true]));
+    expect(prepOf(p, sole, rec({ checks }), '2027-01-07')).toMatchObject({ checked: 2, checks: [{ name: p.confirm[0] }, { name: p.confirm[1] }] });
+    const over = prepOf(p, sole, rec({ checks }), '2027-01-08');
+    expect(names(over.checks)).toEqual([p.confirm[0]]);
+    expect(over.checked).toBe(1);
+  });
+
   it('確かめることの印は、文で覚える。読み込み直しても残り、文が変われば外れる。前からの記録（書類の印だけ）も、そのまま使える', () => {
     const p = byId('it-dx');
     const c = prepOf(p, sole, undefined, TODAY).checks[0]!;

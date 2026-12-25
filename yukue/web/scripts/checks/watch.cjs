@@ -21,6 +21,7 @@ const { REPLIES, openNoFile } = require('./shared/nofile.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
 const { addDays } = cases;
 const { revealStops } = require('./shared/reveal.cjs');
+const { sureYes } = require('./shared/records.cjs');
 const { STAGE_FRAMES, STOP_FRAMES, stageFacts, ranOnce, openStages, openStopped } = require('./shared/stages.cjs');
 /** matters.json の、はじめの一歩に出す候補（top の付いた、動いている案件。6件まで） */
 function fileTopIds(file) {
@@ -477,11 +478,11 @@ async function walk(v) {
     await upFill(page, '');
   } else skip(where, '政策の動き：ウォッチしている案件に「ウォッチ中」の印', `ウォッチした案件（${mid}）の動きが、政策の動きに無い`);
 
-  // 8. マイページで、ウォッチをすべて消す（2回押す）
+  // 8. マイページで、ウォッチをすべて消す（確かめてから）
   await go('me');
   await page.click('#v-me button:has-text("ウォッチをすべて消す")');
-  check(where, 'ウォッチを消す前に、もう一度たしかめる', (await count('#v-me button:has-text("もう一度押すと、ウォッチが消えます")')) === 1 && (await page.evaluate(() => localStorage.getItem('yukue.watch'))) !== null, undefined);
-  await page.click('#v-me button:has-text("もう一度押すと、ウォッチが消えます")');
+  check(where, 'ウォッチを消す前に、たしかめる', (await text('#me-keep .k-sure .k-text')) === 'ウォッチを、すべて消します。もとに戻せません。' && (await page.evaluate(() => localStorage.getItem('yukue.watch'))) !== null, undefined);
+  await sureYes(page, '#me-keep');
   check(
     where,
     'ウォッチをすべて消す',

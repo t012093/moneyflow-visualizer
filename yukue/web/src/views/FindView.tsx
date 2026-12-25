@@ -14,6 +14,7 @@ import { AllList, AudPick, FitList } from '../components/ProgramLists.tsx';
 import { focusSetting } from '../components/ProfileForm.tsx';
 import { StaleLine } from '../components/StaleLine.tsx';
 import { NotHereLine } from '../components/States.tsx';
+import { useStay } from '../components/stayRow.ts';
 import { SaveNote } from '../components/Unsaved.tsx';
 import { AUD } from '../content.ts';
 import { fitAnswer, groupPrograms, programsFor, type FitAnswer } from '../lib/find.ts';
@@ -155,13 +156,15 @@ const Facts = ({ words }: { words: readonly string[] }) => (
 );
 
 const answerOf = (a: FitAnswer): ReactNode => (a.n === undefined ? a.text : <>{a.text}<Num n={a.n} after="件。" /></>);
+/** 同じ答えを、1つの文で（読み上げる） */
+const answerText = (a: FitAnswer): string => (a.n === undefined ? a.text : `${a.text}${a.n.toLocaleString('ja-JP')}件。`);
 
 /** 受付中の補助金の答え。数が分からないあいだ・無いときは、数を出さない */
-function grantsAnswer({ state, open }: Grants): ReactNode {
-  if (state.kind === 'waiting') return '受付中の補助金を、読み込んでいます…';
-  if (state.kind === 'missing') return '受付中の補助金は、いま表示できません。';
-  if (state.kind !== 'ok') return '受付中の補助金は、いまはありません。';
-  return <>受付中の補助金は、<Num n={open.length} after="件。" /></>;
+function grantsAnswer({ state, open }: Grants): FitAnswer {
+  if (state.kind === 'waiting') return { text: '受付中の補助金を、読み込んでいます…' };
+  if (state.kind === 'missing') return { text: '受付中の補助金は、いま表示できません。' };
+  if (state.kind !== 'ok') return { text: '受付中の補助金は、いまはありません。' };
+  return { text: '受付中の補助金は、', n: open.length };
 }
 
 export function FindView() {
@@ -174,6 +177,9 @@ export function FindView() {
   const matches = useMemo(() => matchPrograms(model.programs, pf), [model.programs, pf]);
   const byId = useMemo(() => new Map(matches.map(x => [x.p.id, x.m])), [matches]);
   const groups = useMemo(() => groupPrograms(matches, today), [matches, today]);
+  /** 一覧に並べる組。読んでいる行は、締切の時刻を過ぎても動かさない（数は、上の groups で言う） */
+  const stay = useStay();
+  const placed = useMemo(() => groupPrograms(matches, today, stay), [matches, today, stay]);
   const total = model.programs.length;
 
   // 設定の欄。開いたら見出しへ（1つの項目を答えるために開いたら、その項目へ）、とじたら帯のボタンへ、フォーカスを移す
@@ -207,14 +213,10 @@ export function FindView() {
   );
 
   const answer = fitAnswer(groups);
-  const allCount: ReactNode = total ? <>載せている制度は、<Num n={total} after="件。" /></> : '制度の一覧が、まだありません。';
-  /** 操作で変わった数を、読み上げる（一覧ごと入れかわるので、帯の答えを1つの文で） */
-  const said =
-    mode === 'match'
-      ? `${answer.text}${answer.n === undefined ? '' : `${answer.n}件。`}`
-      : mode === 'all' && st.aud !== 'all'
-        ? `${AUD[st.aud]}の制度は、${programsFor(model.programs, st.aud, today).length}件。`
-        : '';
+  /** 帯の答え */
+  const top: FitAnswer = mode === 'jgrants' ? grantsAnswer(grants) : mode === 'match' ? answer : total ? { text: '載せている制度は、', n: total } : { text: '制度の一覧が、まだありません。' };
+  /** 操作で変わったことを、読み上げる（一覧ごと入れかわるので、どの一覧でも、帯の答えを1つの文で。立場でえらんだときは、その数） */
+  const said = mode === 'all' && st.aud !== 'all' ? `${AUD[st.aud]}の制度は、${programsFor(model.programs, st.aud, today).length}件。` : answerText(top);
 
   let support: ReactNode = null;
   if (mode === 'match')
@@ -246,7 +248,7 @@ export function FindView() {
         className="fd-band"
         title="制度をさがす"
         local={local}
-        answer={mode === 'jgrants' ? grantsAnswer(grants) : mode === 'all' ? allCount : answerOf(answer)}
+        answer={answerOf(top)}
         support={
           <>
             {support}
@@ -271,7 +273,7 @@ export function FindView() {
       {mode === 'jgrants' && <GrantList state={grants.state} />}
       {mode === 'all' && total > 0 && <AudPick />}
       {mode === 'all' && total > 0 && <AllList byId={byId} today={today} onSetting={onSetting} />}
-      {mode === 'match' && <FitList groups={groups} matches={matches} today={today} onSetting={onSetting} />}
+      {mode === 'match' && <FitList groups={placed} matches={matches} today={today} onSetting={onSetting} />}
     </section>
   );
 }

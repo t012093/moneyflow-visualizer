@@ -5,6 +5,7 @@
  * 1件を指す画面や、条件つきの一覧は「#画面/そのさき」の形（#project/001234、#search/ことば など。state/route.ts）。
  */
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { ChatController } from './chat/controller.ts';
 import { createLocalProvider } from './chat/local.ts';
 import { createRemoteProvider } from './chat/remote.ts';
@@ -41,6 +42,7 @@ import { nextDeadlineMoment, sameTimeUp, stampTimeUp } from './lib/timeUp.ts';
 import { AppContext, useApp, useUi, type AppServices } from './state/context.ts';
 import { watchMomentsInBrowser } from './state/day.ts';
 import { holdOnDayChange, type DayHold } from './state/dayHold.ts';
+import { moveRowsWith } from './state/stayRows.ts';
 import { argText, unknownView } from './state/route.ts';
 import { AppStore, browserEnv, viewFromHash, type Reveal } from './state/store.ts';
 import { unknownViewTarget } from './state/target.ts';
@@ -684,6 +686,16 @@ function Shell() {
     };
   }, [store]);
   useLayoutEffect(() => dayHold.current?.flush(), [st.today]);
+  // 読み終えた行が、いまの時点の場所へ移るときも（state/stayRows.ts）
+  useEffect(
+    () =>
+      moveRowsWith(move => {
+        const back = holdPlace();
+        flushSync(move);
+        back();
+      }),
+    []
+  );
 
   // 1件の動き・1つの制度・ウォッチの1件を指して開いたときは、画面を描いたあとで、それが見える位置まで動かす。
   // ウォッチの1件にはフォーカスも移し、しばらく枠を付けて、どれのことか分かるようにする

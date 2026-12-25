@@ -25,17 +25,22 @@ const keysOf = <T extends string>(map: Record<T, string>): T[] => Object.keys(ma
 /** 1つだけえらぶ項目 */
 type PickField = 'work' | 'koyo' | 'income' | 'bform' | 'industry' | 'oform';
 
+/** 打ってあるのに、数を1つも読めなかったか（「abc」「-3」）。設定のその項目は、空になる。空けただけの欄は、ちがう */
+export const unreadCount = (r: CountRead): boolean => r.minus || (!r.digits && !!r.dropped);
+
 /**
  * 数の欄で、読めなかった字を言う1行（読めた字だけなら ''。けた区切りのカンマも言わない）。読めない字が長いとき（文をはりつけたときなど）は、はじめの10字だけを見せる。
- *   ・マイナスの数（「-3」）：何も保存しないので、そう言う
+ * label は、欄の名前。
+ *   ・数を1つも読めなかったとき（unreadCount）：前の数も残っていないので、いまは空だと言う
  *   ・はじめの数字のまとまりのあとで読むのをやめたとき（「1.5」「1e3」）：どこから先を読まなかったかと、保存した数を言う
  */
-export function countNote(r: CountRead): string {
-  if (r.minus) return 'マイナスの数は入れられません。数字（例：12）で入れてください。';
+export function countNote(r: CountRead, label: string): string {
+  const empty = `${label}は、いまは空です。数字（例：12）で入れてください。`;
+  if (r.minus) return `マイナスの数は入れられません。${empty}`;
   const what = r.dropped.length > 10 ? r.dropped.slice(0, 10) + '…' : r.dropped;
   const notNum = r.dropped ? `「${what}」は数字ではないので、読みませんでした。` : '';
   if (r.stop) return `${notNum}${POINT.test(r.stop) ? '小数点' : `「${r.stop}」`}から先は読みませんでした。${r.digits} を保存しました。`;
-  if (r.dropped) return r.digits ? `${notNum}${r.digits} を保存しました。` : `「${what}」は数字ではないので、読めませんでした。数字（例：12）で入れてください。`;
+  if (r.dropped) return r.digits ? `${notNum}${r.digits} を保存しました。` : `「${what}」は数字ではないので、読めませんでした。${empty}`;
   return r.cut ? `6けたまでなので、${r.digits} を保存しました。` : '';
 }
 
@@ -46,16 +51,16 @@ export function countNote(r: CountRead): string {
  *   ・入力方法を使わずに打った字は、そのつど数を読んで保存する（合う制度の数が、打つそばから変わる）。数字でない字（けた区切りのカンマも）は、離れるまで打ったまま見せる
  *   ・読めなかった字は黙って落とさず、確定したとき・離れたときに、欄のすぐ下の1行で言う（打っているあいだは言わない）
  */
-function NumberField({ field, label, unit, hint, value, onValue }: { field: 'staff' | 'years'; label: string; unit: string; hint: string; value: string; onValue: (digits: string) => void }) {
+function NumberField({ field, label, unit, hint, value, onValue }: { field: 'staff' | 'years'; label: string; unit: string; hint: string; value: string; onValue: (digits: string, unread: boolean) => void }) {
   /** 設定の値の代わりに見せる、打ったままの字（変換中か、数字でない字があるとき） */
   const [draft, setDraft] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const composing = useRef(false);
   const commit = (text: string): void => {
     const r = readCount(text);
-    onValue(r.digits);
+    onValue(r.digits, unreadCount(r));
     setDraft(null);
-    setNote(countNote(r));
+    setNote(countNote(r, label));
   };
   return (
     <>
@@ -72,6 +77,7 @@ function NumberField({ field, label, unit, hint, value, onValue }: { field: 'sta
             autoComplete="off"
             value={draft ?? value}
             aria-describedby={note ? `h-${field} n-${field}` : `h-${field}`}
+            aria-invalid={(!!note && !value) || undefined}
             onCompositionStart={() => {
               composing.current = true;
             }}
@@ -86,7 +92,7 @@ function NumberField({ field, label, unit, hint, value, onValue }: { field: 'sta
                 return;
               }
               const r = readCount(text);
-              onValue(r.digits);
+              onValue(r.digits, unreadCount(r));
               // 打った字が、そろえた数と同じでなければ（「12人」「1,2」「1.5」「-3」など）、離れるまで打ったまま見せる（打っている途中で字が消えたように見えないように）
               setDraft(text !== r.digits ? text : null);
               setNote('');
@@ -105,7 +111,9 @@ function NumberField({ field, label, unit, hint, value, onValue }: { field: 'sta
         {note ? (
           <span className="keep-stale-t">
             <Ic name="note" />
-            {note}
+            <span>
+              <Ja text={note} />
+            </span>
           </span>
         ) : null}
       </p>
@@ -132,7 +140,7 @@ export function ProfileForm({ onChange }: { onChange?: () => void }) {
   const st = useUi();
   const { pf } = st;
   const k = pf.kind;
-  /** 「保存しました」を出すか（この欄で何か変えたあとだけ） */
+  /** 「保存しました」を出すか（この欄で何か変えたあとだけ。数の欄の字を読めなかったときは、出さない） */
   const [saved, setSaved] = useState(false);
   /**
    * ほかのタブで設定が変わっていて、押した・えらんだ・打った操作をしなかったとき：操作した項目のすぐ下に1行（電話の幅でも、押した所で見えるように）。
@@ -197,7 +205,17 @@ export function ProfileForm({ onChange }: { onChange?: () => void }) {
     pills<string>(field, fieldLabel(field, k), map, v => pf[field] === v, v => setField(field, pf[field] === v ? '' : v));
   const number = (field: 'staff' | 'years', unit: string, hint: string) => (
     <>
-      <NumberField field={field} label={fieldLabel(field, k)} unit={unit} hint={hint} value={pf[field]} onValue={v => setField(field, v, true)} />
+      <NumberField
+        field={field}
+        label={fieldLabel(field, k)}
+        unit={unit}
+        hint={hint}
+        value={pf[field]}
+        onValue={(v, unread) => {
+          setField(field, v, true);
+          if (unread) setSaved(false);
+        }}
+      />
       {here(field)}
     </>
   );

@@ -121,7 +121,8 @@
  *     - 朱は、もうすぐ・いま動いた・えらんだ流れだけ。失敗や「保存できていません」には使わない。えらんだものは、色のほかにも（線・太さ・ことば）分かる。
  *       意味のある線と印は 3 倍以上。ハイコントラストでも、印・線・えらんだ形・フォーカスの枠が残る
  *     - 押すところは、320px と 390px で 44px 四方、マウスの広い幅で 24px 四方より小さくない
- *   ・読み上げの名前：行き先のちがうボタンが、同じ名前にならない（across.names。同じ日に同じことが起きた法案を2つ追っている人の画面で）
+ *   ・読み上げの名前：行き先のちがうボタン（押すと開く <summary> も）が、同じ名前にならない（across.names。同じ日に同じことが起きた法案を2つ追っている人の画面で）
+ *   ・制度の行（制度をさがす・マイページ・ウォッチの締切・申請の準備の記録）は、どの一覧でも同じ形（across.rows）
  *   ・一覧ののこりを出すボタンは、使うページと順位の一覧のどこでも、同じ形で、最後の行の線から 24px（across.rests）
  *   ・日付の書き方（決まりの形・曜日・「あとN日」）は、別のスクリプト：npm run browser-check-dates
  * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。代わりの書体（書体のスタイルシートを空で答える）でも、
@@ -156,7 +157,7 @@ const PARTS = {
   about: 'このサイトについて',
   connect: 'AIとつなぐ',
   search: 'さがす',
-  across: 'どの画面でも同じこと（受付中の補助金の数・新しいタブのひと言・同じ名前のボタンがないこと・一覧ののこりを出すボタンの形・締切の時刻をまたぐとき）',
+  across: 'どの画面でも同じこと（受付中の補助金の数・新しいタブのひと言・同じ名前のボタンがないこと・制度の行の形・一覧ののこりを出すボタンの形・締切の時刻をまたぐとき）',
   keep: '保存できないとき、ほかのタブ、扱えない日時',
   states: 'スクリプトやデータが届かない・読めないとき（どの画面でも、おそい・答えない・こわれている）、画面が壊れたとき、知らない画面の名前',
   fonts: '書体（配っている太さだけか、代わりの書体でのはみ出し、読みに行く時期と量、おくれて届いたときの動き）',
@@ -184,8 +185,8 @@ const REST = [
   'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'home.even', 'chat.late', 'chat.panel', 'chat.examples', 'chat.inPlace', 'chat.small', 'chat.low', 'chat.typed', 'about.late',
   'updates.numbers', 'updates.hidden', 'updates.sameStep', 'updates.marks', 'updates.matters', 'updates.fit',
   'updates.address', 'updates.firstScreen', 'updates.pointed', 'updates.place', 'updates.wheel', 'find.reveal', 'find.lists', 'updates.reveal', 'watch.reveal',
-  'find.acts', 'find.facts', 'find.sizes', 'me.undo', 'me.states', 'apply.order',
-  'across.newTab', 'across.names', 'across.phrases', 'across.rests', 'print.paper', 'forced.words', 'forced.colours', 'forced.notRed', 'forced.forced', 'forced.press', 'states.loading'
+  'find.acts', 'find.facts', 'find.sizes', 'me.undo', 'me.wipe', 'me.states', 'me.stay', 'apply.order', 'apply.sent',
+  'across.newTab', 'across.names', 'across.rows', 'across.phrases', 'across.rests', 'print.paper', 'forced.words', 'forced.colours', 'forced.notRed', 'forced.forced', 'forced.press', 'states.loading'
 ];
 
 /** 'watch.draft' → その関数 */

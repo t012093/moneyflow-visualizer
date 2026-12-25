@@ -3,10 +3,11 @@
  */
 const fs = require('fs');
 const cases = require('../lib/cases.cjs');
-const { check, skip, progRules } = require('../lib/kit.cjs');
+const { BASE, check, skip, progRules } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { FIT, openAllRows, sectionCounts } = require('./shared/programs.cjs');
-const { RECORD, focusIs, openSaved, people, shortOf } = require('./shared/records.cjs');
+const { storageOf } = require('./shared/pages.cjs');
+const { RECORD, focusIs, openSaved, people, shortOf, sureYes, wipeAll } = require('./shared/records.cjs');
 /** 「記録の保存」の節の、したことを言う1行 */
 const MSG = '#me-keep .me-msg';
 /** マイページ：設定とくらべた数 → 設定の一覧と欄 → すべて消す → もう1つの例 → 数の欄と日本語入力 → ファイルに保存・読み込み */
@@ -88,8 +89,8 @@ async function walk(v) {
   await page.waitForSelector('#me-form dl');
   check(where, 'マイページ：「設定をとじる」で一覧にもどり、フォーカスはボタンに残る', JSON.stringify(await listed()) === JSON.stringify(answers) && (await page.waitForFunction(() => document.activeElement && document.activeElement.matches('[data-open="settings"]'), null, { timeout: 3000 }).then(() => true).catch(() => false)), undefined);
   await page.click('#me-keep button:has-text("すべて消す")');
-  check(where, '消す前に、もう一度たしかめる', (await count('#v-me button:has-text("もう一度押すと、すべて消えます")')) === 1 && (await page.evaluate(() => localStorage.getItem('yukue.profile'))) !== null, undefined);
-  await page.click('#v-me button:has-text("もう一度押すと、すべて消えます")');
+  check(where, '消す前に、たしかめる', (await text('#me-keep .k-sure .k-text')) === '設定・ウォッチ・申請の準備の記録を、すべて消します。もとに戻せません。' && (await page.evaluate(() => localStorage.getItem('yukue.profile'))) !== null, undefined);
+  await sureYes(page, '#me-keep');
   check(
     where,
     'すべて消す（このサイトが保存したもの：設定・申請の記録・ウォッチ・パネルの開け閉めなど）',
@@ -180,12 +181,15 @@ async function walk(v) {
      */
     for (const [id, typed, keep, note] of [
       ['years', '1.5', '1', '小数点から先は読みませんでした。1 を保存しました。'],
-      ['staff', '-3', '', 'マイナスの数は入れられません。数字（例：12）で入れてください。'],
+      ['staff', '-3', '', 'マイナスの数は入れられません。従業員の数は、いまは空です。数字（例：12）で入れてください。'],
+      ['staff', 'abc', '', '「abc」は数字ではないので、読めませんでした。従業員の数は、いまは空です。数字（例：12）で入れてください。'],
       ['staff', '1,200', '1200', '']
     ]) {
       const one = () =>
-        page.evaluate(id => ({ shown: document.getElementById('pf-' + id).value, stored: JSON.parse(localStorage.getItem('yukue.profile') || '{}')[id], note: (document.getElementById('n-' + id) || { textContent: '' }).textContent.trim() }), id);
-      await page.fill(`#pf-${id}`, '');
+        page.evaluate(id => ({ shown: document.getElementById('pf-' + id).value, stored: JSON.parse(localStorage.getItem('yukue.profile') || '{}')[id], note: (document.getElementById('n-' + id) || { textContent: '' }).textContent.trim(), saved: document.querySelector('#me-form .k-fields > .k-msg[role="status"]').textContent, bad: document.getElementById('pf-' + id).getAttribute('aria-invalid') }), id);
+      // 前の数がある所から打つ（読めない字なら、前の数は残らない）
+      await page.fill(`#pf-${id}`, '3');
+      await page.locator(`#pf-${id}`).selectText();
       await page.locator(`#pf-${id}`).pressSequentially(typed);
       const typing = await one();
       await page.locator(`#pf-${id}`).blur();
@@ -195,6 +199,12 @@ async function walk(v) {
         where,
         `マイページ：数の欄（${id === 'years' ? '年数' : '従業員の数'}）に「${typed}」と打つと、打ったまま見せて${keep ? ` ${keep} を保存` : '何も保存せず'}、離れたら${note ? `「${note}」と言う` : '何も言わない'}`,
         typing.shown === typed && typing.stored === keep && typing.note === '' && left.shown === keep && left.stored === keep && left.note === note,
+        { typing, left }
+      );
+      check(
+        where,
+        `マイページ：数の欄に「${typed}」と打つと、${keep ? '保存したと言い、まちがいの印は無い' : '「保存しました」とは言わず、欄に、まちがいの印を付ける'}`,
+        keep ? left.saved === 'このブラウザーに保存しました。' && left.bad === null : typing.saved === '' && left.saved === '' && left.bad === 'true',
         { typing, left }
       );
     }
@@ -249,8 +259,7 @@ async function walk(v) {
     { name: download.suggestedFilename(), deadlines: backup.watch && backup.watch.deadlines }
   );
   check(where, 'ファイルに保存したことを、名前といっしょに言う', (await text(MSG)) === `ファイルに保存しました（yukue-settings-${today}.json）。`, await text(MSG));
-  await page.click('#me-keep button:text-is("すべて消す")');
-  await page.click('#v-me button:has-text("もう一度押すと、すべて消えます")');
+  await wipeAll(page);
   const wiped = await stored();
   check(where, 'すべて消したあとは、設定もウォッチもない', wiped.profile === null && wiped.watch === null, wiped);
   await page.setInputFiles('#me-keep input.me-file', { name: 'other.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
@@ -316,6 +325,43 @@ async function undo(R) {
   }
 }
 
+/**
+ * すべて消す前の確かめ：ダブルクリックや、押したままの Enter では消えない。Esc と「やめる」で、もとのボタンにもどる。
+ * 何が消えるかは、フォーカスの行く「やめる」の説明として読まれる
+ */
+async function wipe(R) {
+  const saved = { 'yukue.profile': SAVED.biz, 'yukue.apps': { 'it-dx': { ...RECORD, checks: { a: true } } }, 'yukue.watch': { matters: [], conds: [], deadlines: [], follow: ['social'], seen: '2026-12-10T03:00:00.000Z' } };
+  for (const width of [1440, 390]) {
+    const where = `消す前の確かめ/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { page, go, focusOn, done } = await openSaved(R, where, { width, saved });
+    await go('me');
+    const keys = () => page.evaluate(() => ['profile', 'apps', 'watch'].filter(k => localStorage.getItem(`yukue.${k}`)).join());
+    const sure = page.locator('#me-keep .k-sure');
+    const NO = '#me-keep .k-sure button.btn-ghost';
+    for (const [id, line] of [['me-wipe-all', '設定・ウォッチ・申請の準備の記録を、すべて消します。もとに戻せません。'], ['me-wipe-watch', 'ウォッチを、すべて消します。もとに戻せません。']]) {
+      const b = page.locator(`#${id}`);
+      const name = await b.innerText();
+      await b.dblclick();
+      const said = await page.evaluate(() => [...document.querySelectorAll('#me-keep .k-sure button')].map(x => `${x.textContent}：${document.getElementById(x.getAttribute('aria-describedby')).textContent}`));
+      check(where, `${name}：ダブルクリックでは、何も消えず、確かめが出たまま`, (await keys()) === 'profile,apps,watch' && JSON.stringify(said) === JSON.stringify([`すべて消す：${line}`, `やめる：${line}`]) && (await focusOn(NO)), { keys: await keys(), said });
+      await page.keyboard.press('Escape');
+      check(where, `${name}：Esc で、もとのボタンにもどる（フォーカスも）`, (await sure.count()) === 0 && (await focusOn(`#${id}`)) && (await keys()) === 'profile,apps,watch', undefined);
+      for (let i = 0; i < 4; i++) await page.keyboard.down('Enter');
+      await page.waitForTimeout(700);
+      for (let i = 0; i < 3; i++) await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+      check(where, `${name}：Enter を押したままでも、何も消えず、確かめが出たまま`, (await sure.count()) === 1 && (await focusOn(NO)) && (await keys()) === 'profile,apps,watch', await keys());
+      await page.keyboard.press('Enter');
+      check(where, `${name}：「やめる」で、何も消えず、もとのボタンにもどる`, (await sure.count()) === 0 && (await focusOn(`#${id}`)) && (await keys()) === 'profile,apps,watch', await keys());
+    }
+    await page.click('#me-wipe-watch');
+    await sureYes(page, '#me-keep');
+    check(where, 'ウォッチをすべて消す：確かめて押すと、ウォッチだけが消える', (await keys()) === 'profile,apps' && (await focusOn('#me-keep .me-msg')), await keys());
+    await done();
+  }
+}
+
 /** 何も保存していない人・いまの一覧に無い記録・たくさん提出した人のマイページ */
 async function states(R) {
   const { data, today } = R;
@@ -369,4 +415,41 @@ async function states(R) {
   }
 }
 
-module.exports = { walk, undo, states };
+/**
+ * 読んでいる行は、時刻が変わっても動かさない（src/state/stayRows.ts）。「準備している申請」で、フォーカスのある行は、締切の時刻を過ぎても
+ * もとの所に残り、フォーカスが離れたら、うしろへ移る。同じ時刻に締め切られる、ほかの行は、すぐに移る。制度をさがすの行は across.hour が見る
+ */
+async function stay(R) {
+  const { browser, data, today, NOW_MS } = R;
+  const where = '締切の時刻と、準備している申請の行';
+  console.log(`\n== ${where} ==`);
+  const HOUR = 15;
+  const jst = (ymd, hms) => new Date(Date.parse(`${ymd}T${hms}+09:00`));
+  const D = NOW_MS < jst(today, `${HOUR - 1}:50:00`).getTime() ? today : cases.addDays(today, 1);
+  const { item } = cases.timedProgram(data, D, HOUR);
+  const twin = { ...item, id: `${item.id}-2`, name: `${item.name}（2）` };
+  const always = data.programs.find(p => p.apply && p.status === 'always');
+  const files = { 'programs/curated.json': [item, twin, ...data.programs] };
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP', storageState: storageOf({ 'yukue.profile': SAVED.biz, 'yukue.apps': Object.fromEntries([item, twin, always].map(p => [p.id, RECORD])) }) });
+  await context.route('**/*', cases.serve(BASE, files));
+  await context.clock.install({ time: jst(D, `${HOUR - 1}:59:00`) });
+  const page = await context.newPage();
+  await page.goto(BASE + '#me');
+  await page.waitForSelector(`#me-apps [data-app="${item.id}"]`);
+  await page.waitForLoadState('networkidle');
+  await page.locator(`#me-apps [data-app="${item.id}"] .k-act .btn`).focus();
+  await context.clock.pauseAt(jst(D, `${HOUR - 1}:59:50`));
+  const look = () => page.evaluate(() => ({ order: [...document.querySelectorAll('#me-apps [data-app]')].map(li => li.dataset.app).join(), at: document.activeElement.closest('[data-app]')?.dataset.app ?? '', act: document.activeElement.textContent, said: document.getElementById('ykSay').textContent.trim() }));
+  const a = await look();
+  await context.clock.fastForward('00:15');
+  const b = await look();
+  await page.keyboard.press('Shift+Tab');
+  await context.clock.runFor(600);
+  const c = await look();
+  check(where, `${HOUR}時の前は、締切の近い順`, a.order === [item.id, twin.id, always.id].join() && a.at === item.id && a.said === '', a);
+  check(where, `${HOUR}時を過ぎても、フォーカスのある行は、もとの所。フォーカスは、その行のボタンに残り、受付が終わったことを読み上げる。ほかの行は、うしろへ`, b.order === [item.id, always.id, twin.id].join() && b.at === item.id && b.act.startsWith('記録を見る') && b.said === 'この制度の受付は、終わりました。', b);
+  check(where, 'フォーカスが離れたら、その行も、うしろへ移る', c.order === [always.id, item.id, twin.id].join() && c.at !== item.id, c);
+  await context.close();
+}
+
+module.exports = { walk, undo, wipe, states, stay };

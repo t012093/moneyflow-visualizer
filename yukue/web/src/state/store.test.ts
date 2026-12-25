@@ -3,6 +3,7 @@ import { PAGE_SIZE, type ViewId } from '../content.ts';
 import { readCond, STANDS_MAX } from '../lib/watch.ts';
 import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
 import { DATA_FILES } from '../data/load.ts';
+import type { Program } from '../types.ts';
 import { AppStore, applyProgramOf, currentFlow, findModeOf, pointedUpdateId, viewFromHash, type Env } from './store.ts';
 
 function setup(opts: { hash?: string; overlay?: boolean; updates?: ReturnType<typeof update>[] } = {}) {
@@ -321,6 +322,20 @@ describe('制度をさがす・申請の準備', () => {
     expect(store.getState().apps.jidou?.done).toBe('');
     // 下書きの質問がない制度では、下書きは作らない
     expect(store.makeDraft('jidou')).toBe('none');
+  });
+
+  it('提出した日：受付が終わった回では、いつ出したかを作らない。締切の日のうちは、時刻を過ぎていても、その日', () => {
+    const at = (over: Partial<Program>): string | undefined => {
+      const { env } = setup();
+      const store = new AppStore(makeModel({ programs: [program({ id: 'x', status: 'open', ...over })] }), env);
+      store.startApply('x');
+      store.setDone('x', true);
+      return store.getState().apps.x?.done;
+    };
+    expect(at({ deadline: '2026-12-25' })).toBe('2026-11-25');
+    expect(at({ deadline: '2026-11-25', timeUp: true })).toBe('2026-11-25');
+    expect(at({ deadline: '2026-11-24' })).toBe('日は記録していません');
+    expect(at({ status: 'closed' })).toBe('日は記録していません');
   });
 
   it('申請の準備を開いただけ（条件を確かめる）・段階を見ただけでは、記録を作らない。はじめの印か答えで作る', () => {

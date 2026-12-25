@@ -10,14 +10,19 @@ import type { ProgramApply } from '../../types.ts';
 import { AiSwitch } from '../AiSwitch.tsx';
 import { Ic } from '../Icons.tsx';
 import { Fold, P } from '../Kit.tsx';
+import { Sure } from '../Sure.tsx';
 import { StaleText } from '../Unsaved.tsx';
 import { focusQuietly } from '../viewFocus.ts';
 import { Law, StepSection, type StepProps } from './ApplySteps.tsx';
 import type { DraftDesk } from './draft.ts';
 
 type Spec = NonNullable<ProgramApply['draft']>;
+/** 「ひな形で下書きを作る」のボタンの id */
+const MAKE_ID = 'ap-make';
 /** 「AIに下書きを頼む」のボタンの id */
 const AI_ID = 'ap-ai';
+/** 「この下書きを入れる」のボタンの id */
+const PUT_ID = 'ap-put';
 
 /** 下書きの1つの欄。【要記入：…】に色をつける（うしろに同じ文を置いて印をつけ、入力欄は透明にする） */
 function DraftField({ id, label, value, onChange }: { id: string; label: string; value: string; onChange: (v: string) => void }) {
@@ -40,10 +45,25 @@ function DraftField({ id, label, value, onChange }: { id: string; label: string;
   );
 }
 
+/** いまの下書きが消える前に言うこと */
+const SURE = {
+  local: 'いまの下書きを、ひな形に置きかえます。もとに戻せません。',
+  ai: 'AIの下書きができたら、いまの下書きと置きかえます。もとに戻せません。',
+  kept: 'いまの下書きを、この下書きに置きかえます。もとに戻せません。'
+} as const;
+
+/** 置きかえる前の確かめ（押したボタンの場所に出す） */
+const Replace = ({ desk, arm, back, onYes }: { desk: DraftDesk; arm: keyof typeof SURE; back: string; onYes: () => void }) => (
+  <Sure key={arm} label="置きかえる前の確認" line={SURE[arm]} yes={arm === 'ai' ? 'AIに頼む' : '置きかえる'} back={back} stay onYes={onYes} onNo={desk.disarm} />
+);
+
 /** 書けなかった下書き。中身を見て、入れるか捨てるかを決めてもらう */
 export function KeptDraft({ desk, spec, onPut }: { desk: DraftDesk; spec: Spec; onPut: () => void }) {
   const { kept } = desk;
   if (!kept) return null;
+  const put = (): void => {
+    if (desk.putKept()) onPut();
+  };
   return (
     <div className="fd-kept" role="group" aria-labelledby="ap-kept">
       <p id="ap-kept">
@@ -59,14 +79,18 @@ export function KeptDraft({ desk, spec, onPut }: { desk: DraftDesk; spec: Spec; 
           </p>
         ))}
       </Fold>
-      <div className="k-acts">
-        <button className="btn" type="button" onClick={() => desk.putKept() && onPut()}>
-          {desk.arm === 'kept' ? 'もう一度押すと置きかえます' : 'この下書きを入れる'}
-        </button>
-        <button className="btn btn-ghost" type="button" onClick={desk.dropKept}>
-          捨てる
-        </button>
-      </div>
+      {desk.arm === 'kept' ? (
+        <Replace desk={desk} arm="kept" back={PUT_ID} onYes={put} />
+      ) : (
+        <div className="k-acts">
+          <button className="btn" id={PUT_ID} type="button" onClick={put}>
+            この下書きを入れる
+          </button>
+          <button className="btn btn-ghost" type="button" onClick={desk.dropKept}>
+            捨てる
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -152,16 +176,19 @@ export function DraftStep({ spec: d, desk, holes, onPut, ...s }: StepProps & { s
           {s.over && <Closed wrote={!!a.q1.trim() || !!a.q2.trim() || drafted} />}
           {ask('q1')}
           {ask('q2')}
-          {(!s.over || desk.busy) && (
+          {!s.over && (desk.arm === 'local' || desk.arm === 'ai') && (
+            <Replace desk={desk} arm={desk.arm} back={desk.arm === 'ai' ? AI_ID : MAKE_ID} onYes={desk.arm === 'ai' ? () => void desk.makeAi() : desk.makeLocal} />
+          )}
+          {(s.over ? desk.busy : desk.arm !== 'local' && desk.arm !== 'ai') && (
             <div className="k-acts">
               {!s.over && (
-                <button className={drafted ? 'btn btn-ghost' : 'btn'} id="ap-make" type="button" onClick={desk.makeLocal} disabled={desk.busy}>
-                  {desk.arm === 'local' ? 'もう一度押すと置きかえます' : drafted ? 'ひな形で作り直す' : 'ひな形で下書きを作る'}
+                <button className={drafted ? 'btn btn-ghost' : 'btn'} id={MAKE_ID} type="button" onClick={desk.makeLocal} disabled={desk.busy}>
+                  {drafted ? 'ひな形で作り直す' : 'ひな形で下書きを作る'}
                 </button>
               )}
               {server && !s.over && (
                 <button className="btn btn-ghost" id={AI_ID} type="button" onClick={() => void desk.makeAi()} disabled={desk.busy}>
-                  {desk.arm === 'ai' ? 'もう一度押すと置きかえます' : 'AIに下書きを頼む'}
+                  AIに下書きを頼む
                 </button>
               )}
               {desk.busy && (

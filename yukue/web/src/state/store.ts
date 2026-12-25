@@ -19,7 +19,7 @@
 import { PAGE_SIZE, isAudId, isThemeId, isUpdateType, type AudId, type ViewId } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
-import { cleanAppRecords, localDraft, newAppRecord, type AppRecord, type AppRecords } from '../lib/apply.ts';
+import { cleanAppRecords, doneMark, localDraft, newAppRecord, type AppRecord, type AppRecords } from '../lib/apply.ts';
 import { repairWatchDates } from '../lib/backup.ts';
 import { todayJst } from '../lib/dates.ts';
 import { flowPageOf, type FlowPage } from '../lib/flowPage.ts';
@@ -1280,9 +1280,11 @@ export class AppStore {
     return 'made';
   };
 
-  /** 「提出した」の印。日付（日本時間の YYYY-MM-DD）を記録する。画面には lib/apply.ts の doneText で、日付の決まりの形で書く */
-  setDone = (id: string, done: boolean): boolean =>
-    this.updateApp(id, rec => ({ ...rec, done: done ? todayJst(this.env.now()) : '' }));
+  /** 「提出した」の印。日付（日本時間の YYYY-MM-DD）か、締切の日のあとなら、日を記録していないこと（lib/apply.ts の doneMark）を残す。画面には doneText で、日付の決まりの形で書く */
+  setDone = (id: string, done: boolean): boolean => {
+    const p = this.model.programs.find(x => x.id === id);
+    return this.updateApp(id, rec => ({ ...rec, done: done ? doneMark(p, todayJst(this.env.now())) : '' }));
+  };
 
   /* ---------- AIに聞く ---------- */
 

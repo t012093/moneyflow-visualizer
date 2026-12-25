@@ -8,7 +8,7 @@ const { check, skip, progRules } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
 const { LV_WORD, openAllRows, readRows } = require('./shared/programs.cjs');
-const { focusIs, headCount, openSaved, tsu } = require('./shared/records.cjs');
+const { focusIs, headCount, openSaved, people, sureYes, tsu } = require('./shared/records.cjs');
 /** 申請の準備の4つの段階（対象を確かめる → 書類をそろえる → 下書きをつくる → 提出する）と、マイページに残る記録 */
 async function walk(v) {
   const { where, data, today, go, noOverflow, text, count, shot, caseOf, hashNow } = v;
@@ -135,16 +135,16 @@ async function walk(v) {
     const filled = one.v.replace(/【要記入：[^】\n]*】/, '店頭とオンライン');
     await page.fill(`#${one.id}`, filled);
     check(where, '下書き：書き足すと、残りの数が減る', (await marks()) === holes(v0) - 1, await marks());
-    // 作り直すときは、もう一度押してもらう
+    // 作り直すときは、確かめる
     await page.click('#ap-make');
     check(
       where,
-      '下書き：作り直す前に、もう一度たしかめる（まだ置きかえない）',
-      (await status()) === 'もう一度押すと、いまの下書きを置きかえます。' && (await text('#ap-make')) === 'もう一度押すと置きかえます' && (await page.locator(`#${one.id}`).inputValue()) === filled,
+      '下書き：作り直す前に、たしかめる（まだ置きかえない）',
+      (await text(`${D} .k-sure .k-text`)) === 'いまの下書きを、ひな形に置きかえます。もとに戻せません。' && (await status()) === '' && (await focusIs(page, `${D} .k-sure button.btn-ghost`)) && (await page.locator(`#${one.id}`).inputValue()) === filled,
       await status()
     );
-    await page.click('#ap-make');
-    check(where, '下書き：もう一度押すと、ひな形にもどる', (await page.locator(`#${one.id}`).inputValue()) === one.v && (await marks()) === holes(v0), undefined);
+    await sureYes(page, D);
+    check(where, '下書き：「置きかえる」を押すと、ひな形にもどり、フォーカスはもとのボタンへ', (await focusIs(page, '#ap-make')) && (await page.locator(`#${one.id}`).inputValue()) === one.v && (await marks()) === holes(v0), undefined);
     // どの欄を消しても、欄とフォーカスは残り、空の欄は、まだ書くところに数える
     for (const [i, x] of v0.entries()) {
       await page.fill(`#${x.id}`, '');
@@ -266,6 +266,7 @@ async function order(R) {
       check(where, `${p.id}：段階は、データにあるものだけが、番号の順に並ぶ`, JSON.stringify(steps) === JSON.stringify(want), steps);
       if (isOverP(p)) {
         check(where, `${p.id}：受付が終わった回では、進めるボタンの代わりに「次の回を待つ」。窓口のボタンも、提出の記録のボタンも出さない`, (await next.textContent()).startsWith('次の回を待つ') && (await page.locator('#ap-submit a.btn, #ap-done-b').count()) === 0 && (await page.locator('#v-apply .k-band .k-ans').innerText()) === 'この回の受付は、終わりました。', await next.textContent());
+        check(where, `${p.id}：帯に1つだけのボタンなので、「次の回を待つ」も塗る（まだ待っていないとき）`, (await next.count()) === 1 && !(await next.getAttribute('class')).includes('btn-ghost'), await next.getAttribute('class'));
         continue;
       }
       const list = await page.locator('#ap-check .k-ck:not(.ap-some) input, #ap-needs .k-ck:not(.ap-some) input').evaluateAll(xs => xs.map(x => x.id));
@@ -333,12 +334,15 @@ async function agree(R, { page, go, apps, kind, where, mine }) {
   }
   const bad = Object.entries(want).filter(([, w]) => w.said !== headCount(w.done, w.all));
   check(where, '申請の準備：見出しの下の数は、付けた印の数', Object.keys(want).length > 0 && bad.length === 0, bad);
-  /** 行の進みぐあいの文：「書類は、4つのうち2つ」 */
-  const textOf = w => (w.done && w.done < w.all ? `${w.what}は、${tsu(w.all)}のうち${tsu(w.done)}` : w.done ? `${w.what}は、${w.what === '書類' ? 'そろいました' : 'すみました'}。` : `${w.what}は、${tsu(w.all)}あります。`);
-  const rowsOf = sel => page.locator(sel).evaluateAll(ls => ls.map(li => ({ id: (li.querySelector('[data-act]') || {}).dataset?.act, text: (li.querySelector('.k-prog') || { textContent: '' }).textContent, segs: li.querySelectorAll('.k-prog .k-seg > *').length, on: li.querySelectorAll('.k-prog .k-seg > .is-on, .k-prog .k-seg > .on').length })));
+  /** 行の進みぐあいの文：「書類は、4つのうち2つそろいました。」。電話の幅では、終わりのことばを出さない（「書類は、4つのうち2つ」） */
+  const wide = page.viewportSize().width >= 720;
+  const textOf = w => (w.done && w.done < w.all ? `${w.what}は、${tsu(w.all)}のうち${tsu(w.done)}${!wide ? '' : w.what === '書類' ? 'そろいました。' : 'すみました。'}` : w.done ? `${w.what}は、${w.what === '書類' ? 'そろいました' : 'すみました'}。` : `${w.what}は、${tsu(w.all)}あります。`);
+  // ぜんぶ済んだ行には、次にすることが続く
+  const same = (t, w) => (w.done >= w.all ? t.startsWith(textOf(w)) : t === textOf(w));
+  const rowsOf = sel => page.locator(sel).evaluateAll(ls => ls.map(li => ({ id: (li.querySelector('[data-act]') || {}).dataset?.act, text: (li.querySelector('.k-prog') || { innerText: '' }).innerText.replace(/\s+/g, ''), segs: li.querySelectorAll('.k-prog .k-seg > *').length, on: li.querySelectorAll('.k-prog .k-seg > .is-on, .k-prog .k-seg > .on').length })));
   const compare = (name, rows) => {
     const got = Object.fromEntries(rows.map(r => [r.id, r]));
-    const off = Object.entries(want).filter(([id, w]) => !got[id] || !got[id].text.startsWith(textOf(w)));
+    const off = Object.entries(want).filter(([id, w]) => !got[id] || !same(got[id].text, w));
     check(where, `${name}：どの申請も、申請の準備と同じ数を言う（${Object.keys(want).length}件）`, off.length === 0, off.slice(0, 3).map(([id, w]) => ({ id, want: textOf(w), got: got[id] })));
   };
   await go('me');
@@ -363,4 +367,50 @@ async function agree(R, { page, go, apps, kind, where, mine }) {
   check(where, '制度をさがす：印を付けた制度のボタンは「準備を続ける」', Object.keys(want).every(id => acts[id].startsWith('準備を続ける：')), Object.keys(want).map(id => acts[id]).filter(a => !a.startsWith('準備を続ける：')));
 }
 
-module.exports = { walk, notHere, order };
+/**
+ * 締切の日が過ぎてから、出していたことを記録する。準備の記録がある人だけができ、いつ出したかは分からないので、日を作らない。
+ * 制度は、申請の準備のある実際の制度を写し、締切をきのうにして作る
+ */
+async function sent(R) {
+  const { data, today } = R;
+  const { item } = cases.applyProgram(data, today, { tag: 'sent' });
+  item.deadline = cases.addDays(today, -1);
+  const who = people(data, today);
+  const NO_DAY = '日は記録していません';
+  for (const [width, scheme] of [[1440, 'light'], [390, 'dark']]) {
+    const where = `締切の日のあとの、提出の記録/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { page, go, apps, focusOn, done } = await openSaved(R, where, { width, scheme, files: { 'programs/curated.json': [...data.programs, item] }, saved: { 'yukue.profile': SAVED.biz, 'yukue.apps': who.apps } });
+    const text = async sel => ((await page.locator(sel).count()) ? (await page.locator(sel).first().textContent()).trim() : null);
+    const open = async () => {
+      await go(`apply/${encodeURIComponent(item.id)}/submit`);
+      await page.waitForFunction(n => document.getElementById('ap-name')?.textContent === n, item.name);
+    };
+    await open();
+    check(where, '準備の記録が無い人には、記録するボタンを出さない（受付が終わったことは言う）', (await page.locator('#ap-done-b').count()) === 0 && (await text('#v-apply .k-band .k-ans')) === 'この回の受付は、終わりました。', await text('#v-apply .k-band .k-ans'));
+    await page.locator('#ap-check input[type="checkbox"], #ap-needs input[type="checkbox"]').first().focus();
+    await page.keyboard.press('Space');
+    check(where, '準備の記録があれば「提出していたら、記録する」', (await text('#ap-done-b')) === '提出していたら、記録する' && !!(await apps())[item.id], await text('#ap-done-b'));
+    await page.click('#ap-done-b');
+    check(where, '押すと、日を作らずに記録し、そのことを言う。フォーカスは、その文へ', (await focusOn('#ap-done-t')) && (await text('#ap-done-t')) === `提出ずみとして記録しました。${NO_DAY}。` && (await apps())[item.id].done === NO_DAY && (await text('#v-apply .k-band .k-ans')) === '提出しました。', { said: await text('#ap-done-t'), done: (await apps())[item.id].done });
+    // 一覧では、日のあるもののあと。読み込み直しても同じ
+    const rows = sel => page.locator(sel).evaluateAll(ls => ls.map(li => ({ id: li.querySelector('[data-act]').dataset.act, when: li.querySelector('.k-when').textContent })));
+    const want = [...(who.sent ? [who.sent.id] : []), item.id];
+    const ok = list => JSON.stringify(list.map(r => r.id)) === JSON.stringify(want) && list.at(-1).when === `提出ずみ${NO_DAY}` && list.slice(0, -1).every(r => /提出ずみ.*日（.）$/.test(r.when));
+    await go('me');
+    const mine = await rows('#me-done [data-app]');
+    check(where, 'マイページの「提出した申請」：「提出ずみ」と「日は記録していません」。日のある申請のあとに並ぶ', ok(mine), mine);
+    await page.reload({ waitUntil: 'networkidle' });
+    check(where, '読み込み直しても、同じ', ok(await rows('#me-done [data-app]')), undefined);
+    await go('apply/zz-no-such');
+    const all = await rows('#ap-mine .k-row');
+    check(where, '準備する制度をえらぶ画面：同じことばで、同じ順（提出したものは、終わり）', ok(all.slice(-want.length)), all);
+    // 消すと、また記録できる
+    await open();
+    await page.click('#ap-submit button:has-text("提出の記録を消す")');
+    check(where, '提出の記録を消すと、また「提出していたら、記録する」が出る', (await focusOn('#ap-done-b')) && (await apps())[item.id].done === '', await text('#ap-done-b'));
+    await done();
+  }
+}
+
+module.exports = { walk, notHere, order, sent };

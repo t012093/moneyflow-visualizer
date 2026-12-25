@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { program, programs } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
-import { askFields, cardChecks, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fitAnswer, fitList, groupAll, groupPrograms, isCutPast, isOpenNow, isOver, namesDate, orderMatches, programsFor, reasonsOf, sourcesOf, statusLine, statusWord } from './find.ts';
+import { askFields, byActDay, cardChecks, confirmNow, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fitAnswer, fitList, groupAll, groupPrograms, isCutPast, isOpenNow, isOver, nameLines, namesDate, orderMatches, programsFor, reasonsOf, sourcesOf, statusLine, statusWord, type Stay } from './find.ts';
 import { matchPrograms, type Match, type ProgramMatch } from './match.ts';
 import { PF0, type Profile } from './profile.ts';
 import { dayText } from './dates.ts';
@@ -358,6 +358,30 @@ describe('まだの手順の期限を、文の中で言う', () => {
   });
 });
 
+describe('自分で確かめること：締切の日までに出せるかを聞く文は、過ぎたら出さない（confirmNow）', () => {
+  const D = '2026-12-25';
+  const p = program({
+    id: 'a',
+    status: 'open',
+    deadline: D,
+    cutoffs: [{ what: '計画書の発行依頼', date: '2026-12-10' }],
+    confirm: ['計画書の発行を2026年12月10日までに依頼できるか', '開業日が2025年12月25日〜2026年12月25日の間か', '2026年12月25日15時までに電子申請できるか', '転換の前日までに計画を出せるか', 'NPO法人なら、12月25日までに認定を受けられるか']
+  });
+  const [cut, opened, inTime, plan, npo] = p.confirm!;
+
+  it('締切を過ぎる（日が変わる・その日の時刻を過ぎる）と、その日までにと聞く文だけが無くなる。その日を言うだけの文（開業日の範囲）は残る', () => {
+    expect(confirmNow(p, PF0, '2026-12-10')).toEqual(p.confirm);
+    expect(confirmNow(p, PF0, D)).toEqual([opened, inTime, plan, npo]);
+    expect(confirmNow({ ...p, timeUp: true }, PF0, D)).toEqual([opened, plan]);
+    expect(confirmNow(p, PF0, '2027-02-15')).toEqual([opened, plan]);
+  });
+
+  it('先に済ませる手順の期限の日も同じ。設定で除く文（confirmFor）は、そのまま', () => {
+    expect(confirmNow(p, PF0, '2026-12-11')).not.toContain(cut);
+    expect(confirmNow(p, { ...PF0, kind: 'biz' }, '2026-12-01')).toEqual([cut, opened, inTime, plan]);
+  });
+});
+
 describe('帯の答え（fitAnswer）', () => {
   const answer = (...xs: ProgramMatch[]) => fitAnswer(groupPrograms(xs, TODAY));
   const high = (n: number) => Array.from({ length: n }, (_, i) => pm(`h${i}`, 'high', { status: 'always' }));
@@ -416,6 +440,50 @@ describe('すべての制度を、受付のようすで分ける（groupAll）',
   });
 });
 
+describe('読んでいる行は、時刻が変わっても動かさない（Stay）', () => {
+  const D = '2026-12-25';
+  const open = (id: string, deadline: string, over: Partial<Program> = {}): Program => program({ id, status: 'open', deadline, ...over });
+  /** 15時に締め切られるもの（b・c）と、その前後 */
+  const at = (up: boolean): Program[] => [open('a', '2026-12-25'), open('b', D, up ? { timeUp: true } : {}), open('c', D, up ? { timeUp: true } : {}), open('d', '2027-01-07'), program({ id: 'e' }), program({ id: 'f', status: 'closed' })];
+  const all = (ps: Program[], today: string, stay?: Stay): Record<string, string[]> => Object.fromEntries(Object.entries(groupAll(ps, 'all', today, stay)).map(([k, v]) => [k, v.map(p => p.id)]));
+  const before: Stay = new Map([['b', { today: D, timeUp: false }]]);
+
+  it('すべての制度：締切の時刻を過ぎても、開いている行は、同じ節の同じ所。ほかの行は、受付が終わった節へ', () => {
+    expect(all(at(false), D)).toEqual({ dated: ['a', 'b', 'c', 'd'], always: ['e'], held: [], over: ['f'] });
+    expect(all(at(true), D)).toEqual({ dated: ['a', 'd'], always: ['e'], held: [], over: ['b', 'c', 'f'] });
+    expect(all(at(true), D, before)).toEqual({ dated: ['a', 'b', 'd'], always: ['e'], held: [], over: ['c', 'f'] });
+    // 時刻が変わる前は、何も変わらない
+    expect(all(at(false), D, before)).toEqual(all(at(false), D));
+    // 過ぎてから開いた行は、受付が終わった節のまま
+    expect(all(at(true), D, new Map([['b', { today: D, timeUp: true }]]))).toEqual(all(at(true), D));
+  });
+
+  it('日付が変わったときも同じ（時刻の無い締切・先に済ませる手順の期限）。動かない行は、日付が2回変わっても、もとの所', () => {
+    const list = [open('a', D), open('cut', '2027-01-29', { cutoffs: [{ what: '計画書の発行依頼', date: '2026-12-24' }] }), open('d', '2027-01-07')];
+    const day = '2026-12-24';
+    expect(all(list, day)).toEqual({ dated: ['cut', 'a', 'd'], always: [], held: [], over: [] });
+    expect(all(list, '2026-12-26')).toEqual({ dated: ['d'], always: [], held: ['cut'], over: ['a'] });
+    const stay: Stay = new Map(['a', 'cut'].map(id => [id, { today: day, timeUp: false }]));
+    for (const today of [D, '2026-12-26']) expect(all(list, today, stay)).toEqual({ dated: ['cut', 'a', 'd'], always: [], held: [], over: [] });
+  });
+
+  it('あなたに合う制度：開いている行は、その組に残る。設定が変われば、新しい組へ', () => {
+    const list = (up: boolean, lv: Match['lv'] = 'high'): ProgramMatch[] => at(up).map(p => ({ p, m: mt(p.id === 'b' ? lv : 'high') }));
+    const of = (l: ProgramMatch[], stay?: Stay): Record<string, string[]> => Object.fromEntries(Object.entries(groupPrograms(l, D, stay)).map(([k, v]) => [k, ids(v)]));
+    expect(of(list(true))).toEqual({ now: ['a', 'd', 'e'], cond: [], when: [], over: ['b', 'c', 'f'], no: [] });
+    expect(of(list(true), before)).toEqual({ now: ['a', 'b', 'd', 'e'], cond: [], when: [], over: ['c', 'f'], no: [] });
+    expect(of(list(true, 'maybe'), before)).toMatchObject({ now: ['a', 'd', 'e'], cond: ['b'] });
+    expect(of(list(true, 'no'), before)).toMatchObject({ now: ['a', 'd', 'e'], no: ['b'] });
+  });
+
+  it('準備している申請の順（byActDay）も同じ', () => {
+    const order = (up: boolean, stay?: Stay): string[] => byActDay(at(up), D, p => p, stay).map(p => p.id);
+    expect(order(false)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(order(true)).toEqual(['a', 'd', 'e', 'b', 'c', 'f']);
+    expect(order(true, before)).toEqual(['a', 'b', 'd', 'e', 'c', 'f']);
+  });
+});
+
 describe('設定とくらべた理由（reasonsOf）と、公式ページ（sourcesOf）', () => {
   it('合っている点・合わない点・条件・設定に入れるとはっきりすること、に分ける', () => {
     const m = mt('no', {
@@ -442,6 +510,14 @@ describe('設定とくらべた理由（reasonsOf）と、公式ページ（sour
   it('いまの設定では合わない見込みの制度では、合わない条件を「合わない点」に', () => {
     const m = mt('maybe', { checks: [{ field: 'work', state: 'ng', text: '学生が対象', lv: 'maybe' }, { field: 'income', state: 'cap', text: '年金収入が一定以下', lv: 'maybe' }] });
     expect(reasonsOf({}, m)).toEqual({ ok: [], no: ['学生が対象'], cond: ['年金収入が一定以下'], asks: [] });
+  });
+
+  it('名前について：説明の文と、ほかの呼び方。説明が、どの呼び方ももう言っていれば、くり返さない', () => {
+    expect(nameLines({})).toEqual([]);
+    expect(nameLines({ aka: ['子ども手当', 'こども手当'] })).toEqual(['ほかの呼び方：子ども手当、こども手当']);
+    expect(nameLines({ nameNote: '「失業手当」とも呼ばれる給付です。', aka: ['失業保険', '失業手当'] })).toEqual(['「失業手当」とも呼ばれる給付です。', 'ほかの呼び方：失業保険、失業手当']);
+    expect(nameLines({ nameNote: '「IT導入補助金」から、名前が変わりました。', aka: ['IT導入補助金'] })).toEqual(['「IT導入補助金」から、名前が変わりました。']);
+    expect(nameLines({ nameNote: '「ものづくり補助金」とは、別の補助金です。' })).toEqual(['「ものづくり補助金」とは、別の補助金です。']);
   });
 
   it('公式ページは、https のものだけ・同じページは1つ', () => {

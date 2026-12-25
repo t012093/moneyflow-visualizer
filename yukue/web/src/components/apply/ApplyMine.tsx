@@ -1,15 +1,16 @@
 /** 始めた申請：帯のメニューと、準備する制度が決まっていないとき（#apply・知らない制度・ここでは準備できない制度）の画面 */
 import { useEffect, useRef } from 'react';
-import { doneText } from '../../lib/apply.ts';
 import { applyMenu, startedPrograms } from '../../lib/applyPage.ts';
 import { programDue, rowAmt, rowWho, shortName } from '../../lib/due.ts';
 import { prepOf, prepProgress } from '../../lib/prep.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import type { Program } from '../../types.ts';
-import { Band, dueRow, Local, P, Prog, Row, Rows, Section, When, type LocalItem } from '../Kit.tsx';
+import { DoneWhen } from '../DoneWhen.tsx';
+import { Band, dueRow, Local, P, Prog, Row, Rows, Section, type LocalItem } from '../Kit.tsx';
 import { ProgramAct } from '../ProgramAct.tsx';
 import { StaleLine } from '../StaleLine.tsx';
+import { useStay, useStayRow } from '../stayRow.ts';
 import { notHereSaid } from '../States.tsx';
 import { say } from '../viewFocus.ts';
 
@@ -46,10 +47,12 @@ function StartedRow({ p }: { p: Program }) {
   const st = useUi();
   const rec = st.apps[p.id];
   const prog = prepProgress(prepOf(p, st.pf, rec, st.today));
-  const due = rec?.done ? { when: <When word="提出ずみ" date={doneText(rec.done, st.today)} /> } : dueRow(programDue(p, st.today));
+  const stay = useStayRow(p, st.today);
+  const due = rec?.done ? { when: <DoneWhen done={rec.done} /> } : dueRow(programDue(p, st.today));
   return (
     <Row
       {...due}
+      {...(rec?.done ? null : stay)}
       nameId={`ap-m-${p.id}`}
       name={shortName(p)}
       sub={rowWho(p)}
@@ -57,7 +60,10 @@ function StartedRow({ p }: { p: Program }) {
       mid={
         !rec?.done && prog ? (
           <Prog done={prog.done} all={prog.all}>
-            {prog.text}
+            <span className="sn">
+              {prog.text}
+              {prog.end && <span className="k-long">{prog.end}</span>}
+            </span>
           </Prog>
         ) : null
       }
@@ -85,7 +91,7 @@ export function ApplyNone({ asked }: { asked: string }) {
     const t = said ? window.setTimeout(() => say(said), 0) : 0;
     return () => window.clearTimeout(t);
   }, [said]);
-  const mine = startedPrograms(model.programs, st.apps, st.today);
+  const mine = startedPrograms(model.programs, st.apps, st.today, useStay());
   return (
     <section className="view ap" id="v-apply" data-view="apply">
       <Band

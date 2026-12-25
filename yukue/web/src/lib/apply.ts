@@ -1,6 +1,7 @@
 /** 申請の準備の記録（制度ごと）。この端末にだけ保存する。 */
-import type { ProgramApply } from '../types.ts';
+import type { Program, ProgramApply } from '../types.ts';
 import { dayText, parseYmd } from './dates.ts';
+import { isOver, isTimeUp } from './find.ts';
 import { isHttps } from './updates.ts';
 
 export interface AppRecord {
@@ -12,15 +13,39 @@ export interface AppRecord {
   q2: string;
   /** 下書き（項目ID → 文章） */
   draft: Record<string, string>;
-  /** 提出した日（「2026-11-24」か、前からの記録の「11月24日」）。まだなら '' */
+  /** 提出した日（「2026-11-24」か、前からの記録の「11月24日」）。日の分からない提出は NO_DAY。まだなら '' */
   done: string;
 }
 
+/** 提出したが、その日は記録していない（doneMark）。日の代わりに、このことばのまま残す（前の版のサイトで読み込んでも、日と同じ所に、そのまま出る） */
+export const NO_DAY = '日は記録していません';
+
+/**
+ * 「提出した」を押した日（today）に、記録に残すこと。受付のあいだと、締切の日のうち（時刻を過ぎていても）は、その日。
+ * 締切の日が過ぎたあと・受付が終わった回では、いつ出したかが分からないので、日を作らずに NO_DAY
+ */
+export const doneMark = (p: Pick<Program, 'status' | 'deadline' | 'timeUp'> | undefined, today: string): string => (p && isOver(p, today) && !isTimeUp(p, today) ? NO_DAY : today);
+
 /**
  * 提出した日を画面に書く。日付（YYYY-MM-DD）として読めれば、ほかの日付と同じ形（「11月24日（火）」。lib/dates.ts の dayText）。
- * 前からの記録（年の無い「11月24日」）は、年を足さず、保存されたまま
+ * 前からの記録（年の無い「11月24日」）は、年を足さず、保存されたまま。NO_DAY も、そのまま（一覧の「提出ずみ」の下）
  */
 export const doneText = (done: string, today: string): string => (parseYmd(done) ? dayText(done, today) : done);
+
+/** 提出したことを、文で：「12月10日（木）に、提出しました。」。日を記録していなければ「提出しました。」 */
+export const doneAnswer = (done: string, today: string): string => (done === NO_DAY ? '提出しました。' : `${doneText(done, today)}に、提出しました。`);
+
+/** 提出を記録したことの知らせ。saved は、このブラウザーに保存できているか */
+export function doneNote(done: string, today: string, saved: boolean): string {
+  const day = done === NO_DAY ? '' : `${doneText(done, today)}に`;
+  return `${day}${saved ? '提出ずみとして記録しました。' : '提出ずみとしました（このブラウザーには保存できていません）。'}${day ? '' : `${NO_DAY}。`}`;
+}
+
+/** 提出した申請の並び：提出した日の新しい順。日を記録していないものは、そのあと */
+export function byDoneDay(a: Pick<AppRecord, 'done'>, b: Pick<AppRecord, 'done'>): number {
+  const [x, y] = [a, b].map(r => (r.done === NO_DAY ? '' : r.done)) as [string, string];
+  return x < y ? 1 : x > y ? -1 : 0;
+}
 
 export type AppRecords = Record<string, AppRecord>;
 
