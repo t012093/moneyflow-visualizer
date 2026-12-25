@@ -2,12 +2,12 @@ import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import { clockText, closeMoment, closeOrder, saidTime } from '../../shared/clock.ts';
 import { farDeadline } from '../../shared/dates.ts';
-import { inArea, NATION, PREFS, prefsOf, regionOf } from '../../shared/regions.ts';
-import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
+import { coresInTitle, inArea, isPartialArea, NATION, PREFS, prefsOf, regionOf } from '../../shared/regions.ts';
+import type { CatalogItem, JGrant, Matter, RsCorp, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import type { Way } from '../../shared/words.ts';
 import { capText } from '../../shared/yen.ts';
 import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
-import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, paidText, pct, perPerson, saidWays, score, terms, waysIn, YMD_RE, type Amountish, type Term } from './text.ts';
+import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerm, looserTerms, paidText, pct, perPerson, saidWays, score, terms, waysIn, YMD_RE, type Amountish, type Term } from './text.ts';
 
 /**
  * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
@@ -207,16 +207,23 @@ interface Finder {
   any: boolean;
   /**
    * 検索の結果を、点数の高い順（同点は tie の順）に並べる。
-   * ひとつも合わなかったときは、「〇〇費」を「〇〇」にゆるめて探し直す（looserTerms）。
+   * ひとつも合わなかったときは、「〇〇費」「〇〇補助金」を「〇〇」にゆるめて探し直す（looserTerms）。
    */
   rank: <T>(list: readonly Indexed<T>[], tie: (a: T, b: T) => number, keep?: (x: T) => boolean, boost?: (x: T) => number) => T[];
-  /** rank のあとで：打ったままのことばが無く、ほかの書き方（「厚労省」の「厚生労働省」）で合ったものがあれば、それを言う1文。無ければ '' */
+  /**
+   * rank のあとで：打ったままのことばが無く、ほかの書き方（「厚労省」の「厚生労働省」）か、ゆるめたことば（「交通費」の「交通」）で合ったものがあれば、
+   * それを言う文。無ければ ''
+   */
   said: () => string;
 }
 
 function finder(query: string | undefined): Finder {
   const ts = terms(query);
+  const looser = looserTerms(ts);
   const used = new Set<Way>();
+  // 打ったままのことばで合った一覧があったか・ゆるめて合った一覧があったか（道具によっては、いくつもの一覧を同じことばでさがす）
+  let asTyped = false;
+  let loosened = false;
   return {
     any: ts.length > 0,
     rank: (list, tie, keep = () => true, boost = () => 1) => {
@@ -227,12 +234,24 @@ function finder(query: string | undefined): Finder {
           return s > 0 ? [{ item, s }] : [];
         });
       let hits = run(ts);
-      const looser = hits.length ? null : looserTerms(ts);
-      if (looser) hits = run(looser);
+      if (hits.length) asTyped = true;
+      else if (looser) {
+        hits = run(looser);
+        loosened ||= hits.length > 0;
+      }
       return hits.sort((a, b) => b.s - a.s || tie(a.item, b.item)).map(h => h.item);
     },
-    said: () => saidWays(query, ts, used)
+    said: () => (loosened ? saidWays(query, [...ts, ...(looser ?? [])], used) + saidLooser(ts, asTyped) : saidWays(query, ts, used))
   };
+}
+
+/** ゆるめてさがしたことを言う1文：「そのままでは見つからないので、「交通費」を「交通」にしてさがしました。」。asTyped は、そのままで合った一覧もあるとき */
+function saidLooser(ts: readonly Term[], asTyped: boolean): string {
+  const swaps = ts.flatMap(t => {
+    const to = looserTerm(t);
+    return to ? [`「${clip(t.said, 40)}」を「${clip(to.said, 40)}」に`] : [];
+  });
+  return `そのままでは見つからない${asTyped ? '種類は' : 'ので'}、${swaps.join('、')}してさがしました。`;
 }
 
 /** 結果に添えるひとこと：さがし方（ほかの書き方で合ったこと）と、0件のわけ（emptyNote）。どちらも無ければ、何も足さない */
@@ -267,7 +286,7 @@ function emptyNote<T>(what: string, list: readonly Indexed<T>[], narrows: readon
     ...(find.any && several ? [{ without: `ことば（${clip(query, 40)}）を外すと`, n: count(narrows, false) }] : [])
   ].filter(x => x.n > 0);
   if (!found.length) return several ? `この条件に合う${what}は、0件です。条件を1つ外しても、見つかりません。` : '';
-  return `この条件に合う${what}は、0件です。${found.map(x => `${x.without}${x.n}件`).join('、')}あります。`;
+  return `この条件に合う${what}は、0件です。${found.map(x => `${x.without}${x.n}件`).join('、')}あります。${find.said()}`;
 }
 
 const byDateDesc = (a: { date: string }, b: { date: string }): number => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
@@ -807,8 +826,12 @@ interface AreaAsked {
 }
 
 const isPlace = (w: string): boolean => w === NATION || prefsOf(w).length > 0;
+/** 地域の名前の、あいだに入ることば（「大阪府または奈良県」「大阪 or 奈良」）。どれも、市区町村の名前の中には無い */
+const BETWEEN = /[、,/・&+\s]+|または|又は|もしくは|若しくは|および|及び|ならびに|並びに|\b(?:or|and)\b/i;
 /** 「大阪と奈良」を分ける。「と」「や」は市区町村の名前の中にもある（「みやま市」）ので、分けたどれかが地域の名前のときだけ */
 const splitAt = (mark: string, words: readonly string[]): string[] => words.flatMap(w => (w.split(mark).some(isPlace) ? w.split(mark) : [w]));
+/** 「大阪か奈良」を分ける。「か」ではじまる市区町村は多い（「茨城県かすみがうら市」）ので、どちらも地域の名前のときだけ */
+const splitOr = (w: string): string[] => (w.split('か').every(isPlace) ? w.split('か') : [w]);
 
 /**
  * 聞かれた地域を読む：都道府県（「大阪」「大阪府」）と地方（「関西」「九州・沖縄」）の名前。いくつ並べてもよい（「大阪と奈良」「東京都、神奈川県」）。
@@ -816,7 +839,7 @@ const splitAt = (mark: string, words: readonly string[]): string[] => words.flat
  */
 function readArea(said: string): AreaAsked {
   const whole = said.normalize('NFKC').trim();
-  const words = isPlace(whole) ? [whole] : splitAt('や', splitAt('と', whole.split(/[、,/・\s]+/))).filter(Boolean);
+  const words = isPlace(whole) ? [whole] : splitAt('や', splitAt('と', whole.split(BETWEEN))).flatMap(splitOr).filter(Boolean);
   const places = new Set<string>();
   const notes: string[] = [];
   const unread: string[] = [];
@@ -838,13 +861,30 @@ function readArea(said: string): AreaAsked {
   return { places: [...places, ...unread], name: [...places].join('と'), notes };
 }
 
-/** 地域で絞ったときの内訳：地域のもの here 件と、対象が「全国」のもの（どこからでも申し込める）。混ぜた件数を、その地域の件数として言わないように */
-function areaCounts({ name }: AreaAsked, here: number, total: number): string {
+/** 地域で絞ったときの件数 */
+interface AreaCounts {
+  /** その地域が対象と記録されたもの */
+  here: number;
+  /** 記録は「全国」で、題にその地域の都道府県の名前（names）があるもの（「京都市企業立地…」） */
+  titled: number;
+  names: readonly string[];
+  /** 全部（here と、対象が「全国」のもの） */
+  total: number;
+  /** ほかの条件（ことば・締切など）を外したときの、その地域が対象と記録されたもの */
+  anyhow: number;
+}
+
+/** 地域で絞ったときの内訳：その地域のものと、対象が「全国」のもの（どこからでも申し込める）。混ぜた件数を、その地域の件数として言わないように */
+function areaCounts({ name }: AreaAsked, { here, titled, names, total, anyhow }: AreaCounts): string {
   if (!name || name === NATION || !total) return '';
-  if (!here) return `${name}が対象と記録された補助金はありません。Jグランツの${total}件は、どれも「全国」が対象です。`;
-  return here < total
-    ? `Jグランツの${total}件のうち、${name}が対象のものは${here}件で、ほかの${total - here}件は「全国」が対象です。${name}のものを先に並べています。`
-    : `Jグランツの${total}件は、どれも${name}が対象のものです。`;
+  if (here === total) return `Jグランツの${total}件は、どれも${name}が対象のものです。`;
+  const named = titled ? `そのうち${titled}件は、題に${names.map(n => `「${n}」`).join('')}が入っています` : '';
+  if (here)
+    return `Jグランツの${total}件のうち、${name}が対象のものは${here}件で、ほかの${total - here}件は「全国」が対象です${named && `（${named}）`}。${name}のものを先に並べています。`;
+  const none = anyhow
+    ? `この条件に合うものの中に、${name}が対象と記録された補助金はありません（ほかの条件を外すと${anyhow}件あります）。`
+    : `${name}が対象と記録された補助金はありません。`;
+  return `${none}Jグランツの${total}件は、どれも「全国」が対象です。${named && `${named}（先に並べています）。`}`;
 }
 
 /** 除いた窓口のうち、わけを言う件数 */
@@ -1013,21 +1053,32 @@ const listUpdates = tool({
     const find = finder(q.query);
     const from = q.from ?? (q.days != null ? addDays(today, -Math.max(0, Math.round(q.days))) : undefined);
     const { type = 'all', theme = 'all', to, ministry } = q;
+    const byType: Narrow<UpdateItem> | false = type !== 'all' && { without: `種類（${TYPE_NAMES[type]}）を外すと`, keep: u => u.type === type };
     const narrows = narrowsOf<UpdateItem>(
       !q.includeNoise && { without: '定型の発表も含めると', own: true, keep: u => !u.noise },
-      type !== 'all' && { without: `種類（${TYPE_NAMES[type]}）を外すと`, keep: u => u.type === type },
+      byType,
       theme !== 'all' && { without: `分野（${themeName(data, theme)}）を外すと`, keep: u => u.theme === theme },
       (!!from || !!to) && { without: `期間（${from ? `${dayText(from, today)}から` : ''}${to ? `${dayText(to, today)}まで` : ''}）を外すと`, keep: u => (!from || u.date >= from) && (!to || u.date <= to) },
       !!ministry && { without: `発表元（${clip(ministry, 40)}）を外すと`, keep: u => looselyIncludes(u.ministry, ministry) }
     );
-    const keep = allOf(narrows);
-    const hits = find.any ? find.rank(idx.list, byDateDesc, keep) : idx.list.map(x => x.item).filter(keep);
+    // 新しい順の一覧なので、ことばで絞っても、合う順ではなく日付の順に並べる
+    const pick = (by: Finder, keep: (u: UpdateItem) => boolean): UpdateItem[] => (by.any ? by.rank(idx.list, byDateDesc, keep).sort(byDateDesc) : idx.list.map(x => x.item).filter(keep));
+    const hits = pick(find, allOf(narrows));
     const limit = capLimit(q.limit);
     const items = hits.slice(0, limit);
+    const taxLaws = type === 'law' ? pick(finder(q.query), allOf(narrows.filter(n => n !== byType))).filter(u => isTaxLaw(u.type, u.stage?.steps)).length : 0;
+    // 集めた発表は、新しいものだけがこの一覧に残る。それより前の期間を聞かれたら、そのことを言う（人が書いた主なものは、前のものもある）
+    const oldest = idx.list.reduce((a, { item }) => (item.enriched !== 'curated' && (!a || item.date < a) ? item.date : a), '');
+    const cut = !!oldest && (!!from || !!to) && (from ?? '') <= oldest;
+    const dataNote = [
+      cut ? `この一覧に残っている発表は、${dayText(oldest, today)}からのものです（それより前は、主なものだけ）。この期間の発表は、ほかにもあります。` : '',
+      taxLaws ? taxLawNote(taxLaws) : ''
+    ].join('');
     return {
       generatedAt: idx.generatedAt,
       today,
       ...noteOf(find, hits.length ? '' : emptyNote('政策の動き', idx.list, narrows, q.query)),
+      ...(dataNote ? { dataNote } : {}),
       total: hits.length,
       limit,
       items: items.map(u => updateLite(data, u, { today, now })),
@@ -1035,6 +1086,10 @@ const listUpdates = tool({
     };
   }
 });
+
+/** 税の法律か（種類は「税」で、国会で成立する段階のあるもの）。種類「法律」で絞ると入らないので、あることを言う */
+const isTaxLaw = (type: string, steps: readonly string[] | undefined): boolean => type === 'tax' && !!steps?.includes('成立');
+const taxLawNote = (n: number): string => `税の法律（${n}件）は、ここではなく、種類「税」（type: tax）に入れています。`;
 
 const getUpdate = tool({
   name: 'get_update',
@@ -1091,7 +1146,7 @@ const findPrograms = tool({
     '個人・家庭・事業者などが使える制度と補助金をさがします。2種類を分けて返します：人が公式ページをもとに整えた主な制度（curated）と、Jグランツ（国の補助金の電子申請サイト）に載っている補助金（jgrants）。' +
     'Jグランツの補助金は、締切を過ぎたものを除いて返します（includeClosed で含められます）。受付前のものも含むので、項目ごとの status（受付中・受付前・締切済み）と openNow を伝えてください。' +
     '新しい申請を受け付けていない窓口（採択されたあとの手続き・公募が終わった補助金・練習用など）は返しません。' +
-    '締切は、end の日の、endTime（「17時」など）があればその時刻まで、無ければその日の終わりまでです。締切の定めがない補助金は end が null で、endNote にそのわけがあります。maxAmount は1件あたりの上限額で、記録の額のまま（丸めていません）です。' +
+    '締切は、end の日の、endTime（「17時」など）があればその時刻まで、無ければその日の終わりまでです。締切の定めがない補助金は end が null で、endNote にそのわけがあります。maxAmount は、Jグランツに上限額として載っている額（丸めていません）です。事業全体の予算の額のこともあるので、「1件あたり」とは言わないでください。' +
     '立場・地域・ことば・いま受付中か・締切が何日以内か、で絞り込めます。「子育て世帯が使える制度は？」「東京都の中小企業向けの補助金」「締切が近い補助金」などを聞かれたら使います。' +
     'Jグランツの補助金には立場の情報がないので、立場では絞り込みません。対象になるかの判断はせず、条件は公式ページで確かめるよう伝えてください。' +
     '主な制度に cutoffs（締切より前に済ませる手順の期限）があるときは、締切までの日数（daysLeft）より先に、その期限と残りの日数を伝えてください。passed が true の期限を過ぎた制度は、その手順を済ませた人だけが申請できます（status のとおりに伝え、「受付中」とは言わないでください）。',
@@ -1142,21 +1197,32 @@ const findPrograms = tool({
         const area = q.area?.trim() ? readArea(q.area) : null;
         // 対象地域の記録に、聞かれた地域があるもの（「全国」のものは、どこからでも申し込めるので、いっしょに返す）
         const isHere = (g: JGrant): boolean => !!area?.places.some(p => inArea(g.area, p));
+        const coresOf = (g: JGrant): string[] => (area && !isHere(g) ? area.places.flatMap(p => coresInTitle(g.title, p)) : []);
+        const byArea: Narrow<JGrant> | false = !!area && { without: `地域（${clip(q.area, 40)}）を外すと`, keep: g => isHere(g) || inArea(g.area, NATION) };
+        const notClosed: Narrow<JGrant> | false = !q.includeClosed && { without: '締切を過ぎたものも含めると', own: true, keep: g => jgrantNotClosed(g, clock) };
         const narrows = narrowsOf<JGrant>(
-          !q.includeClosed && { without: '締切を過ぎたものも含めると', own: true, keep: g => jgrantNotClosed(g, clock) },
-          !!area && { without: `地域（${clip(q.area, 40)}）を外すと`, keep: g => isHere(g) || inArea(g.area, NATION) },
+          notClosed,
+          byArea,
           !!q.openNow && { without: '「いま受付中」を外すと', keep: g => jgrantOpen(g, clock) },
           !!until && { without: `締切（${dayText(until, today)}まで）を外すと`, keep: g => !!g.end && jgrantNotClosed(g, clock) && g.end <= until }
         );
         const soonest = soonestGrant(clock);
-        const found = find.any ? find.rank(calls, soonest, allOf(narrows)) : calls.map(x => x.item).filter(allOf(narrows)).sort(soonest);
-        // 地域で聞かれたら、その地域のものが先（はじめの10件が「全国」のもので埋まらないように）
+        const pick = (by: Finder, keep: (g: JGrant) => boolean): JGrant[] => (by.any ? by.rank(calls, soonest, keep) : calls.map(x => x.item).filter(keep).sort(soonest));
+        const found = pick(find, allOf(narrows));
+        // 地域で聞かれたら、その地域のものが先（はじめの10件が「全国」のもので埋まらないように）。記録が「全国」でも、題にその地域の名前があるものは、その次に
         const here = found.filter(isHere);
-        const hits = [...here, ...found.filter(g => !isHere(g))];
+        const titled = found.filter(g => coresOf(g).length > 0);
+        const hits = [...here, ...titled, ...found.filter(g => !here.includes(g) && !titled.includes(g))];
         const items = hits.slice(0, limit);
         out.jgrants = { generatedAt: jg.generatedAt, total: hits.length, items: items.map(g => jgrantLite(g, clock)) };
         if (!hits.length) notes.push(emptyNote('Jグランツの補助金', calls, narrows, q.query));
-        if (area) notes.push(...area.notes, areaCounts(area, here.length, hits.length));
+        if (area) {
+          const anyhow = calls.filter(x => isHere(x.item) && (!notClosed || notClosed.keep(x.item))).length;
+          notes.push(...area.notes, areaCounts(area, { here: here.length, titled: titled.length, names: [...new Set(titled.flatMap(coresOf))], total: hits.length, anyhow }));
+          // 対象の地域が一部しか記録に無いもの：聞かれた地域が対象か分からない（画面の「AIに聞く」と同じ文）
+          const unsure = area.name && area.name !== NATION ? pick(finder(q.query), allOf(narrows.filter(n => n !== byArea))).filter(g => isPartialArea(g.area) && !isHere(g)) : [];
+          if (unsure[0]) notes.push(`対象の地域が「${unsure[0].area}」のように一部しか記録に無いもの${unsure.length}件は、${area.name}が対象か分からないので、入れていません。`);
+        }
         sources.push(...items.map(g => ({ name: `Jグランツ：${g.title}`, url: g.url })));
         if (q.audience) notes.push('Jグランツの補助金には立場の情報がないため、立場では絞り込んでいません。');
         if (!q.includeClosed) notes.push('Jグランツの補助金は、締切を過ぎたものを除いています。');
@@ -1290,17 +1356,19 @@ const listMatters = tool({
     if (!mt) return unavailable('案件');
     const find = finder(q.query);
     const { type, theme } = q;
+    const byType: Narrow<Matter> | false = !!type && { without: `種類（${TYPE_NAMES[type]}）を外すと`, keep: m => m.type === type };
     const narrows = narrowsOf<Matter>(
-      !!type && { without: `種類（${TYPE_NAMES[type]}）を外すと`, keep: m => m.type === type },
+      byType,
       !!theme && { without: `分野（${themeName(data, theme)}）を外すと`, keep: m => m.theme === theme },
       !!q.active && { without: '「いま動いている主な案件だけ」を外すと', keep: m => !!m.top }
     );
-    const keep = allOf(narrows);
-    const hits = find.any ? find.rank(mt.list, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1), keep) : mt.list.map(x => x.item).filter(keep);
+    const pick = (by: Finder, keep: (m: Matter) => boolean): Matter[] => (by.any ? by.rank(mt.list, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1), keep) : mt.list.map(x => x.item).filter(keep));
+    const hits = pick(find, allOf(narrows));
     const limit = capLimit(q.limit);
     const items = hits.slice(0, limit);
     const empty = hits.length ? '' : emptyNote('案件', mt.list, narrows, q.query);
-    return { generatedAt: mt.generatedAt, today, ...noteOf(find, empty), total: hits.length, limit, items: items.map(m => matterLite(data, m, { today, now })), sources: dedupeSources(items.flatMap(m => m.links.slice(0, 1))) };
+    const taxLaws = type === 'law' ? pick(finder(q.query), allOf(narrows.filter(n => n !== byType))).filter(m => isTaxLaw(m.type, m.steps)).length : 0;
+    return { generatedAt: mt.generatedAt, today, ...noteOf(find, empty), ...(taxLaws ? { dataNote: taxLawNote(taxLaws) } : {}), total: hits.length, limit, items: items.map(m => matterLite(data, m, { today, now })), sources: dedupeSources(items.flatMap(m => m.links.slice(0, 1))) };
   }
 });
 
@@ -1481,7 +1549,9 @@ const searchPayees = tool({
     if (!p) return { ...unavailable('支出先'), caveats: RS_CAVEATS };
     const q = query.normalize('NFKC').replace(/[\s-]/g, '');
     const find = finder(query);
-    const hits = /^\d{13}$/.test(q) ? (p.byCorp.get(q) ? [p.byCorp.get(q)!] : []) : find.rank(p.list, (a, b) => b.a - a.a);
+    // 名前に合うものを、金額の大きい順に（画面の「支出先」の一覧と同じ。合う度合いで並べると、名前のはじめに合う小さな会社が先に出る）
+    const byMoney = (a: RsCorp, b: RsCorp): number => b.a - a.a;
+    const hits = /^\d{13}$/.test(q) ? (p.byCorp.get(q) ? [p.byCorp.get(q)!] : []) : find.rank(p.list, byMoney).sort(byMoney);
     const n = capLimit(limit);
     return {
       unit: '円',
@@ -1544,6 +1614,9 @@ const searchDatasets = tool({
   }
 });
 
+const CALENDAR_NOTE =
+  'この予定は、人が書いた主なものだけです。補助金・制度の締切は find_programs（deadlineWithinDays）、意見募集の締切は list_updates（query: 意見募集）で調べてください。';
+
 const getCalendar = tool({
   name: 'get_calendar',
   title: 'これからの予定を見る',
@@ -1569,7 +1642,7 @@ const getCalendar = tool({
       return { date: c.date, when: calendarWhenText(c.date, c.when, today), title: c.title, note: c.note, ...(u ? { update: { id: u.id, title: u.title } } : {}) };
     });
     const linked = hits.slice(0, n).flatMap(c => (c.updateId ? (up?.byId.get(c.updateId)?.links.slice(0, 1) ?? []) : []));
-    return { today, until, total: hits.length, limit: n, items, sources: dedupeSources(linked) };
+    return { today, until, total: hits.length, limit: n, items, dataNote: CALENDAR_NOTE, sources: dedupeSources(linked) };
   }
 });
 

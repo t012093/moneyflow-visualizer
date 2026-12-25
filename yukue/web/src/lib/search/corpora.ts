@@ -18,6 +18,7 @@ import { amountParts, choOf, fmtYen } from '../format.ts';
 import { areaLabel, areaSplit, filterJGrants, grantClock } from '../jgrants.ts';
 import { aiTitle, aiWritten, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterAiTitle, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
+import { staffLimit } from '../../../../shared/words.ts';
 import { makeDoc, rawField, type Corpora } from './engine.ts';
 import { W, type Corpus, type Doc, type FieldSpec, type HitBadge } from './types.ts';
 import type { SourceState } from './view.ts';
@@ -344,7 +345,7 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
     x =>
       'p' in x
         ? [x.p.name, x.g && x.g.title !== x.p.name ? x.g.title : null, x.p.aka?.map(a => a.name) ?? null, x.p.kind, x.p.by, '', '', x.p.who, x.p.amt, x.p.amtNote]
-        : [x.g.title, null, null, '補助金', '', ...areasOf(x.g.area), x.g.employees, capText(x.g), ''],
+        : [x.g.title, null, null, '補助金', '', ...areasOf(x.g.area), staffLimit(x.g.employees), capText(x.g), ''],
     (x, v) => makeDoc(v, 'p' in x ? PROGRAM_RANK : x.g.end ? PROGRAM_RANK / 2 - ymdNumber(x.g.end) : 0),
     x => {
       if ('p' in x) {

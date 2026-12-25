@@ -3,6 +3,8 @@
  * 画面（「制度をさがす」の一覧・「AIに聞く」・設定の選択肢）とAIのサーバーの道具が、同じものを使う。どれも純粋な関数。
  */
 
+import { foldText, hasWord } from './words.ts';
+
 /** どの地域からも申し込めるものの、記録の書き方 */
 export const NATION = '全国';
 
@@ -100,3 +102,17 @@ export function inArea(recorded: string | null | undefined, asked: string): bool
   const prefs = prefsOf(asked);
   return prefs.length > 0 && names.some(n => prefsOf(n).some(p => prefs.includes(p)));
 }
+
+/**
+ * 題 title に名前のある、地域 asked（都道府県・地方）の中の都道府県。題に書いてある形で（「京都市企業立地…」の「京都」）。
+ * 関係のない語の途中（「東京都」の「京都」）は数えない。市区町村の補助金の多くは、対象地域が「全国」と記録されているので、題で見分ける
+ */
+export const coresInTitle = (title: string, asked: string): string[] => {
+  const text = foldText(title);
+  return prefsOf(asked)
+    .map(prefCore)
+    .filter(core => hasWord(text, foldText(core)));
+};
+
+/** 対象地域の名前が、一部しか記録に無いもの（「北海道・宮城県・茨城県など15地域」）か。聞かれた地域が入っているかは、記録からは分からない */
+export const isPartialArea = (area: string | null | undefined): boolean => /など\d+地域/.test(area ?? '');

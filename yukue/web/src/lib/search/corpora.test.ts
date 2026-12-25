@@ -193,6 +193,10 @@ describe('結果の形（種類ごと）', () => {
     const c = programsCorpus([], [{ ...grants[0]!, id: 'g1', title: '在宅医療の設備の支援', maxAmount: 3e6 }]);
     expect(first(c, '補助金').excerpt).toBe('種類：補助金');
     expect(first(c, '300万円').excerpt).toBe('金額：上限 300万円');
+    // 「従業員数の制約なし」は条件ではないので、当てない
+    const staff = programsCorpus([], [{ ...grants[0]!, id: 'g2', title: '設備の支援', employees: '従業員数の制約なし' }, { ...grants[0]!, id: 'g3', title: '設備の支援（小規模）', employees: '300名以下' }]);
+    expect(searchCorpus(staff, parseQuery('従業員'), 5).total).toBe(0);
+    expect(searchCorpus(staff, parseQuery('300名以下'), 5).hits.map(h => h.title)).toEqual(['設備の支援（小規模）']);
   });
 
   it('追える案件：題と文を、AIが書いた動き（同じID）から写した案件には ai の印', () => {

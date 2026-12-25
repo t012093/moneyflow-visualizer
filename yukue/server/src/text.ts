@@ -14,6 +14,8 @@ export const norm = foldText;
 export interface Term {
   /** 比べるための形（norm） */
   text: string;
+  /** 打ったままの形（人に言うとき。全角・半角だけそろえる） */
+  said: string;
   /** ほかの書き方（「厚労省」の「厚生労働省」。shared/words.ts の表）。どれかで合えば、合ったとする */
   ways: readonly Way[];
 }
@@ -21,18 +23,28 @@ export interface Term {
 /** 検索のことばを、空白（全角も）と読点で区切る。すべてを含むものを探す（AND） */
 export function terms(query: string | undefined | null): Term[] {
   const words = (query ?? '').normalize('NFKC').split(/[\s,、，]+/).filter(Boolean);
-  const all = words.map(w => ({ text: norm(w), ways: waysOf(w) }));
-  return all.filter((t, i) => all.findIndex(x => x.text === t.text) === i);
+  return once(words.map(termOf));
 }
+const termOf = (w: string): Term => ({ text: norm(w), said: w, ways: waysOf(w) });
+const once = (ts: readonly Term[]): Term[] => ts.filter((t, i) => ts.findIndex(x => x.text === t.text) === i);
 
 /**
- * 合うものがなかったときに、ゆるめて探し直すことば。
- * 「防衛費」「社会保障費」のような「〇〇費」は、予算の名前では「防衛」「社会保障関係費」と書かれることが多いので、
- * 終わりの「費」を外す（外したあとが2字以上のときだけ）。ゆるめられることばがなければ null。
+ * 合うものがなかったときに外す、語の終わり。
+ *   ・「防衛費」「社会保障費」のような「〇〇費」は、予算の名前では「防衛」「社会保障関係費」と書かれることが多い
+ *   ・「省エネ補助金」「空き家の補助金」のような「〇〇補助金」は、題では「省エネ設備の導入を支援する補助金」のように、はなれて書かれることが多い
  */
+const LOOSE_END = /費$|の?(?:補助金|助成金)$/;
+
+/** ことば1つをゆるめたもの（「防衛費」→「防衛」、「省エネ補助金」→「省エネ」）。外したあとが1字になるもの（「旅費」）と、外す終わりの無いものは null */
+export function looserTerm(t: Term): Term | null {
+  const rest = t.said.replace(LOOSE_END, '');
+  return rest !== t.said && rest.length >= 2 ? termOf(rest) : null;
+}
+
+/** 合うものがなかったときに、ゆるめて探し直すことば。ゆるめられることばがなければ null */
 export function looserTerms(ts: readonly Term[]): Term[] | null {
-  const out = ts.map(t => (t.text.length >= 3 && t.text.endsWith('費') ? { text: t.text.slice(0, -1), ways: [] } : t));
-  return out.some((t, i) => t !== ts[i]) ? out.filter((t, i) => out.findIndex(x => x.text === t.text) === i) : null;
+  const out = ts.map(looserTerm);
+  return out.some(Boolean) ? once(out.map((t, i) => t ?? ts[i]!)) : null;
 }
 
 /** 探す対象の欄。text はそろえたもの（searchText）、w はその欄の重み */

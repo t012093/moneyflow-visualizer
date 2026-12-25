@@ -132,10 +132,17 @@ test('出典：同じURLは1つにまとめ、https でないものは外す', (
   ]);
 });
 
-test('ゆるめた探し直し：終わりの「費」を外す', () => {
+test('ゆるめた探し直し：終わりの「費」と「補助金」「助成金」を外す', () => {
   assert.deepEqual(texts(looserTerms(terms('防衛費'))), ['防衛']);
   assert.deepEqual(texts(looserTerms(terms('社会保障費 年金'))), ['社会保障', '年金']);
   assert.equal(looserTerms(terms('年金')), null, 'ゆるめられることばがない');
   assert.equal(looserTerms(terms('費')), null, '「費」だけは外さない');
   assert.equal(looserTerms(terms('旅費')), null, '外すと1字になるものは外さない');
+  assert.deepEqual(texts(looserTerms(terms('ものづくり補助金'))), ['ものづくり']);
+  assert.deepEqual(texts(looserTerms(terms('空き家の補助金 雇用助成金'))), [norm('空き家'), '雇用']);
+  for (const w of ['補助金', '助成金', '車の補助金', '補助金適正化法', '給付金']) assert.equal(looserTerms(terms(w)), null, w);
+  // 同じことばになったら、1つに
+  assert.deepEqual(texts(looserTerms(terms('防衛 防衛費'))), ['防衛']);
+  // 人に言うときは、打ったままの字で
+  assert.deepEqual(looserTerms(terms('ｵﾝﾗｲﾝ診療費'))?.map(t => t.said), ['オンライン診療']);
 });

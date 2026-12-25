@@ -23,7 +23,7 @@ import type {
   UpdateItem,
   UpdateType
 } from '../../shared/types.ts';
-import { holdsTerm, searchText } from '../../shared/words.ts';
+import { holdsTerm, searchText, staffLimit } from '../../shared/words.ts';
 import { field, isHttps, norm, YMD_RE, type Field } from './text.ts';
 
 /**
@@ -490,7 +490,7 @@ const parseJGrants: Parser<JGrantsIdx> = (raw, log) => {
   const o = obj(raw);
   if (!o || !Array.isArray(o.items)) return null;
   const items = each(o.items, JGrantS, 'programs/jgrants.json', log);
-  return { generatedAt: str(o.generatedAt), list: items.map(g => ({ item: g, fields: [field(g.title, 3), field(g.area, 1), field(g.employees, 0.5)] })) };
+  return { generatedAt: str(o.generatedAt), list: items.map(g => ({ item: g, fields: [field(g.title, 3), field(g.area, 1), field(staffLimit(g.employees), 0.5)] })) };
 };
 
 const parseCalendar: Parser<CalendarEntry[]> = (raw, log) => {

@@ -46,6 +46,12 @@ export function searchText(s: string): string {
   return `${plain}\n${foldText(split)}`;
 }
 
+/**
+ * 補助金の「従業員数」の記録のうち、さがす欄に入れるもの（「300名以下」）。「従業員数の制約なし」は条件ではないので入れない
+ * （入れると、「従業員」「制約」でさがしたときに、ほとんどの補助金が当たる）
+ */
+export const staffLimit = (employees: string | null | undefined): string => (/(?:制約|制限)なし/.test(employees ?? '') ? '' : (employees ?? ''));
+
 /* ---------- ほかの書き方 ---------- */
 
 /**

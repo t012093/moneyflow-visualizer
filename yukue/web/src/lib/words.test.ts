@@ -1,6 +1,6 @@
 /** ことばでさがすときの決まり（yukue/shared/words.ts）。画面とAIの道具（server）が、同じものを使う */
 import { describe, expect, it } from 'vitest';
-import { foldText, hasWay, holdsTerm, SAME, searchText, STRAY, strayAt, wayEnd, waysOf, waysSaid } from '../../../shared/words.ts';
+import { foldText, hasWay, holdsTerm, SAME, searchText, staffLimit, STRAY, strayAt, wayEnd, waysOf, waysSaid } from '../../../shared/words.ts';
 
 const ways = (word: string): string[] => waysOf(word).map(w => w.text);
 /** 文 text に、ことば word があるか（打ったままか、ほかの書き方で） */
@@ -247,6 +247,18 @@ describe('関係のない語の途中', () => {
       for (const w of good.split(' ').filter(Boolean)) expect(found(w, word), `${word}：${w}`).toBe(true);
     }
   });
+});
+
+it('補助金の「従業員数」の記録：条件のあるものだけを、さがす欄に入れる', () => {
+  for (const [recorded, want] of [
+    ['300名以下', '300名以下'],
+    ['901名以上', '901名以上'],
+    ['従業員数の制約なし', ''],
+    ['', ''],
+    [null, ''],
+    [undefined, '']
+  ] as const)
+    expect(staffLimit(recorded), String(recorded)).toBe(want);
 });
 
 describe('当たった所と、人に言う文', () => {

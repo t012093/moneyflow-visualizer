@@ -9,7 +9,7 @@
  * 「今月締切の」「100万円以上の」「新しい家の」などを外して答えると、聞かれたこととちがう答えになる。
  * 人の立場や暮らしのこと（子育て・高齢者・病気・家賃など）も読まない：Jグランツの補助金は、事業者や団体が申し込むもので、その人がもらうお金ではない。
  */
-import { areaParts, inArea, NATION, prefCore, PREFS, prefsOf, regionOf } from '../../../shared/regions.ts';
+import { areaParts, coresInTitle, inArea, isPartialArea, NATION, prefCore, PREFS, prefsOf, regionOf } from '../../../shared/regions.ts';
 import { foldChars, foldText, strayAt, waysOf } from '../../../shared/words.ts';
 import { fileUnsure } from '../data/fileState.ts';
 import { grantProgram } from '../lib/callProgram.ts';
@@ -617,13 +617,11 @@ function find(words: readonly string[], grants: readonly JGrant[], programs: rea
 }
 
 const isWide = (g: JGrant): boolean => areaParts(g.area).includes(NATION);
-/** 地域 place（都道府県・地方）の中の都道府県のうち、題に名前のあるもの（題に書いてある形で：「京都市…」の「京都」） */
-const coresIn = (g: JGrant, place: string): string[] => prefsOf(place).map(prefCore).filter(core => has(fold(g.title), core));
 /**
  * 地域 place の補助金か：対象地域の記録に入っているか（一覧を地域で絞るときと同じ）、記録が「全国」でも題にその名前があるもの（「京都市…」は京都府）。
  * ほかの都道府県と記録されていれば、題は見ない（「大阪府河内長野市」は、長野県ではない）
  */
-const inPlace = (g: JGrant, place: string): boolean => inArea(g.area, place) || (isWide(g) && coresIn(g, place).length > 0);
+const inPlace = (g: JGrant, place: string): boolean => inArea(g.area, place) || (isWide(g) && coresInTitle(g.title, place).length > 0);
 /** 題が、市区町村の名前ではじまるか（「【倉敷市】…」「いわき市診療所…」「京都市企業立地…」） */
 const headTown = (g: JGrant): boolean => {
   const m = /^(?:【[^】]*度】|令和\d+年度|[\s_])*【?([\p{Script=Han}\p{Script=Hiragana}ヶケ]{1,6}?[市区町村])(?!場|民|長|営|立|内|街)/u.exec(g.title.normalize('NFKC'));
@@ -634,8 +632,6 @@ const elsewhere = (g: JGrant, places: readonly string[]): boolean => {
   const asked = places.flatMap(prefsOf);
   return headTown(g) || PREFS.some(p => !asked.includes(p) && has(fold(g.title), prefCore(p)));
 };
-/** 対象地域の名前が、一部しか記録に無いもの（「北海道・宮城県・茨城県など15地域」） */
-const isPartial = (g: JGrant): boolean => /など\d+地域/.test(g.area);
 
 /* ---------- 答える ---------- */
 
@@ -980,7 +976,7 @@ export function grantTopicAnswer(question: string, ctx: ChatContext, tools: Topi
       return { place, recorded, titled: open.filter(g => !recorded.includes(g) && inPlace(g, place)) };
     });
     const titled = open.filter(g => found.some(f => f.titled.includes(g)));
-    const cores = [...new Set(titled.flatMap(g => places.flatMap(place => coresIn(g, place))))];
+    const cores = [...new Set(titled.flatMap(g => places.flatMap(place => coresInTitle(g.title, place))))];
     const of = titled[0] ? `（「${titled[0].title}」${titled.length > 1 ? 'など' : ''}）` : '';
     const also = titled.length ? `このほか、${nation}り、そのうち${titled.length}件は題に${quote(cores)}が入っています${of}。` : `このほか、${nation}ります。`;
     /** 全国が対象のものの行と、その一覧のボタン */
@@ -1010,7 +1006,7 @@ export function grantTopicAnswer(question: string, ctx: ChatContext, tools: Topi
     if (late) return words.length ? [byTopic(words, ROWS)] : [];
     const local = open.filter(g => places.some(place => inPlace(g, place)));
     const rest = open.filter(g => !local.includes(g));
-    const partial = find(words, rest.filter(isPartial), [], ctx).grants;
+    const partial = find(words, rest.filter(g => isPartialArea(g.area)), [], ctx).grants;
     const [some] = partial;
     const unsure = some ? [saying(`対象の地域が「${some.area}」のように一部しか記録に無いもの${partial.length}件は、${everyPlace}が対象か分からないので、数えていません。`)] : [];
     if (!words.length) return [...byArea(), ...unsure];

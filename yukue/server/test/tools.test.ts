@@ -143,6 +143,40 @@ describe('get_budget_item', () => {
     assert.equal(call('search_projects', { query: '研修費' }).items[0].id, '000001');
   });
 
+  test('ゆるめて見つけたときは、何を何にしたかを言う（そのままで見つかったものがあれば、「見つからない種類は」）', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'updates/latest.json');
+      const j = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      j.items.push({ ...j.items[0], id: 'mlit:1', title: '地域交通の会議を開きます', originalTitle: '', summary: '厚生労働省と開きます。', noise: false });
+      writeFileSync(file, JSON.stringify(j));
+      const d = store(dir);
+      assert.equal(call('list_updates', { query: '交通費' }, d).note, 'そのままでは見つからないので、「交通費」を「交通」にしてさがしました。');
+      // ほかの書き方で合ったことも、いっしょに
+      assert.equal(call('list_updates', { query: '厚労省 交通費' }, d).note, '「厚労省」は「厚生労働省」でもさがしました。そのままでは見つからないので、「交通費」を「交通」にしてさがしました。');
+      assert.equal(call('list_updates', { query: '交通' }, d).note, undefined);
+      // 0件のわけに出す件数も、ゆるめて数えたものなら、そう言う
+      assert.equal(call('list_updates', { query: '交通費', type: 'law' }, d).note, 'この条件に合う政策の動きは、0件です。種類（法律）を外すと1件、ことば（交通費）を外すと1件あります。そのままでは見つからないので、「交通費」を「交通」にしてさがしました。');
+      // ゆるめても見つからないとき
+      assert.equal(call('list_updates', { query: '存在しない費' }, d).note, undefined);
+    } finally {
+      cleanup();
+    }
+    // 主な制度には「持続化補助金」のままのものがあり、Jグランツの補助金には、はなれて書いたものだけがある
+    const other = tempData();
+    try {
+      const file = join(other.dir, 'programs/jgrants.json');
+      const j = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      j.items.push({ ...j.items[3], id: 'a0Wjizoku', title: '経営の持続化を助ける補助金' });
+      writeFileSync(file, JSON.stringify(j));
+      const r = call('find_programs', { query: '持続化補助金' }, store(other.dir));
+      assert.deepEqual([r.curated.total, r.jgrants.items.map((g: { id: string }) => g.id)], [1, ['a0Wjizoku']]);
+      assert.equal(r.notes[0], 'そのままでは見つからない種類は、「持続化補助金」を「持続化」にしてさがしました。');
+    } finally {
+      other.cleanup();
+    }
+  });
+
   test('空白だけの名前では、いちばん大きい項目を返したりしない', () => {
     assert.equal(call('get_budget_item', { name: '   ' }).found, false);
   });
@@ -281,6 +315,42 @@ describe('list_updates', () => {
     assert.deepEqual(ids('消費税 防衛'), [], 'どちらも含むものはない');
   });
 
+  test('ことばで絞っても、新しい順（点数の順にしない）', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'updates/latest.json');
+      const j = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      const base = { ...j.items[0], originalTitle: '', ministry: '経済産業省', noise: false };
+      // 古いものは題に、新しいものは要約だけに、ことばがある
+      j.items.push({ ...base, id: 'x:old', date: '2026-11-02', title: '量子計算機の開発を支援', summary: '量子計算機の開発を支援します。' });
+      j.items.push({ ...base, id: 'x:new', date: '2026-11-28', title: '新しい研究の募集', summary: '対象は、量子計算機などです。' });
+      writeFileSync(file, JSON.stringify(j));
+      const d = store(dir);
+      assert.deepEqual(call('list_updates', { query: '量子計算機' }, d).items.map((u: { id: string }) => u.id), ['x:new', 'x:old']);
+      // まとめてさがすときは、よく合うものが先
+      assert.deepEqual(call('search', { query: '量子計算機' }, d).groups.updates.items.map((u: { id: string }) => u.id), ['x:old', 'x:new']);
+    } finally {
+      cleanup();
+    }
+  });
+
+  test('この一覧に残っていない、前の期間を聞かれたら、そのことを dataNote で言う', () => {
+    // 集めた発表でいちばん古いのは 11月10日（人が書いた主なものは、それより前もある）
+    const old = 'この一覧に残っている発表は、11月10日（火）からのものです（それより前は、主なものだけ）。この期間の発表は、ほかにもあります。';
+    for (const input of [{ from: '2026-11-01' }, { from: '2026-10-01', to: '2026-11-08' }, { to: '2026-11-20' }, { days: 60 }, { from: '2026-11-10' }]) assert.equal(call('list_updates', input).dataNote, old, JSON.stringify(input));
+    for (const input of [{}, { from: '2026-11-11' }, { days: 7 }, { query: 'デジタル' }]) assert.equal(call('list_updates', input).dataNote, undefined, JSON.stringify(input));
+  });
+
+  test('税の法律は、種類「法律」には入れず、あることと入れてある種類を dataNote で言う', () => {
+    const note = '税の法律（1件）は、ここではなく、種類「税」（type: tax）に入れています。';
+    assert.equal(call('list_updates', { type: 'law' }).dataNote, note);
+    assert.equal(call('list_updates', { type: 'law', query: '消費税' }).dataNote, note);
+    // ほかの条件に合わないもの・ほかの種類では、言わない
+    for (const input of [{ type: 'law', theme: 'social' }, { type: 'law', query: '公害' }, { type: 'tax' }, { type: 'budget' }, {}]) assert.equal(call('list_updates', input).dataNote, undefined, JSON.stringify(input));
+    assert.equal(call('list_matters', { type: 'law' }).dataNote, note);
+    for (const input of [{ type: 'tax' }, { type: 'law', query: '予算' }, {}]) assert.equal(call('list_matters', input).dataNote, undefined, JSON.stringify(input));
+  });
+
   test('ほかの書き方（画面の「さがす」と同じ表 shared/words.ts）でも当て、当たったら、その書き方を note で言う', () => {
     const { dir, cleanup } = tempData();
     try {
@@ -409,6 +479,11 @@ describe('find_programs', () => {
     } finally {
       cleanup();
     }
+  });
+
+  test('Jグランツ：「従業員数の制約なし」は条件ではないので、「従業員」「制約」でさがしても当てない（「900名以下」は当てる）', () => {
+    for (const query of ['従業員', '制約', '従業員数の制約なし']) assert.equal(call('find_programs', { source: 'jgrants', query, includeClosed: true }).jgrants.total, 0, query);
+    assert.deepEqual(call('find_programs', { source: 'jgrants', query: '900名以下' }).jgrants.items.map((g: { id: string }) => g.id), ['a0W5h00000ZuemGEAR']);
   });
 
   test('Jグランツ：上限額は記録の額のまま（丸めない）。遠い仮の締切は「定めなし」、書かれていないものは「記載なし」', () => {
@@ -551,6 +626,13 @@ describe('find_programs', () => {
         ['近畿地方', 'nara osaka jp'],
         ['東北', 'many jp'],
         ['大阪と東京', 'tokyo osaka jp'],
+        ['大阪府または奈良県', 'nara osaka jp'],
+        ['大阪府もしくは東京都', 'tokyo osaka jp'],
+        ['大阪府及び奈良県', 'nara osaka jp'],
+        ['東京都か大阪府', 'tokyo osaka jp'],
+        ['東京 or 大阪', 'tokyo osaka jp'],
+        ['東京都or大阪府', 'tokyo osaka jp'],
+        ['東京都＋大阪府', 'tokyo osaka jp'],
         ['大阪府、奈良県', 'nara osaka jp'],
         ['東京都 四国', 'tokyo jp'],
         ['全国', 'jp'],
@@ -558,14 +640,31 @@ describe('find_programs', () => {
         ['大阪府堺市', 'osaka jp'],
         ['堺市', 'jp'],
         ['堺市と大阪府', 'osaka jp'],
-        // 「と」「や」の入った市区町村の名前を、分けて読まない
+        // 「と」「や」「か」の入った市区町村の名前を、分けて読まない
         ['福岡県みやま市', 'jp'],
+        ['茨城県かすみがうら市', 'many jp'],
         [' ', 'jp tokyo nara osaka many']
       ] as const)
         assert.equal(ids(area), want, area);
-      assert.deepEqual(read('大阪'), ['Jグランツの2件のうち、大阪府が対象のものは1件で、ほかの1件は「全国」が対象です。大阪府のものを先に並べています。']);
-      assert.deepEqual(read('関西'), ['「関西」は、滋賀県・京都府・大阪府・兵庫県・奈良県・和歌山県として見ました。', 'Jグランツの3件のうち、関西が対象のものは2件で、ほかの1件は「全国」が対象です。関西のものを先に並べています。']);
-      assert.deepEqual(read('京都'), ['京都府が対象と記録された補助金はありません。Jグランツの1件は、どれも「全国」が対象です。']);
+      // 地域が一部しか記録に無いもの（many）は、聞かれた地域が対象か分からないので、入れていないと言う
+      const unsure = (name: string): string => `対象の地域が「北海道・宮城県・茨城県など15地域」のように一部しか記録に無いもの1件は、${name}が対象か分からないので、入れていません。`;
+      assert.deepEqual(read('大阪'), ['Jグランツの2件のうち、大阪府が対象のものは1件で、ほかの1件は「全国」が対象です。大阪府のものを先に並べています。', unsure('大阪府')]);
+      assert.deepEqual(read('関西'), ['「関西」は、滋賀県・京都府・大阪府・兵庫県・奈良県・和歌山県として見ました。', 'Jグランツの3件のうち、関西が対象のものは2件で、ほかの1件は「全国」が対象です。関西のものを先に並べています。', unsure('関西')]);
+      assert.deepEqual(read('京都'), ['京都府が対象と記録された補助金はありません。Jグランツの1件は、どれも「全国」が対象です。', unsure('京都府')]);
+      assert.equal(read('北海道').at(-1), 'Jグランツの2件のうち、北海道が対象のものは1件で、ほかの1件は「全国」が対象です。北海道のものを先に並べています。');
+      // ほかの条件で0件になっただけなら、「記録された補助金はありません」とは言わず、外した件数を言う
+      assert.ok(call('find_programs', { source: 'jgrants', area: '大阪', query: 'jp' }, d).notes.includes('この条件に合うものの中に、大阪府が対象と記録された補助金はありません（ほかの条件を外すと1件あります）。Jグランツの1件は、どれも「全国」が対象です。'));
+      // 記録は「全国」で、題に地域の名前があるものは、その地域のものの次に並べ、件数を言う（「東京都」の「京都」は数えない）
+      const more = [['kyoto', '京都市企業立地促進の補助金', '全国'], ['tokyo2', '東京都の施設の補助金', '全国'], ['kyoto2', '京都の町家の補助金', '京都府']] as const;
+      writeFileSync(file, JSON.stringify({ ...f, items: [...rows.map(([id, area, end]) => ({ ...base, id, title: `${id}の補助金`, area, end })), ...more.map(([id, title, area]) => ({ ...base, id, title, area, end: '2027-03-01' }))] }));
+      const d2 = store(dir);
+      const kyoto = call('find_programs', { source: 'jgrants', area: '京都' }, d2);
+      assert.deepEqual(kyoto.jgrants.items.map((g: { id: string }) => g.id), ['kyoto2', 'kyoto', 'jp', 'tokyo2']);
+      assert.ok(kyoto.notes.includes('Jグランツの4件のうち、京都府が対象のものは1件で、ほかの3件は「全国」が対象です（そのうち1件は、題に「京都」が入っています）。京都府のものを先に並べています。'));
+      const town = call('find_programs', { source: 'jgrants', area: '京都', query: '企業立地' }, d2);
+      assert.ok(town.notes.includes('この条件に合うものの中に、京都府が対象と記録された補助金はありません（ほかの条件を外すと1件あります）。Jグランツの1件は、どれも「全国」が対象です。そのうち1件は、題に「京都」が入っています（先に並べています）。'));
+      // ことばに合わない「一部しか記録に無いもの」は、言わない
+      assert.ok(!call('find_programs', { source: 'jgrants', area: '大阪', query: 'osaka' }, d).notes.some((n: string) => n.includes('一部しか記録に無い')));
       assert.deepEqual(read('大阪府堺市')[0], '市区町村では絞り込めないので、「大阪府堺市」は大阪府として見ました。市区町村の補助金は、query にその名前（「堺市」）を入れると、題からさがせます。');
       assert.deepEqual(read('みやま市'), ['「みやま市」は、都道府県や地方の名前として読めないので、対象が「全国」の補助金だけに絞り込みました。市区町村の補助金は、area ではなく query にその名前を入れると、題からさがせます。']);
       assert.match(read('堺市と大阪府')[0]!, /^「堺市」は、都道府県や地方の名前として読めないので、地域の絞り込みには使っていません。/);
@@ -1223,6 +1322,8 @@ describe('search_projects・get_project・search_payees', () => {
     assert.equal(kk.items[0].name, '株式会社トーガシ');
     assert.equal(kk.note, '「（株）」は「株式会社」でもさがしました。');
     assert.equal(withoutOptional(d => call('search_payees', { query: 'トーガシ' }, d)).available, false);
+    // 金額の大きい順（名前のはじめに合うものを先にしない）
+    assert.deepEqual(call('search_payees', { query: '株式会社' }).items.map((c: { corporateNumber: string }) => c.corporateNumber), ['8010001085296', '5010001080795', '7010001029989', '3011701014796']);
   });
 
   test('金額の書かれていない支出先は、「0円」ではなく「金額の記載なし」', () => {
@@ -1265,6 +1366,9 @@ describe('get_calendar', () => {
     assert.deepEqual(r.sources.map((s: { name: string }) => s.name), ['Jグランツ', 'e-Gov パブリック・コメント']);
     assert.equal(call('get_calendar', { days: 13 }).total, 2);
     assert.equal(call('get_calendar', { limit: 1 }).items.length, 1);
+    // 補助金や意見募集の締切は、この予定には無い。どの道具で調べるかも言う
+    assert.match(r.dataNote, /^この予定は、人が書いた主なものだけです。補助金・制度の締切は find_programs（deadlineWithinDays）、意見募集の締切は list_updates/);
+    for (const name of ['find_programs', 'list_updates']) assert.ok(TOOL_BY_NAME.has(name), name);
   });
 
   test('日の決まっていない予定（「12月下旬」）は、その時期が終わるまで、これからの予定', () => {

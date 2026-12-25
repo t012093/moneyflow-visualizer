@@ -1,6 +1,6 @@
 /** 都道府県と地方の名前（yukue/shared/regions.ts）。画面とAIの道具（server）が、同じものを使う */
 import { describe, expect, it } from 'vitest';
-import { inArea, PREFS, prefCore, prefsOf, REGION_CHOICES, regionOf } from '../../../shared/regions.ts';
+import { coresInTitle, inArea, isPartialArea, PREFS, prefCore, prefsOf, REGION_CHOICES, regionOf } from '../../../shared/regions.ts';
 
 describe('都道府県と地方の名前', () => {
   it('都道府県は47。「都」「府」「県」が無くても読む（「北海道」は、そのまま）', () => {
@@ -70,5 +70,22 @@ describe('都道府県と地方の名前', () => {
       [null, '東京都', false]
     ] as const)
       expect(inArea(recorded, asked), `${recorded}：${asked}`).toBe(want);
+  });
+
+  it('題に名前のある都道府県。関係のない語の途中は数えない（「東京都」の「京都」）', () => {
+    for (const [title, asked, want] of [
+      ['京都市企業立地促進制度補助金', '京都府', '京都'],
+      ['京都型グローバル・ニッチ・トップ企業育成補助金', '関西', '京都'],
+      ['東京都の施設の補助金', '京都府', ''],
+      ['東京都の施設の補助金', '東京', '東京'],
+      ['大阪・兵庫の事業者向け', '関西', '大阪 兵庫'],
+      ['大阪府の補助金', '全国', ''],
+      ['大阪府の補助金', '堺市', '']
+    ] as const)
+      expect(coresInTitle(title, asked).join(' '), `${title}：${asked}`).toBe(want);
+  });
+
+  it('対象地域の名前が、一部しか記録に無いもの', () => {
+    for (const [area, want] of [['北海道・宮城県・茨城県など15地域', true], ['北海道・宮城県', false], ['全国', false], ['', false], [null, false]] as const) expect(isPartialArea(area), String(area)).toBe(want);
   });
 });
