@@ -172,6 +172,9 @@ describe('政策の動き：並べ方と絞り込み', () => {
     const tax = ['要望', '与党大綱', '閣議決定', '国会審議', '成立', '施行'];
     expect(isPassedLaw(update({ id: 'x', type: 'tax', stage: { steps: tax, index: 4, label: '成立' } }))).toBe(true);
     expect(isPassedLaw(update({ id: 'x', type: 'tax', stage: { steps: tax, index: 3, label: '国会審議' } }))).toBe(false);
+    // 条約の公布（閣議案件の欄）は、法律ではない
+    expect(isPassedLaw(update({ id: 'x', type: 'law', section: '公布（条約）', stage: { steps, index: 4, label: '公布' } }))).toBe(false);
+    expect(isPassedLaw(update({ id: 'x', type: 'law', section: '公布（法律）', stage: { steps, index: 4, label: '公布' } }))).toBe(true);
   });
 
   it('リンクは https:// で始まるものだけ。#:~:text= の付いたURLは、そのまま通す', () => {

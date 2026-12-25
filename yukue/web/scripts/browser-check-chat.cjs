@@ -1562,8 +1562,8 @@ async function runOne(browser, c, size, scheme, where) {
      *   話題や地域で補助金を聞く（「省エネの補助金は？」「大阪府の補助金は？」）：答えの数と行は、開いた「受付中の補助金（Jグランツ）」の一覧
      *     （同じことば・同じ地域で絞ったもの）と同じ数・同じ並び。1件も無い話題では、無いと言い、画面は動かさず、話題を外した一覧を答えにしない
      *   前の名前（「IT導入補助金」）で聞くと、いまの名前を先に言い、その制度で答える
-     *   話題が、打ったままのひとつながりのことばでないとき（今週・人気・働き方改革）と、制度の「いくら出る？」：
-     *     いままでどおりの答え（答えられないとは言わず、さがすボタンも出さない）
+     *   話題のことばでないもの（今週・人気）と、制度の「いくら出る？」：答えられないとは言わず、さがすボタンも出さない。
+     *     時やようすで一覧を絞っていなければ、先に「絞っていない一覧です」と言う
      *   手元のデータに当たらない話題で、事業の一覧（rs/index.json）を待っているあいだ：「止める」で待つのをやめ、短い知らせ「止めました。」だけ
      *     （答えの文は出ていないので「ここまでの答えです」とは言わない）。届かないままなら、決まった長さで待つのをやめ、いままでどおりの答え（制度の一覧）。
      *     ただし、待ったあとの答えは画面を動かさず、一覧はボタンで開く（フォーカスは「AIに聞く」の中のまま）
@@ -1903,6 +1903,87 @@ async function runOne(browser, c, size, scheme, where) {
       await page.reload();
       await page.waitForSelector('section.view');
 
+      // 最近の動き・意見募集・法案の答え：数は、ここで別の決まりで数えたものと同じ。開く「政策の動き」の件数と、えらんである条件・はじめの行も、答えと同じ
+      {
+        const ups = (dataJson('updates/latest.json') || { items: [] }).items;
+        const num = s => Number(String(s).replace(/[^\d]/g, ''));
+        /** 「政策の動き」の帯の件数・えらんでいる条件の札・一覧のはじめの5つの題 */
+        const updatesShown = async () => {
+          await page.waitForSelector('#v-updates .up-cnt', { timeout: 5000 }).catch(() => undefined);
+          return page.evaluate(() => ({
+            n: (document.querySelector('#v-updates .up-cnt') || { textContent: '' }).textContent,
+            conds: [...document.querySelectorAll('#v-updates .up-conds .chip')].map(x => x.textContent.trim()),
+            titles: [...document.querySelectorAll('#v-updates .feed article.up h3')].slice(0, 5).map(h => h.textContent.trim())
+          }));
+        };
+        const flat = s => s.replace(/[\s\u200b]+/g, '');
+        const rowsOf = t => t.split('\n').filter(l => l.startsWith('・'));
+
+        // 話題：いまのデータで、いちばん多くの動きの題に入っていることば
+        const [word] = ['年金', '介護', '食品', '電波', '住宅', '地震', '漁業', '鉄道', '外国人'].map(w => ({ w, n: ups.filter(u => u.title.includes(w)).length })).filter(x => x.n > 1).sort((a, b) => b.n - a.n);
+        const newsLabel = 'かんたん応答「<話題>の最近のニュースは？」：題や説明にそのことばが入っている動きの数と、新しい行。答えのあとは、そのことばで絞った「政策の動き」で、件数・はじめの行が答えと同じ';
+        if (!word) skip(where, newsLabel, '例のことばが2件以上の動きの題に入っていない');
+        else {
+          await visit('home', 'ホーム');
+          const a = await asked(`${word.w}の最近のニュースは？`);
+          const said = new RegExp(`^「${word.w}」が題や説明に入っている動きは([\\d,]+)件です（新しい順）。`).exec(a.t);
+          const seen = await updatesShown();
+          const lines = rowsOf(a.t);
+          check(
+            where,
+            newsLabel,
+            !!said && num(said[1]) >= word.n && num(seen.n) === num(said[1]) && seen.conds.some(c => c.includes(word.w)) && lines.length === Math.min(4, num(said[1])) && lines.every((l, i) => flat(l).includes(flat(seen.titles[i] || '？'))) && a.hash.startsWith('#updates/'),
+            { word, t: a.t, seen, hash: a.hash }
+          );
+          await shot('chat-news');
+          await noOverflow('かんたん応答（話題の最近の動き）');
+        }
+
+        // 意見募集：段階が意見募集で、締切がきょうより前でないもの
+        const open = ups.filter(u => u.stage && u.stage.steps[u.stage.index] === '意見募集' && u.deadline && u.deadline >= pinDay).sort((a, b) => (a.deadline < b.deadline ? -1 : 1));
+        await visit('home', 'ホーム');
+        const op = await asked('いま意見を出せるものは？');
+        check(
+          where,
+          'かんたん応答「いま意見を出せるものは？」：締切をまだ過ぎていない意見募集の数と、締切の近い順の行。画面は動かさず、「政策の動き」を「意見募集」で絞って開くボタン',
+          (open.length ? op.t.startsWith(`いま意見を出せる意見募集（パブリック・コメント）は${open.length}件です（締切の近い順）。`) : op.t.startsWith('いま意見を出せる意見募集（パブリック・コメント）は、このサイトのデータにありません。')) &&
+            rowsOf(op.t).length === Math.min(5, open.length) &&
+            op.hash === '#home' &&
+            op.acts[0] === '政策の動きを、「意見募集」で絞って表示',
+          { t: op.t, open: open.length, acts: op.acts, hash: op.hash }
+        );
+        await openDock();
+        await lastMsg().locator('.ch-acts .act', { hasText: '「意見募集」で絞って表示' }).first().click().catch(() => undefined);
+        const calls2 = await updatesShown();
+        check(where, 'かんたん応答：意見募集のボタンで、「意見募集」で絞った「政策の動き」（答えの数より少なくない。終わった募集と結果も並ぶ）', calls2.conds.some(c => c.includes('意見募集')) && num(calls2.n) >= open.length, calls2);
+
+        // 法案：審議の途中のもの（止まったもの・成立したものを除く）
+        const bills = ((dataJson('matters.json') || { items: [] }).items || []).filter(m => m.origin === 'bill' && m.id.startsWith('gian:'));
+        const going = bills.filter(m => !m.stop && m.cur < m.steps.indexOf('成立'));
+        await visit('home', 'ホーム');
+        const bl = await asked('審議中の法案は？');
+        check(
+          where,
+          'かんたん応答「審議中の法案は？」：審議の途中の法案の数を、このサイトに載せている法案の数の中で言う。画面は動かさない（成立した法律の一覧は出さない）',
+          (going.length ? bl.t.startsWith(`いま審議中の法案は${going.length}件です（このサイトに載せている${bills.length}件の中`) && rowsOf(bl.t).length === Math.min(5, going.length) : /ありません/.test(bl.t)) && bl.hash === '#home',
+          { t: bl.t, going: going.length, bills: bills.length, hash: bl.hash }
+        );
+        await shot('chat-bills');
+        await noOverflow('かんたん応答（法案のゆくえ）');
+
+        // 大きさ：額の大きい順
+        await visit('home', 'ホーム');
+        const big = await asked('一番大きい補助金は？');
+        const sized = (dataJson('programs/jgrants.json') || { items: [] }).items.filter(g => g.maxAmount);
+        const top = /受付中の補助金・助成金は([\d,]+)件です。/.exec(big.t);
+        check(
+          where,
+          'かんたん応答「一番大きい補助金は？」：受付中の補助金・助成金の数と、上限額の記録があるものを額の大きい順に。1件の申請の上限ではないことがあると言う',
+          sized.length === 0 || (!!top && /（額の大きい順）/.test(big.t) && rowsOf(big.t).length > 1 && rowsOf(big.t).every(l => l.includes('上限 ')) && big.t.includes('1件の申請の上限ではなく')),
+          { t: big.t }
+        );
+      }
+
       // 大きなデータ（事業の一覧 rs/index.json）を待つあいだ：手元のデータに当たらない話題（半導体）は、事業の一覧が届くのを待ってから答える。
       // 届かないあいだに「止める」：待つのをやめて、短い知らせ「止めました。」だけ（文は出ていない）。送信のボタンにもどる（ファイルは届いていないまま）。
       // 画面は動かさず、フォーカスは「AIに聞く」の中のまま。
@@ -2035,6 +2116,8 @@ async function runOne(browser, c, size, scheme, where) {
         ['半導体の支援は？', '半導体', '制度をさがす を表示'],
         ['半導体に関する最近の動きは？', '半導体', '政策の動きを表示'],
         ['児童手当の予算は？', '児童手当', '制度をさがす を表示'],
+        // かなをまじえた話題も、動きを聞けば読む
+        ['働き方改革の動きは？', '働き方改革', '政策の動きを表示'],
         ['電通への支出は？', '電通', null]
       ]) {
         await visit('home', 'ホーム');
@@ -2152,18 +2235,17 @@ async function runOne(browser, c, size, scheme, where) {
         const a = await asked(q);
         check(where, `かんたん応答「${q}」：答えられないと1行で言い、さがすボタンは出さない（1字ではさがさない）。画面は動かさない`, a.t === 'この質問には、決まった規則では答えられません。' && a.acts.length === 0 && a.hash === '#home', a);
       }
-      // 話題が、打ったままのひとつながりのことばでないとき（時・ようす・一覧そのものを言う語、かなで切れることば、制度の名前）は、
-      // 答えられないと言わず、さがすボタンも出さない（いままでどおりの答え）。制度のお金を聞いても、使うお金（予算・支出）でなければ、制度の説明
+      // 話題のことばでないもの（時・ようす・一覧そのものを言う語、制度の名前）を聞いたときは、答えられないと言わず、さがすボタンも出さない。
+      // 時やようすで一覧を絞っていなければ、先にそう言う。制度のお金を聞いても、使うお金（予算・支出）でなければ、制度の説明
       for (const [q, head] of [
-        ['今週の動きは？', '最近の動きです。'],
-        ['人気の補助金は？', '制度の一覧で、'],
-        ['働き方改革の動きは？', '最近の動きです。'],
+        ['今週の動きは？', '聞かれた話題や条件では、絞っていない一覧です。\n最近の動きです。'],
+        ['人気の補助金は？', '聞かれた話題や条件では、絞っていない一覧です。\n制度の一覧で、'],
         ['児童手当はいくら出る？', '児童手当は、'],
         ['出産育児一時金はいくら出ますか？', '出産育児一時金は、']
       ]) {
         await visit('home', 'ホーム');
         const a = await asked(q);
-        check(where, `かんたん応答「${q}」：いままでどおり「${head}」と答え、答えられないとは言わない。さがすボタンを出さない`, a.t.startsWith(head) && !a.t.includes('決まった規則では答えられません') && !a.acts.some(x => x.endsWith('で探す')), a);
+        check(where, `かんたん応答「${q}」：「${head.replace('\n', ' ')}」と答え、答えられないとは言わない。さがすボタンを出さない`, a.t.startsWith(head) && !a.t.includes('決まった規則では答えられません') && !a.acts.some(x => x.endsWith('で探す')), a);
       }
 
       // 質問の例：その画面のデータから答えない画面では出さない。「このサイトについて」は入れた情報の扱いだけ（答えられる）

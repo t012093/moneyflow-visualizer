@@ -573,9 +573,9 @@ export const eventAi = (e: Pick<MatterEvent, 'text' | 'updateId'>, upById: Reado
   return !!u && (e.text === u.title ? aiTitle(u) : aiWritten(u));
 };
 
-/** 成立・公布・施行まで進んだ法律か。税の率などを変える法律（種類が「税」のもの）も、法律 */
+/** 成立・公布・施行まで進んだ法律か。税の率などを変える法律（種類が「税」のもの）も、法律。条約の公布（閣議案件の「公布（条約）」の欄）は、法律ではない */
 export function isPassedLaw(u: UpdateItem): boolean {
-  if ((u.type !== 'law' && u.type !== 'tax') || !u.stage) return false;
+  if ((u.type !== 'law' && u.type !== 'tax') || !u.stage || u.section?.includes('条約')) return false;
   const passed = u.stage.steps.indexOf('成立');
   return u.stage.index >= (passed >= 0 ? passed : 3);
 }

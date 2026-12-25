@@ -155,8 +155,12 @@ async function openCalls(R, size) {
   const ask = async q => {
     const before = await page.locator('.dock .msg.ai').count();
     await page.fill('#q', q);
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, before, { timeout: 15000 });
+    // 開いたばかりの欄で、フォーカスが動いている途中でも送れるように、キーは入力の欄へ送る
+    await page.press('#q', 'Enter');
+    await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, before, { timeout: 15000 }).catch(async e => {
+      const now = await page.evaluate(() => ({ typed: document.querySelector('#q')?.value, focus: document.activeElement?.id, busy: document.querySelector('.dock .msgs')?.getAttribute('aria-busy') }));
+      throw new Error(`「${q}」の答えが出ない（${JSON.stringify(now)}）：${e.message}`);
+    });
     // 答えを出し終えるまで待つ（出しているあいだは、次の質問を送れない）
     await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 });
     return page.locator('.dock .msg.ai .bub').last().innerText();

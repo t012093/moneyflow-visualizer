@@ -269,22 +269,33 @@ describe('かんたん応答：税が変わるか（成立した税の法律。�
 
   it.skipIf(!real)('税の額・説明を聞かれたら、税の答えに、その法律の1行とボタンを足す', () => {
     const c = ctx([plan, vat, law]);
-    for (const q of ['消費税はいくら？', '消費税の税収は？', '消費税の税収は変わった？', '消費税はいつ払う？', '消費税はいつからある？', '消費税とは？']) {
+    for (const q of ['消費税はいくら？', '消費税の税収は？', '消費税の税収は変わった？', '消費税とは？']) {
       const a = localAnswer(q, c);
       expect(a.action?.run, q).toEqual(flow);
       expect(a.text, q).toMatch(/^消費税は26\.7兆円で、/);
       expect(a.text, q).toContain('関連する法律は「飲食料品の消費税率を1%に下げる法律が成立」（成立）です。2027年4月1日からの2年間です。');
       expect(a.actions, q).toEqual([{ label: 'この動きを開く', run: open }]);
     }
+    // いつ払うか・いつからある税かは、予算のデータに無い。額では答えず、お金の流れへのボタンを2つめに
+    for (const q of ['消費税はいつ払う？', '消費税はいつからある？']) {
+      const a = localAnswer(q, c);
+      expect(a.action, q).toBeUndefined();
+      expect(a.text, q).toMatch(/^この質問には、決まった規則では答えられません。/);
+      expect(a.actions?.map(x => x.run), q).toContainEqual(flow);
+    }
   });
 
   it.skipIf(!real)('成立していなければ、検討中の見直しで答えない。ほかの税・ほかの話題・増税を聞かれたら、この法律で答えない', () => {
     const none = ctx([plan, law]);
-    expect(run('消費税はいつから下がる？', none)).toEqual(flow);
+    // 税収の額でも答えない（お金の流れへのボタンだけ）
+    expect(run('消費税はいつから下がる？', none)).toBeUndefined();
+    expect(localAnswer('消費税はいつから下がる？', none).actions?.map(x => x.run)).toContainEqual(flow);
     expect(localAnswer('消費税はいくら？', none).text).not.toContain('関連する法律');
-    expect(run('所得税は下がる？', none)).toEqual({ kind: 'flow', id: 'income', drill: false });
     const c = ctx([plan, vat, law]);
-    expect(run('所得税は下がる？', c)).toEqual({ kind: 'flow', id: 'income', drill: false });
+    for (const x of [none, c]) {
+      expect(run('所得税は下がる？', x)).toBeUndefined();
+      expect(localAnswer('所得税は下がる？', x).actions?.map(y => y.run)).toContainEqual({ kind: 'flow', id: 'income', drill: false });
+    }
     for (const q of ['ガソリン税はいつ下がる？', '相続税は変わる？', '電気代の減税はいつ？', '増税はある？', '税率が上がるのはいつ？']) expect(run(q, c), q).not.toEqual(open);
   });
 

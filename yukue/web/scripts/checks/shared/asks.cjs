@@ -75,9 +75,10 @@ function answersOf({ data, today, visible }) {
       return { has: [`${m[1]}に関係する動きです`], more: t => newsRows(t, visible.filter(x => x.theme === u.theme)), to: `#updates/theme=${u.theme}` };
     }
     if (/成立した法律は？$/.test(q)) {
-      // 税の率などを変える法律（種類が「税」のもの）も、法律。その行があれば、「法律」で絞らない一覧を開く（絞ると、その行が並ばない）
-      const laws = visible.filter(x => (x.type === 'law' || x.type === 'tax') && /成立|公布|施行/.test(`${x.stage ? x.stage.label + x.stage.steps[x.stage.index] : ''}`));
-      return { has: ['成立・公布された法律'], more: t => newsRows(t, laws), to: t => (rows(t).some(r => laws.some(u => u.type === 'tax' && r.includes(u.title))) ? '#updates' : '#updates/type=law') };
+      // 税の率などを変える法律（種類が「税」のもの）も、法律。その中にあれば、「法律」で絞らない一覧を開く（絞ると、税の法律が並ばない）
+      // 条約の公布（閣議案件の「公布（条約）」の欄）は、法律ではない
+      const laws = visible.filter(x => (x.type === 'law' || x.type === 'tax') && !(x.section || '').includes('条約') && /成立|公布|施行/.test(`${x.stage ? x.stage.label + x.stage.steps[x.stage.index] : ''}`));
+      return { has: [`成立・公布された法律は、このサイトに${laws.length}件あります`], more: t => newsRows(t, laws), to: laws.some(u => u.type === 'tax') ? '#updates' : '#updates/type=law' };
     }
     if (/大きな動きをまとめて教えて$/.test(q)) {
       const items = data.briefing ? data.briefing.items.filter(i => visible.some(u => u.id === i.id)) : [];

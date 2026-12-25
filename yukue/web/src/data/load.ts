@@ -420,7 +420,9 @@ function cleanUpdate(v: unknown): UpdateItem | null {
     docs,
     docsChecked: isStr(v.docsChecked) && v.docsChecked ? v.docsChecked : undefined,
     points,
-    pointsChecked: isStr(v.pointsChecked) && v.pointsChecked ? v.pointsChecked : undefined
+    pointsChecked: isStr(v.pointsChecked) && v.pointsChecked ? v.pointsChecked : undefined,
+    // 閣議案件の欄（「公布（条約）」は、成立した法律に数えない：lib/updates.ts の isPassedLaw）
+    section: isStr(v.section) && v.section ? v.section : undefined
   };
 }
 

@@ -543,11 +543,11 @@ export class AppStore {
   moreUpdates = (): void => this.set({ upLimit: this.state.upLimit + PAGE_SIZE });
 
   /** 絞り込みを決めて「政策の動き」を開く（チャットや、ホームのテーマから）。アドレスは #updates/条件 */
-  showUpdates = (type: string, theme: string): void => {
+  showUpdates = (type: string, theme: string, query = ''): void => {
     const patch: Partial<UiState> = {
       upType: isUpdateType(type) ? type : 'all',
       upTheme: isThemeId(theme) ? theme : 'all',
-      upQuery: '',
+      upQuery: query,
       upAll: false,
       openUp: null,
       upLimit: PAGE_SIZE

@@ -17,7 +17,7 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
       store.selectFlow(action.id);
       break;
     case 'updates':
-      store.showUpdates(action.type, action.theme);
+      store.showUpdates(action.type, action.theme, action.query);
       break;
     case 'update':
       store.openUpdate(action.id);

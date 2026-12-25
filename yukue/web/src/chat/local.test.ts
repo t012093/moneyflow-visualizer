@@ -255,7 +255,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
   it('最近の動き：分野や「成立した法律」で絞る。段階のない発表は、種類だけ添える', () => {
     const { ask } = setup();
     const laws = ask('最近、成立した法律は？');
-    expect(laws.text).toBe('最近、成立・公布された法律です。\n・11月20日（金） B型肝炎の給付金、請求できる期限を延ばす改正法が公布（法律・公布）');
+    expect(laws.text).toBe('最近、成立・公布された法律は、このサイトに1件あります。\n・11月20日（金） B型肝炎の給付金、請求できる期限を延ばす改正法が公布（法律・公布）');
     expect(laws.action?.run).toEqual({ kind: 'updates', type: 'law', theme: 'all' });
     const social = ask('社会保障に関係する最近の動きは？');
     expect(social.text).toBe(
@@ -905,7 +905,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     expect(wholeRuns(`${'あ'.repeat(n)}漢${'の漢'.repeat(n / 2)}`)).toEqual([]);
   });
 
-  /** 話題のことばの決まり（local.ts の NOT_TOPIC の上の説明）を、形ごとに、話題にならない例と、話題のままの例で */
+  /** 話題のことばの決まり（topicWords.ts の NOT_TOPIC の上の説明）を、形ごとに、話題にならない例と、話題のままの例で */
   describe('話題のことばの決まり（形ごと）', () => {
     const none = (qs: readonly string[]): void => {
       for (const q of qs) expect(topicWords(q, []), q).toBe('');
@@ -1042,7 +1042,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
     ] as const)
       expect(first(q), q).toBe(`${words}では、絞っていない一覧です。`);
     // 読めない条件（金額・人数・先着など）
-    for (const q of '100万円以上の補助金は？ 一番大きい補助金は？ 65歳以上が使える制度は？ 買い物弱者の支援は？'.split(' ')) expect(first(q), q).toBe('聞かれた話題や条件では、絞っていない一覧です。');
+    for (const q of '65歳以上が使える制度は？ 買い物弱者の支援は？ 審査がない補助金は？ 去年の補助金は？'.split(' ')) expect(first(q), q).toBe('聞かれた話題や条件では、絞っていない一覧です。');
     for (const q of [
       '補助金は？ いま受付中の補助金は？ 中小企業が使える補助金は？ 中小企業向けの補助金 小さな会社の補助金は？ 個人事業主が申請できる補助金は？ 会社員が使える制度は？ 子育て世帯が使える制度は？ 自治体向けの補助金は？',
       'このサイトの補助金は？ このサイトにある制度は？ 具体的な補助金は？ 申請可能な補助金は？ もうすぐ締め切られる制度は？ 補助金の一覧は？ 最近の動きは？ 成立した法律は？'
@@ -1074,6 +1074,18 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
       expect(a.action?.run, q).toEqual({ kind: 'update', id: 'mod:1' });
     }
     expect(localAnswer('厚生労働大臣の協議は？', ctx()).action?.run).not.toEqual({ kind: 'update', id: 'mod:1' });
+  });
+
+  it('ことばの意味や、予算がいくらで成立したかを聞く質問に、動きや法律の一覧で答えない', () => {
+    const { ctx } = setup();
+    for (const q of ['閣議決定とは？', '法案って何？', '成立と公布の違いは？']) {
+      const a = localAnswer(q, ctx(), () => true);
+      expect(a.action, q).toBeUndefined();
+      expect(a.actions?.[0]?.run.kind, q).toBe('search');
+    }
+    expect(localAnswer('予算はいくらで成立した？', ctx()).action?.run).toEqual({ kind: 'view', view: 'flow' });
+    // 一覧が答えになる質問は、一覧
+    for (const q of ['最近成立した法律は？', '最近の動きは？']) expect(localAnswer(q, ctx()).action?.run, q).toMatchObject({ kind: 'updates' });
   });
 
   it('人のこと（「防衛大臣は誰？」）と、まだ予算の分野に無い役所（防災庁）の質問に、分野の予算の額で答えない。額を聞かれたら答える', () => {
@@ -1112,7 +1124,7 @@ describe('かんたん応答：制度の受付（「制度をさがす」と同�
       expect(localAnswer(q, ctx(), w => w === '別のことば'), q).toEqual(none);
     }
     // 話題のないことば・語の一部は、当たるとしても、さがさないときと同じ答え
-    for (const q of ['今週の動きは？', '今月締切の補助金は？', '人気の補助金は？', '補助金の種類は？', '働き方改革の動きは？', '賃上げに関する最近の動きは？', '値上げ対策の動きは？', 'いま受付中の補助金は？', '利用できる補助金は？', 'ふるさと納税の制度は？', '12/5の動きは？', '通年の補助金は？', '審議中の法案は？', '給付金の支給日は？']) {
+    for (const q of ['今週の動きは？', '今月締切の補助金は？', '人気の補助金は？', '補助金の種類は？', 'いま受付中の補助金は？', '利用できる補助金は？', 'ふるさと納税の制度は？', '12/5の動きは？', '通年の補助金は？', '審議中の法案は？', '給付金の支給日は？']) {
       expect(localAnswer(q, ctx(), () => true), q).toEqual(localAnswer(q, ctx(), () => false));
     }
     // 話題のことばがなければ、これまでどおり一覧を答える
@@ -1383,7 +1395,6 @@ describe('かんたん応答：制度の名前と、法律の名前（人が確�
     for (const [q, ids] of [
       ['児童手当と児童扶養手当の違いは？', ['jidou', 'jifu']],
       ['児童扶養手当と児童手当の違いは？', ['jifu', 'jidou']],
-      ['児童手当と育児休業給付金は両方もらえる？', ['jidou', 'ikukyu']],
       ['デジタル化・AI導入補助金2026と人材開発支援助成金のちがいは？', ['it-dx', 'jinzai']]
     ] as const) {
       const a = ask(q);
@@ -1391,6 +1402,10 @@ describe('かんたん応答：制度の名前と、法律の名前（人が確�
       expect(rows(a).map(l => l.slice(1, l.indexOf('：'))), q).toEqual(ids.map(id => p(id).name));
       for (const [i, id] of ids.entries()) expect(rows(a)[i], q).toContain(p(id).who);
     }
+    // 合わせて使えるかは、制度のデータに無い
+    const both = ask('児童手当と育児休業給付金は両方もらえる？');
+    expect(both.text.split('\n').slice(0, 2)).toEqual(['合わせて使えるかは、この答えに入っていません。', '聞かれた2件の、対象と金額です。']);
+    expect(rows(both).map(l => l.slice(1, l.indexOf('：')))).toEqual([p('jidou').name, p('ikukyu').name]);
     const open = ask('児童手当と生活保護はまだ申し込める？');
     expect(open.text).not.toContain('対象と金額');
     expect(rows(open)).toEqual([expect.stringMatching(/^・児童手当：通年/), expect.stringMatching(/^・生活保護：通年/)]);
@@ -1415,7 +1430,10 @@ describe('かんたん応答：制度の名前と、法律の名前（人が確�
       ['子ども・子育て支援法の改正は？', '子ども・子育て支援法']
     ] as const) {
       const a = ask(q);
-      expect(a.text.split('\n').slice(0, 2), q).toEqual([`「${law}」では、絞っていない一覧です。`, '社会保障に関係する法律で、最近、成立・公布されたものです。']);
+      expect(a.text.split('\n').slice(0, 2), q).toEqual([
+        `「${law}」が題や説明に入っている、成立・公布された法律は、このサイトに集めた中にはありません。`,
+        '社会保障に関係する法律で、最近、成立・公布されたものは、このサイトに1件あります。'
+      ]);
       expect(rows(a), q).toEqual([expect.stringContaining('給付金の期限を延ばす改正法が公布')]);
       expect(a.action?.run, q).toEqual({ kind: 'updates', type: 'law', theme: 'social' });
       // サイトの中に当たれば、その名前でさがすボタンを先に
@@ -1430,8 +1448,7 @@ describe('かんたん応答：制度の名前と、法律の名前（人が確�
 
   it('並べ方・いちばんのもの・読めない日・まだ成立していない法案を聞かれたら、一覧はそれでは絞っていないと言う', () => {
     for (const q of [
-      '補助金のうち一番上限が高いのは？',
-      '上限が高い順に補助金を教えて',
+      '65歳以上がもらえる給付金を多い順に',
       '12月20日ごろ締切の補助金は？',
       '昨日締切だった補助金は？',
       '12月25日までに申し込める補助金は？',
@@ -1440,6 +1457,8 @@ describe('かんたん応答：制度の名前と、法律の名前（人が確�
     ])
       expect(ask(q).text.split('\n')[0], q).toBe('聞かれた話題や条件では、絞っていない一覧です。');
     for (const q of ['補助金は？', '年内に申請できる補助金は？', '成立した法律は？']) expect(ask(q).text, q).not.toContain('絞っていない一覧');
+    // 上限額の大きさなら、記録された額でくらべる（grantTopic.ts の bySize）
+    for (const q of ['補助金のうち一番上限が高いのは？', '上限が高い順に補助金を教えて']) expect(ask(q).text.split('\n')[1], q).toMatch(/^このうち、上限額の記録があるのは\d+件です（額の大きい順）。$/);
   });
 });
 

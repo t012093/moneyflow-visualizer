@@ -19,8 +19,8 @@ import type { SourceLink, ThemeId } from '../types.ts';
 export type ViewAction =
   /** お金の流れの、項目のページを開く。drill（内訳まで開く指定）は受け取るだけ：使いみちのページには、内訳がいつも出る */
   | { kind: 'flow'; id: string; drill: boolean }
-  /** 政策の動きを、種類と分野で絞り込む（'all' は絞り込まない） */
-  | { kind: 'updates'; type: string; theme: string }
+  /** 政策の動きを、種類と分野で絞り込む（'all' は絞り込まない）。query（ことば）は、かんたん応答だけが付ける（サーバーからは届かない） */
+  | { kind: 'updates'; type: string; theme: string; query?: string }
   /** 1件の動きを開く */
   | { kind: 'update'; id: string }
   /**

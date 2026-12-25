@@ -6,6 +6,8 @@
  *   ・「12月25日に締め切る」は、その日だけ。「12月25日までに締め切る」は、きょうからその日まで。「1月以降に締め切る」は、そこから先
  *   ・「今週」は、きょうから日曜日まで。「来週」は、次の月曜日から日曜日まで。「今月」「12月」は、その月の終わりまで（きょうより前は入れない）
  *   ・「1月から3月に」「12月20日から25日に」は、はじめの日から終わりの日まで
+ *   ・「来月も申し込める」は、来月になっても受け付けているもの（来月の1日以降に締め切るもの）
+ *   ・「1月でいちばん早く締め切る」の「いちばん早く」は、外して読む（答えの一覧は、締切の近い順）
  *   ・年を言わない月日と月は、これから来るほう。12月17日に聞かれた「3月10日締切」は、次の3月。ただし、過ぎたばかりの日と月
  *     （「12月10日締切」、1月に聞かれた「12月締切」）は、次の回のこととは読まない（null）
  */
@@ -111,7 +113,7 @@ function numberOf(s: string): number {
 function within(n: number, unit: string, { today, y, m, d }: Now): Span {
   if (unit === '日') return [today, add(today, n)];
   if (unit === '週間') return [today, add(today, n * 7)];
-  const end = monthEnd(y, m + n);
+  const end = monthEnd(y, m + (unit === '年' ? n * 12 : n));
   return [today, `${end.slice(0, 8)}${String(Math.min(d, Number(end.slice(8)))).padStart(2, '0')}`];
 }
 
@@ -141,7 +143,7 @@ const DAYS: readonly (readonly [string, (m: readonly (string | undefined)[], now
     }
   ],
   [`(?:${WEEK}の?)?([月火水木金土日])曜日?`, ([, week, day = ''], now) => weekday(week, day, now)],
-  [`${WEEK}中?`, ([, week = ''], now) => ahead([add(now.sunday, 7 * WEEKS[week]! - 6), add(now.sunday, 7 * WEEKS[week]!)], now)],
+  [`${WEEK}(?:中|いっぱい)?`, ([, week = ''], now) => ahead([add(now.sunday, 7 * WEEKS[week]! - 6), add(now.sunday, 7 * WEEKS[week]!)], now)],
   [`(今月|来月|[再さ]来月)${PART}`, ([, which, part], now) => ahead(monthSpan(which === '今月' ? 0 : which === '来月' ? 1 : 2, part, now), now)],
   ['(?<![\\d来先])月末日?', (_, { y, m }) => one(monthEnd(y, m))],
   [`(?:(\\d{4})|(?:令和|R)(\\d{1,2})|(今|来))?年度(末|内|中)?`, ([, ad, era, which, part], now) => fiscal(ad ? Number(ad) : era ? 2018 + Number(era) : (now.m < 4 ? now.y - 1 : now.y) + (which === '来' ? 1 : 0), part === '末', now)],
@@ -153,7 +155,9 @@ const DAYS: readonly (readonly [string, (m: readonly (string | undefined)[], now
   ['年末', (_, { y }) => one(`${y}-12-31`)],
   ['年内|(?:今年|ことし)中?', (_, { today, y }) => [today, `${y}-12-31`]],
   ['来年中?', (_, { y }) => [`${y + 1}-01-01`, `${y + 1}-12-31`]],
-  ['(\\d{1,3}|[一二三四五六七八九十]{1,3})(日|週間|(?:か|カ|ヶ|ヵ|ケ|箇)月)以内', ([, n = '', unit = ''], now) => within(numberOf(n), unit, now)]
+  ['(\\d{1,3}|[一二三四五六七八九十]{1,3})(日|週間|(?:か|カ|ヶ|ヵ|ケ|箇)月|年)以内', ([, n = '', unit = ''], now) => within(numberOf(n), unit, now)],
+  ['(?:あと|これから|この先|向こう)(\\d{1,3}|[一二三四五六七八九十]{1,3})(日|週間|(?:か|カ|ヶ|ヵ|ケ|箇)月|年)', ([, n = '', unit = ''], now) => within(numberOf(n), unit, now)],
+  ['(?:あと|これから|この先|向こう)半年|半年以内', (_, now) => within(6, 'か月', now)]
 ];
 const monthSpan = (ahead: number, part: string | undefined, { y, m }: Now): Span => (m + ahead > 12 ? partOf(y + 1, m + ahead - 12, part) : partOf(y, m + ahead, part));
 const DAY = DAYS.map(([re]) => re).join('|');
@@ -162,7 +166,7 @@ const FROM_TO = '(?:から|[~〜～])';
 const SPANS = DAYS.map(([re, span]) => ({ re: new RegExp(`^(?:${re})$`), span }));
 
 const NOUN = '(?:補助金|助成金|奨励金|支援金|補助|助成|公募)';
-const CLOSE = '(?:締め?切り?|しめきり|〆切り?)';
+const CLOSE = '(?:(?:申請|応募|受付|募集|公募|提出)の?)?(?:締め?切り?|しめきり|〆切り?|期限(?!切れ|付き|内|な[しい]|無[しい]|の?定め))';
 /** 締め切ること（「締切」「締め切られる」「受付が終わる」） */
 const CLOSES = `(?:受付が|募集が)?[、\\s]*(?:${CLOSE}(?:になる|となる|を迎える|が来る|がくる|られる|る|だ|日)?|(?:受付|募集|公募)?(?:終わる|終了する|終了))`;
 /** 日のあとの、締め切ること（「明日締切の」「今月で締め切られる」「12月25日が締切の」「今日までの」「今月の補助金の締切」「今月末までに締め切る」「1月以降に締め切る」） */
@@ -202,13 +206,28 @@ export function dueText({ from, to }: Pick<Due, 'from' | 'to'>, today: string): 
   return from <= today ? `${dayText(to, today)}までに` : `${dayText(from, today)}から${dayText(to, from)}までに`;
 }
 
+/** いちばん早いもの、という言い方（「1月でいちばん早い締切の」「2月で最初に締め切る」） */
+const FIRST = /(?:(?:いちばん|一番|最も|もっとも)(?:早く|早い|はやく|はやい|先に|近い|近く)|最初に|真っ先に)[、\s]*/g;
+/** 「来月も申し込める」「1月になってもまだ間に合う」：その日になっても、受け付けているもの */
+const STILL = new RegExp(`(?<day>${DAY})(?:に(?:入って|なって)?)?(?:も|でも)[、\\s]*(?:まだ)?[、\\s]*${APPLY}[ぁ-ん]*`, 'u');
+
 /** 質問が、締め切る日を言っているか。日のことばが無い・読めない・過ぎた日なら null */
 export function readDue(question: string, today: string): Due | null {
-  const q = question.normalize('NFKC').trim();
+  const q = question.normalize('NFKC').trim().replace(FIRST, '');
   const hit = PHRASE.exec(q);
   const ymd = parseYmd(today);
-  if (!hit || !ymd || DAY_LEFT.test(q.slice(0, hit.index))) return null;
+  if (!ymd) return null;
   const now: Now = { today, ...ymd, sunday: add(today, (7 - new Date(`${today}T00:00:00Z`).getUTCDay()) % 7) };
+  const still = hit ? null : STILL.exec(q);
+  if (still) {
+    const said = still.groups!.day!;
+    const read = SPANS.find(s => s.re.test(said));
+    const from = read?.span(read.re.exec(said) ?? [], now)?.[0];
+    const rest = q.slice(0, still.index) + q.slice(still.index + still[0].length);
+    // きょうも入る日（「今月も申し込める」）は、いま受け付けているもののこと
+    return from && from > today && !DAY_LEFT.test(q.slice(0, still.index)) && new RegExp(NOUN).test(rest) ? { from, to: OPEN_END, rest } : null;
+  }
+  if (!hit || DAY_LEFT.test(q.slice(0, hit.index))) return null;
   const { later, laterFrom, first, until, by, since, onward } = hit.groups ?? {};
   const start = laterFrom ?? hit.groups?.start;
   const spanOf = (said: string): Span | null => {

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { BudgetFile } from '../types.ts';
-import { asksTotal, otherYear, totalYearly, yearLine } from './fiscal.ts';
+import { asksRevised, asksTotal, otherYear, totalYearly, yearLine, yearsCompared } from './fiscal.ts';
 
 const TODAY = '2026-12-17';
 const fy = (JSON.parse(readFileSync(fileURLToPath(new URL('../../../data/budget/current.json', import.meta.url)), 'utf8')) as BudgetFile).fy;
@@ -23,7 +23,14 @@ describe('どの年度の予算を聞かれたか（otherYear）', () => {
       ['R7年度の防衛費は？', 2025],
       ['平成30年度の公共事業費は？', 2018],
       ['2020年度の防衛費は？', 2020],
-      ['２０２０年の防衛費は？', 2020]
+      ['２０２０年の防衛費は？', 2020],
+      ['さきおととしの防衛費は？', 2023],
+      // 漢数字も、昭和も
+      ['平成三十年度の公共事業費は？', 2018],
+      ['令和五年度の防衛費は？', 2023],
+      ['二〇二〇年度の予算は？', 2020],
+      ['三年前の防衛費は？', 2023],
+      ['昭和60年の予算は？', 1985]
     ] as const)
       expect(otherYear(q, 2026, TODAY), q).toBe(year);
   });
@@ -60,6 +67,23 @@ describe('どの年度の予算を聞かれたか（otherYear）', () => {
   });
 });
 
+describe('いくつの年度をくらべているか（yearsCompared）', () => {
+  it('並べた年度・から まで・と比べて。ひとつなら、くらべていない', () => {
+    for (const [q, years] of [
+      ['2020年から2023年まで防衛費はどれだけ増えた？', [2020, 2023]],
+      ['令和3年度と令和5年度の防衛費は？', [2021, 2023]],
+      ['おととしと去年の防衛費は？', [2024, 2025]],
+      ['2020年度、2021年度、2022年度の税収は？', [2020, 2021, 2022]],
+      // もう一方を言っていなければ、いまの予算とくらべる
+      ['令和2年度と比べて防衛費は増えた？', [2020, 2026]],
+      ['防衛費は5年前と比べて？', [2021, 2026]],
+      ['平成29年度からの推移は？', [2017, 2026]]
+    ] as const)
+      expect(yearsCompared(q, 2026, TODAY), q).toEqual(years);
+    for (const q of ['防衛費は？', '令和2年度の防衛費は？', '去年と今年の防衛費は？']) expect(yearsCompared(q, 2026, TODAY), q).toEqual([]);
+  });
+});
+
 describe('その年度の額の1文（yearLine）', () => {
   const now = fy.years.at(-1)!;
   const item = { name: '防衛関係費', okuPrev: 87005, trend: fy.years.map((_, i) => i + 1) };
@@ -83,11 +107,23 @@ describe('その年度の額の1文（yearLine）', () => {
   });
 });
 
+describe('補正予算を入れたあとの額を聞いているか（asksRevised）', () => {
+  it('入れた・含めた・後の額。補正予算そのものの額は、ちがう', () => {
+    for (const q of ['補正後の予算は？', '補正予算を含めた額は？', '補正を入れた予算は？', '補正後の国債の発行額は？']) expect(asksRevised(q), q).toBe(true);
+    for (const q of ['補正予算はいくら？', '補正予算の内容は？', '当初予算は？']) expect(asksRevised(q), q).toBe(false);
+  });
+});
+
 describe('国の予算の全体を聞いているか（asksTotal）', () => {
   it('全体のことばだけなら、全体のこと。ほかのことばがあれば、それを聞いている', () => {
     for (const q of ['国の予算はいくら？', '予算は？', '予算', '日本の予算の総額は？', '一般会計の総額は？', '今年度の予算はいくら？', '去年の予算は？', '令和7年度の予算はいくら？', '来年度の予算はいくらですか？', '国の予算は全部でいくら？', '国家予算はいくら？', '歳出の総額は？'])
       expect(asksTotal(q), q).toBe(true);
     for (const q of ['防衛費の予算はいくら？', '防衛関係費の予算はいくら？', '教育の予算は？', '補正予算はいくら？', '予算の内訳は？', '児童手当の予算は？', '東京都の予算は？', '税収はいくら？', '国の借金はいくら？', '予算案はいつ決まる？'])
       expect(asksTotal(q), q).toBe(false);
+  });
+
+  it('いくらで成立した・いくらに決まった・見せて・1人あたりも、全体のこと。成立したか・いつかは、額を聞いていない', () => {
+    for (const q of ['予算はいくらで成立した？', '予算はいくらに決まった？', '予算を見せて', '国の予算は1人あたりいくら？', '国民一人当たりの予算は？']) expect(asksTotal(q), q).toBe(true);
+    for (const q of ['予算は成立した？', '予算は決まった？', '予算はいつ成立する？']) expect(asksTotal(q), q).toBe(false);
   });
 });

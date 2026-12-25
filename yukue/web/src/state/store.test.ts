@@ -157,8 +157,13 @@ describe('政策の動き', () => {
     expect(store.getState().upLimit).toBe(PAGE_SIZE * 2);
     store.setUpTheme('social');
     expect(store.getState()).toMatchObject({ upTheme: 'social', upLimit: PAGE_SIZE, openUp: null });
+    store.setUpQuery('なにか');
     store.showUpdates('law', 'なにか');
-    expect(store.getState()).toMatchObject({ view: 'updates', upType: 'law', upTheme: 'all' });
+    // 無い分野は「すべて」に。前に入れたことばは外す（ことばも言われたら、それで絞る）
+    expect(store.getState()).toMatchObject({ view: 'updates', upType: 'law', upTheme: 'all', upQuery: '' });
+    store.showUpdates('all', 'all', '半導体');
+    expect(store.getState()).toMatchObject({ upType: 'all', upTheme: 'all', upQuery: '半導体' });
+    store.showUpdates('law', 'all');
     store.toggleUp('u1');
     store.toggleUp('u1');
     expect(store.getState().openUp).toBeNull();

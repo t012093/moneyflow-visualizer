@@ -22,6 +22,7 @@ import { deadlinePhrase, deadlineTile, jgrantKey } from '../lib/watch.ts';
 import type { JGrant, Program, SourceLink } from '../types.ts';
 import { retryAct, searchLabel } from './actions.ts';
 import { dueText, readDue, type Due } from './due.ts';
+import { capOf, fitsSize, readSize, sizeText, type Size } from './size.ts';
 import type { ChatContext, ChatReply, ReplyAction } from './types.ts';
 
 /* ---------- 質問を読む ---------- */
@@ -88,7 +89,7 @@ const NOUN_FIRST = /^(.*?)(補助金|助成金|奨励金|支援金)(?:(?:を|は
 /** 名詞のあとで話題を言うもの（「補助金で省エネのものは？」「補助金のうち、太陽光のものを教えて」） */
 const OF_NOUN = new RegExp(`(補助金|助成金|奨励金|支援金)(?:で|の(?:中|なか|うち)(?:で|に|から)?)[、\\s]*(.+?)(?:の?(?:もの|やつ|制度)|の)(?=(?:は|が|を|って|も)?[、\\s]*(?:ある|あります|ない|ありません|教えて|おしえて|どれ|何|なに|です)?${ASKS}[?？。\\s]*$)`);
 /** 話題を、名詞の前に出す（「省エネの補助金は？」）。そうでない質問は、そのまま */
-export const nounLast = (question: string): string => question.replace(OF_NOUN, '$2の$1');
+const nounLast = (question: string): string => question.replace(OF_NOUN, '$2の$1');
 /** 話しはじめのことば（「えっと…」「あのー」「すみません、」「質問：」） */
 const OPENER = /^(?:(?:えーっ?と|えっとー?|ええっ?と|えー|あのー|あのう|あとは)[、,…‥\s]*|質問\s*:\s*|(?:あの|すみません|すいません|ところで|じゃあ|では|あと|ちなみに|それと|そういえば|ねえ|ねぇ)[、,…‥\s]+)/;
 /** 漢字とカタカナ（語の続きになる字） */
@@ -144,6 +145,16 @@ const REREAD: readonly (readonly [RegExp, string | ((all: string, ...parts: (str
     new RegExp(`奨学金(?:の|を)?(?:返還|返済|返す)(?:の?(?:支援|補助|助成|肩代わり))?(?:を(?:会社(?:で|が))?(?:支援|補助|助成|援助|肩代わり)(?:する|したい|した|している|してくれる|してもらえる))?${WHEN}`, 'g'),
     ' 奨学金返還 '
   ],
+  // 「奨学金を会社が返してあげると」「奨学金を肩代わりする会社の」
+  [
+    new RegExp(
+      `奨学金(?:の(?:返還|返済))?を(?:(?:会社|企業|勤め先|職場)(?:が|で)(?:代わりに|かわりに)?(?:返|肩代わり|負担|払|支払)|(?:代わりに|かわりに)?(?:肩代わり|返)[ぁ-ん]*(?:会社|企業|事業者))[ぁ-ん]*`,
+      'g'
+    ),
+    ' 奨学金返還 '
+  ],
+  // 海外に売ること・出ていくこと（「海外に売りたいとき」「外国へ進出する」）
+  [/(?:海外|外国)(?:に|へ|で|にも)(?:売|販売|輸出|進出|展開|出店|広げ)[ぁ-ん]*(?:とき|ため|場合)?(?:の|に|は)?/g, ' 海外展開 '],
   // 建物を壊すこと
   [new RegExp(`を(?:取り?壊す|取り?壊したい|壊す|壊したい|壊したら|こわす|こわしたい|解体する|解体したい|解体したら)${WHEN}`, 'g'), ' 解体 '],
   // 「年収の壁」。額だけで言う「130万円の壁」も、同じこと
@@ -206,8 +217,8 @@ const RUNS = new RegExp(`${KANA_TOWN}|${INCOME_WALL}|[ぁ-ゖ]+|(?:(?!${KANA_TOW
 /** 話題の前に置くだけのことば */
 const FILLER = /^(?:いま|まだ|どんな|なにか|とくに|もっと|ほかに)$/;
 
-/** 立場：Jグランツの補助金は、どれも事業者や団体が申し込むものなので、話題のほかに言われても、さがすことばにしない */
-const STANCE = /^(?:中小企業|中小企業者|小規模事業者|小規模企業|零細企業|事業者|企業|会社|法人|個人事業主|フリーランス|自営業|自営業者|NPO|NPO法人|団体|自社|当社|弊社)$/i;
+/** 立場：Jグランツの補助金は、どれも事業者や団体が申し込むものなので、話題のほかに言われても、さがすことばにしない。その会社で働く人（「社員の研修の」「従業員が使う」）も */
+const STANCE = /^(?:社員|従業員|職員|スタッフ|部下|中小企業|中小企業者|小規模事業者|小規模企業|零細企業|事業者|企業|会社|法人|個人事業主|フリーランス|自営業|自営業者|NPO|NPO法人|団体|自社|当社|弊社)$/i;
 /** そのうち、会社や事業者ではない立場（対象になる補助金が、限られることがある） */
 const SOME_ONLY = /^(?:個人事業主|フリーランス|自営業者?|NPO(?:法人)?|団体)$/i;
 /** Jグランツの名前。話題や地域といっしょに言われたら、外しても同じ（いつも見ている） */
@@ -225,7 +236,7 @@ const isPerson = (w: string): boolean => PERSON.test(w) || PERSON.test(w.replace
 const SOMEWHERE = /^(?:地方|地元|国内|府内|県内|市内|町内|村内|区内)$/;
 /**
  * 時・手続き・ようすを言う、かなまじりの語（「年明け」「年度初め」「受け付け」「狙い目」）と、読み取れなかった締切の日（「給料日締切」。
- * 読めるものは due.ts）。話題ではないので読まない（かなの無い語は local.ts の NOT_TOPIC）
+ * 読めるものは due.ts）。話題ではないので読まない（かなの無い語は topicWords.ts の NOT_TOPIC）
  */
 const NOT_KANA_TOPIC = /(?:明け|始め|初め|終わり|過ぎ|締め?切り?)$|^(?:手続き|受け付け|受付け|申し込み|申込み|締め切り|締切り|問い合わせ|取り組み|狙い目|再開|再募集)$/;
 /** 出し方や人数・年数の条件（「先着順」「後払い」「業種別」「従業員5人」「設立3年」）。題には書いていないので読まない */
@@ -275,7 +286,7 @@ interface Word {
 }
 
 /** 記号で切ったひとつながりを、語に分ける。読めないかながあれば null */
-function wordsIn(piece: string): Word[] | null {
+export function wordsIn(piece: string): Word[] | null {
   const out: Word[] = [];
   let cur = '';
   let or = false;
@@ -393,7 +404,7 @@ function isThisYear(w: string, today: string): boolean {
 
 /** 質問を読むときに要るもの */
 export interface ReadTools {
-  /** 時・ようす・数の言い方だけでできた語（「来月」「高額」「65歳以上」）ではないか（local.ts の topicRun） */
+  /** 時・ようす・数の言い方だけでできた語（「来月」「高額」「65歳以上」）ではないか（topicWords.ts の topicRun） */
   isTopic: (word: string) => boolean;
   today: string;
   /** 話題も地域も言わない質問も読む（日のことばを外した残り：dueAnswer）。読めない語があれば、これでも null */
@@ -565,6 +576,7 @@ const NEAR: readonly string[] = [
   '防災 > 防災 災害',
   '特許 知財 > 特許 知的財産 外国出願 海外出願',
   '輸出 > 輸出 海外進出 海外展開',
+  '海外 > 海外 外国出願',
   '飲食店 レストラン カフェ 居酒屋 > 飲食',
   '農家 農業 農業者 > 農家 農業 農産',
   '漁業 漁師 漁業者 > 漁業 漁船 水産',
@@ -770,10 +782,12 @@ const ROWS_EACH = 3;
 export type TopicReply = ChatReply & {
   /** 聞かれたとおりのことばや地域で、見つかったものがある（言いかえて見つけたものは入れない） */
   found?: true;
+  /** 補助金の題（か、その長い一部）を言って聞かれた */
+  titled?: true;
 };
 export interface TopicTools {
   isTopic: (word: string) => boolean;
-  /** 質問が名前で指している制度（local.ts の namedPrograms）。話題の語がどれもその名前にあれば、その制度のことを聞いている */
+  /** 質問が名前で指している制度（programNames.ts の namedPrograms）。話題の語がどれもその名前にあれば、その制度のことを聞いている */
   named: readonly Program[];
   /** 名前 name で指している制度（同じ決まりで、名前だけを見る。前にほかの語があっても当たる：「2026年度のIT導入補助金」） */
   byName: (name: string) => readonly Program[];
@@ -810,6 +824,8 @@ const ENDED: ReadonlySet<string> = new Set(ORDER.slice(-2));
 interface Row {
   state: string;
   end: string;
+  /** 記録された上限額（円）。無ければ null */
+  cap: number | null;
   text: string;
   link: SourceLink;
 }
@@ -824,12 +840,13 @@ function rowsOf(f: Found, ctx: ChatContext, amtState: TopicTools['amtState'], pl
     const now = [state, start, until].filter(Boolean).join('・');
     const cap = fmtYen(g.maxAmount);
     const area = areaLabel(g.area, 2, place);
-    return { state, end: g.end ?? '9999', text: `・${g.title}${area ? `（${area}）` : ''}：${cap ? `上限 ${cap}（${now}）` : now}`, link: { name: g.title, url: g.url } };
+    return { state, end: g.end ?? '9999', cap: g.maxAmount || null, text: `・${g.title}${area ? `（${area}）` : ''}：${cap ? `上限 ${cap}（${now}）` : now}`, link: { name: g.title, url: g.url } };
   });
   const programs = f.programs.map(
     (p): Row => ({
       state: statusWord(p, today),
       end: p.deadline ?? '9999',
+      cap: capOf(p.amt),
       text: `・${p.name}${f.old.has(p) ? `（前の名前は「${f.old.get(p)}」）` : ''}：${amtState(p)}`,
       link: { name: p.name, url: p.link.url }
     })
@@ -1068,19 +1085,44 @@ export function pastedGrant(question: string, ctx: ChatContext, tools: Pick<Topi
 /** その日のあいだに締め切るか。遠すぎる仮の締切（farDeadline）は、締切の定めがないものなので、「1月以降に締め切る」にも入れない */
 const endsIn = (end: string | null | undefined, { from, to }: Pick<Due, 'from' | 'to'>, today: string): boolean => !!end && from <= end && end <= to && !farDeadline(end, today);
 
+/** 上限額の欄に、事業全体の予算額が書いてあることのある大きさ（1億円から。たとえば、説明の文に「予算額は、約175億円」とある補助金の記録は、175億円） */
+const WHOLE_BUDGET = 1e8;
 /**
- * 締切の日を言って聞かれた補助金の答え（「明日締切の補助金は？」「今月締切のものは？」。日の読み方は due.ts）。
- *   ・話題も地域も言わなければ、その日のあいだに締め切る、受付中の補助金・助成金の数と、近い順の5件。1件も無ければ、そのあとで早いものを
- *   ・話題か地域も言えば（「今月締切の東京都の補助金は？」）、その答えに、そのうち何件がその日のあいだに締め切るかを足す
- * 日のことばを外した残りが読めなければ null（これまでの答えのまま）
+ * 行のうち、聞かれた大きさに合うもの（額の大きい順）と、それを言う文。上限額の記録が無いものは、くらべられないので、数だけ言う。
+ * all：「このうち」と言う、もとの行の数
+ */
+function bySize(rows: readonly Row[], size: Size, all: number): { fit: Row[]; line: string; blank: string[] } {
+  const open = rows.filter(r => !ENDED.has(r.state));
+  const fit = open.filter(r => fitsSize(size, r.cap)).sort((a, b) => (b.cap ?? 0) - (a.cap ?? 0));
+  const blank = open.filter(r => r.cap === null).length;
+  return {
+    fit,
+    line: fit.length ? `${all > 1 ? 'このうち、' : ''}${sizeText(size)}のは${fit.length}件です${fit.length > 1 ? '（額の大きい順）' : ''}。` : `${sizeText(size)}ものは、この中にありません。`,
+    blank: [
+      ...(fit.slice(0, ROWS).some(r => (r.cap ?? 0) >= WHOLE_BUDGET) ? ['上限額はJグランツの記録のままです。1件の申請の上限ではなく、事業全体の予算額が書かれていることもあります。'] : []),
+      ...(blank ? [`上限額の記録が無い${blank}件は、くらべていません。`] : [])
+    ]
+  };
+}
+
+/**
+ * 締切の日や、上限額の大きさを言って聞かれた補助金の答え（「明日締切の補助金は？」「今月締切のものは？」。日の読み方は due.ts。
+ * 「一番大きい補助金は？」「1億円以上の補助金は？」。大きさの読み方は size.ts）。
+ *   ・話題も地域も言わなければ、受付中の補助金・助成金のうち、その日のあいだに締め切るもの（近い順）や、その大きさのもの（額の大きい順）の
+ *     数と、はじめの5件。その日のあいだに締め切るものが1件も無ければ、そのあとで早いものを
+ *   ・話題か地域も言えば（「今月締切の東京都の補助金は？」）、その答えに、そのうち何件がそうかを足す
+ * 日や大きさのことばを外した残りが読めなければ null（これまでの答えのまま）
  */
 export function dueAnswer(question: string, ctx: ChatContext, tools: TopicTools): TopicReply | null {
   const { model, today } = ctx;
-  const due = readDue(question.replace(OPENER, ''), today);
-  const topic = due && readGrantTopic(due.rest, { isTopic: tools.isTopic, today, bare: true });
+  const asked = question.replace(OPENER, '');
+  const due = readDue(asked, today) ?? undefined;
+  const size = readSize(due?.rest ?? asked) ?? undefined;
+  const rest = size?.rest ?? due?.rest;
+  const topic = rest === undefined ? null : readGrantTopic(rest, { isTopic: tools.isTopic, today, bare: true });
   // 補助金と言っていなければ、話題（「確定申告の締切は3月15日？」）は、補助金のことか分からない
-  if (!due || !topic || (due.guessed && topic.topics.length)) return null;
-  if (!topic.bare) return grantTopicAnswer(due.rest, ctx, { ...tools, named: tools.byName(due.rest), due });
+  if (rest === undefined || !topic || (due?.guessed && topic.topics.length)) return null;
+  if (!topic.bare) return grantTopicAnswer(rest, ctx, { ...tools, named: tools.byName(rest), due, size });
   const late = fileUnsure(model.data, 'jgrants');
   const programs = model.programs.filter(p => isSubsidy(p) && !isOver(p, today) && !!p.deadline);
   // 同じ公募がJグランツにもあれば、確かめた制度のほうだけを1件に数える（話題の答えと同じ）
@@ -1090,30 +1132,34 @@ export function dueAnswer(question: string, ctx: ChatContext, tools: TopicTools)
   });
   const rows = (within: (end: string | null | undefined) => boolean): Row[] =>
     rowsOf({ ...NOTHING, grants: grants.filter(g => within(g.end)), programs: programs.filter(p => within(p.deadline)) }, ctx, tools.amtState);
-  const here = rows(end => endsIn(end, due, today));
-  const next = here.length ? [] : rows(end => !!end && end > due.to).slice(0, ROWS_EACH);
-  const top = here.length ? here.slice(0, ROWS) : next;
-  const head = `${dueText(due, today)}締め切る補助金・助成金は`;
+  const here = rows(end => !due || endsIn(end, due, today));
+  const next = here.length || !due ? [] : rows(end => !!end && end > due.to).slice(0, ROWS_EACH);
+  const sized = size && here.length ? bySize(here, size, here.length) : undefined;
+  const list = sized?.fit ?? here;
+  const top = here.length ? list.slice(0, ROWS) : next;
+  const head = due ? `${dueText(due, today)}締め切る補助金・助成金は` : '受付中の補助金・助成金は';
   const some = (topic.stances ?? []).filter(s => SOME_ONLY.test(s));
   const sources = top.map(r => r.link).filter((l, i, ls) => isHttps(l.url) && ls.findIndex(x => x.url === l.url) === i);
   return {
     text: [
-      here.length ? `${head}${countOf(here)}。` : `${head}、このサイトのデータにありません。`,
+      !here.length ? `${head}、このサイトのデータにありません。` : sized ? `${head}${here.length}件です。` : `${head}${countOf(here)}。`,
+      ...(sized ? [sized.line] : []),
       ...(next.length ? ['そのあとで、早く締め切るのは次のものです。'] : []),
       ...top.map(r => r.text),
-      ...(here.length > top.length ? [`ほかに${here.length - top.length}件あります。`] : []),
+      ...(here.length && list.length > top.length ? [`ほかに${list.length - top.length}件あります。`] : []),
+      ...(sized?.blank ?? []),
       ...(some.length ? [`${quote(some)}が申し込めるかどうかでは、絞っていません。`] : []),
       ...(late ? [LATE[late]] : []),
       CHECK_LINE
     ].join('\n'),
-    // 一覧は日では絞れない（締切の近い順に並ぶ）ので、押したときだけ開く
+    // 一覧は日や額では絞れない（締切の近い順に並ぶ）ので、押したときだけ開く
     actions: late === 'failed' ? [retryAct('jgrants')] : [openAct('', '')],
     ...(sources.length ? { sources } : {})
   };
 }
 
 /** 話題か地域で聞かれた補助金の答え。読めない質問は null（これまでの答えのまま） */
-export function grantTopicAnswer(question: string, ctx: ChatContext, tools: TopicTools & { due?: Due }): TopicReply | null {
+export function grantTopicAnswer(question: string, ctx: ChatContext, tools: TopicTools & { due?: Due; size?: Size }): TopicReply | null {
   const { model, today } = ctx;
   const late = fileUnsure(model.data, 'jgrants');
   const open = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today);
@@ -1139,17 +1185,20 @@ export function grantTopicAnswer(question: string, ctx: ChatContext, tools: Topi
   const told = (f: Found, head: string, max: number, area = '', words: readonly string[] = []): Part => {
     const rows = rowsOf(f, ctx, tools.amtState, area);
     // 締切の日も言って聞かれたら（dueAnswer）、そのうち何件がその日のあいだに締め切るか。あれば、並べるのもそれだけ
-    const { due } = tools;
+    const { due, size: asksSize } = tools;
     const inTime = due ? rows.filter(r => !ENDED.has(r.state) && endsIn(r.end, due, today)) : [];
-    const list = inTime.length ? inTime : rows;
+    const near = inTime.length ? inTime : rows;
+    // 上限額の大きさも言って聞かれたら、合うものを額の大きい順に。1件も無ければ、もとの行を
+    const sized = asksSize ? bySize(near, asksSize, near.length) : undefined;
+    const list = sized?.fit.length ? sized.fit : near;
     const top = list.slice(0, max);
     const more = list.length > max ? [`ほかに${list.length - max}件あります。`] : [];
     const when = !due ? [] : [inTime.length ? `${rows.length > 1 ? 'このうち、' : ''}${dueText(due, today)}締め切るのは${inTime.length}件です。` : `${dueText(due, today)}締め切るものは、この中にありません。`];
     // 一覧（受付中の補助金）には、確かめた制度は並ばない。件数のちがいが分かるように、内わけを言う
     const both = f.grants.length && f.programs.length ? [`このうち${f.grants.length}件は受付中の補助金（Jグランツ）、${f.programs.length}件はこのサイトで確かめた制度です。`] : [];
     return {
-      lines: due
-        ? [`${head}${countOf(rows)}。`, ...both, ...when, ...top.map(r => r.text), ...more, ...insideLine(f), ...maybeLine(f, words)]
+      lines: due || sized
+        ? [`${head}${countOf(rows)}。`, ...both, ...when, ...(sized ? [sized.line] : []), ...top.map(r => r.text), ...more, ...(sized?.blank ?? []), ...insideLine(f), ...maybeLine(f, words)]
         : [`${head}${countOf(rows)}。`, ...top.map(r => r.text), ...more, ...both, ...insideLine(f), ...maybeLine(f, words)],
       links: top.map(r => r.link),
       ...listActs(f, area, ctx),
@@ -1322,10 +1371,10 @@ export function grantTopicAnswer(question: string, ctx: ChatContext, tools: Topi
   };
 
   /** 受付中の補助金の題を、そのまま打って聞かれたとき（話題として読めないか、当たらないとき） */
-  const titled = (): ChatReply | null => {
+  const titled = (): TopicReply | null => {
     const t = byTitle(question, open);
     if (!t || tools.named.some(p => bareTitle(p.name).includes(bareTitle(t.name)))) return null;
-    return answer([told(grantsOnly(t.grants, [[t.name]]), `題に「${t.name}」が入っている補助金は`, ROWS)]);
+    return { ...answer([told(grantsOnly(t.grants, [[t.name]]), `題に「${t.name}」が入っている補助金は`, ROWS)]), titled: true };
   };
   if (!topic || [...bareTitle(byTitle(question, open)?.name ?? '')].length >= TITLE_SURE) {
     const t = titled();

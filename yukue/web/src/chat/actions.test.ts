@@ -21,6 +21,8 @@ describe('答えに付いた操作で、画面を動かす（すべての種類�
     [{ kind: 'flow', id: 'defense', drill: true }, 'flow/defense', { view: 'flow', arg: 'defense' }],
     [{ kind: 'flow', id: 'defense', drill: false }, 'flow/defense', { view: 'flow', arg: 'defense' }],
     [{ kind: 'updates', type: 'law', theme: 'social' }, 'updates/type=law&theme=social', { view: 'updates', upType: 'law', upTheme: 'social', arg: 'type=law&theme=social' }],
+    // ことばでも絞る（動きを話題で聞かれた答え）
+    [{ kind: 'updates', type: 'all', theme: 'all', query: '半導体' }, 'updates/q=%E5%8D%8A%E5%B0%8E%E4%BD%93', { view: 'updates', upType: 'all', upTheme: 'all', upQuery: '半導体' }],
     [{ kind: 'update', id: 'curated:a' }, 'updates/curated%3Aa', { view: 'updates', openUp: 'curated:a' }],
     [{ kind: 'programs', aud: 'biz', matched: true }, 'find', { view: 'find', aud: 'biz', findMode: 'match' }],
     [{ kind: 'programs', aud: 'jgrants', query: '省エネ', area: '大阪府' }, 'find', { view: 'find', findMode: 'jgrants', jgQuery: '省エネ', jgArea: '大阪府' }],
@@ -71,6 +73,8 @@ describe('サーバーから届いた操作を読む', () => {
     expect(readChatAction({ kind: 'flow', id: 'defense', drill: true })).toEqual({ kind: 'flow', id: 'defense', drill: true });
     expect(readChatAction({ kind: 'flow', id: 'defense' })).toEqual({ kind: 'flow', id: 'defense', drill: false });
     expect(readChatAction({ kind: 'updates', type: 'tax', theme: 'all' })).toEqual({ kind: 'updates', type: 'tax', theme: 'all' });
+    // ことばで絞るのは、かんたん応答だけ。サーバーから届いても使わない
+    expect(readChatAction({ kind: 'updates', type: 'all', theme: 'all', query: '半導体' })).toEqual({ kind: 'updates', type: 'all', theme: 'all' });
     expect(readChatAction({ kind: 'update', id: 'curated:vat' })).toEqual({ kind: 'update', id: 'curated:vat' });
     expect(readChatAction({ kind: 'programs', aud: 'biz', matched: true })).toEqual({ kind: 'programs', aud: 'biz', matched: true });
     expect(readChatAction({ kind: 'programs', aud: 'all' })).toEqual({ kind: 'programs', aud: 'all' });

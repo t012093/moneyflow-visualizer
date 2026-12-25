@@ -37,6 +37,12 @@ describe('読み込んだデータの形を確かめる', () => {
     expect(cleanRun({ totals: {} })).toBeNull();
   });
 
+  it('政策の動き：閣議案件の欄（「公布（条約）」）も残す（条約の公布を、成立した法律に数えないため）。文字でなければ捨てる', () => {
+    const base = { date: '2026-11-27', type: 'law', theme: 'other', title: '題' };
+    const file = cleanUpdates({ generatedAt: '', items: [{ ...base, id: 'a', section: '公布（条約）' }, { ...base, id: 'b', section: 7 }, { ...base, id: 'c', section: '' }] });
+    expect(file?.items.map(u => u.section)).toEqual(['公布（条約）', undefined, undefined]);
+  });
+
   it('政策の動き：こわれた項目は捨て、知らない種類は「発表」、知らない分野は「その他」にする', () => {
     const file = cleanUpdates({
       generatedAt: '2026-11-24T22:06:48.044Z',

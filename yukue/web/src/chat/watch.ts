@@ -117,7 +117,7 @@ const GENERIC = /^(法律|法案|法律案|改正|改正案|改正法|一部|予
  * 「補助犬」と「…補助金」）、どの制度にも言えること（「地域のお祭り」と「GX地域共創補助金」）、もとになる保険の名前（「健康保険の改正」と
  * 「傷病手当金（健康保険）」）、数字（「2027年1月」と「…2026」の「202」）
  */
-const WEAK = /^(?:健康保険|雇用保険|補助金?|助成金?|給付金?|交付金?|支援金?|奨励金|手当金?|制度|地域|事業者?|企業|経営|活用|対象|全国|新制度|[0-9年月日度]+)$/;
+const WEAK = /^(?:健康保険|雇用保険|社員|従業員|職員|会社員|公募(?:要領)?|募集|申請|受付|補助金?|助成金?|給付金?|交付金?|支援金?|奨励金|手当金?|制度|地域|事業者?|企業|経営|活用|対象|全国|新制度|[0-9年月日度]+)$/;
 /**
  * 語の終わりの、種類のことば。待ち受けの読み方（readCond）は「補助金」「助成金」を種類として語から外すが、
  * 「給付金」「手当」は語の中に残す（「高齢者給付金」「児童扶養手当」）。名前の字からは外す
@@ -159,7 +159,7 @@ function nameMask(b: string): { mask: boolean[]; heads: boolean[] } {
  * （「商法の改正案」は「商法及び国際海上物品運送法の一部を改正する法律案」に、「商法」2文字＋「改正」2文字で似ている）。
  * 名前の言い方が「の」などで区切れていれば（「子育ての支援」「中小企業の支援」「AIの見直し」）、はじめの語（話題。対象として読んだ
  * 「中小企業」も）の、はじめから半分より多い字が題に無い案件とは、似ていないとする（後ろの語「支援」「見直し」だけでは決めない）。
- * strict なら、重なりの終わりの助詞は数えない（制度の名前をさがすとき：local.ts の namedPrograms）
+ * strict なら、重なりの終わりの助詞は数えない（制度の名前をさがすとき：programNames.ts の closest）
  */
 export function nameScorer(body: string, strict = false): (title: string) => number {
   const b = body.normalize('NFKC').replace(/\s/g, '');
@@ -898,12 +898,20 @@ export function watchAnswer(q: string, ctx: ChatContext, loose = false): ChatRep
       actions: retry
     };
   }
-  const asked = /どうなった|その後|続報/.test(q);
+  return progressAnswer(q, ctx, sum);
+}
+
+/**
+ * 「その後どうなった？」（ウォッチの案件の「その後は？」も）：名前か、開いている項目から決めた案件の、いまの段階とこれまでの動き。
+ * どの案件のことか決まらなければ null。国会の法案を名前や話題で聞かれたら、これより先に chat/bills.ts が答える
+ */
+function progressAnswer(q: string, ctx: ChatContext, sum: WatchSummary): ChatReply | null {
+  if (!/どうなった|その後|続報/.test(q)) return null;
   // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件を、動き1件だけの代わりの中身では答えない
   const late = mattersLate(ctx);
-  const later = asked && late ? laterWatched(q, ctx) : null;
+  const later = late ? laterWatched(q, ctx) : null;
   if (later && late) return laterAnswer(later, late);
-  const named = asked ? namedMatter(q, ctx, sum) : null;
+  const named = namedMatter(q, ctx, sum);
   if (!named) return null;
   // 題が同じ案件が2つ以上あり、どれのことか決まらなければ、どれも出し手といまの状態で並べる（ちがう法案のことを答えない）
   if (Array.isArray(named)) {
@@ -912,7 +920,13 @@ export function watchAnswer(q: string, ctx: ChatContext, loose = false): ChatRep
       sources: linksOf({ ...named[0]!, links: named.flatMap(x => x.links) })
     };
   }
-  const m = named;
+  return matterState(named, ctx);
+}
+
+/** 案件1件の、いまの段階・これまでの動き・決まっていない点・次の節目 */
+export function matterState(m: Matter, ctx: ChatContext): ChatReply {
+  const { model, today } = ctx;
+  const late = mattersLate(ctx);
   // 次の節目・次の段階の言い方は、ウォッチの案件の「次の節目」の欄と同じ（lib/matters.ts の nextWord）
   const nw = nextWord(m, today);
   // 公募・意見募集は「「題」の意見募集は12月18日で締め切られました。」のように、きょうの状態と日付（同じ公募の制度の手順の期限も：callOf）
