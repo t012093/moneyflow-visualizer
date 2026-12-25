@@ -16,7 +16,7 @@ import { claimStale, STALE_LINE, type StaleArea } from '../Unsaved.tsx';
 type Note = { pid: string; text: string; kind: 'info' | 'ai' | 'fallback' | 'stale'; n?: number };
 /** 書けなかった下書き（答えを待つあいだに、ほかのタブで記録が変わった）。捨てずに画面に残す */
 type Kept = { pid: string; parts: Record<string, string>; text: string; kind: 'ai' | 'fallback' | 'info'; note: string | null };
-/** 下書きを置きかえる前に、もう一度押してもらうボタン（'kept' は、残した下書きを入れる） */
+/** 下書きを置きかえる前に、確かめているボタン（'kept' は、残した下書きを入れる） */
 type Arm = '' | 'local' | 'ai' | 'kept';
 
 export interface DraftDesk {
@@ -25,6 +25,8 @@ export interface DraftDesk {
   aiNote: string;
   busy: boolean;
   arm: Arm;
+  /** 確かめをやめる */
+  disarm: () => void;
   kept: Kept | null;
   /** AIに送るものの切りかえの入れ物に付けるもの */
   sendArea: StaleArea;
@@ -47,7 +49,7 @@ export function useDraftDesk(p: Program, d: NonNullable<ProgramApply['draft']> |
   const abort = useRef<AbortController | null>(null);
   const sendBefore = useRef(0);
   useEffect(() => () => abort.current?.abort(), []);
-  // ほかの制度に移ったら、「もう一度押すと」をやめる
+  // ほかの制度に移ったら、置きかえる前の確かめをやめる
   useEffect(() => setArm(''), [p.id]);
 
   const a = st.apps[p.id] ?? newAppRecord();
@@ -63,7 +65,7 @@ export function useDraftDesk(p: Program, d: NonNullable<ProgramApply['draft']> |
   const confirmReplace = (mode: Arm): boolean => {
     if (!drafted || arm === mode) return true;
     setArm(mode);
-    say('もう一度押すと、いまの下書きを置きかえます。');
+    setNote(null);
     return false;
   };
   /** ほかのタブで記録が変わっていて、しなかったとき：知らせの行で言う */
@@ -144,6 +146,7 @@ export function useDraftDesk(p: Program, d: NonNullable<ProgramApply['draft']> |
     aiNote: mine(aiNote)?.text ?? '',
     busy,
     arm,
+    disarm: () => setArm(''),
     kept: d ? mine(kept) : null,
     sendArea: { onClickCapture: snap, onClick: check, onChangeCapture: snap, onChange: check },
     makeLocal,

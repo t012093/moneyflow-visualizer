@@ -52,6 +52,7 @@ const { STEP } = require('./lib/steps.cjs');
 const { setField } = require('./lib/settings.cjs');
 const { progRules, stopOf } = require('./lib/kit.cjs');
 const { openAllRows, readRows, sectionCounts, FIT, LV_WORD } = require('./checks/shared/programs.cjs');
+const { wipeAll } = require('./checks/shared/records.cjs');
 // 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
 const forms = require('./date-forms.cjs');
 
@@ -1436,8 +1437,7 @@ async function runOne(browser, c, size, scheme, where) {
         await visit('me', 'マイページ');
         const had = await count('.dock .msg');
         if (overlay) await closeDock();
-        await page.locator('#me-keep button:has-text("すべて消す")').first().click();
-        await page.locator('#me-keep button:has-text("もう一度押すと、すべて消えます")').click();
+        await wipeAll(page);
         await page.waitForFunction(() => /すべて消しました/.test((document.querySelector('#me-keep .me-msg') || {}).textContent || ''), null, { timeout: 5000 }).catch(() => undefined);
         const saidWiped = await text('#me-keep .me-msg');
         await openDock();

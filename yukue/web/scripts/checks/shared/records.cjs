@@ -10,6 +10,21 @@ const RECORD = { step: 0, checks: {}, q1: '', q2: '', draft: {}, done: '' };
 /** フォーカスがそこへ来るまで待つ（来たら true）。押したボタンが消える操作では、画面は、描いたあとの次の描画でフォーカスを移す */
 const focusIs = (page, sel) => page.waitForFunction(s => !!document.activeElement && document.activeElement.matches(s), sel, { timeout: 5000 }).then(() => true).catch(() => false);
 
+/**
+ * もとに戻せないことの前の確かめ（src/components/Sure.tsx）で、「する」のほうを押す。
+ * 出してすぐの押しは受けない（つづけて押した人のため）ので、読むあいだの時間をおく
+ */
+const sureYes = async (page, view = '#main') => {
+  await page.waitForTimeout(700);
+  await page.locator(`${view} .k-sure button.btn:not(.btn-ghost)`).first().click();
+};
+
+/** マイページの「すべて消す」（word を渡せば「ウォッチをすべて消す」）を押して、確かめのあとに消す */
+const wipeAll = async (page, word = 'すべて消す') => {
+  await page.locator(`#me-keep .me-wipe button:text-is("${word}")`).click();
+  await sureYes(page, '#me-keep');
+};
+
 /** 保存したものがある、新しい文脈とページ。終わりは done()（コンソールの確かめをして、文脈を閉じる）。files は、差しかえるデータ（名前 → 中身） */
 async function openSaved(R, where, { width, height = 900, scheme = 'light', saved = {}, files = {}, reducedMotion = 'reduce', phone = false }) {
   const { browser } = R;
@@ -78,4 +93,4 @@ const headCount = (done, all) => (done >= all ? (all > 1 ? `${tsu(all)}とも、
 /** 短い名前（行・ボタン・メニューのことば） */
 const shortOf = p => (p.short && p.short.name) || p.name;
 
-module.exports = { focusIs, RECORD, openSaved, people, tsu, headCount, shortOf };
+module.exports = { focusIs, sureYes, wipeAll, RECORD, openSaved, people, tsu, headCount, shortOf };

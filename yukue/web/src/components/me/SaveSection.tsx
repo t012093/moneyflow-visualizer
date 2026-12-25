@@ -1,7 +1,7 @@
 /**
  * マイページの「記録の保存」：ファイルに保存・ファイルから読み込む・すべて消す・ウォッチをすべて消す。
  * アカウントが無いので、設定・ウォッチ・申請の準備の記録は、このブラウザーの中（localStorage）にだけある。
- * ファイルの中身は、置きかえる前に見せる。消すのは、2回押したとき（もとにもどせないので）
+ * ファイルの中身は、置きかえる前に見せる。消す前は、何が消えるかを言って確かめる（Sure.tsx。もとに戻せないので）
  */
 import { useRef, useState, type ChangeEvent } from 'react';
 import { AI_PROFILE_SWITCH, KIND } from '../../content.ts';
@@ -13,6 +13,7 @@ import { WIPE_NOTE, wipeSiteKeys } from '../../lib/wipe.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { P, Section } from '../Kit.tsx';
 import { saveBackupFile } from '../saveFile.ts';
+import { Sure } from '../Sure.tsx';
 import { StaleLine, unsavedNames, useStale } from '../Unsaved.tsx';
 
 type Loaded = { ok: true; data: BackupData; summary: string; savedAt: string } | { ok: false; message: string };
@@ -57,14 +58,12 @@ function Preview({ loaded, aiGoesOff, onApply, onCancel }: { loaded: Extract<Loa
   );
 }
 
-/** 2回押すと消すボタン。1回目で、ことばと形が変わる */
-function TwicePress({ armed, label, sure, what, onClick }: { armed: boolean; label: string; sure: string; what?: string; onClick: () => void }) {
-  return (
-    <button className={armed ? 'btn' : 'lnk'} type="button" aria-describedby={what} onClick={onClick}>
-      {armed ? sure : label}
-    </button>
-  );
-}
+/** 消す前に言うこと */
+const SURE = {
+  all: '設定・ウォッチ・申請の準備の記録を、すべて消します。もとに戻せません。',
+  watch: 'ウォッチを、すべて消します。もとに戻せません。'
+} as const;
+const wipeId = (k: NonNullable<Arm>): string => `me-wipe-${k}`;
 
 /** onReset：記録を丸ごと入れかえた・消したとき（「やめる」のあとの「もどす」を、片づける） */
 export function SaveSection({ onReset }: { onReset: () => void }) {
@@ -118,12 +117,13 @@ export function SaveSection({ onReset }: { onReset: () => void }) {
     tell(`ファイルから読み込みました。設定・ウォッチ・申請の準備の記録を置きかえました。${aiGoesOff ? `「${AI_PROFILE_SWITCH}」は、オフになりました。` : ''}`);
   };
 
+  /** 消す前の確かめを出す */
+  const askWipe = (k: NonNullable<Arm>): void => {
+    setArm(k);
+    setMsg('');
+  };
+
   const wipeAll = (): void => {
-    if (arm !== 'all') {
-      setArm('all');
-      setMsg('');
-      return;
-    }
     setArm(null);
     setLoaded(null);
     // 「AIに聞く」のやりとりを先に（答えの文に設定が残っている。待っている答えが、消したあとのウォッチを書きかえることもない）
@@ -137,11 +137,6 @@ export function SaveSection({ onReset }: { onReset: () => void }) {
   };
 
   const wipeWatch = (): void => {
-    if (arm !== 'watch') {
-      setArm('watch');
-      setMsg('');
-      return;
-    }
     setArm(null);
     stale.act(() => store.clearWatch());
     if (!store.getState().stale) tell('ウォッチを、すべて消しました。');
@@ -193,13 +188,25 @@ export function SaveSection({ onReset }: { onReset: () => void }) {
       <p className="k-msg me-msg" role="status" ref={statusRef} tabIndex={-1}>
         {msg}
       </p>
-      <div className="k-two me-wipe">
-        <P className="k-hint ja" id="me-wipe-what">{`すべて消すと消えるもの：${WIPE_NOTE}`}</P>
-        <div className="k-two-b">
-          <TwicePress armed={arm === 'all'} label="すべて消す" sure="もう一度押すと、すべて消えます" what="me-wipe-what" onClick={wipeAll} />
-          {watching && <TwicePress armed={arm === 'watch'} label="ウォッチをすべて消す" sure="もう一度押すと、ウォッチが消えます" onClick={wipeWatch} />}
+      {arm ? (
+        <Sure key={arm} two="me-wipe" label="消す前の確認" line={SURE[arm]} yes="すべて消す" back={wipeId(arm)} stay={arm === 'watch'} onYes={arm === 'all' ? wipeAll : wipeWatch} onNo={() => setArm(null)}>
+          {arm === 'all' && <P className="k-hint ja">{`消えるもの：${WIPE_NOTE}`}</P>}
+        </Sure>
+      ) : (
+        <div className="k-two me-wipe">
+          <P className="k-hint ja" id="me-wipe-what">{`すべて消すと消えるもの：${WIPE_NOTE}`}</P>
+          <div className="k-two-b">
+            <button className="lnk" id={wipeId('all')} type="button" aria-describedby="me-wipe-what" onClick={() => askWipe('all')}>
+              すべて消す
+            </button>
+            {watching && (
+              <button className="lnk" id={wipeId('watch')} type="button" onClick={() => askWipe('watch')}>
+                ウォッチをすべて消す
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       <StaleLine on={stale.line} n={stale.n} className="keep-at" />
     </Section>
   );

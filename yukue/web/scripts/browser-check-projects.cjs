@@ -69,6 +69,7 @@ const faces = require('./lib/faces.cjs');
 const { BASE, SHOTS, SIZES, SCHEMES, LIVE, check, inPart, tally, failures, skipped, spyLive, liveLog, useFaces, fontsSettled, getJson } = require('./lib/kit.cjs');
 const { STEP, MORE_WIDTHS } = require('./lib/steps.cjs');
 const { fyLabel } = require('./date-forms.cjs');
+const { wipeAll } = require('./checks/shared/records.cjs');
 
 const DEV = process.env.YUKUE_DEV_URL || '';
 const ABSENT = process.env.YUKUE_ABSENT_URL || '';
@@ -1645,11 +1646,10 @@ async function entries() {
     const kept = () => page.evaluate(() => ({ session: Object.keys(sessionStorage), local: Object.keys(localStorage).filter(k => k.startsWith('yukue.')), at: !!(history.state && history.state.ykAt) }));
     const k3 = await kept();
     check(where, '読み込み直しで戻す位置は、履歴の項目にだけ書く（sessionStorage には何も書かない。localStorage は設定・申請の準備・AIに聞く・ウォッチだけ）', k3.at && k3.session.length === 0 && k3.local.every(k => ['yukue.profile', 'yukue.apps', 'yukue.dock', 'yukue.watch'].includes(k)), k3);
-    // マイページの「すべて消す」（2回押す）のあとも、読み込み直したあとも、このサイトのものは何も残らない（画面の説明「ほかにありません」「もうありません」のとおり）
+    // マイページの「すべて消す」のあとも、読み込み直したあとも、このサイトのものは何も残らない（画面の説明「ほかにありません」「もうありません」のとおり）
     await page.goto(BASE + '#me');
     await page.waitForSelector('#me-keep');
-    await page.locator('#me-keep button:has-text("すべて消す")').click();
-    await page.locator('#me-keep button:has-text("もう一度押すと、すべて消えます")').click();
+    await wipeAll(page);
     await page.waitForFunction(() => /すべて消しました/.test(document.querySelector('#me-keep .me-msg')?.textContent || ''), null, { timeout: 10000 }).catch(() => undefined);
     const wiped = await kept();
     await page.reload();

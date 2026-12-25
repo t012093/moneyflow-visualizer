@@ -74,7 +74,7 @@ const { pinFrom } = require('./lib/pin.cjs');
 const { MORE_WIDTHS } = require('./lib/steps.cjs');
 const { openSettings, readField, setField } = require('./lib/settings.cjs');
 const { ALL, LV_WORD: LV_NAME, FIT, dueWords, groupRules, openAllRows, readRows, sectionCounts } = require('./checks/shared/programs.cjs');
-const { focusIs, headCount, shortOf, tsu } = require('./checks/shared/records.cjs');
+const { focusIs, headCount, shortOf, sureYes, tsu, wipeAll: wipe } = require('./checks/shared/records.cjs');
 
 const WEB = path.join(__dirname, '..');
 /** YUKUE_URL が無ければ、ビルドして出すところから自分でする */
@@ -364,8 +364,7 @@ const stored = page =>
 
 async function wipeAll(page) {
   await go(page, 'me');
-  await page.click('#me-keep button:has-text("すべて消す")');
-  await page.click('#me-keep button:has-text("もう一度押すと、すべて消えます")');
+  await wipe(page);
 }
 
 async function run() {
@@ -598,10 +597,10 @@ async function run() {
         localStorage.setItem('other.keep', '1');
       });
       await wipeB.click();
-      const armed = page.locator('#v-me button:has-text("もう一度押すと、すべて消えます")');
-      check(where, 'すべて消す：もう一度押す前は、大事なことが形で分かる（ことばのボタンが、色のついたボタンになる）・フォーカスはそのまま', (await armed.getAttribute('class')) === 'btn' && (await armed.evaluate(b => b === document.activeElement)) && (await stored(page)).profile.kind === 'person', await armed.getAttribute('class'));
+      const sure = page.locator('#me-keep .k-sure');
+      check(where, 'すべて消す：消す前に、何が消えるかと、もとに戻せないことを言い、「すべて消す」と「やめる」を出す。フォーカスは「やめる」へ', (await sure.locator('.k-text').innerText()).replace(/\s/g, '') === '設定・ウォッチ・申請の準備の記録を、すべて消します。もとに戻せません。' && JSON.stringify(await sure.locator('button').allInnerTexts()) === JSON.stringify(['すべて消す', 'やめる']) && (await focusIs(page, '#me-keep .k-sure button.btn-ghost')) && (await stored(page)).profile.kind === 'person', await sure.innerText());
       if (size.width < 500 && scheme === 'light') await shot('me-wipe-armed', { el: '#me-keep' });
-      await armed.click();
+      await sureYes(page, '#me-keep');
       const left = await page.evaluate(() => Object.keys(localStorage));
       check(
         where,
@@ -961,11 +960,11 @@ async function run() {
       /** 押したあと、AIの下書きができたと言うまで待つ（頼んだとたんに「書いています…」に変わるので、前の知らせとは取りちがえない） */
       const made = p => p.waitForFunction(() => document.querySelector('#ap-draft .ap-msg[role="status"]').textContent.startsWith('AIが下書きを作りました。'), null, { timeout: 8000 });
       const parts = draftTarget.apply.draft.parts;
-      /** AIに頼む。下書きがあって、置きかえの確認を求められたら、もう一度押す */
-      const askAi = async () => {
-        const armed = page.locator('#v-apply button:has-text("もう一度押すと置きかえます")');
-        if (!(await armed.count())) await page.click('#v-apply button:has-text("AIに下書きを頼む")');
-        if (await armed.count()) await armed.click();
+      /** AIに頼む。下書きがあって、置きかえる前の確かめが出たら、「AIに頼む」を押す */
+      const askAi = async (p = page) => {
+        const sure = p.locator('#ap-draft .k-sure');
+        if (!(await sure.count())) await p.click('#v-apply button:has-text("AIに下書きを頼む")');
+        if (await sure.count()) await sureYes(p, '#ap-draft');
       };
       const usage = { inputTokens: 1, outputTokens: 1 };
       const ok = { status: 200, body: { stop: 'end', programId: draftTarget.id, sections: parts.map(x => ({ id: x.id, name: x.name, text: `AIの下書き：${x.name}。${Q1}\n【要記入：数字】` })), note: 'これは下書きです。事実を確かめてください。', usage } };
@@ -1092,7 +1091,7 @@ async function run() {
         (await status()) === 'AIの下書きを使えなかったので、ひな形で作りました。短い時間に多く使われています。しばらくしてから、もう一度お試しください。（約2分待ってから、もう一度お試しください）' && tpl.includes(Q1),
         await status()
       );
-      // うまくいく（いまの下書きを置きかえるので、もう一度押す）
+      // うまくいく（いまの下書きを置きかえるので、確かめてから）
       reply = ok;
       await askAi();
       await made(page);
@@ -1102,10 +1101,10 @@ async function run() {
       check(where, 'うまくいく：AIの下書きが入り、【要記入】に印', v0.startsWith('AIの下書き：') && (await count('#v-apply .ap-hl-b mark')) === parts.length && (await status()).startsWith('AIが下書きを作りました。'), v0);
       check(where, 'うまくいく：AIの注意を添える', (await text('#ap-draft')).includes('これは下書きです。事実を確かめてください。'), undefined);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `apply-ai-${size.name}-light.png`), fullPage: true });
-      // 置きかえる前に、もう一度押す（その間は送らない）
+      // 置きかえる前に、確かめる（その間は送らない）
       const n0 = sent.length;
       await page.click('#v-apply button:has-text("AIに下書きを頼む")');
-      check(where, '下書きがあるときは、置きかえる前にもう一度押す（まだ送らない）', sent.length === n0 && (await status()) === 'もう一度押すと、いまの下書きを置きかえます。', sent.length);
+      check(where, '下書きがあるときは、置きかえる前に確かめる（まだ送らない）。フォーカスは「やめる」へ', sent.length === n0 && (await text('#ap-draft .k-sure .k-text')).replace(/\s/g, '') === 'AIの下書きができたら、いまの下書きと置きかえます。もとに戻せません。' && (await focusIs(page, '#ap-draft .k-sure button.btn-ghost')), sent.length);
       // 失敗のしかたごと：ひな形に切りかえて、理由を1行
       const fails = [
         ['断られる（429）', { status: 429, body: { error: { code: 'rate_limited', message: '短い時間に多く使われています。しばらくしてから、もう一度お試しください。' } }, headers: { 'Retry-After': '30' } }, '（約1分待ってから、もう一度お試しください）'],
@@ -1183,9 +1182,7 @@ async function run() {
           sent.length === n2 && !(await b.locator('#ad-ai').isChecked()) && (await bStatus()) === STALE && (await b.locator('#v-apply .ap-send p').first().innerText()).includes('（設定は送りません）'),
           { sent: sent.length - n2, said: await bStatus() }
         );
-        const bArmed = b.locator('#v-apply button:has-text("もう一度押すと置きかえます")');
-        await b.click('#v-apply button:has-text("AIに下書きを頼む")');
-        if (await bArmed.count()) await bArmed.click();
+        await askAi(b);
         await made(b);
         check(where, 'それを見てから押し直すと、設定の要約なしで送る', sent.length === n2 + 1 && !('profile' in sent[n2]), sent[n2]);
         // 待つあいだに、ほかのタブ（B）が記録を変えた：届いた下書きは書かずに残す。入れると、フォーカスは入れた下書きの最初の欄へ
@@ -1203,8 +1200,8 @@ async function run() {
         check(where, '待つあいだに、ほかのタブが答えを変えた：届いた下書きは書かずに残し、押したところで1行', (await status()) === STALE && (await count('#v-apply .fd-kept button:has-text("この下書きを入れる")')) === 1, await status());
         await page.locator('#v-apply .fd-kept button:has-text("この下書きを入れる")').focus();
         await page.keyboard.press('Enter');
-        // いまの下書きがあるので、もう一度押す（ボタンは同じ所のまま）
-        if (await count('#v-apply .fd-kept button:has-text("もう一度押すと置きかえます")')) await page.keyboard.press('Enter');
+        // いまの下書きがあるので、確かめてから
+        if (await count('#v-apply .fd-kept .k-sure')) await sureYes(page, '#v-apply .fd-kept');
         await page.waitForSelector('#v-apply .fd-kept', { state: 'detached' });
         await page.waitForFunction(() => document.activeElement && document.activeElement !== document.body, null, { timeout: 4000 }).catch(() => {});
         const put = await page.evaluate(() => ({ focus: document.activeElement ? document.activeElement.id : '', body: document.activeElement === document.body }));

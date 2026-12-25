@@ -6,7 +6,7 @@ const cases = require('../lib/cases.cjs');
 const { check, skip, progRules } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { FIT, openAllRows, sectionCounts } = require('./shared/programs.cjs');
-const { RECORD, focusIs, openSaved, people, shortOf } = require('./shared/records.cjs');
+const { RECORD, focusIs, openSaved, people, shortOf, sureYes, wipeAll } = require('./shared/records.cjs');
 /** 「記録の保存」の節の、したことを言う1行 */
 const MSG = '#me-keep .me-msg';
 /** マイページ：設定とくらべた数 → 設定の一覧と欄 → すべて消す → もう1つの例 → 数の欄と日本語入力 → ファイルに保存・読み込み */
@@ -88,8 +88,8 @@ async function walk(v) {
   await page.waitForSelector('#me-form dl');
   check(where, 'マイページ：「設定をとじる」で一覧にもどり、フォーカスはボタンに残る', JSON.stringify(await listed()) === JSON.stringify(answers) && (await page.waitForFunction(() => document.activeElement && document.activeElement.matches('[data-open="settings"]'), null, { timeout: 3000 }).then(() => true).catch(() => false)), undefined);
   await page.click('#me-keep button:has-text("すべて消す")');
-  check(where, '消す前に、もう一度たしかめる', (await count('#v-me button:has-text("もう一度押すと、すべて消えます")')) === 1 && (await page.evaluate(() => localStorage.getItem('yukue.profile'))) !== null, undefined);
-  await page.click('#v-me button:has-text("もう一度押すと、すべて消えます")');
+  check(where, '消す前に、たしかめる', (await text('#me-keep .k-sure .k-text')) === '設定・ウォッチ・申請の準備の記録を、すべて消します。もとに戻せません。' && (await page.evaluate(() => localStorage.getItem('yukue.profile'))) !== null, undefined);
+  await sureYes(page, '#me-keep');
   check(
     where,
     'すべて消す（このサイトが保存したもの：設定・申請の記録・ウォッチ・パネルの開け閉めなど）',
@@ -249,8 +249,7 @@ async function walk(v) {
     { name: download.suggestedFilename(), deadlines: backup.watch && backup.watch.deadlines }
   );
   check(where, 'ファイルに保存したことを、名前といっしょに言う', (await text(MSG)) === `ファイルに保存しました（yukue-settings-${today}.json）。`, await text(MSG));
-  await page.click('#me-keep button:text-is("すべて消す")');
-  await page.click('#v-me button:has-text("もう一度押すと、すべて消えます")');
+  await wipeAll(page);
   const wiped = await stored();
   check(where, 'すべて消したあとは、設定もウォッチもない', wiped.profile === null && wiped.watch === null, wiped);
   await page.setInputFiles('#me-keep input.me-file', { name: 'other.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') });
@@ -316,6 +315,43 @@ async function undo(R) {
   }
 }
 
+/**
+ * すべて消す前の確かめ：ダブルクリックや、押したままの Enter では消えない。Esc と「やめる」で、もとのボタンにもどる。
+ * 何が消えるかは、フォーカスの行く「やめる」の説明として読まれる
+ */
+async function wipe(R) {
+  const saved = { 'yukue.profile': SAVED.biz, 'yukue.apps': { 'it-dx': { ...RECORD, checks: { a: true } } }, 'yukue.watch': { matters: [], conds: [], deadlines: [], follow: ['social'], seen: '2026-12-10T03:00:00.000Z' } };
+  for (const width of [1440, 390]) {
+    const where = `消す前の確かめ/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { page, go, focusOn, done } = await openSaved(R, where, { width, saved });
+    await go('me');
+    const keys = () => page.evaluate(() => ['profile', 'apps', 'watch'].filter(k => localStorage.getItem(`yukue.${k}`)).join());
+    const sure = page.locator('#me-keep .k-sure');
+    const NO = '#me-keep .k-sure button.btn-ghost';
+    for (const [id, line] of [['me-wipe-all', '設定・ウォッチ・申請の準備の記録を、すべて消します。もとに戻せません。'], ['me-wipe-watch', 'ウォッチを、すべて消します。もとに戻せません。']]) {
+      const b = page.locator(`#${id}`);
+      const name = await b.innerText();
+      await b.dblclick();
+      const said = await page.evaluate(() => [...document.querySelectorAll('#me-keep .k-sure button')].map(x => `${x.textContent}：${document.getElementById(x.getAttribute('aria-describedby')).textContent}`));
+      check(where, `${name}：ダブルクリックでは、何も消えず、確かめが出たまま`, (await keys()) === 'profile,apps,watch' && JSON.stringify(said) === JSON.stringify([`すべて消す：${line}`, `やめる：${line}`]) && (await focusOn(NO)), { keys: await keys(), said });
+      await page.keyboard.press('Escape');
+      check(where, `${name}：Esc で、もとのボタンにもどる（フォーカスも）`, (await sure.count()) === 0 && (await focusOn(`#${id}`)) && (await keys()) === 'profile,apps,watch', undefined);
+      for (let i = 0; i < 4; i++) await page.keyboard.down('Enter');
+      await page.waitForTimeout(700);
+      for (let i = 0; i < 3; i++) await page.keyboard.down('Enter');
+      await page.keyboard.up('Enter');
+      check(where, `${name}：Enter を押したままでも、何も消えず、確かめが出たまま`, (await sure.count()) === 1 && (await focusOn(NO)) && (await keys()) === 'profile,apps,watch', await keys());
+      await page.keyboard.press('Enter');
+      check(where, `${name}：「やめる」で、何も消えず、もとのボタンにもどる`, (await sure.count()) === 0 && (await focusOn(`#${id}`)) && (await keys()) === 'profile,apps,watch', await keys());
+    }
+    await page.click('#me-wipe-watch');
+    await sureYes(page, '#me-keep');
+    check(where, 'ウォッチをすべて消す：確かめて押すと、ウォッチだけが消える', (await keys()) === 'profile,apps' && (await focusOn('#me-keep .me-msg')), await keys());
+    await done();
+  }
+}
+
 /** 何も保存していない人・いまの一覧に無い記録・たくさん提出した人のマイページ */
 async function states(R) {
   const { data, today } = R;
@@ -369,4 +405,4 @@ async function states(R) {
   }
 }
 
-module.exports = { walk, undo, states };
+module.exports = { walk, undo, wipe, states };

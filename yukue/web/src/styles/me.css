@@ -19,6 +19,7 @@
 .me-file{display:none}
 .me-load{margin-top:24px}
 .me-wipe{margin-top:34px}
+.me-wipe .k-text+.k-hint{margin-top:6px}
 /* 情報の扱い */
 .me-sw{margin-bottom:18px}
 .me-info{font-size:17px;line-height:1.75}

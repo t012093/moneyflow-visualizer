@@ -8,7 +8,7 @@ const { check, skip, progRules } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
 const { LV_WORD, openAllRows, readRows } = require('./shared/programs.cjs');
-const { focusIs, headCount, openSaved, tsu } = require('./shared/records.cjs');
+const { focusIs, headCount, openSaved, sureYes, tsu } = require('./shared/records.cjs');
 /** 申請の準備の4つの段階（対象を確かめる → 書類をそろえる → 下書きをつくる → 提出する）と、マイページに残る記録 */
 async function walk(v) {
   const { where, data, today, go, noOverflow, text, count, shot, caseOf, hashNow } = v;
@@ -135,16 +135,16 @@ async function walk(v) {
     const filled = one.v.replace(/【要記入：[^】\n]*】/, '店頭とオンライン');
     await page.fill(`#${one.id}`, filled);
     check(where, '下書き：書き足すと、残りの数が減る', (await marks()) === holes(v0) - 1, await marks());
-    // 作り直すときは、もう一度押してもらう
+    // 作り直すときは、確かめる
     await page.click('#ap-make');
     check(
       where,
-      '下書き：作り直す前に、もう一度たしかめる（まだ置きかえない）',
-      (await status()) === 'もう一度押すと、いまの下書きを置きかえます。' && (await text('#ap-make')) === 'もう一度押すと置きかえます' && (await page.locator(`#${one.id}`).inputValue()) === filled,
+      '下書き：作り直す前に、たしかめる（まだ置きかえない）',
+      (await text(`${D} .k-sure .k-text`)) === 'いまの下書きを、ひな形に置きかえます。もとに戻せません。' && (await status()) === '' && (await focusIs(page, `${D} .k-sure button.btn-ghost`)) && (await page.locator(`#${one.id}`).inputValue()) === filled,
       await status()
     );
-    await page.click('#ap-make');
-    check(where, '下書き：もう一度押すと、ひな形にもどる', (await page.locator(`#${one.id}`).inputValue()) === one.v && (await marks()) === holes(v0), undefined);
+    await sureYes(page, D);
+    check(where, '下書き：「置きかえる」を押すと、ひな形にもどり、フォーカスはもとのボタンへ', (await focusIs(page, '#ap-make')) && (await page.locator(`#${one.id}`).inputValue()) === one.v && (await marks()) === holes(v0), undefined);
     // どの欄を消しても、欄とフォーカスは残り、空の欄は、まだ書くところに数える
     for (const [i, x] of v0.entries()) {
       await page.fill(`#${x.id}`, '');
