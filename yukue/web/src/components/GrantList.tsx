@@ -27,6 +27,7 @@ import { Ext } from './Icons.tsx';
 import { dueRow, Fold, Ja, jumpTo, P, Row, Rows, Section } from './Kit.tsx';
 import { BOOT_WAIT, LongWaitNote } from './LongWait.tsx';
 import { LINE_NOTE } from './ProgramLists.tsx';
+import { sideRow } from './sideRow.ts';
 import { NoResults } from './States.tsx';
 import { focusAdded } from './viewFocus.ts';
 import { DeadlineButton } from './WatchBits.tsx';
@@ -192,7 +193,7 @@ function Filters({ area }: { area: string }) {
           ))}
         </select>
       </p>
-      <div className="chips" role="group" aria-label="地域">
+      <div className="chips" role="group" aria-label="地域" ref={sideRow}>
         {pills.map(([v, text, on]) => (
           <Chip key={v} value={v || 'all'} pressed={on} onClick={() => store.setJgArea(v)}>
             {text}

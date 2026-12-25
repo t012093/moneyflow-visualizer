@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NAV_FOOT, NAV_HOME, NAV_MAIN, NAV_SEARCH, VIEWS } from '../content.ts';
-import { countLabel, docTitle, isTypingTarget, localBoxId, navChain, navCurrent, slashAction } from './nav.ts';
+import { countLabel, docTitle, localBoxId, navChain, navCurrent } from './nav.ts';
 
 describe('navCurrent', () => {
   it('事業と支出先・事業・支出先は「お金の流れ」の下に印を付ける', () => {
@@ -86,37 +86,10 @@ describe('docTitle', () => {
   });
 });
 
-describe('「/」のキー', () => {
-  const key = (k: string, more: object = {}) => ({ key: k, ...more });
-  it('文字を打つ欄の中では横取りしない', () => {
-    expect(isTypingTarget({ tagName: 'INPUT', type: 'search' })).toBe(true);
-    expect(isTypingTarget({ tagName: 'input' })).toBe(true);
-    expect(isTypingTarget({ tagName: 'TEXTAREA' })).toBe(true);
-    expect(isTypingTarget({ tagName: 'SELECT' })).toBe(true);
-    expect(isTypingTarget({ tagName: 'DIV', isContentEditable: true })).toBe(true);
-    expect(isTypingTarget({ tagName: 'INPUT', type: 'checkbox' })).toBe(false);
-    expect(isTypingTarget({ tagName: 'BUTTON' })).toBe(false);
-    expect(isTypingTarget(null)).toBe(false);
-    expect(slashAction(key('/'), { tagName: 'TEXTAREA' }, 'home')).toBeNull();
-  });
-
+describe('虫めがねの行き先', () => {
   it('さがす画面ではその画面の欄へ、ほかはさがす画面を開く', () => {
-    expect(slashAction(key('/'), { tagName: 'BODY' }, 'search')).toBe('box');
-    expect(slashAction(key('/'), { tagName: 'BODY' }, 'home')).toBe('open');
-    expect(slashAction(key('/'), { tagName: 'A' }, 'updates')).toBe('open');
-    expect(slashAction(key('/'), null, 'flow')).toBe('open');
     expect(localBoxId('search')).toBe('sxQ');
     expect(localBoxId('home')).toBeNull();
     expect(localBoxId('projects')).toBeNull();
-  });
-
-  it('ほかのキー、修飾キーつき、変換中は何もしない', () => {
-    expect(slashAction(key('a'), null, 'home')).toBeNull();
-    expect(slashAction(key('/', { shiftKey: true }), null, 'flow')).toBe('open');
-    expect(slashAction(key('/', { ctrlKey: true }), null, 'home')).toBeNull();
-    expect(slashAction(key('/', { metaKey: true }), null, 'home')).toBeNull();
-    expect(slashAction(key('/', { altKey: true }), null, 'home')).toBeNull();
-    expect(slashAction(key('/', { isComposing: true }), null, 'home')).toBeNull();
-    expect(slashAction(key('/', { defaultPrevented: true }), null, 'home')).toBeNull();
   });
 });

@@ -11,7 +11,7 @@ import type { DueView } from '../../lib/due.ts';
 import type { SearchHit } from '../../lib/search/types.ts';
 import { NewTab } from '../Bits.tsx';
 import { Ext } from '../Icons.tsx';
-import { DayInColumn, Ja, Num, Row } from '../Kit.tsx';
+import { DayAndRest, DayInColumn, Ja, Num, Row } from '../Kit.tsx';
 import { AiTag, StageMark } from '../UpdateBits.tsx';
 
 /** くらべる金額のある種類（日付は無い） */
@@ -94,26 +94,10 @@ function HitWhen({ hit, due, today }: { hit: SearchHit; due: DueView | null; tod
   );
 }
 
-/** 締切の日付と、そのあとのことば（「17時まで」「審査あり」）。折ってよいのは「2027年」のあとと時刻の前だけ（「まで」だけの行を作らない） */
+/** 締切の日付と、そのあとのことば（「17時まで」「審査あり」） */
 function Until({ date, rest }: { date?: string | undefined; rest?: string | undefined }) {
-  if (!date) return rest ? <p className="k-date"><Ja text={rest} /></p> : null;
-  const [, year = '', day = date] = /^(\d{4}年)?(.+)$/.exec(date) ?? [];
-  return (
-    <p className="k-date">
-      {year && <b className="nb">{year}</b>}
-      <wbr />
-      <span className="nb">
-        <b>{day}</b>
-        {rest === 'まで' && rest}
-      </span>
-      {rest && rest !== 'まで' && (
-        <>
-          <wbr />
-          <span className="nb">{rest}</span>
-        </>
-      )}
-    </p>
-  );
+  if (!date && !rest) return null;
+  return <p className="k-date">{!date ? <Ja text={rest ?? ''} /> : rest ? <DayAndRest date={date} rest={rest} /> : <b><DayInColumn text={date} /></b>}</p>;
 }
 
 /** 題の下：制度の状態や動きの種類・府省・地域など（1行）と、題に無いことばが当たった所の前後 */

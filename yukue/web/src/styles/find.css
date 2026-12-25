@@ -70,7 +70,7 @@
   .fd-other .sel{flex:1;min-width:0;max-width:none}
   .fd-other{width:100%}
   /* 立場と地域の札は、横に流れる1列に（最初の画面に、一覧の1件目まで入れる） */
-  .fd-aud,.fd-area .chips{flex-wrap:nowrap;margin:0 calc(-1*var(--m));padding:3px var(--m);overflow-x:auto;scrollbar-width:none}
+  .fd-aud,.fd-area .chips{flex-wrap:nowrap;margin:0 calc(-1*var(--m));padding:3px var(--m);overflow-x:auto;scrollbar-width:none;scroll-padding-inline:40px}
   :is(.fd-aud,.fd-area .chips)::-webkit-scrollbar{display:none}
   :is(.fd-aud,.fd-area) .chip{flex:none}
 }

@@ -43,7 +43,7 @@
  *     受付前のものがあれば、その数。320〜390px でも数を途中で折らない）／締切と予定／法案のゆくえ（節目ごとの数、線の終わり、止まった法案、
  *     えらんだ法案の経過）／ウォッチの池（数は上のナビとウォッチの画面と同じ）／新しい動き／聞く欄（打ったことばのまま聞く。空なら断る）／
  *     データの新しさ（収集の記録ごと）と情報源の波（取れなかった数だけ点線）／数ごとの出典のリンク／中身の無い節は出さないか、無いと言う
- *   ・ヘッダー：事業と支出先へのリンク、「いまここ」の印、「/」のキー、広い幅の入力欄と狭い幅の虫めがね（自分の欄がある画面は虫めがねだけ）。
+ *   ・ヘッダー：事業と支出先へのリンク、「いまここ」の印、「/」のキーでは何も起きないこと、広い幅の入力欄と狭い幅の虫めがね（自分の欄がある画面は虫めがねだけ）。
  *     320〜1920px・ライトとダーク・「AIに聞く」の開け閉め・変化の数（0・9・99+）で、ヘッダーが重ならない。電話の幅では、押せる範囲が 44px 四方で重ならない。
  *     文字のナビが出る幅（920〜1920px）では、ウォッチの数字を画面のふだんの道すじで「99+」にして（その日のデータにかかわらず）、
  *     どの項目が太字でも、ナビと右側のあいだに、すき間のほか 16px 以上の余裕がある（ヘッダーの余裕）
@@ -177,13 +177,13 @@ const REST = [
   'across.grantCounts', 'home.grantsSoon', 'watch.sizes', 'watch.track',
   'watch.stages', 'search.stages', 'updates.stages', 'watch.stopped', 'watch.moved', 'watch.undo', 'watch.matches', 'watch.pressWords', 'watch.unread', 'watch.laws', 'watch.others', 'watch.news', 'watch.wait', 'home.stopped', 'updates.stopped',
   'watch.draft', 'header.sizes', 'header.room', 'home.figures', 'home.askBrief', 'home.manyBills',
-  'states.crash', 'keep.saving', 'keep.again', 'keep.tabs', 'keep.typing', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'watch.cutoffDays',
+  'states.crash', 'keep.saving', 'keep.again', 'keep.tabs', 'keep.typing', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'header.edges', 'header.low', 'header.rows', 'watch.cutoffDays',
   'fonts.fallback', 'fonts.afterData', 'fonts.weights', 'fonts.firstVisit', 'states.boot', 'states.failed', 'states.everyMain', 'find.failed', 'about.failed', 'states.silent',
   'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'home.even', 'chat.late', 'chat.panel', 'chat.examples', 'chat.inPlace', 'chat.small', 'chat.typed', 'about.late',
   'updates.numbers', 'updates.hidden', 'updates.sameStep', 'updates.marks', 'updates.matters', 'updates.fit',
   'updates.address', 'updates.firstScreen', 'updates.pointed', 'updates.place', 'updates.wheel', 'find.reveal', 'find.lists', 'updates.reveal', 'watch.reveal',
   'find.acts', 'find.facts', 'find.sizes', 'me.undo', 'me.states', 'apply.order',
-  'across.newTab', 'across.names', 'print.paper', 'forced.words', 'forced.colours', 'forced.notRed', 'forced.forced', 'forced.press', 'states.loading'
+  'across.newTab', 'across.names', 'across.phrases', 'print.paper', 'forced.words', 'forced.colours', 'forced.notRed', 'forced.forced', 'forced.press', 'states.loading'
 ];
 
 /** 'watch.draft' → その関数 */

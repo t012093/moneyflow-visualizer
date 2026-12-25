@@ -89,8 +89,7 @@ function DeadlineRow({ d, undo }: { d: DeadlineTile; undo: Undo }) {
           )}
           {small && (
             <a className="srcl" href={small.url} target="_blank" rel="noopener" aria-describedby={nameId}>
-              公式ページ
-              <Ext />
+              <Ja text="公式ページ" tail={<Ext />} />
               <NewTab />
             </a>
           )}

@@ -11,7 +11,7 @@ import { BASIS, canonicalKey, nearCondition, type Condition } from '../lib/watch
 import { useApp, useUi } from '../state/context.ts';
 import type { Matter, ThemeId } from '../types.ts';
 import { Ic } from './Icons.tsx';
-import { Ja } from './Kit.tsx';
+import { Ja, P } from './Kit.tsx';
 import { SaveNote, StaleLine, useStale } from './Unsaved.tsx';
 import { AiTag } from './UpdateBits.tsx';
 
@@ -185,9 +185,9 @@ export function StandThemeButton({ theme }: { theme: ThemeId }) {
         <Ic name="plus" />
         この分野の補助金を待ち受ける
       </button>
-      <p className="k-hint" id={`thn-${theme}`}>
+      <P className="k-hint" id={`thn-${theme}`}>
         {THEME_SCOPE_NOTE}
-      </p>
+      </P>
       {/* ほかの画面で外したのに、保存できていない（タブを閉じると、待ち受けにもどる） */}
       {off && <SaveNote keys={['watch']} what="この待ち受けの変更" id={noteId} />}
     </div>
@@ -199,8 +199,8 @@ export function StandThemeButton({ theme }: { theme: ThemeId }) {
  * 札は、札の説明（「このサイトについて」）へのリンク
  */
 export function OpenPoints({ m }: { m: Matter }) {
-  if (!m.open) return <p className="k-hint">この案件の未定の点は、まだ整理されていません。</p>;
-  if (!m.open.length) return <p className="k-hint">この案件で、未定とされている点はありません。</p>;
+  if (!m.open) return <P className="k-hint">この案件の未定の点は、まだ整理されていません。</P>;
+  if (!m.open.length) return <P className="k-hint">この案件で、未定とされている点はありません。</P>;
   return (
     <ul className="wo">
       {m.open.map((o, i) => (

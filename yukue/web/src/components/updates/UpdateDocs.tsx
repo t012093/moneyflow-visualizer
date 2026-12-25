@@ -24,8 +24,7 @@ export function DocList({ docs }: { docs: readonly DocLink[] }) {
           <li key={i}>
             <span className="doc-k">{DOC_MARK[d.kind]}</span>
             <a className="lnk" href={d.url} target="_blank" rel="noopener">
-              {d.title}
-              <Ext />
+              <Ja text={d.title} title tail={<Ext />} />
               <NewTab />
             </a>
           </li>
@@ -58,8 +57,7 @@ export function DocPoints({ docs, points }: { docs: readonly DocLink[]; points: 
                   <>
                     {' '}
                     <a className="lnk pt-p" href={pageUrl(d, p.page)} target="_blank" rel="noopener">
-                      {pageName(d, p.page, docs.length > 1)}
-                      <Ext />
+                      <Ja text={pageName(d, p.page, docs.length > 1)} title tail={<Ext />} />
                       <NewTab />
                     </a>
                   </>

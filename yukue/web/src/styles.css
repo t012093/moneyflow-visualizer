@@ -84,8 +84,16 @@ input,select,textarea{font:inherit;color:inherit;letter-spacing:inherit}
 :where(a[href],button,input,select,textarea,summary,[tabindex]){scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 8px)}
 /* 大きな数（Outfit） */
 .n{font-family:var(--font-num);font-weight:300;letter-spacing:-.005em}
+/* 長めのかっこ書き（components/Kit.tsx の Ja）：箱ごと次の行へ送る。列がこの箱より細いときだけ、中の切れ目で折れる。
+   リンクの下線は、箱の中へは引かれないので、囲みから写す（間に入れものがあれば、そこを通して） */
+ja-b{display:inline-block;max-width:100%;text-decoration:inherit;text-wrap:balance}
+:where(a,button) :has(ja-b){text-decoration:inherit}
 /* 途中で折らないことば（数と単位・日付。.up-nw は、文の中の日付と短いかっこ書き：components/KeepDates.tsx） */
 .nb,.up-nw,ja-t{white-space:nowrap}
+/* 横に流れる列（components/sideRow.ts）：まだ続きのある側を、うすく消す */
+[data-more]{--fade-s:0px;--fade-e:0px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--fade-s),#000 calc(100% - var(--fade-e)),transparent);mask-image:linear-gradient(90deg,transparent,#000 var(--fade-s),#000 calc(100% - var(--fade-e)),transparent)}
+[data-more="start"],[data-more="both"]{--fade-s:36px}
+[data-more="end"],[data-more="both"]{--fade-e:36px}
 /* 1つの文。行が足りないときは、文の切れ目で折る */
 .sn{display:inline-block;max-width:100%}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -171,7 +179,7 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
 }
 @media (max-width:1279.98px){.hdr-in,.nav,.hdr-act{gap:24px}}
 @media (max-width:1023.98px){
-  .hdr-in{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+  .hdr-in{padding-left:max(4.103%,env(safe-area-inset-left,0px));padding-right:max(4.103%,env(safe-area-inset-right,0px))}
   .hdr-in,.nav,.hdr-act{gap:clamp(12px,2.2vw,24px)}
   .brand{gap:8px}
   .brand-mark{width:27px;height:27px}
@@ -182,6 +190,10 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
   .nav-n{min-width:22px;height:22px;margin-left:5px;padding:0 6px;font-size:14px}
   .hdr-mag{width:44px;height:44px;padding:0}
 }
+/* 左右のあきは、どの幅でも、本文（--m）と同じ */
+@media (max-width:599.98px){.hdr-in{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}}
+/* 右に「AIに聞く」を開いた広い画面：上のメニューも、本文の幅の中に（ロゴと本文の左はしがそろい、メニューが欄の上へ出ない） */
+@media (min-width:1424px){.hdr[data-dock]{padding-right:var(--dock-w)}}
 @media (max-width:679.98px){
   .nav,.btn-ai{display:none}
   .hdr-watch{display:inline-flex}
@@ -213,6 +225,17 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
   html{scroll-padding-bottom:calc(var(--tab-h) + env(safe-area-inset-bottom,0px) + 16px)}
 }
 @media (max-width:339.98px){.tabbar a,.tabbar button{font-size:13px}}
+
+/* 低い窓（400% に大きくした表示、横にした電話）：上も下も、本文といっしょに流す（残すと、窓の3〜5割がメニューになる）。
+   --header-h と --tab-h は「窓に残るメニューの高さ」なので、0に（これを使う余白・止まる所が、みな付いてくる） */
+@media screen and (max-height:480px){
+  :root{--header-h:0px;--tab-h:0px}
+  .hdr{position:relative;top:auto}
+  .hdr-in{height:72px}
+  .tabbar{position:static}
+  .tabbar a,.tabbar button{height:62px}
+}
+@media screen and (max-height:480px) and (max-width:1023.98px){.hdr-in{height:52px}}
 
 /* ---------- 画面の入れ物 ----------
    本文（.main）とページの終わり（.foot）は、どちらも main という名前の「幅を測る入れ物」。中の形は、窓の幅ではなく、この幅で決める
@@ -283,7 +306,7 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
 .ai-help .lnk{margin-left:.6em}
 /* 出典・公式のページへのリンク（components/Bits.tsx の SrcLink・OfficialLink） */
 .srcs{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:baseline;font-size:16px;color:var(--quiet)}
-.srcl{display:inline-flex;align-items:baseline;max-width:100%;padding:4px 0;color:var(--ink);font-size:16px;font-weight:700;line-height:1.55;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.28em}
+.srcl{display:inline-block;max-width:100%;padding:4px 0;color:var(--ink);font-size:16px;font-weight:700;line-height:1.55;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.28em}
 .srcl:hover{text-decoration-thickness:3px}
 /* 待ち受けていることの1行（components/WatchBits.tsx の StandThemeButton） */
 .w-stand{display:grid;grid-template-columns:14px minmax(0,1fr);gap:9px;align-items:baseline;font-size:17px;line-height:1.7}

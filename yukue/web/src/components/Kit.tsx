@@ -13,8 +13,9 @@
 import { Children, createElement, Fragment, isValidElement, useId, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import type { DueView } from '../lib/due.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
-import { phrases, tie } from '../lib/phrase.ts';
+import { folds, phrases, tie } from '../lib/phrase.ts';
 import { Ic } from './Icons.tsx';
+import { sideRow } from './sideRow.ts';
 import { focusQuietly } from './viewFocus.ts';
 
 /** 1より小さい・大きい割合を、線の長さ（0〜100%）に収める */
@@ -25,21 +26,37 @@ const pct = (share: number): string => `${Math.round(Math.min(1, Math.max(0, Num
  * （Safari と Firefox には、文節で折る CSS が無い）。ブラウザーが自分で折る記号の所は、離さない（<ja-t>。lib/phrase.ts の tie）。
  * <span> にしないのは、それぞれの部品の span への決まり（字の大きさ・行を分ける）に当たらないように。
  * 字はそのまま（読み上げ・コピー・検索も同じ）。
- * 置いた先は、字のあいだで折らない所になる（styles/kit.css の :has(>wbr) の決まり）。title は、制度や発表の題（漢字の長い並びがあるもの）
+ * 置いた先は、字のあいだで折らない所になる（styles/kit.css の :has(>wbr) の決まり）。title は、制度や発表の題（漢字の長い並びがあるもの）。
+ * 長めのかっこ書き（「（出生時両立支援コースほか）」）は、ひとまとまりの箱（<ja-b>）に入れる：箱ごと次の行へ送り、列がその箱より細いときだけ、中の切れ目で折れる。
+ * tail は、終わりの字と離さずに続けるもの（外のサイトの矢印。離れると、矢印だけの行ができる）
  */
-export function Ja({ text, title = false }: { text: string; title?: boolean }) {
+export function Ja({ text, title = false, tail }: { text: string; title?: boolean; tail?: ReactNode }) {
+  const ps = phrases(text, title);
   return (
     <>
-      {phrases(text, title).map((p, i) => {
-        const at = tie(p);
+      {ps.map((p, i) => {
+        const end = i === ps.length - 1 ? tail : undefined;
+        const parts = folds(p);
         return (
           <Fragment key={i}>
             {i > 0 && <wbr />}
-            {at > 0 && p.slice(0, at)}
-            {at < p.length && createElement('ja-t', null, p.slice(at))}
+            {parts.length > 1
+              ? createElement('ja-b', null, ...parts.flatMap((q, k) => [k > 0 && <wbr key={k} />, <Piece key={`p${k}`} text={q} tail={k === parts.length - 1 ? end : undefined} />]))
+              : <Piece text={p} tail={end} />}
           </Fragment>
         );
       })}
+    </>
+  );
+}
+
+/** 1つのまとまり：ブラウザーが自分で折る記号の所と、tail の前の2字は、離さない */
+function Piece({ text, tail }: { text: string; tail: ReactNode }) {
+  const at = tail ? Math.min(tie(text), Math.max(0, text.length - 2)) : tie(text);
+  return (
+    <>
+      {at > 0 && text.slice(0, at)}
+      {(at < text.length || tail) && createElement('ja-t', null, text.slice(at), tail)}
     </>
   );
 }
@@ -145,9 +162,11 @@ const LOCAL_EDGE = 40;
 /**
  * 帯の中のメニュー。この画面の節へ移る（to）、ほかのアドレスへ（href）、画面の中の切りかえ（on と go）のどれか。
  * 切りかえだけのものは、案内（nav）ではなく、まとまり（group）として名前を付ける。電話の幅では、横に流れる1列になる
+ * （続きのある側をうすくすることと、キーボードで移った項目を見せることは、sideRow.ts）
  */
 export function Local({ items, label, className }: { items: readonly LocalItem[]; label: string; className?: string }) {
   const row = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => (row.current ? sideRow(row.current) : undefined), [items.length]);
   const on = items.findIndex(x => x.on);
   // 横に流れる幅で、いまえらんでいるものが列の外に隠れないようにする（列の中だけを動かす）。
   // 件数や書体があとから届いて、項目の幅が変わったときも
@@ -351,6 +370,42 @@ export function DayInColumn({ text }: { text: string }) {
   );
 }
 
+/** いちばん左の列（広い画面で174px）の1行に入る、「1月17日（日）17時まで」の字数。これより長いものを箱にすると、3行に分かれる */
+const DAY_REST_FITS = 13;
+
+/**
+ * 列に置く日付（太い字）と、そのあとのことば（「まで」「17時まで」）。月・日・曜日とそのあとは、ひとまとまりにして、
+ * 「2027年」だけを前の行に残してよい（日付のあとの「まで」だけの行を作らない）。ほかのことばは、列が細いときだけ、その前で折れる
+ */
+export function DayAndRest({ date, rest }: { date: string; rest: string }) {
+  const [, year = '', day = date] = /^(\d{4}年)?(.+)$/.exec(date) ?? [];
+  const d = <b className="nb">{day}</b>;
+  return (
+    <>
+      {year && (
+        <>
+          <b className="nb">{year}</b>
+          <wbr />
+        </>
+      )}
+      {rest === 'まで' ? (
+        <span className="nb">
+          {d}
+          {rest}
+        </span>
+      ) : day.length + rest.length > DAY_REST_FITS ? (
+        <>
+          {d}
+          <wbr />
+          <span className="nb">{rest}</span>
+        </>
+      ) : (
+        createElement('ja-b', null, d, <wbr />, <span className="nb">{rest}</span>)
+      )}
+    </>
+  );
+}
+
 /** 行のいちばん左：いつまで。大きな数（「あと2日」。3けたからは、列に入る大きさに）か、ことばか、日付そのもの。その下に日付 */
 export function When({ word, n, day, before = 'あと', after = '日', date, rest, children, className }: WhenProps) {
   return (
@@ -366,8 +421,14 @@ export function When({ word, n, day, before = 'あと', after = '日', date, res
       )}
       {(date || rest) && (
         <p className="k-date">
-          {date && <b>{typeof date === 'string' ? <DayInColumn text={date} /> : date}</b>}
-          {rest && (date ? <span className="nb">{rest}</span> : rest)}
+          {typeof date === 'string' && typeof rest === 'string' ? (
+            <DayAndRest date={date} rest={rest} />
+          ) : (
+            <>
+              {date && <b>{typeof date === 'string' ? <DayInColumn text={date} /> : date}</b>}
+              {rest && (date ? <span className="nb">{rest}</span> : rest)}
+            </>
+          )}
         </p>
       )}
       {children}

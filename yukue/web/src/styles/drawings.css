@@ -2,6 +2,7 @@
    横は幅いっぱいに伸ばし、高さと線の太さは px のまま。左右の余白は、ページの余白（--m）と同じ割合にそろえてある */
 .fl{position:relative}
 .fl svg{display:block;max-width:none;pointer-events:none}
+.fl .ext{display:inline-block}
 .fl svg path{fill:none;vector-effect:non-scaling-stroke}
 .fl .k0{stroke:var(--k0)}.fl .k1{stroke:var(--k1)}.fl .k2{stroke:var(--k2)}.fl .k3{stroke:var(--k3)}.fl .k4{stroke:var(--k4)}.fl .k5{stroke:var(--k5)}
 .fl .is-on .k0{stroke:var(--r0)}.fl .is-on .k1{stroke:var(--r1)}.fl .is-on .k2{stroke:var(--r2)}.fl .is-on .k3{stroke:var(--r3)}.fl .is-on .k4{stroke:var(--r4)}.fl .is-on .k5{stroke:var(--r5)}

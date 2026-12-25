@@ -9,7 +9,7 @@ import { useApp } from '../../state/context.ts';
 import type { UpdateItem } from '../../types.ts';
 import { SrcLinks } from '../Bits.tsx';
 import { FileNote } from '../FileNote.tsx';
-import { Ja } from '../Kit.tsx';
+import { Ja, P } from '../Kit.tsx';
 import { StaleRecord } from '../StaleLine.tsx';
 import { AiHelp, StageLine, TwinLine } from '../UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, WatchActs, WatchButton } from '../WatchBits.tsx';
@@ -115,7 +115,7 @@ export function UpdateOpen({ id, u, st, twin, borrowed, today }: Props) {
           </p>
         </OpenPart>
       )}
-      {!u.qa && !formal && !links.length && !u.stage && !docs.length && <p className="src">この発表には、公式ページのリンクがありません。</p>}
+      {!u.qa && !formal && !links.length && !u.stage && !docs.length && <P className="src">この発表には、公式ページのリンクがありません。</P>}
     </div>
   );
 }

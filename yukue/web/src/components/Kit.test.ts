@@ -11,7 +11,7 @@ const text = (s: string): string => s.replace(/<[^>]+>/g, '');
 const shape = (el: ReactElement): string =>
   html(el)
     .replaceAll('<wbr/>', '')
-    .replace(/<\/?ja-t>/g, '');
+    .replace(/<\/?ja-[bt]>/g, '');
 
 describe('文（Ja）と数（Num）', () => {
   it('折れ目を足しても、読む字は変わらない。あぶない字は、字のまま出す', () => {
@@ -27,6 +27,19 @@ describe('文（Ja）と数（Num）', () => {
     expect(out).toMatch(/<ja-t>[^<]*」の<\/ja-t>/);
     expect(out).toMatch(/<ja-t>[^<]*箋～<\/ja-t>$/);
     expect(html(createElement(Ja, { text: '児童手当' }))).toBe('児童手当');
+  });
+
+  it('長めのかっこ書きは、ひとまとまりの箱（<ja-b>）に。中の折れ目は、箱が列より長いときのため', () => {
+    const out = html(createElement(Ja, { text: '両立支援等助成金（出生時両立支援コースほか）', title: true }));
+    expect(out).toMatch(/助成金<wbr\/><ja-b>（出生時両立支援<wbr\/>.*<\/ja-b>$/);
+    expect(text(out)).toBe('両立支援等助成金（出生時両立支援コースほか）');
+    expect(html(createElement(Ja, { text: '一般コース（大企業）', title: true }))).not.toContain('<ja-b>');
+  });
+
+  it('外のサイトの矢印（tail）は、終わりの字と離さない', () => {
+    const arrow = createElement('svg', { className: 'ext' });
+    expect(html(createElement(Ja, { text: '衆議院のページで経過を見る', tail: arrow }))).toMatch(/<ja-t>見る<svg class="ext"><\/svg><\/ja-t>$/);
+    expect(html(createElement(Ja, { text: '補助金事務局（商工会議所地区の補助金事務局）', title: true, tail: arrow }))).toMatch(/局）<svg class="ext"><\/svg><\/ja-t>(?:<\/ja-b>)?$/);
   });
 
   it('帯の答え・見出し・行の名前に渡した文字は、文節で折る。中の要素（数・リンク）は、そのまま', () => {
@@ -72,7 +85,10 @@ describe('いつまで（When・dueRow）', () => {
 
   it('年の付いた日付は、「2027年」のあとでだけ折れる。月・日・曜日は、1つのまとまり', () => {
     const next = html(createElement(When, { n: 15, date: '2027年1月7日（木）', rest: '17時まで' }));
-    expect(next).toContain('<b><span class="nb">2027年</span><wbr/><span class="nb">1月7日（木）</span></b><span class="nb">17時まで</span>');
+    expect(next).toContain('<p class="k-date"><b class="nb">2027年</b><wbr/><ja-b><b class="nb">1月7日（木）</b><wbr/><span class="nb">17時まで</span></ja-b></p>');
+    // 時刻が無ければ、「まで」だけが次の行に残らない
+    const day = html(createElement(When, { n: 15, date: '2027年1月7日（木）', rest: 'まで' }));
+    expect(day).toContain('<p class="k-date"><b class="nb">2027年</b><wbr/><span class="nb"><b class="nb">1月7日（木）</b>まで</span></p>');
     expect(html(createElement(When, { n: 2, date: '12月25日（金）' }))).toContain('<b><span class="nb">12月25日（金）</span></b>');
   });
 

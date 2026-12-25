@@ -16,7 +16,9 @@ import { useApp, useUi } from '../state/context.ts';
 import { OVERLAY_QUERY, SAVE_KEYS, type SaveKey } from '../state/store.ts';
 import '../styles/keep.css';
 import { Ic } from './Icons.tsx';
+import { P } from './Kit.tsx';
 import { saveBackupFile } from './saveFile.ts';
+import { readingBand } from './viewFocus.ts';
 
 /** ほかのタブで中身が変わっていたので、押した操作をしなかったときの1行（操作したところに出す） */
 export const STALE_LINE = 'ほかのタブで内容が変わったので、いまの内容を表示しました。もう一度操作してください。';
@@ -95,11 +97,7 @@ export function StaleText({ n }: { n: number }) {
     const el = ref.current?.parentElement;
     if (!el || el.closest('.keep-float, .dock')) return;
     const r = el.getBoundingClientRect();
-    const bar = document.querySelector('.tabbar');
-    const bottom = window.innerHeight - (bar && getComputedStyle(bar).display !== 'none' ? bar.getBoundingClientRect().height : 0);
-    // 上のヘッダーは貼りついているので、その下に入った1行は、見えていない
-    const hdr = document.querySelector('.hdr');
-    const top = hdr ? Math.max(0, hdr.getBoundingClientRect().bottom) : 0;
+    const { top, bottom } = readingBand();
     if (r.height === 0 || (r.top >= top && r.bottom <= bottom)) return;
     el.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   }, []);
@@ -315,7 +313,7 @@ export function UnsavedMark() {
           </button>
           <div className="keep-pane" id={id} hidden={!open}>
             <p className="keep-pane-h">{`保存できていないもの：${names}`}</p>
-            <p id={id + '-why'}>このブラウザーに保存できませんでした。保存を止める設定か、空きがないのかもしれません。このタブをとじると消えます。</p>
+            <P id={id + '-why'}>このブラウザーに保存できませんでした。保存を止める設定か、空きがないのかもしれません。このタブをとじると消えます。</P>
             <div className="keep-act">
               <button className="btn" type="button" ref={saveRef} aria-describedby={id + '-why'} onClick={saveFile}>
                 ファイルに保存

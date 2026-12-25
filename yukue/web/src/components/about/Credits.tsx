@@ -114,9 +114,8 @@ export function Credits() {
           <More label="著作権の表示と、使う条件">
             <P>{`${PHRASE_CREDIT.name}：${PHRASE_CREDIT.copyright}`}</P>
             <a className="srcl" href={phraseLicense} target="_blank" rel="noopener">
-              使う条件の全文（英語）
+              <Ja text="使う条件の全文（英語）" tail={<Ext />} />
               <NewTab />
-              <Ext />
             </a>
           </More>
           <SrcLink link={{ name: PHRASE_CREDIT.name, url: PHRASE_CREDIT.url }} />

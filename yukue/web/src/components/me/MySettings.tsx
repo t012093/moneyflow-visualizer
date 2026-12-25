@@ -9,7 +9,7 @@ import type { GroupId, ProgramGroups } from '../../lib/find.ts';
 import { prefersReducedMotion } from '../../lib/hooks.ts';
 import { PROFILE_FIELDS, type ProfileField } from '../../lib/profile.ts';
 import { useApp, useUi } from '../../state/context.ts';
-import { Ja, jumpTo, Nums, Section } from '../Kit.tsx';
+import { Ja, jumpTo, Nums, P, Section } from '../Kit.tsx';
 import { focusSetting, ProfileForm, ProfileList } from '../ProfileForm.tsx';
 import { revealElement } from '../reveal.ts';
 import { focusQuietly } from '../viewFocus.ts';
@@ -25,7 +25,7 @@ const NOTE = ['合う制度の判定、そろえる書類の一覧、補助金�
 function Compared({ groups, all }: { groups: ProgramGroups; all: number }) {
   const { store } = useApp();
   const { pf } = useUi();
-  if (!pf.kind) return <p className="k-text me-cmp-none">立場をえらぶと、合う制度の数がここに出ます。</p>;
+  if (!pf.kind) return <P className="k-text me-cmp-none">立場をえらぶと、合う制度の数がここに出ます。</P>;
   const items = (Object.keys(GROUPS) as GroupId[]).map(g => ({ label: GROUPS[g].n, n: groups[g].length }));
   return (
     <div className="me-cmp">

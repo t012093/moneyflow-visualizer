@@ -15,6 +15,7 @@ import { prefLabel, settingItems } from '../lib/settings.ts';
 import { useApp, useUi } from '../state/context.ts';
 import { Chip } from './Bits.tsx';
 import { Ic } from './Icons.tsx';
+import { Ja, P } from './Kit.tsx';
 import { PresetButtons } from './PresetButtons.tsx';
 import { revealElement } from './reveal.ts';
 import { SaveNote, StaleLine, StaleText, useStale } from './Unsaved.tsx';
@@ -60,7 +61,7 @@ function NumberField({ field, label, unit, hint, value, onValue }: { field: 'sta
     <>
       <div className="k-field" data-stale-at={field}>
         <label className="k-label" htmlFor={`pf-${field}`}>
-          {label}
+          <Ja text={label} />
         </label>
         <div className="k-opts">
           <input
@@ -220,7 +221,7 @@ export function ProfileForm({ onChange }: { onChange?: () => void }) {
         <>
           <div className="k-field" data-stale-at="pref">
             <label className="k-label" htmlFor="pf-pref">
-              {prefLabel(k)}
+              <Ja text={prefLabel(k)} />
             </label>
             <div className="k-opts">
               <select className="sel" id="pf-pref" value={pf.pref} aria-describedby="h-pref" onChange={e => setField('pref', e.target.value)}>
@@ -263,7 +264,7 @@ export function ProfileForm({ onChange }: { onChange?: () => void }) {
           {aims}
         </>
       )}
-      {k === 'local' && <p className="k-hint k-fields-n">自治体向けの制度は、立場だけでくらべます。ほかの項目はありません。</p>}
+      {k === 'local' && <P className="k-hint k-fields-n">自治体向けの制度は、立場だけでくらべます。ほかの項目はありません。</P>}
       {/* 保存に届いたときだけ「保存しました」。届かなかったときは、そう言って、ファイルに保存をすすめる。
           ほかのタブで設定が変わっていて、しなかったときは、そう言う */}
       <SaveNote keys={['profile']} what="この設定" />

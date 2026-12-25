@@ -6,7 +6,7 @@
  * 帯の答えの数は、条件があるあいだは、一覧と同じ、条件に合う数（政策の動きの帯と同じ決まり）。
  * 2つめの切りかえ「支出先」では、法人を名前か法人番号でさがす。さがす欄は帯にあり、どちらでも、待っているあいだも読めないときも、同じ1つの欄。
  */
-import { useDeferredValue, useMemo } from 'react';
+import { useDeferredValue, useMemo, type ReactNode } from 'react';
 import { SrcLink } from '../components/Bits.tsx';
 import { KeepDates } from '../components/KeepDates.tsx';
 import { Band, Ja, Local, Num, P, Section } from '../components/Kit.tsx';
@@ -89,7 +89,7 @@ export function ProjectsView() {
       ) : index ? (
         <>
           {overview && <Ranks index={index} names={names} onMinistry={m => pick({ m })} onCategory={c => pick({ c })} />}
-          <ProjectsList of={projects} names={names} query={query} set={set} />
+          <ProjectsList of={projects} sheetYear={index.sheetYear} names={names} query={query} set={set} />
         </>
       ) : (
         <RsWait what="事業のデータ" />
@@ -243,30 +243,30 @@ function SheetVersion({ index }: { index: RsIndexFile | null }) {
       </p>
     );
   const date = index.asOf && parseYmd(index.asOf) ? dayText(index.asOf, today) : null;
-  const text = <Version sheet={`${fyFull(index.sheetYear)}のシート`} version={date && `${date}の版`} />;
+  const version = { sheet: `${fyFull(index.sheetYear)}のシート`, version: date && `${date}の版` };
   return (
     <p className="k-sup is-s pj-ver">
       {isHttps(index.source.url) ? (
         <Out href={index.source.url} title={`出典：${index.source.name}`}>
-          {text}
+          {arrow => <Version {...version} tail={arrow} />}
         </Out>
       ) : (
-        text
+        <Version {...version} />
       )}
     </p>
   );
 }
 
-/** 年度と版。あいだは、あきだけ（政策の動きの帯の、集めた日時の行と同じ）。せまい幅では、版が次の行に */
-function Version({ sheet, version }: { sheet: string; version: string | null }) {
+/** 年度と版。あいだは、あきだけ（政策の動きの帯の、集めた日時の行と同じ）。せまい幅では、版が次の行に。tail は、終わりの字と離さない矢印 */
+function Version({ sheet, version, tail }: { sheet: string; version: string | null; tail?: ReactNode }) {
   return (
     // 1つの要素に包む（リンクが横並びの箱（inline-flex）になる幅で、あいだの空きが消えないように）
     <span>
-      <KeepDates text={sheet} />
+      <KeepDates text={sheet} tail={version ? undefined : tail} />
       {version && (
         <>
           <span className="pj-ver-s"> </span>
-          <KeepDates text={version} />
+          <KeepDates text={version} tail={tail} />
         </>
       )}
     </span>
@@ -341,7 +341,7 @@ function RateKey({ year, over }: { year: string; over: boolean }) {
   );
 }
 
-function ProjectsList({ of: { q, matched }, names, query, set }: { of: ReturnType<typeof useProjects>; names: Map<string, string>; query: ProjectsQuery; set: (patch: Partial<ProjectsQuery>) => void }) {
+function ProjectsList({ of: { q, matched }, sheetYear, names, query, set }: { of: ReturnType<typeof useProjects>; sheetYear: number; names: Map<string, string>; query: ProjectsQuery; set: (patch: Partial<ProjectsQuery>) => void }) {
   const st = useUi();
   const sorted = useMemo(() => sortProjects(matched, query.sort), [matched, query.sort]);
   const sum = useMemo(() => sumProjects(matched), [matched]);
@@ -357,12 +357,12 @@ function ProjectsList({ of: { q, matched }, names, query, set }: { of: ReturnTyp
       headId={LIST_HEAD_ID}
       title={hasConditions(query) ? 'あてはまる事業' : 'すべての事業'}
       n={sum.count || undefined}
-      side={sum.count > 0 && <ListNote sheetYear={index.sheetYear} offices={officeSay(q)} sort={query.sort} sum={sum} max={max} over={anyOver} />}
+      side={sum.count > 0 && <ListNote sheetYear={sheetYear} offices={officeSay(q)} sort={query.sort} sum={sum} max={max} over={anyOver} />}
     >
       {sorted.length ? (
         <PagedRows paging={paging} total={sorted.length}>
           {sorted.slice(paging.from, paging.to).map(r => (
-            <ProjectItem key={r.p.id} row={r} max={max} sort={query.sort} sheetYear={index.sheetYear} ministry={names.get(r.p.m) ?? ''} words={q} />
+            <ProjectItem key={r.p.id} row={r} max={max} sort={query.sort} sheetYear={sheetYear} ministry={names.get(r.p.m) ?? ''} words={q} />
           ))}
         </PagedRows>
       ) : (

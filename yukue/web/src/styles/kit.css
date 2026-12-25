@@ -106,6 +106,8 @@
 .k-days.is-day{font-size:24px}
 .is-soon .k-days,.is-moved{color:var(--soon)}
 .k-date{margin-top:10px;font-size:17px;line-height:1.5}
+/* 列が少し細い幅では、日と時刻は1行に入らないので、「2027年1月7日（木）」のあとで折る */
+@container main (min-width:719.99px) and (max-width:1240.98px){.k-date ja-b{display:inline}}
 .is-word+.k-date{margin-top:4px}
 /* 名前・だれのため・金額 */
 .k-row :is(h3,h4){font-size:21px;font-weight:700;line-height:1.5}
@@ -115,6 +117,8 @@
 /* ボタンの列：塗りか、ふちのボタンを1つ。その下に、ことばのボタンを1つ */
 .k-act{display:flex;flex-direction:column;align-items:center;gap:7px}
 .k-act .btn{width:var(--b);padding-left:12px;padding-right:12px}
+/* 塗り・ふちのボタンの下では、まん中。ことばのボタンだけのときは、ページの右はしの線にそろえる */
+@container main (min-width:719.99px){:is(.k-act,.k-band-b,.k-two-b):not(:has(.btn))>:is(.lnk,.tog){align-self:flex-end}}
 .k-more-b{margin-top:6px}
 /* 行のつづき（くわしく・経過）：名前の列から右はしまで */
 .k-more{grid-column:var(--nc)/-1;min-width:0}
@@ -355,9 +359,11 @@
   .k-band+.k-sec,.k-band+.k-strip+.k-sec{padding-top:44px}
   .k-strip{padding-top:28px}
   .k-band h1{font-size:20px}
-  .k-local{display:flex;gap:20px;margin:0 calc(-1*var(--m));padding:0 var(--m);overflow-x:auto;scrollbar-width:none}
+  .k-local{display:flex;gap:20px;margin:0 calc(-1*var(--m));padding:0 var(--m);overflow-x:auto;scrollbar-width:none;scroll-padding-inline:40px}
   .k-local::-webkit-scrollbar{display:none}
-  .k-local a,.k-local button{justify-content:center;gap:5px;min-width:44px;padding:11px 0;font-size:16px;white-space:nowrap}
+  /* 2字の名前も、字は左の線にそろえたまま、押せる範囲だけを44pxの幅に */
+  .k-local a,.k-local button{position:relative;gap:5px;padding:11px 0;font-size:16px;white-space:nowrap}
+  .k-local :is(a,button)::after{content:"";position:absolute;inset:0 min(0px,(100% - 44px)/2)}
   .k-local .n{font-size:18px}
   .k-local :focus-visible{outline-offset:-3px}
   .k-band-a{margin-top:14px}

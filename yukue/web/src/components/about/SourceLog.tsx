@@ -10,6 +10,7 @@ import { useUi } from '../../state/context.ts';
 import type { SourceStatus } from '../../types.ts';
 import { NewTab } from '../Bits.tsx';
 import { KeepDates } from '../KeepDates.tsx';
+import { Ja, P } from '../Kit.tsx';
 import { LOG_LABEL } from './words.ts';
 
 export const LOG_ID = 'about-log';
@@ -93,7 +94,7 @@ function SourceRow({ s, listed, more, routine }: LogRow) {
           {listed}
           {more.map(m => (
             <span key={m} className="ab-sub">
-              {m}
+              <Ja text={m} />
             </span>
           ))}
         </>
@@ -130,7 +131,7 @@ export function SourceLog({ rows, n }: { rows: readonly LogRow[]; n: number }) {
           ))}
         </tbody>
       </table>
-      <p className="k-hint">表は、情報源ごとの、いちばん新しい記録です。前回から中身が変わっていないときは「変化なし」と表示します。</p>
+      <P className="k-hint">表は、情報源ごとの、いちばん新しい記録です。前回から中身が変わっていないときは「変化なし」と表示します。</P>
     </details>
   );
 }

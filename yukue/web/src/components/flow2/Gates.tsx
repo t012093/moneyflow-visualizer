@@ -45,7 +45,9 @@ function Story({ bill, children, head }: { bill: BillLine; children?: (bill: Bil
         {bill.events.map((e, i) => (
           <li key={i}>
             <span>{e.when}</span>
-            <Ja text={e.text} />
+            <span>
+              <Ja text={e.text} />
+            </span>
           </li>
         ))}
       </ol>
