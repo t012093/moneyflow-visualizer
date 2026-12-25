@@ -70,10 +70,13 @@ const wordsOf = page =>
       }
       return { ...b, width: b.right - b.left, height: b.bottom - b.top };
     };
-    // 窓に留めたもの（狭い画面で全面に開いた「AIに聞く」・下のメニュー）の下になって、見えていない字は数えない
+    // 窓に留めたもの（狭い画面で全面に開いた「AIに聞く」・下のメニュー）の下になって、見えていない字は数えない。
+    // 字のある所より下の層のもの（「AIに聞く」のうしろの幕）は、字をかくさない
     const lids = [...document.querySelectorAll('.dock,.scrim,.tabbar,.keep-float,[role="dialog"]')].filter(e => e.getClientRects().length && getComputedStyle(e).position === 'fixed');
+    const layer = e => Number(getComputedStyle(e).zIndex) || 0;
     const lidOf = el => {
-      const over = lids.filter(e => !e.contains(el)).map(e => e.getBoundingClientRect());
+      const own = Math.max(-1, ...lids.filter(e => e.contains(el)).map(layer));
+      const over = lids.filter(e => !e.contains(el) && layer(e) > own).map(e => e.getBoundingClientRect());
       return r => over.some(o => r.left < o.right && r.right > o.left && r.top < o.bottom && r.bottom > o.top);
     };
     const memo = new Map();
