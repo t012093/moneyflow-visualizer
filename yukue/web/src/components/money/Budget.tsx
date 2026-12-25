@@ -1,4 +1,5 @@
 /** 予算のいま：どの段階まで来たか（線）と、いちばん新しい知らせ。のこりの文と出典は、1つのボタンでたたむ */
+import { spokenDay } from '../../lib/dates.ts';
 import { citedSources, lifeLine, lifeSources } from '../../lib/flowDetail.ts';
 import { useApp } from '../../state/context.ts';
 import { Fold, P } from '../Kit.tsx';
@@ -19,7 +20,9 @@ export function BudgetNow() {
           {steps.map(s => (
             <li key={s.k} className={s.s ? LINE_CLASS[s.s] : undefined} aria-current={s.s === 'now' ? 'step' : undefined}>
               <span className="tk-l">{s.k}</span>
-              <span className="tk-d">{s.d}</span>
+              {/* 「2025.08」は小数に聞こえるので、読み上げは「2025年8月」 */}
+              <span className="tk-d" aria-hidden="true">{s.d}</span>
+              <span className="sr">{`、${spokenDay(s.d)}`}</span>
             </li>
           ))}
         </ol>

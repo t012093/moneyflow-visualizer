@@ -82,7 +82,7 @@ export function MoneyTable({ fm, use }: { fm: FlowModel; use: FlowUse | null }) 
           <Figure a={amount(unit, r)} />
         </td>
         {hasChange && (
-          <td role="cell" className="mn-dc" data-l="前年度の当初予算から">
+          <td role="cell" className="mn-dc" data-l="前年度から">
             <span>{r.change ? <ChangeMark c={r.change} /> : '—'}</span>
           </td>
         )}

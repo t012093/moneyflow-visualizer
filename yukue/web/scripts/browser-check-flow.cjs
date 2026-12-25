@@ -17,7 +17,7 @@
  *     どのページも、着いたときに、名前と大きな金額が最初の画面に見える
  *   ・どのリンクとボタンも、真ん中を押すとそれに当たる（図の線や、となりの項目の押すところがかぶらない）
  *   ・表：1行に1項目、どの行にも出典の番号と、大きさの線。狭い幅では1行を名前と数字の組にして（横スクロールなし）、数字のそばに
- *     見出しのことば（「前年度の当初予算から」）が見える。見出しのある幅では、見出しが途中で折れない
+ *     見出しのことば（「前年度から」。当初予算どうしでくらべていることは、表の上の文）が見える。見出しのある幅では、見出しが途中で折れない
  *   ・財源の出典：その数字が載っている資料だけ（税目ごとの数字は、総額だけの「概算」には無い）
  *   ・年ごとの図：となりの年の数字と重ならない。数字の大きさは、本文より小さくない。出典の行と、たたんだ表がつづく
  *   ・内訳の図：長い名前も、図の中に入って読める（320〜430px）
@@ -221,6 +221,51 @@ const settle = page =>
 const focusedId = page => page.evaluate(() => document.activeElement?.id || document.activeElement?.textContent.trim().slice(0, 30) || '');
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+/** 表の形：列からはみ出した金額、2行になった増減（狭い幅）、終わりの見出し（人口の資料の番号つき）の右はしと、字の下の端の、ほかの見出しとの差 */
+const tableShapes = () => {
+  const inkOf = el => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    return r.getBoundingClientRect();
+  };
+  const t = document.querySelector('#v-flow .mn-tbl');
+  const out = [...t.querySelectorAll('tbody td.mn-v')].filter(td => inkOf(td).right > td.getBoundingClientRect().right + 1).map(td => td.textContent);
+  const tall = [...t.querySelectorAll('tbody td.mn-dc')].filter(td => td.getBoundingClientRect().height > 40).length;
+  const ths = [...t.querySelectorAll('thead th')];
+  const last = ths[ths.length - 1];
+  const textBottom = th => {
+    const w = document.createTreeWalker(th, NodeFilter.SHOW_TEXT);
+    const r = document.createRange();
+    r.selectNodeContents(w.nextNode());
+    return r.getBoundingClientRect();
+  };
+  const link = last.querySelector('a');
+  // 見出しが2行になる幅（番号だけが次の行）では、高さはくらべない
+  const one = link && Math.abs(inkOf(link).top - textBottom(last).top) < 12;
+  return {
+    display: getComputedStyle(t.querySelector('tbody tr:not(.mn-grp)')).display,
+    out,
+    tall,
+    headRight: Math.round((link ? inkOf(link).right : inkOf(last).right) - last.getBoundingClientRect().right),
+    headLow: one ? Math.round(Math.abs(textBottom(last).bottom - Math.max(...ths.slice(1, 3).map(th => textBottom(th).bottom)))) : 0
+  };
+};
+/** 金額の見かたの切りかえが、何行に並んでいるか */
+const unitRows = page => page.evaluate(() => new Set([...document.querySelectorAll('#v-flow .mn-units button')].map(b => Math.round(b.getBoundingClientRect().top))).size);
+/** いまいる場所の行の下から、名前までのあき。いまの項目の名前と波が見えているか */
+const headGap = page =>
+  page.evaluate(() => {
+    const nav = document.querySelector('#v-flow .mn-crumbs');
+    const now = nav.querySelector('[aria-current="page"]');
+    const wave = now.previousElementSibling;
+    return {
+      gap: Math.round(document.querySelector('#v-flow h1').getBoundingClientRect().top - nav.getBoundingClientRect().bottom),
+      crumb: now.textContent,
+      shown: now.getBoundingClientRect().width > 2,
+      wave: wave.getBoundingClientRect().width > 0
+    };
+  });
+
 async function run() {
   const budget = await getJson('budget/fy2026.json');
   const F = factsOf(budget);
@@ -300,10 +345,15 @@ async function run() {
       const wide = look.col >= COL.rows;
       check(where, `表：${wide ? '表の行で組む' : '1行を、名前と数字の組にする'}。横スクロールなし`, look.display === (wide ? 'table-row' : 'flex') && look.over <= 1, look);
       if (wide) check(where, '表：列の見出しは、途中で折れずに2行まで。前年度からの増減の列がある', look.heads.every(([, n]) => n <= 2) && look.heads.some(([t]) => t === '前年度から'), look.heads);
-      else check(where, '表：組んだ数字のそばに、見出しのことばが見える（くらべる相手は「前年度の当初予算から」）', look.labels.length > 0 && look.labels.every(([l, seen]) => l === seen) && look.labels.some(([l]) => l === '前年度の当初予算から'), look.labels.slice(0, 4));
+      else check(where, '表：組んだ数字のそばに、見出しのことばが見える（くらべる相手は「前年度から」。当初予算どうしなのは、表の上の文）', look.labels.length > 0 && look.labels.every(([l, seen]) => l === seen) && look.labels.some(([l]) => l === '前年度から'), look.labels.slice(0, 4));
       check(where, '表：どの行にも、大きさの線', look.bars === budget.src.length + budget.use.length, look.bars);
       check(where, '表：1人あたりの列に、人口の資料のリンク', look.pop.includes(sourceById.get('stat-pop').url), look.pop);
       check(where, '表：増減は当初予算どうしでくらべていることを、表のそばに書く', strip(await page.locator('#fl-table .mn-note').innerText()).includes('当初予算どうし'));
+
+      const shapes = await page.evaluate(tableShapes);
+      check(where, '表：金額は列の中に収まり、右はしがそろう。前年度からの増減は、狭い幅では1行（率だけが次の行に落ちない）', shapes.out.length === 0 && (wide || shapes.tall === 0), shapes);
+      check(where, '表：番号の付いた見出し（1人あたり）も、ほかの見出しと同じ高さで、列の右はしにそろう', !wide || (Math.abs(shapes.headRight) <= 1 && shapes.headLow <= 1), shapes);
+      if (width >= STEP.words) check(where, '金額の見かたの3つは、1行に並ぶ', (await unitRows(page)) === 1, await unitRows(page));
 
       /* 項目のページ：FULL の幅では全部、ほかの幅では1つずつ */
       const full = FULL.includes(width);
@@ -317,6 +367,15 @@ async function run() {
         await move(page, ...at(x));
         const first = await seenBand(page, '#v-flow h1', '#v-flow .mn-big');
         check(w2, '着いたとき、名前と大きな金額が最初の画面に見える', inBand(first), first);
+        // 名前は、いまいる場所のすぐ下（右の説明の長さで、下へ動かない）
+        const head = await headGap(page);
+        check(w2, '名前は、いまいる場所の行のすぐ下から（60px まで）', head.gap >= 0 && head.gap <= 60, head);
+        check(w2, '狭い幅では、いまいる項目の名前を、見出しの上でくり返さない（読み上げには残す）', head.crumb.endsWith(x.name) && (width >= 600 ? head.shown : !head.shown && !head.wave), head);
+        if (width >= STEP.words) check(w2, '金額の見かたの3つは、1行に並ぶ', (await unitRows(page)) === 1, await unitRows(page));
+        if (partsOf(x).length) {
+          const part = await page.evaluate(tableShapes);
+          check(w2, '内訳の表：金額は列の中に収まる。番号の付いた見出しもそろう', part.out.length === 0 && (part.display !== 'table-row' || (Math.abs(part.headRight) <= 1 && part.headLow <= 1)), part);
+        }
         // たたんだ所を全部開いて（年度ごとの金額・資料の中の場所・数え方のちがい）、はみ出さない
         await fits(w2, x.name);
         const folds = page.locator('#v-flow .k-fold-t[aria-expanded="false"]');
