@@ -14,7 +14,7 @@ import { routeHref, textArg } from '../../state/route.ts';
 import { FileNote, fileWaits, watchNeeds } from '../FileNote.tsx';
 import { Pond, pondRow } from '../flow/Pond.tsx';
 import { KeepDates } from '../KeepDates.tsx';
-import { Num } from '../Kit.tsx';
+import { DayInColumn, Ja, Num } from '../Kit.tsx';
 import { UndoLine, useUndo } from '../Undo.tsx';
 import { StaleLine, useStale } from '../Unsaved.tsx';
 import { AiAfter } from '../UpdateBits.tsx';
@@ -120,11 +120,16 @@ function lead(any: boolean, kind: 'changes' | 'deadlines' | null, rows: number, 
   return rows ? '次の節目です。前回から、変化はありません。' : '前回から、変化はありません。これからの締切や節目も、いまはありません。';
 }
 
+/** 行のはじめの、数でない日：日付は「2027年」のあとでだけ、ことば（「依頼済みの人だけ」）は文節で折る */
+const DayWord = ({ text }: { text: string }) => (/日（/.test(text) ? <DayInColumn text={text} /> : <Ja text={text} />);
+
 /** 押すとウォッチの画面の、その行へ行く行 */
 function PondGo({ when, onGo, sub, children }: { when: string; onGo: () => void; sub: ReactNode; children: ReactNode }) {
   return (
     <div className="hm-pr is-go">
-      <p className="hm-pd is-day">{when}</p>
+      <p className="hm-pd is-day">
+        <DayWord text={when} />
+      </p>
       <div>
         <h3>
           <button type="button" onClick={onGo}>
@@ -147,7 +152,7 @@ function Deadline({ d, today, onDrop }: { d: DeadlineTile; today: string; onDrop
   const meta = c?.prog ? rowAmt(c.prog) : grant ? grantMeta(grant, today, false).join('・') : '';
   return (
     <div className="hm-pr">
-      <p className={v.n === undefined ? 'hm-pd is-day' : 'hm-pd'}>{v.n === undefined ? v.word : <Num n={v.n} before="あと" after="日" />}</p>
+      <p className={v.n === undefined ? 'hm-pd is-day' : 'hm-pd'}>{v.n === undefined ? <DayWord text={v.word ?? ''} /> : <Num n={v.n} before="あと" after="日" />}</p>
       <div>
         <h3 id={nameId}>{c ? <a href={routeHref(c.src === 'update' ? 'updates' : 'find', textArg(c.id))}>{name}</a> : name}</h3>
         <p>
@@ -159,7 +164,12 @@ function Deadline({ d, today, onDrop }: { d: DeadlineTile; today: string; onDrop
           <span className="nb">
             <KeepDates text={v.until} />
           </span>
-          {meta && <span className="hm-pm">{meta}</span>}
+          {meta && (
+            <>
+              <span className="hm-gap"> </span>
+              <span className="hm-pm">{meta}</span>
+            </>
+          )}
         </p>
       </div>
       <button className="hm-drop" type="button" data-drop={`deadline:${d.key}`} aria-describedby={nameId} onClick={onDrop}>

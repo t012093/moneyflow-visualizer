@@ -23,8 +23,9 @@
 .hm-lead{max-width:25em;margin-top:14px;word-break:keep-all;overflow-wrap:anywhere}
 .hm-ask{margin-top:18px}
 .hm-ask label{display:block;font-size:17px;font-weight:700}
-.hm-ask-l{display:flex;align-items:flex-end;border-bottom:2px solid var(--ink)}
-.hm-ask-l:focus-within{box-shadow:0 2px 0 var(--ink)}
+.hm-ask-l{position:relative;display:flex;align-items:flex-end;border-bottom:2px solid var(--ink)}
+/* 欄の輪は、ほかの欄と同じ太さで、下の線とボタンごと囲む（色を強制する表示でも出る）。上の見出しと下の文にかからない所に */
+.hm-ask-l:has(input:focus-visible)::after{content:"";position:absolute;inset:0 -7px -5px;border-radius:2px;outline:3px solid var(--ink);pointer-events:none}
 .hm-ask-l input{flex:1;min-width:0;height:48px;padding:8px 0 9px;border:0;border-radius:0;background:none}
 .hm-ask-l input:focus-visible{outline:0}
 .hm-ask-l input::placeholder{color:var(--quiet);opacity:1}
@@ -40,8 +41,10 @@
 /* ---------- えらんだ使いみち ---------- */
 .fl-split-head h2{font-size:34px;line-height:1.35}
 .fl-split-head p{margin-top:4px;color:var(--quiet)}
-.hm-facts{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:8px 24px;margin-top:22px}
-.hm-facts dt{font-size:16px}
+.hm-facts{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;gap:0 24px;margin-top:22px}
+/* 名前が2行になっても、3つの大きな数の高さをそろえる（名前の段と数の段を、3つで分け合う） */
+.hm-facts>div{display:grid;grid-row:span 2;grid-template-rows:subgrid}
+.hm-facts dt{align-self:end;font-size:16px}
 .hm-facts dd{line-height:1.3}
 .hm-facts .n{font-size:32px}
 .hm-facts small{font-size:16px;white-space:nowrap}
@@ -51,6 +54,7 @@
 /* 細い画面で、内訳のデータが無い使いみちを押したとき：行の下に、見出しと3つの数を縦に */
 .hm-solo{margin-top:4px;font-size:20px;line-height:1.5}
 .fl-pend .hm-facts{display:block;margin:10px 0 8px}
+.fl-pend .hm-facts>div{display:block}
 .fl-pend .hm-facts div+div{margin-top:10px}
 
 /* ---------- 10年と、事業・支出先 ---------- */
@@ -72,11 +76,12 @@
 .hm-gr h4{font-size:17px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere}
 .hm-gm{margin-top:3px;color:var(--quiet);font-size:15px;line-height:1.55}
 .hm-cut{margin-top:4px;font-size:15px;line-height:1.55}
-/* 締切をウォッチ・外す・（開いた法案の）ウォッチする：ここでは、ふちのある丸いボタン */
+/* 締切をウォッチ・外す：ここでは、ふちのある丸いボタン */
 :is(.hm-gr,.hm-ag) .tog,.hm-drop{margin-top:6px;min-height:36px;padding:5px 15px 5px 12px;border:1.5px solid var(--ink);border-radius:18px;font-size:16px;line-height:1.4}
-:is(.hm-gr,.hm-ag) .tog[aria-pressed="true"]{border-color:var(--fill);background:var(--fill);color:var(--on-fill)}
 :is(.hm-gr,.hm-ag) .tog:hover{background:var(--hover);text-decoration:none}
-:is(.hm-gr,.hm-ag) .tog[aria-pressed="true"]:hover{background:var(--fill-hover)}
+/* 付けたあとは、ほかの画面と同じ、ふちも地もないことば（おもなボタンに見えないように） */
+:is(.hm-gr,.hm-ag) .tog[aria-pressed="true"]{padding-inline:0;border:0;background:none}
+:is(.hm-gr,.hm-ag) .tog[aria-pressed="true"]:hover{text-decoration:underline}
 .hm-gr+.lnk{margin-top:18px}
 
 /* ---------- 締切と予定 ---------- */
@@ -87,6 +92,7 @@
 .hm-ag .k-days.is-word{font-size:22px}
 .hm-ag .k-days .n{font-size:46px}
 .hm-ag .k-amt{font-size:18px}
+.hm-ag .k-act{align-items:flex-end}
 .hm-ag .tog{margin-top:0}
 /* 公式の長い題は2行まで（全部は、開いた先に） */
 .hm-ag h3>a,.hm-fol li a{display:block}
@@ -112,7 +118,9 @@
 .hm-pr h3 :is(a,button):hover{text-decoration-thickness:3px}
 .hm-pr:not(.is-go) h3+p{display:block;overflow:visible} /* いつまでかは、行数で切らない */
 .hm-pr h3+p{margin-top:2px;color:var(--on-deep-2);font-size:16px;line-height:1.6}
-.hm-pm{display:inline-block;margin-left:1em}
+.hm-pm{display:inline-block}
+/* 前のことばとのあき：行がここで折れたときに、行のはじめに字下げを残さない */
+.hm-gap{word-spacing:.55em}
 .hm-pond .up-ai{border-color:var(--deep-line);color:var(--on-deep-2)}
 .hm-drop{margin:0;padding:5px 18px;border-color:var(--deep-line);font-weight:700}
 .hm-drop:hover{background:rgba(255,255,255,.12);border-color:var(--on-deep)}
@@ -148,7 +156,7 @@
 .hm-am.is-word{font-size:26px}
 .hm-pl h4{font-size:18px;line-height:26px;word-break:keep-all;overflow-wrap:anywhere}
 .hm-who{color:var(--quiet);line-height:24px;word-break:keep-all;overflow-wrap:anywhere}
-.hm-until{display:inline-block;margin-left:.8em;color:var(--ink)}
+.hm-until{display:inline-block;color:var(--ink)}
 
 /* ---------- 新しい動き ---------- */
 .hm-news-l{margin-top:44px}
@@ -190,8 +198,9 @@
   .hm-am.is-word{font-size:21px}
   .hm-pl h4{font-size:16px;line-height:24px}
   .hm-gr h4{font-size:16px}
-  .hm-pr{grid-template-columns:112px minmax(0,1fr) auto;column-gap:16px}
+  .hm-pr{column-gap:16px}
   .hm-pd .n{font-size:46px}
+  .hm-pd.is-day{font-size:17px}
   .hm-src{column-gap:32px}
 }
 
@@ -239,12 +248,11 @@
   .hm-am.is-word{font-size:25px}
   .hm-pl h4{font-size:17px;line-height:25px}
   .hm-who{line-height:23px}
-  .hm-gr{gap:8px}
-  .hm-gr li{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px}
-  .hm-gr h4,.hm-cut{flex-basis:100%;font-size:17px}
-  .hm-cut{font-size:15px}
+  /* ボタンは、どの補助金でも、ことばの下の1行に。補助金どうしのあきは、補助金の中のあきより広く */
+  .hm-gr{gap:22px}
+  .hm-gr h4{font-size:17px}
   .hm-gm{margin:0}
-  .hm-gr .tog{margin-top:0}
+  .hm-gr .tog{margin-top:6px}
   .hm-ask-l button{padding:0 16px;margin-left:4px}
   .hm-gr+.lnk{margin-top:6px}
   .hm-news-l{margin-top:-18px}
@@ -291,7 +299,11 @@
   .hm-src h3{margin:0;font-size:16px;line-height:26px}
 }
 /* 年のついた日付（「2026年12月17日（木）4:30」）が、いちばん狭い画面の、図の右の欄に入るように */
-@container main (max-width:339.98px){.hm-got{font-size:14px}}
+@container main (max-width:339.98px){
+  .hm-got{font-size:14px}
+  .hm-tabs{gap:8px}
+  .hm-tabs button{font-size:15px;white-space:nowrap}
+}
 @media (forced-colors:active){
   .hm-pgs path{stroke:CanvasText}
   .hm-tabs button[aria-pressed="true"]{text-decoration:underline;text-decoration-thickness:3px}

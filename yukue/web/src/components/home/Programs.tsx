@@ -142,7 +142,12 @@ function Item({ p, line, last }: { p: Program; line: ProgramLine | undefined; la
       </h4>
       <p className="hm-who">
         <Ja text={rowWho(p)} />
-        {p.status === 'open' && p.deadline && <span className="hm-until">{`${dayText(p.deadline, today)}${deadlineTime(p)}まで`}</span>}
+        {p.status === 'open' && p.deadline && (
+          <>
+            <span className="hm-gap"> </span>
+            <span className="hm-until">{`${dayText(p.deadline, today)}${deadlineTime(p)}まで`}</span>
+          </>
+        )}
       </p>
     </li>
   );

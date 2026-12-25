@@ -124,7 +124,13 @@ export function Money() {
           </p>
           <Collected />
           <div className="hm-cap">
-            {poolText && <p>{`前年度から${poolText.amount}`}</p>}
+            {poolText && (
+              <p>
+                前年度から
+                <wbr />
+                <span className="nb">{poolText.amount}</span>
+              </p>
+            )}
             {caption}
           </div>
           <AskForm />

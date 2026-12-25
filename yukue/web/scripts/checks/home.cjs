@@ -918,7 +918,14 @@ async function walkGrants(v) {
       w,
       all: svg ? strokes(svg.querySelectorAll('path')) : null,
       hot: svg ? strokes(svg.querySelectorAll('.f2-hot path')) : null,
-      drops: marks ? [...marks.querySelectorAll('.f2-drop')].filter(vis).map(e => ({ n: num(e.querySelector('.n')), d: e.querySelector('b').textContent.trim() })) : [],
+      // 日付は、幅の段ごとに書き方が1つ（見えている b）。box は、札どうしの重なりを見るため
+      drops: marks
+        ? [...marks.querySelectorAll('.f2-drop')].filter(vis).map(e => {
+            const bs = [...e.querySelectorAll('b')].filter(vis);
+            const r = e.getBoundingClientRect();
+            return { n: num(e.querySelector('.n')), d: bs.map(b => b.textContent.trim()).join('/'), l: Math.round(r.left), r: Math.round(r.right) };
+          })
+        : [],
       far: marks && marks.querySelector('.f2-far') ? num(marks.querySelector('.f2-far .n')) : 0,
       later: [...document.querySelectorAll('#v-home .hm-due ul.sr[aria-label="先の締切と件数"] li')].map(e => e.textContent),
       cols: [...document.querySelectorAll('#v-home .hm-due .f2-col')].map(c => ({ n: num(c.querySelector('h3 .n')), dates: [...c.querySelectorAll('.f2-date')].map(e => e.textContent.replace(/\s+/g, '')), vis: vis(c) })),
@@ -939,7 +946,11 @@ async function walkGrants(v) {
   const farN = Number(((pic.later.find(t => t.startsWith('それ以降')) || '').match(/(\d+)件$/) || [0, 0])[1]);
   const dated = pic.later.filter(t => !t.startsWith('それ以降'));
   check(where, 'ホーム：「先の締切と件数」は、締切の日ごとの件数（図のあとの日と、締切の日の無いものは「それ以降」）', same(dated, wantLater.slice(0, dated.length).map(([d, n]) => `${forms.dayText(d, today)} ${n}件`)) && farN === listed.length - soon.length - wantLater.slice(0, dated.length).reduce((n, x) => n + x[1], 0), { dated: dated.slice(0, 4), farN });
-  check(where, 'ホーム：図の札の件数は、その日が締切の補助金の数。「それ以降」も', pic.drops.length > 0 && pic.drops.every(l => [...perDay].some(([d, n]) => n === l.n && (forms.dayCompact(d, today) === l.d || d.replace(/-/g, '.') === l.d))) && pic.far === farN, { drops: pic.drops, far: pic.far, farN });
+  check(where, 'ホーム：図の札の件数は、その日が締切の補助金の数。「それ以降」も', pic.drops.length > 0 && pic.drops.every(l => [...perDay].some(([d, n]) => n === l.n && (forms.dayCompact(d, today) === l.d || d.replace(/-/g, '.') === l.d || forms.dayText(d, today) === l.d || forms.dayText(d, d) === l.d))) && pic.far === farN, { drops: pic.drops, far: pic.far, farN });
+  // 長い形の年は、はじめの1つと、年が変わる所にだけ付ける。年の無い日付が、前の札とも、きょうともちがう年を指すことは無い
+  const yearOf = l => ([...perDay].map(([d]) => d).find(d => [forms.dayCompact(d, today), forms.dayText(d, today), forms.dayText(d, d)].includes(l.d)) || '').slice(0, 4);
+  check(where, 'ホーム：図の札の日付は、年をまたいでも、いつの年か分かる', pic.drops.every((l, i) => /\d{4}[年.]/.test(l.d) || yearOf(l) === (i ? yearOf(pic.drops[i - 1]) : today.slice(0, 4))), pic.drops);
+  check(where, 'ホーム：図の札は、となりの札と重ならず、画面の中にある', pic.drops.every((l, i) => l.l >= (i ? pic.drops[i - 1].r + 2 : 0) && l.r <= size.width), pic.drops);
   // 細い画面：3つめからの列は「…からのN件を見る」で開く
   const ids = sel => page.locator(sel).evaluateAll(es => es.filter(e => e.getClientRects().length).map(e => e.id.replace(/^hj-/, '')));
   const ITEM = '#v-home .hm-due .hm-gr li h4';
@@ -1491,4 +1502,95 @@ async function waves(R) {
   }
 }
 
-module.exports = { walk, walkUses, walkGrants, walkBills, walkPrograms, walkAsk, pond, duePonds, oddUses, empty, manyBills, waves, grantsSoon, figures, askBrief, made, calls, callsAgenda, midnight, stopped, failed, hold };
+/*
+ * ---------- そろい方と折れ方：並ぶ大きな数は同じ高さ、日付と金額は途中で折れない、ボタンは同じ列、ウォッチ中のものはどこでも同じことば ----------
+ */
+async function even(R) {
+  const { browser, data, today, NOW_MS } = R;
+  const moving = ((data.matters && data.matters.items) || []).filter(m => m.events.length >= 2 && m.cur > 0 && !stopOf(m)).slice(0, 2);
+  const grant = listedGrants(data, today).filter(g => g.end).sort((a, b) => (a.end < b.end ? -1 : 1))[0];
+  const progs = data.programs.filter(p => p.status === 'open' && p.deadline && p.deadline > today);
+  const watch = {
+    matters: moving.map(m => ({ id: m.id, cur: m.cur - 1, step: m.steps[m.cur - 1], title: m.title })),
+    conds: [],
+    deadlines: [...progs.map(p => ({ key: `prog:${p.id}`, title: p.name, date: p.deadline })), ...(grant ? [{ key: `jg:${grant.id}`, title: grant.title, date: grant.end }] : [])],
+    follow: [],
+    seen: '2026-10-01T03:00:00.000Z'
+  };
+  const { context, page } = await cases.open(browser, BASE, { options: { viewport: { width: 1440, height: 900 }, locale: 'ja-JP', timezoneId: 'Asia/Tokyo', storageState: { cookies: [], origins: [{ origin: new URL(BASE).origin, localStorage: [{ name: 'yukue.watch', value: JSON.stringify(watch) }] }] } }, files: {} });
+  await page.clock.setFixedTime(new Date(NOW_MS));
+  await page.goto(BASE + '#home');
+  await page.waitForSelector('#homeWatchRows li');
+  await page.waitForSelector('.hm-gr li');
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [1440, 1180, 1024, 768, 680, 390, 320]) {
+    const where = `ホームのそろい方/${width}`;
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(250);
+    const got = await page.evaluate(() => {
+      const vis = e => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+      const all = sel => [...document.querySelectorAll(`#v-home ${sel}`)].filter(vis);
+      const box = e => e.getBoundingClientRect();
+      const uniq = xs => [...new Set(xs.map(Math.round))];
+      /** 文字の行の数 */
+      const lines = e => {
+        const g = document.createRange();
+        g.selectNodeContents(e);
+        const ys = [];
+        for (const q of g.getClientRects()) if (q.width > 1 && !ys.some(y => Math.abs(y - q.bottom) < 9)) ys.push(q.bottom);
+        return ys.length;
+      };
+      /** 中の行の、いちばん左 */
+      const starts = e => {
+        const g = document.createRange();
+        g.selectNodeContents(e);
+        const rows = [];
+        for (const q of g.getClientRects()) {
+          if (q.width < 2) continue;
+          const r = rows.find(x => Math.abs(x.b - q.bottom) < 9);
+          if (r) r.l = Math.min(r.l, q.left);
+          else rows.push({ b: q.bottom, l: q.left });
+        }
+        return uniq(rows.map(r => r.l));
+      };
+      const wide = all('.fl-uses .fl-use');
+      return {
+        uses: uniq(wide.map(e => box(e.querySelector('.n')).bottom)),
+        useNotes: uniq(wide.filter(e => e.querySelector('em')).map(e => box(e.querySelector('em')).bottom)),
+        facts: wide.length ? uniq(all('.fl-split .hm-facts dd .n').map(e => box(e).bottom)) : [],
+        names: all('.fl-use b').filter(e => [...e.childNodes].some(t => t.nodeType === 3 && (() => { const g = document.createRange(); g.selectNode(t); return new Set([...g.getClientRects()].map(q => Math.round(q.bottom))).size > 1; })())).map(e => e.textContent),
+        cap: all('.hm-cap .nb').filter(e => lines(e) > 1).map(e => e.textContent),
+        days: all('.hm-pd.is-day').filter(e => lines(e) > (/年/.test(e.textContent) ? 2 : 1) || box(e).right < Math.max(...[...e.querySelectorAll('.nb')].map(x => box(x).right), 0) - 1).map(e => e.textContent),
+        indent: [...all('.hm-pr:not(.is-go) h3+p'), ...all('.hm-who')].filter(e => starts(e).length > 1).map(e => e.textContent),
+        grants: all('.hm-gr li').map(li => { const m = li.querySelector('.hm-gm'); const b = li.querySelector('.tog'); const next = li.nextElementSibling; return { own: !b || box(b).top >= box(m).bottom, gap: next && vis(next) ? Math.round(box(next).top - box(li).bottom) : null, inner: b ? Math.round(box(b).top - box(m).bottom) : 0 }; }),
+        on: all('.hm-due .tog[aria-pressed="true"], .hm-ag .tog[aria-pressed="true"]').map(e => { const c = getComputedStyle(e); return [c.backgroundColor, c.borderTopWidth, c.color].join(); }),
+        bill: all('.hm-bills .tog').slice(0, 1).map(e => { const c = getComputedStyle(e); return [c.backgroundColor, c.borderTopWidth, c.color].join(); }),
+        acts: uniq(all('.hm-ag .tog').map(e => box(e.closest('.k-row')).right - box(e).right)),
+        tabs: all('.hm-tabs button').filter(e => lines(e) > 1 || box(e).right > innerWidth).map(e => e.textContent)
+      };
+    });
+    if (width >= 1024) {
+      check(where, '使いみちの金額と、前年度からの差は、名前が2行でも、同じ高さに並ぶ', got.uses.length === 1 && got.useNotes.length === 1, got);
+      check(where, 'えらんだ使いみちの3つの大きな数は、同じ高さに並ぶ', got.facts.length === 1, got.facts);
+    }
+    check(where, '使いみちの名前は、「・」のあとでだけ折れる。前年度からの差は、折れない', got.names.length === 0 && got.cap.length === 0, { names: got.names, cap: got.cap });
+    check(where, '池の行のはじめの日付は、年のあとのほかでは折れず、列からはみ出さない', got.days.length === 0, got.days);
+    check(where, '折れた2行めのはじめに、字下げを残さない（池の締切と金額、使える制度の「…まで」）', got.indent.length === 0, got.indent);
+    check(where, '補助金の「締切をウォッチ」は、ことばの下の1行に。補助金どうしのあきは、中のあきより広い', got.grants.length > 0 && got.grants.every(g => g.own && (g.gap === null || g.gap > g.inner + 10)), got.grants);
+    if (got.on.length) check(where, '「ウォッチ中」は、法案の「ウォッチ中」と同じ、地もふちも無いことば', new Set(got.on).size === 1 && got.on[0].startsWith('rgba(0, 0, 0, 0),0px') && got.bill.every(b => b === got.on[0]), { on: got.on, bill: got.bill });
+    else skip(where, '「ウォッチ中」の見た目', '見えている列と「締切と予定」に、ウォッチ中のものが無い');
+    check(where, '「締切と予定」のボタンの右の端は、行の右の端にそろう', got.acts.length === 0 || (got.acts.length === 1 && got.acts[0] === 0), got.acts);
+    if (width < 1024) check(where, '使える制度の組のボタンは、どれも1行', got.tabs.length === 0, got.tabs);
+  }
+  // キーボードで聞く欄に来たとき：ほかの欄と同じ輪（色を強制する表示でも残る、outline で）
+  for (const forcedColors of ['none', 'active']) {
+    await page.emulateMedia({ forcedColors });
+    await page.focus('#homeAsk');
+    const ring = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('.hm-ask-l'), '::after'); return `${c.outlineStyle} ${c.outlineWidth}`; });
+    check(`ホームのそろい方/聞く欄/${forcedColors === 'active' ? '色を強制する表示' : 'ふつうの色'}`, '聞く欄のフォーカスは、太さ3pxの輪で分かる', ring === 'solid 3px', ring);
+    await page.evaluate(() => document.activeElement.blur());
+  }
+  await context.close();
+}
+
+module.exports = { walk, walkUses, walkGrants, walkBills, walkPrograms, walkAsk, pond, duePonds, oddUses, empty, manyBills, waves, grantsSoon, figures, askBrief, made, calls, callsAgenda, midnight, stopped, failed, hold, even };
