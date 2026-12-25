@@ -791,6 +791,33 @@ async function panel(R) {
     const two = await ask('きょうの動きをまとめて教えて');
     // 質問がいちばん上（欄に収まる短い答えなら、いちばん下まで）。答えのはじめの行が、欄の中に見える
     check(where, '質問が欄のいちばん上に来て（収まれば、いちばん下まで）、答えのはじめの行が見える', (Math.abs(two.q) <= 24 || two.top >= two.max - 1) && two.first.t >= -1 && (two.first.b <= 1 || two.h < 120), two);
+    // 答えの中の一覧：続く「・」の行は、本物の一覧（読み上げで件数が分かる）。折れた行は印の右にそろい、行は「：」やとじるかっこで始まらない
+    const form = await page.evaluate(() => {
+      const bub = [...document.querySelectorAll('.dock .msg.ai .bub')].pop();
+      const g = document.createRange();
+      const [slip, head] = [[], []];
+      let folded = 0;
+      for (const l of bub.querySelectorAll('.bub-l')) {
+        const chars = [];
+        const walk = document.createTreeWalker(l, NodeFilter.SHOW_TEXT);
+        for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+          if (t.parentElement.closest('.bub-m')) continue;
+          for (let i = 0; i < t.data.length; i++) {
+            g.setStart(t, i);
+            g.setEnd(t, i + 1);
+            const r = g.getBoundingClientRect();
+            if (r.width) chars.push({ c: t.data[i], r });
+          }
+        }
+        const starts = chars.filter((x, i) => i && x.r.top > chars[i - 1].r.bottom - 3);
+        for (const x of starts) if (/[：；、。）」』】・ー]/.test(x.c)) head.push(l.textContent.slice(0, 40));
+        if (!l.closest('li')) continue;
+        folded += starts.length;
+        if (starts.some(x => Math.abs(x.r.left - chars[0].r.left) > 1)) slip.push(l.textContent.slice(0, 40));
+      }
+      return { lines: bub.textContent.split('\n').filter(x => /^・/.test(x)).length, items: bub.querySelectorAll('ul[role="list"] > li').length, folded, slip, head };
+    });
+    check(where, '答えの「・」の行は、どれも一覧の1件。折れた行は印の右にそろい、「：」などで始まらない', form.items === form.lines && !form.slip.length && !form.head.length, form);
     // 上へ戻して読んでいるあいだは、つぎの答えを待つまで動かさない
     if (two.max > 200) {
       await page.evaluate(() => (document.querySelector('.dock .msgs').scrollTop = 0));

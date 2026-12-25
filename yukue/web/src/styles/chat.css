@@ -32,6 +32,16 @@
 .msg{display:grid;gap:10px;min-width:0}
 .msg.user{align-self:flex-end;max-width:88%}
 .bub{font-size:16px;line-height:1.8;overflow-wrap:anywhere;white-space:pre-wrap}
+/* 答えの文：1行ずつ、少しあけて。「・」の行は、折れた2行目からも、印の右にそろえる（印は、左へ出した1字ぶんの箱）。一覧のあとは、広めにあける */
+.bub-a,.bub-a ul{display:grid;gap:6px}
+.bub-a{white-space:normal}
+.bub-a ul + .bub-l{margin-top:6px}
+.bub-l{min-width:0;white-space:pre-wrap}
+.bub-e{line-height:12px}
+.bub-h{padding-left:1em}
+.bub-m{display:inline-block;width:1em;margin-left:-1em}
+.bub-h:has(>.bub-n){padding-left:1.8em}
+.bub-n{width:1.8em;margin-left:-1.8em}
 .msg.user .bub{padding:9px 16px;border-radius:8px;background:var(--hover);font-weight:700;line-height:1.6}
 .bub.thinking{color:var(--quiet)}
 /* 答えのいちばん上：だれが答えたか（AIにつながらず代わりに答えたときは、そのことも） */

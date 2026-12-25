@@ -28,6 +28,7 @@ import { OVERLAY_QUERY } from '../state/store.ts';
 import '../styles/chat.css';
 import type { SourceLink } from '../types.ts';
 import { AiSwitch } from './AiSwitch.tsx';
+import { AnswerText } from './AnswerText.tsx';
 import { Ic } from './Icons.tsx';
 import { Ja } from './Kit.tsx';
 import { SaveFileAct, StaleLine, useStale } from './Unsaved.tsx';
@@ -115,13 +116,13 @@ const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
           <span className="ch-by-l">{BY_LABEL[m.by]}</span>
           {fallback && (
             <span className="ch-by-n" data-kind="fallback">
-              {fallback.text}
+              <Ja text={fallback.text} />
             </span>
           )}
         </p>
       )}
       {m.thinking && !activity && <div className="bub thinking">考えています…</div>}
-      {showText && <div className="bub">{m.text}</div>}
+      {showText && <AnswerText text={m.text} />}
       {activity && (
         <p className="ch-act" aria-hidden="true">
           <span className="ch-dot" />
@@ -156,13 +157,13 @@ const AiMessage = memo(function AiMessage({ m }: { m: ChatMessage }) {
           画面を動かさなかった（stayed）は、ほかと同じ控えめな形（styles/chat.css） */}
       {note && (
         <p className="ch-note" data-kind={note.kind}>
-          {note.text}
+          <Ja text={note.text} />
         </p>
       )}
       {/* 読めなかったファイルを読み直したあとの、ファイルの今（ほかの知らせとは別の1行。「AIにつながりません」の知らせは、上に残る） */}
       {m.fileNote && (
         <p className="ch-note" data-kind="file">
-          {m.fileNote}
+          <Ja text={m.fileNote} />
         </p>
       )}
     </div>
