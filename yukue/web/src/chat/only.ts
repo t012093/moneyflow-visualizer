@@ -1,7 +1,7 @@
 /**
  * かんたん応答の、せまい読み方：質問が、その規則の知っていることばだけでできているか。
  * ほかに何か（「東京都」「省エネ」「持続化補助金」「ウォッチして」）があれば、その規則では答えず、ほかの規則に任せる
- * （chat/dues.ts・chat/bills.ts・chat/asks.ts の ownDataAsk）
+ * （chat/dues.ts・chat/bills.ts・chat/asks.ts の ownDataAsk）。略した名前の見分け（shortFor。chat/bills.ts・chat/sides.ts）も、ここ
  */
 
 /** どの質問にあってもよいことば（たずねることば・助詞） */
@@ -13,3 +13,6 @@ export const only = (rest: string, ...words: string[]): boolean => !rest.replace
 
 /** 質問を、数字と英字を半角にし、空白と句読点を除いた形に */
 export const plain = (typed: string): string => typed.normalize('NFKC').replace(/[\s?!。、,]/g, '');
+
+/** 略した名前か（「公選法」と「公職選挙法」、「小規模持続化補助金」と「小規模事業者持続化補助金」）：はじめの字が同じで、short の字が、name の中に同じ順にある */
+export const shortFor = (short: string, name: string): boolean => name[0] === short[0] && [...name].reduce((i, c) => (c === short[i] ? i + 1 : i), 0) === short.length;
