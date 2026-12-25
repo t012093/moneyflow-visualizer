@@ -9,7 +9,7 @@ import { screenLabel } from '../chat/screen.ts';
 import type { ChatContext, ChatReply, ReplyAction } from '../chat/types.ts';
 import files from '../data/files.json';
 import { cleanRsIndex } from '../data/lazy.ts';
-import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
+import { cleanCalendar, cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
 import { AppStore, type Env } from '../state/store.ts';
 
@@ -22,7 +22,7 @@ export const data: AppData = {
   updates: cleanUpdates(readData(files.updates)) ?? { generatedAt: '', items: [] },
   programs: cleanPrograms(readData(files.programs)) ?? [],
   briefing: null,
-  calendar: [],
+  calendar: cleanCalendar(readData(files.calendar)) ?? [],
   jgrants: cleanJGrants(readData(files.jgrants)) ?? { generatedAt: '', items: [] },
   run: null,
   matters: cleanMatters(readData(files.matters)) ?? { generatedAt: '', items: [] },
