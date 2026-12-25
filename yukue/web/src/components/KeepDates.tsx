@@ -28,9 +28,9 @@ export function Piece({ text, tail }: { text: string; tail?: ReactNode }) {
 /**
  * 文節で折る文（Kit.tsx の Ja と同じ切れ目）。whole に合うことばは、className の囲みに入れて途中で折らず、うしろの助詞も離さない
  * （「（7日前）に」。離すと、行が「に」で始まる）。文の字はそのまま（読み上げ・コピーも同じ）
- * tail は、終わりの字と離さずに続けるもの（外のサイトの矢印。Ja と同じ）
+ * tail は、終わりの字と離さずに続けるもの（外のサイトの矢印。Ja と同じ）。囲みのかわりに、ほかの要素（リンクなど）にするときは as で
  */
-export function HeldText({ text, whole, className, tail }: { text: string; whole: RegExp; className: string; tail?: ReactNode }) {
+export function HeldText({ text, whole, className, as, tail }: { text: string; whole: RegExp; className?: string; as?: (word: string) => ReactNode; tail?: ReactNode }) {
   const all = heldPhrases(text, whole);
   return (
     <>
@@ -40,7 +40,8 @@ export function HeldText({ text, whole, className, tail }: { text: string; whole
           {bits.map((b, k) => {
             const end = i === all.length - 1 && k === bits.length - 1 ? tail : undefined;
             if (b.word !== undefined) {
-              const word = <span className={className}>{b.text.slice(0, b.word)}</span>;
+              const held = b.text.slice(0, b.word);
+              const word = as ? as(held) : <span className={className}>{held}</span>;
               return b.word < b.text.length || end ? createElement('ja-t', { key: k }, word, b.text.slice(b.word), end) : <Fragment key={k}>{word}</Fragment>;
             }
             return <Piece key={k} text={b.text} tail={end} />;

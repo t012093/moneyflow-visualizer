@@ -730,6 +730,37 @@ async function runOne(browser, c, size, scheme, where) {
     await noOverflow('かんたん応答');
     await shot('chat-local');
     /*
+     * つらいこと・困りごとの相談先（src/chat/urgent.ts）：番号は、押すと電話をかけられるリンク（字は、文のまま）。指で押す画面では 44px 以上で、となりの番号と
+     * 重ならない。画面は動かさない。ほかの答えの数や金額は、リンクにしない
+     */
+    {
+      check(where, '相談先のほかの答えでは、文の中の数をリンクにしない', (await inLast('.bub a').count()) === 0, undefined);
+      for (const q of ['いじめのことで相談したい', 'もう限界']) {
+        const at = await hash();
+        await ask(q);
+        await idle();
+        const t = await inLast('.bub').innerText();
+        const tel = await inLast('.bub a').evaluateAll(as =>
+          as.map(a => {
+            const r = a.getBoundingClientRect();
+            return { t: a.textContent, href: a.getAttribute('href'), name: a.getAttribute('aria-label') || '', rows: a.getClientRects().length, box: [r.left, r.top, r.right, r.bottom].map(Math.round) };
+          })
+        );
+        const said = t.match(/0120-[\d-]+|11[09]番/g) || [];
+        check(
+          where,
+          `「${q}」：書いてある番号は、どれも、押すと電話をかけられる（${said.length}件）。画面は動かさない`,
+          said.length >= 3 && JSON.stringify(tel.map(x => x.t)) === JSON.stringify(said) && tel.every(x => x.href === 'tel:' + x.t.replace(/\D/g, '') && x.name.startsWith(x.t) && x.rows === 1) && (await hash()) === at,
+          { said, tel }
+        );
+        const over = tel.flatMap((a, i) => tel.slice(i + 1).filter(b => a.box[0] < b.box[2] && b.box[0] < a.box[2] && a.box[1] < b.box[3] - 1 && b.box[1] < a.box[3] - 1).map(b => [a.t, b.t]));
+        if (overlay) check(where, `「${q}」：番号の押すところは 44px 以上で、となりの番号と重ならない`, tel.every(x => x.box[3] - x.box[1] >= 43 && x.box[2] - x.box[0] >= 24) && over.length === 0, { over, tel });
+        check(where, `「${q}」：答えのあとに、質問の例（お金や政策のこと）を並べない`, (await count('.dock .sugg button')) === 0, await count('.dock .sugg button'));
+        await noOverflow(`相談先の答え（${q}）`);
+        await shot(q === 'もう限界' ? 'chat-help-life' : 'chat-help-school');
+      }
+    }
+    /*
      * 題に「」の入った動き（閣議の案件には、題が「」で始まるものがある）：「<題>」をわかりやすく説明して、と聞くと、対になる閉じかっこまでを
      * 題として読み、その動きを答えて開く（前は、はじめの」までを題として読み、決まった説明の文を返していた）。
      * 閣議の案件のうち、題に「」のあるもの（いまのデータでは3件）を、1440px・ライトではどれも、ほかでは1件だけ聞く

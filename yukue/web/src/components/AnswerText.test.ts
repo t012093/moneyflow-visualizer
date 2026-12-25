@@ -1,7 +1,9 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { HELPLINES, helplineText } from '../../../shared/helplines.ts';
 import { answerBlocks } from '../lib/answerLines.ts';
+import { telHref } from '../lib/phones.ts';
 import { AnswerText } from './AnswerText.tsx';
 
 const html = (text: string): string => renderToStaticMarkup(createElement(AnswerText, { text }));
@@ -52,6 +54,17 @@ describe('「AIに聞く」の答えの文', () => {
       expect(b[1]!.kind).toBe('list');
       expect(b[1]!.kind === 'list' && b[1]!.items[0]![0]).toEqual({ mark: '・', text: '求職者支援制度：月10万円' });
     }
+  });
+
+  it('相談先の番号は、押すと電話をかけられる。読む字・コピーする字は、もとの文のまま。ほかの番号は、字のまま', () => {
+    for (const t of Object.values(HELPLINES)) {
+      const text = [t.lead, ...t.lines.map(h => `・${helplineText(h)}`), ...t.more].join('\n');
+      const out = html(text);
+      expect(read(out), t.about).toBe(text);
+      for (const h of t.lines) expect(out, h.name).toContain(`<a class="bub-tel" href="${telHref(h.tel)}" aria-label="${h.tel} に電話をかける">${h.tel}</a>`);
+    }
+    expect(html('いますぐ警察官に来てほしいときは、110番に電話してください。')).toMatch(/<a class="bub-tel" href="tel:110"[^>]*>110番<\/a>に/);
+    for (const t of [TWO, '電話は 03-1234-5678 です。', '事業は189件です。']) expect(html(t), t).not.toContain('<a');
   });
 
   it('どの行も文節の切れ目でだけ折る（折れ目 <wbr>）。字は、字のまま出す', () => {

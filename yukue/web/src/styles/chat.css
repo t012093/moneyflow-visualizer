@@ -42,6 +42,9 @@
 .bub-m{display:inline-block;width:1em;margin-left:-1em}
 .bub-h:has(>.bub-n){padding-left:1.8em}
 .bub-n{width:1.8em;margin-left:-1.8em}
+/* 相談先の電話番号（lib/phones.ts）。つらいときに見つけやすいように、まわりの字より大きく */
+.bub-tel{font-size:18px;font-weight:700;white-space:nowrap;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
+.bub-tel:hover{text-decoration-thickness:3px}
 .msg.user .bub{padding:9px 16px;border-radius:8px;background:var(--hover);font-weight:700;line-height:1.6}
 .bub.thinking{color:var(--quiet)}
 /* 答えのいちばん上：だれが答えたか（AIにつながらず代わりに答えたときは、そのことも） */
@@ -165,6 +168,15 @@
   .ch-hit{position:relative}
   .dock .ch-foot-l a.ch-hit{display:inline-block}
   .ch-hit::after{content:"";position:absolute;left:-6px;right:-6px;top:-6px;bottom:-16px}
+  /* 電話番号は、行の高さを変えずに、押せる範囲だけを広げる。となりの行の番号と重ならないように、行のあいだをあける */
+  .bub-tel{padding:11px 3px;margin:0 -3px}
+  /* 1行に2つあるとき（2つめは、次の行に落ちることがある）：上の番号は上へ、下の番号は下へ広げる */
+  .bub-tel:has(~ .bub-tel){padding:17px 3px 1px}
+  .bub-tel ~ .bub-tel{padding:1px 3px 17px}
+  .bub-a ul:has(.bub-tel){gap:16px}
+  .bub-a ul:has(.bub-tel) + .bub-l{margin-top:12px}
+  .bub-a ul:has(.bub-tel ~ .bub-tel){gap:22px}
+  .bub-a ul:has(.bub-tel ~ .bub-tel) + .bub-l{margin-top:18px}
 }
 @media (forced-colors:active){
   .dock{border-left:1px solid CanvasText}

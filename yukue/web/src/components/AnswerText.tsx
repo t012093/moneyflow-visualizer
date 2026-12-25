@@ -4,7 +4,16 @@
  */
 import { Fragment, memo, type ReactNode } from 'react';
 import { answerBlocks, type AnswerLine } from '../lib/answerLines.ts';
+import { PHONES, telHref } from '../lib/phones.ts';
+import { HeldText } from './KeepDates.tsx';
 import { Ja } from './Kit.tsx';
+
+/** 相談先の電話番号：押すと、電話をかけられる */
+const call = (n: string) => (
+  <a className="bub-tel" href={telHref(n)} aria-label={`${n} に電話をかける`}>
+    {n}
+  </a>
+);
 
 /** 1行。少しずつ届くあいだ、変わらない行は描き直さない */
 const Line = memo(function Line({ mark, text }: AnswerLine) {
@@ -17,7 +26,7 @@ const Line = memo(function Line({ mark, text }: AnswerLine) {
   return (
     <div className={mark ? 'bub-l bub-h' : 'bub-l'}>
       {mark && <span className={/^\d/.test(mark) ? 'bub-m bub-n' : 'bub-m'}>{mark}</span>}
-      <Ja text={text} />
+      {text.search(PHONES) < 0 ? <Ja text={text} /> : <HeldText text={text} whole={PHONES} as={call} />}
     </div>
   );
 });

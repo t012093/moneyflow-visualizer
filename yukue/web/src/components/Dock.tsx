@@ -21,6 +21,7 @@ import { askedAt, followAfter, followTo, type Follow, type Pane } from '../lib/f
 import { fmtCho } from '../lib/format.ts';
 import { useMediaQuery } from '../lib/hooks.ts';
 import { imeWatch } from '../lib/ime.ts';
+import { PHONES } from '../lib/phones.ts';
 import { ENTRY_KEY } from '../lib/scrollMemory.ts';
 import { isHttps } from '../lib/updates.ts';
 import { useApp, useChatState, useUi } from '../state/context.ts';
@@ -405,7 +406,9 @@ export function Dock() {
   const stepBack = useMediaQuery(TALK_QUERY);
   const fromStart = useMediaQuery(TALK_FIRST_QUERY);
   const inTalk = fromStart || (stepBack && cs.messages.some(m => m.role === 'user'));
-  const sugg = cs.busy && !inTalk ? [] : suggestions(model, st, st.today);
+  // 相談先の電話番号を答えたとき（つらいこと・暴力など。lib/phones.ts）は、ほかの質問をすすめない
+  const help = last?.role === 'ai' && last.text.search(PHONES) >= 0;
+  const sugg = help || (cs.busy && !inTalk) ? [] : suggestions(model, st, st.today);
   const meLink = (
     <a className="ch-hit" href="#me" onClick={store.leaveDock} aria-label="設定（マイページで、送るかどうかを決められます）">
       設定
