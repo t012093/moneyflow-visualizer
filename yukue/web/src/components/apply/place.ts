@@ -64,7 +64,8 @@ export function useStepPlace(id: string, name: string, asked: number | null, ste
       else if (was) {
         window.scrollTo(0, 0);
         const h = document.getElementById(NAME_ID);
-        if (h) focusQuietly(h);
+        // 「AIに聞く」の欄で聞いて、制度が替わったときは、フォーカスは欄に残す（続けて聞けるように。App.tsx の「見せる」と同じ）
+        if (h && !document.activeElement?.closest('.dock')) focusQuietly(h);
       }
     });
     return () => {

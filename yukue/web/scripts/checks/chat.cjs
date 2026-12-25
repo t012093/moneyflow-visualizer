@@ -1266,11 +1266,18 @@ async function inPlace(R) {
     const { context, page, errors, settled, answered, top } = await askPage(browser, { width, height, hash: 'about' });
     const cover = width < STEP.dock;
     const inform = data.programs.find(p => p.id === 'jidou') || data.programs[0];
+    // 申請の準備を見ているときに、ほかの制度の申請を聞く：同じ画面のまま、中身が替わる
+    const next = data.programs.find(p => p.id === 'kunren');
     for (const [q, label, want] of [
       [`${inform.name}の条件は？`, 'この制度を開く', { hash: `#find/${inform.id}`, row: `prog-${inform.id}`, words: inform.name }],
       ['防衛費は？', '防衛', { hash: '#flow/defense', row: '', words: '防衛' }],
-      ['研究の補助金が出たら教えて', '待ち受けを見る', { hash: '#watch', row: 'ws-', words: '研究の補助金' }]
-    ]) {
+      ['研究の補助金が出たら教えて', '待ち受けを見る', { hash: '#watch', row: 'ws-', words: '研究の補助金' }],
+      next && [`${next.name}の必要書類は？`, '申請の準備を開く', { from: `apply/${inform.id}`, hash: `#apply/${next.id}`, row: '', words: next.name, head: 'H2' }]
+    ].filter(Boolean)) {
+      if (want.from) {
+        await page.evaluate(h => (location.hash = h), want.from);
+        await page.waitForSelector('#ap-name');
+      }
       if (!(await page.locator('#shell.dock-open').count())) await page.click(top);
       await settled(true);
       const n = await page.locator('.dock .msg.ai').count();
@@ -1291,10 +1298,10 @@ async function inPlace(R) {
           const row = a.closest('[id^="prog-"], [id^="ws-"]');
           return { hash: location.hash, tag: a.tagName, row: row ? row.id : '', main: !!a.closest('#main'), dock: !!a.closest('.dock'), name: (a.getAttribute('aria-label') || a.textContent).trim().slice(0, 60), seen: r.bottom > 0 && r.top < innerHeight };
         });
-      if (cover) await page.waitForFunction(() => !!document.activeElement.closest('#main h1, #main button, #main a, #main summary, #main .ws'), null, { timeout: 5000 }).catch(() => undefined);
+      if (cover) await page.waitForFunction(() => !!document.activeElement.closest('#main h1, #ap-name, #main button, #main a, #main summary, #main .ws'), null, { timeout: 5000 }).catch(() => undefined);
       const a = await at();
       if (cover) {
-        check(where, `${width}px：「${q}」の答えの「…${label}…」で開くと、フォーカスは、開いた${want.row ? '行' : 'ページの見出し'}へ`, a.hash === want.hash && a.main && a.seen && a.name.includes(want.words) && (want.row ? a.row.startsWith(want.row) : a.tag === 'H1'), a);
+        check(where, `${width}px：「${q}」の答えの「…${label}…」で開くと、フォーカスは、開いた${want.row ? '行' : 'ページの見出し'}へ`, a.hash === want.hash && a.main && a.seen && a.name.includes(want.words) && (want.row ? a.row.startsWith(want.row) : a.tag === (want.head || 'H1')), a);
         await page.keyboard.press('Tab');
         check(where, `${width}px：そこから Tab で、本文の先へ進む`, (await at()).main, await at());
       } else check(where, `${width}px：となりに並んでいるときは、「…${label}…」を押しても、フォーカスは「AIに聞く」の中のまま`, a.dock && a.hash === want.hash, a);
