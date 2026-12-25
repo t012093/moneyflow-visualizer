@@ -3,6 +3,8 @@ import { describe, test } from 'node:test';
 import { APIError } from '@anthropic-ai/sdk';
 import type { BetaContentBlock, BetaMessageParam, BetaToolResultBlockParam } from '@anthropic-ai/sdk/resources/beta/messages/messages';
 import type { ChatEvent, ChatRequest } from '../../shared/chat.ts';
+import { HELPLINES, helplineText } from '../../shared/helplines.ts';
+import { SITE_FACTS } from '../../shared/siteFacts.ts';
 import { buildMessages, callReserveUsd, charTokens, echoContent, firstCallReserveUsd, fitJson, runChat, shrinkJson, SYSTEM_PROMPT, validateChatRequest, type ChatDeps, type MeterRefusal, type UsageMeter } from '../src/chat.ts';
 import type { UsageCount } from '../src/anthropic.ts';
 import { fakeClient, store, testConfig, text, toolUse, type FakeTurn } from './helpers.ts';
@@ -74,12 +76,35 @@ describe('会話の進行（にせのクライアント）', () => {
     assert.match(SYSTEM_PROMPT, /dataNote・notes・caveats/);
   });
 
+  test('指示文：命や暴力のことで困っている人には、相談先を先に伝える。番号は、画面のかんたん応答と同じ表（yukue/shared/helplines.ts）のもの', () => {
+    const part = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('## 命や暴力のことで困っている人への答え'), SYSTEM_PROMPT.indexOf('## データの扱い'));
+    assert.match(part, /道具を使う前に、まずその相談先を伝えます/);
+    assert.match(part, /ここにない番号は言いません/);
+    for (const t of Object.values(HELPLINES)) {
+      assert.ok(part.includes(`\n- ${t.about}：${t.lead}`), t.about);
+      for (const h of t.lines) assert.ok(part.includes(helplineText(h)), h.name);
+      for (const p of t.pages) assert.ok(part.includes(p.name), p.name);
+    }
+    // 表のほかの番号は書かない
+    const known = new Set(Object.values(HELPLINES).flatMap(t => [t.lead, ...t.more, ...t.lines.flatMap(h => [h.tel, h.note ?? ''])]).join(' ').match(/[0-9][0-9-]{2,}|#[0-9]+/g));
+    for (const tel of part.match(/[0-9][0-9-]{2,}|#[0-9]+/g) ?? []) assert.ok(known.has(tel) || ['110', '119'].includes(tel), tel);
+  });
+
+  test('指示文：このサイトそのもののことは、画面のかんたん応答と同じ文（yukue/shared/siteFacts.ts）だけから答える。AIであることを隠さない', () => {
+    const part = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('## このサイトのことを聞かれたとき'), SYSTEM_PROMPT.indexOf('## データの扱い'));
+    for (const t of Object.values(SITE_FACTS)) assert.ok(part.includes(`\n- ${t}\n`), t);
+    assert.match(part, /AIだと答えます/);
+    assert.match(part, /AIの会社（Anthropic）に送って/);
+    // 設定の要約も送ることがある（下の「データの扱い」と、画面の切りかえと同じ呼び名）
+    assert.match(part, /「設定の要約をAIに送る」をオンにしているときは、設定の要約も/);
+  });
+
   test('道具を呼んでから答える：調べている表示、道具の結果、出典', async () => {
     const r = await chat([
       { content: [toolUse('tu1', 'search', { query: '消費税' })], stop_reason: 'tool_use' },
       { content: [text('消費税の法案は国会で審議中です。')], stop_reason: 'end_turn' }
     ]);
-    assert.deepEqual(r.of('tool'), [{ type: 'tool', name: 'search', label: 'データ全体から探しています' }]);
+    assert.deepEqual(r.of('tool'), [{ type: 'tool', name: 'search', label: 'データ全体からさがしています' }]);
     assert.equal(r.done.stop, 'end');
     assert.equal(r.done.usage.turns, 2);
     assert.equal(r.client.calls.length, 2);
@@ -268,12 +293,12 @@ describe('1回の答えの中の守り', () => {
       { content: [toolUse('f', 'show_on_screen', { kind: 'view', view: 'about' })], stop_reason: 'tool_use' },
       { content: [text('答え')], stop_reason: 'end_turn' }
     ]);
-    assert.deepEqual(r.of('action'), [{ type: 'action', label: '「消費税」で探す', action: { kind: 'search', query: '消費税' } }]);
+    assert.deepEqual(r.of('action'), [{ type: 'action', label: '「消費税」でさがす', action: { kind: 'search', query: '消費税' } }]);
     const [a, b, c, d, e] = toolResults(r.client.calls[1]!.messages);
-    assert.equal(JSON.parse(String(a!.content)).screen, '画面に「「消費税」で探す」を表示しました。');
+    assert.equal(JSON.parse(String(a!.content)).screen, '画面に「「消費税」でさがす」を表示しました。');
     for (const x of [b!, c!]) {
       assert.equal(x.is_error, true);
-      assert.match(String(x.content), /1回の答えで1回までです。すでに「「消費税」で探す」を表示した/);
+      assert.match(String(x.content), /1回の答えで1回までです。すでに「「消費税」でさがす」を表示した/);
     }
     // 同じ操作は、すでに出ているとだけ返す
     assert.match(JSON.parse(String(d!.content)).screen, /すでに/);

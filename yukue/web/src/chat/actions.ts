@@ -5,15 +5,27 @@
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../../shared/chat.ts';
 import type { FileStatus, OptionalKey } from '../data/load.ts';
 import { DATA_NAMES } from '../lib/about.ts';
+import { projectsArg } from '../lib/projects.ts';
 import { plainSearchArg } from '../lib/search/arg.ts';
 import { textArg } from '../state/route.ts';
 import type { AppStore } from '../state/store.ts';
 import { asViewAction, type ChatEffect, type ReplyAction, type ViewAction } from './types.ts';
 
+/**
+ * 申請の準備の画面を開く。聞いただけで申請を始めたことにはしない（記録は、読む人が画面で「申請の準備をする」を押すか、何かを書きかえたときに作る）。
+ * もうその制度の申請の準備にいれば（どの段階でも）、動かさない
+ */
+function openApply(store: AppStore, id: string): void {
+  const st = store.getState();
+  if (st.view === 'apply' && st.applyId === id) return;
+  store.openApply(id);
+}
+
 export function runViewAction(store: AppStore, action: ViewAction): void {
   switch (action.kind) {
     case 'flow':
-      store.selectFlow(action.id, { drill: action.drill });
+      // 使いみちのページには内訳も並ぶので、内訳まで開く指定（action.drill）があっても、同じページを開く
+      store.selectFlow(action.id);
       break;
     case 'updates':
       store.showUpdates(action.type, action.theme);
@@ -22,21 +34,27 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
       store.openUpdate(action.id);
       break;
     case 'programs':
-      // 立場のかわりに 'jgrants' なら、受付中の補助金（Jグランツ）の一覧（かんたん応答の「受付中の補助金（Jグランツ）を表示」）。
-      // どちらも、一覧の上の絞りこみ（Jグランツのことばと地域、合う制度の段階）を外して開く（答えの数と、開いた一覧の数が同じになるように）
-      if (action.aud === 'jgrants') store.showJGrantList();
+      // 立場のかわりに 'jgrants' なら、受付中の補助金（Jグランツ）の一覧（かんたん応答の「受付中の補助金を表示」）。
+      // 一覧の上の絞りこみ（Jグランツのことばと地域）は、答えで絞ったとおりにする。絞っていなければ外す（答えの数と、開いた一覧の数が同じになるように）
+      if (action.aud === 'jgrants') store.showJGrantList(action.query, action.area);
       else store.showPrograms(action.aud, !!action.matched);
       break;
+    case 'program':
+      store.showProgram(action.id);
+      break;
     case 'view':
-      store.go(action.view);
+      store.go(action.view, action.arg ? { arg: textArg(action.arg) } : undefined);
       break;
     case 'apply':
-      store.startApply(action.id);
+      openApply(store, action.id);
       break;
     case 'watch':
-      // 案件のIDだけなら、#watch/案件 で開く（ウォッチ中ならそのカード、まだなら上の中身のカードまで動かす）
+      // 案件のIDだけなら、#watch/案件 で開く（ウォッチ中ならその行、まだなら上に出る中身まで動かす）
       if (action.id && !action.target) store.showMatter(action.id);
       else store.showWatch(action.target ?? (action.id ? 'wm-' + action.id : undefined));
+      break;
+    case 'projects':
+      store.go('projects', { arg: projectsArg({ m: action.ministry }) });
       break;
     case 'project':
       store.go('project', { arg: textArg(action.id) });
@@ -56,7 +74,7 @@ export function runViewAction(store: AppStore, action: ViewAction): void {
 
 /**
  * 答えのもとにするファイルを読めなかったときに、答えの下に付ける「もう一度読み込む」（そのファイルだけを読み直す）。
- * ほかのボタンと並ぶので、どのファイルかを名前で言う（「ウォッチの案件をもう一度読み込む」）
+ * ほかのボタンと並ぶので、どのファイルかを名前で言う（「法案と予算の案件をもう一度読み込む」）
  */
 export const retryAct = (file: OptionalKey): ReplyAction => ({ label: `${DATA_NAMES[file]}をもう一度読み込む`, run: { kind: 'retry', file } });
 
@@ -71,13 +89,22 @@ export function retryOutcome(file: OptionalKey, status: FileStatus): string {
   const name = DATA_NAMES[file];
   if (status.state === 'waiting') return `${name}を読み込んでいます…`;
   if (status.state === 'ready') return `${name}を読み込めました。もう一度聞いてください。`;
-  return status.file.kind === 'absent' ? `${name}は、まだありません。` : `${name}を読み込めませんでした。`;
+  return `${name}を読み込めませんでした。`;
+}
+
+/**
+ * 締切を足す（足すだけ。すでにあれば外さない）。画面のボタンの toggleDeadline は、ほかのタブが変えていたら、画面をそれにするだけで足さないので、
+ * そのときは、いまの中身を見て、もう一度だけ
+ */
+function watchDeadline(store: AppStore, key: string): void {
+  for (let i = 0; i < 2 && !store.isDeadlineWatched(key); i++) store.toggleDeadline(key);
 }
 
 /** ウォッチを書きかえる。書いたあと、ウォッチがこのブラウザーに保存できているかを返す（できていなければ false） */
 export function applyChatEffects(store: AppStore, effects: readonly ChatEffect[]): boolean {
   for (const e of effects) {
     if (e.kind === 'watch-matter') store.watchMatter(e.id);
+    else if (e.kind === 'watch-deadline') watchDeadline(store, e.key);
     else store.addCondition(e.cond);
   }
   return !store.getState().unsaved.includes('watch');
@@ -89,17 +116,17 @@ export function applyChatEffects(store: AppStore, effects: readonly ChatEffect[]
 export const ACTION_LABEL_RULE: ActionLabelRule = { labelMax: 60, searchQueryMax: 100, searchLabelQueryMax: 40 };
 
 /**
- * 横断検索のボタンの文字（「「ことば」で探す」）。ことばが長いときは、かぎかっこの中のことばだけを縮める
+ * 横断検索のボタンの文字（「「ことば」でさがす」）。ことばが長いときは、かぎかっこの中のことばだけを縮める
  * （できあがった文字は切らない。サーバーの tools.ts の searchLabel と同じ）
  */
 export function searchLabel(query: string): string {
   const max = ACTION_LABEL_RULE.searchLabelQueryMax;
-  if (query.length <= max) return `「${query}」で探す`;
+  if (query.length <= max) return `「${query}」でさがす`;
   // 「…」の分を1字あけ、サロゲートペアの途中では切らない
   let end = max - 1;
   const c = query.charCodeAt(end - 1);
   if (c >= 0xd800 && c <= 0xdbff) end--;
-  return `「${query.slice(0, end)}…」で探す`;
+  return `「${query.slice(0, end)}…」でさがす`;
 }
 
 type Obj = Record<string, unknown>;
@@ -172,13 +199,15 @@ const DEFAULT_LABEL: Record<ViewAction['kind'], string> = {
   flow: 'お金の流れを開く',
   updates: '政策の動きを開く',
   update: 'この動きを開く',
-  programs: '制度をさがす を開く',
+  programs: '「制度をさがす」を開く',
+  program: 'この制度を開く',
   view: '画面を開く',
   apply: '申請の準備を開く',
   watch: 'ウォッチを開く',
+  projects: '「事業と支出先」を開く',
   project: 'この事業を開く',
   payee: 'この支出先を開く',
-  search: 'さがす で開く',
+  search: '「さがす」で開く',
   retry: 'もう一度読み込む'
 };
 

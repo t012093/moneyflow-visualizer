@@ -6,11 +6,10 @@ import { cleanJGrants, cleanPrograms } from '../data/load.ts';
 import files from '../data/files.json';
 import type { JGrant, Program, ProgramRule } from '../types.ts';
 import { grantProgram } from './callProgram.ts';
-import { dayText } from './dates.ts';
-import { cutoffOf, isOver, programsFor, statusWord } from './find.ts';
-import { filterJGrants, jgrantPhase, jgrantStatus } from './jgrants.ts';
+import { confirmNow, cutoffOf, deadlineTime, fitAnswer, groupPrograms, isOver, programsFor, statusWord } from './find.ts';
+import { filterJGrants, jgrantPhase } from './jgrants.ts';
 import { buildWatchIndex } from './watch.ts';
-import { confirmFor, matchProgram } from './match.ts';
+import { confirmFor, levelText, matchProgram, matchPrograms, misfitOf } from './match.ts';
 import { applyLead, applySteps, submitLink } from './apply.ts';
 import { PF0, PROFILE_FIELDS, type KindId, type Profile } from './profile.ts';
 
@@ -100,12 +99,42 @@ describe('実際の制度データ（programs/curated.json）', () => {
       expect(p.confirm, p.id).toEqual(src?.confirm);
       expect(p.sources, p.id).toEqual(src?.sources);
       expect(p.whenNote, p.id).toBe(src?.whenNote);
+      expect(p.short, p.id).toEqual(src?.short);
       expect(p.deadline, p.id).toBe(src?.deadline);
       expect(p.cutoffs, p.id).toEqual(src?.cutoffs);
       expect(p.checkedAt, p.id).toBe(src?.checkedAt);
       expect(p.status, p.id).toBe(src?.status);
       expect(p.apply, p.id).toEqual(src?.apply);
+      expect(p.aka, p.id).toEqual(src?.aka);
+      expect(p.nameNote, p.id).toBe(src?.nameNote);
+      expect(p.scene, p.id).toBe(src?.scene);
     }
+  });
+
+  it('どんなときに使う制度か（scene）は、どの制度にもあり、「〜とき」で終わる短いことば', () => {
+    for (const p of programs) {
+      expect(p.scene, p.id).toMatch(/とき(?:（[^（）]+）)?$/);
+      expect(p.scene!.length, `${p.id}：${p.scene}`).toBeLessThanOrEqual(45);
+      // 金額や期限は、ここには書かない（見直すときに、直し忘れないように）
+      expect(p.scene, p.id).not.toMatch(/円|万|％|%|\d+月/);
+    }
+  });
+
+  it('ほかの呼び方（aka）は、1つの制度だけを指す。似た名前の、ちがう制度は入れずに、名前の説明（nameNote）に書く', () => {
+    const key = (s: string): string => s.normalize('NFKC').replace(/\s/g, '').toLowerCase();
+    const owner = new Map<string, string>();
+    for (const p of programs) {
+      for (const a of p.aka ?? []) {
+        expect(owner.get(key(a)), `「${a}」が、2つの制度にある`).toBeUndefined();
+        owner.set(key(a), p.id);
+        // ほかの制度の名前に入っていることばは、この制度の呼び方にしない
+        for (const q of programs) expect(key(q.name).includes(key(a)), `「${a}」は ${q.id} の名前に入っている`).toBe(false);
+      }
+      if (p.nameNote) expect(p.nameNote, p.id).toMatch(/^「[^」]+」.+。$/);
+    }
+    // 公式ページに「異なる補助金です」とある（yukue/docs/programs-sources.md）。前の名前や呼び方のように書かない
+    expect(byId.get('shinmono')?.nameNote).toContain('とは、別の補助金です。');
+    expect(byId.get('shinmono')?.aka ?? []).toEqual([]);
   });
 
   it('どの制度にも、条件・公式の文・出典・確かめた日がある。案内するページは https', () => {
@@ -119,6 +148,30 @@ describe('実際の制度データ（programs/curated.json）', () => {
       if (p.apply) expect(p.apply.url, p.id).toMatch(/^https:\/\//);
     }
     expect(text).not.toContain('サンプル');
+  });
+
+  it('一覧の行に出す短い言い方は、どの制度にもあり、元の文に無い数を書かない。行に入る長さ', () => {
+    // 数（けたの「,」は外して見る）。「20〜80%」は 20 と 80
+    const nums = (s: string): string[] => (s.normalize('NFKC').match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map(x => x.replace(/,/g, ''));
+    for (const p of programs) {
+      const s = p.short;
+      expect(s?.name && s.amt && s.who, p.id).toBeTruthy();
+      const full = new Set(nums([p.name, p.amt, p.amtNote, p.who, p.statusText, ...(p.criteria ?? [])].join(' ')));
+      for (const [k, v] of Object.entries(s ?? {})) for (const n of nums(v)) expect(full.has(n), `${p.id}：${k}「${v}」の ${n} が、元の文に無い`).toBe(true);
+      // 金額は、額の文（amt・amtNote）にある数だけ
+      const amt = new Set(nums(`${p.amt} ${p.amtNote}`));
+      for (const n of nums(s?.amt ?? '')) expect(amt.has(n), `${p.id}：金額「${s?.amt}」の ${n}`).toBe(true);
+      expect(s!.amt!.length, `${p.id}：${s?.amt}`).toBeLessThanOrEqual(17);
+      expect(s!.who!.length, `${p.id}：${s?.who}`).toBeLessThanOrEqual(36);
+      // 締切の日が無い制度には、「いつ」の短いことば。受付の状態と食いちがわない
+      if (p.status === 'always' || p.status === 'soon') {
+        expect(s?.when && s.whenText, p.id).toBeTruthy();
+        expect(s!.when!.length, `${p.id}：${s?.when}`).toBeLessThanOrEqual(5);
+        expect(s!.whenText!.length, `${p.id}：${s?.whenText}`).toBeLessThanOrEqual(14);
+        expect(s?.when === '通年', `${p.id}：${s?.when}`).toBe(p.statusText.startsWith('通年'));
+        expect(s?.when === 'これから', `${p.id}：${s?.when}`).toBe(p.status === 'soon');
+      }
+    }
   });
 
   it('条件は、対象の立場の設定にある項目と、画面の選択肢の値で書かれている', () => {
@@ -415,6 +468,11 @@ describe('実際の制度データ（programs/curated.json）', () => {
     for (const [id, profile, lv] of cases) expect(level(id, profile), `${id} ${JSON.stringify(profile)}`).toBe(lv);
   });
 
+  it('受付中で締切のある制度は、受付の文に時刻があれば、その時刻を読める（読めない書き方では、その時刻に受付を終えられない。書き方は yukue/docs/programs-sources.md の「毎年の見直しのしかた」）', () => {
+    const named = programs.filter(p => p.status === 'open' && p.deadline && /正午|午[前後]|時|\d:\d|必着/.test(p.statusText.normalize('NFKC')));
+    for (const p of named) expect(deadlineTime(p), `${p.id}：${p.statusText}`).not.toBe('');
+  });
+
   it('締切より前の手順の期限（cutoffs）は、公式の日付で、締切より後にならない。受付が終わった制度には、締切も期限も書かない', () => {
     for (const p of programs) {
       for (const c of p.cutoffs ?? []) {
@@ -463,6 +521,40 @@ describe('実際の制度データ（programs/curated.json）', () => {
       expect(p, id).toBeDefined();
       if (p) expect(matchProgram(p, profile)?.ask, `${id}（${profile.kind}）`).not.toContain(ask);
     }
+  });
+});
+
+describe('実際のデータで、設定とくらべた組（lib/find.ts の groupPrograms）', () => {
+  const DAY = '2026-12-17';
+  const groups = (p: Profile) => groupPrograms(matchPrograms(programs, p), DAY);
+  const inGroup = (p: Profile, g: 'now' | 'cond' | 'when' | 'over') => groups(p)[g].map(x => x.p.id);
+
+  it('子育て中の会社員：求職者支援制度・住居確保給付金・修学支援新制度は、「条件を確かめれば使える」に入らない', () => {
+    expect(inGroup(PERSON_PRESET, 'now')).toEqual(['jidou']);
+    expect(inGroup(PERSON_PRESET, 'cond')).toEqual(['kunren', 'jifu']);
+    // 必要になったときに使う制度 → これから対象になる制度 → いまの設定では合わない見込みの制度
+    expect(inGroup(PERSON_PRESET, 'when')).toEqual(['kougaku', 'shussan', 'ikukyu', 'shoubyou', 'jukyo', 'kihon', 'seiho', 'shugaku', 'koutou-shugaku', 'kyushokusha', 'nenkin-shien']);
+    const said = groups(PERSON_PRESET).when.filter(x => misfitOf(x.p, x.m)).map(x => [x.p.id, levelText(x.p, x.m), misfitOf(x.p, x.m)]);
+    expect(said).toEqual([
+      ['koutou-shugaku', 'いまの設定では、合わない見込み', '大学・専門学校などに通う学生が対象'],
+      ['kyushokusha', 'いまの設定では、合わない見込み', '仕事を探している人や、収入の少ない働き方の人が対象'],
+      ['nenkin-shien', 'いまの設定では、合わない見込み', '老齢基礎年金を受けている65歳以上の人が対象']
+    ]);
+  });
+
+  it('答えていない項目がある人には、合わない見込みと言わない（求職中の人の求職者支援制度は、条件を確かめれば使える）', () => {
+    expect(groups(pf({ kind: 'person' })).when.some(x => misfitOf(x.p, x.m))).toBe(false);
+    expect(inGroup(pf({ kind: 'person', work: 'seek', koyo: 'yes' }), 'cond')).toContain('kyushokusha');
+  });
+
+  it('いつ使うかの書かれた制度は、対象外でなければ、いつも「必要なとき・これから」', () => {
+    for (const p of [PERSON_PRESET, PART_TIMER, BIZ_PRESET, NPO, ASSOC, VOL, NPO_EMPTY, pf({ kind: 'person' }), pf({ kind: 'biz' })])
+      expect((['now', 'cond'] as const).flatMap(g => groups(p)[g]).filter(x => x.p.whenNote).map(x => x.p.id)).toEqual([]);
+  });
+
+  it('NPO法人：受付が終わった制度を、帯の数に入れない', () => {
+    expect(inGroup(NPO, 'over')).toEqual(['jizoku-p', 'gyomu', 'jizoku-tsujo']);
+    expect(fitAnswer(groups(NPO))).toMatchObject({ text: '条件を確かめれば使える制度は、', n: 6, rest: '必要なときに使える制度は、ほかに1件です。' });
   });
 });
 
@@ -567,7 +659,6 @@ describe('実際のデータで、Jグランツの補助金と、人が確かめ
           if (next > g.end) continue;
           expect(jgrantPhase(g, c.date, prog), `${g.id} ${c.date}`).not.toBe('held');
           expect(jgrantPhase(g, next, prog), `${g.id} ${next}`).toBe('held');
-          expect(jgrantStatus(g, next, prog)).toEqual({ cls: 'held', text: `${statusWord(prog, next)} ・ ${dayText(g.end, next)}まで` });
           expect(statusWord(prog, next)).toBe('依頼済みの人だけ');
           expect(filterJGrants(list, { query: '', area: '' }, next).some(x => x.id === g.id)).toBe(true);
           seen++;
@@ -606,6 +697,23 @@ describe('実際のデータで：自分で確かめることと、申請の準�
         for (const c of all.filter(x => !left.includes(x))) expect(c).toMatch(/^NPO法人[^、]*?(?:なら|は)、|^(?:[^、]+なら、)?(?:常勤の|常時使用する)?従業員が\d+人(?:以上|以下)(?:いる)?か$/);
       }
     }
+  });
+
+  it('締切を過ぎたら、締切の日までに出せるかを聞く文だけが無くなる（デジタル化・AI導入補助金と、ものづくり補助金）', () => {
+    const gone = (p: Program, today: string): string[] => (p.confirm ?? []).filter(c => !confirmNow(p, PF0, today).includes(c));
+    const dated = programs.filter(p => p.deadline);
+    expect(dated.length).toBeGreaterThan(0);
+    for (const p of dated) {
+      expect(gone(p, p.deadline!), p.id).toEqual([]);
+      const past = gone(p, addDays(p.deadline!, 1));
+      expect(gone({ ...p, timeUp: true }, p.deadline!), p.id).toEqual(past);
+      for (const c of past) expect(c).toMatch(/^\d{4}年\d+月\d+日(?:\d+時)?までに/);
+    }
+    // いつかの回が入れかわって、日付のある文が無くなったら、この2行は外す
+    const both = ['it-dx', 'shinmono'].map(id => byId.get(id)).filter((p): p is Program => !!p?.deadline);
+    for (const p of both) expect(gone(p, addDays(p.deadline!, 1)), p.id).toHaveLength(1);
+    // 日付のある条件（開業日の範囲）は、受付が終わっても残る
+    for (const p of programs.filter(x => !x.deadline)) expect(gone(p, '2030-01-01'), p.id).toEqual([]);
   });
 
   it('申請の準備：下書きのひな形がない制度は「下書き」の段階を持たず、リードも下書きを言わない', () => {

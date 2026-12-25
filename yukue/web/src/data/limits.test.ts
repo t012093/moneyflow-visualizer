@@ -215,8 +215,7 @@ describe('起動のときの読み込み（loadData）', () => {
     expect(after.missing.some(m => m.path === DATA_FILES.matters)).toBe(false);
     expect(after.matters.items.length).toBeGreaterThan(0);
     const model = buildModel(after, before);
-    expect(model.matters.length).toBe(after.matters.items.length);
-    expect(model.mattersFromFile).toBe(true);
+    expect(model.matters).toBe(after.matters.items);
     // 予算と動きから作った部品は、前のものをそのまま使う（図や一覧を、同じ中身で描き直させない）
     expect(model.root).toBe(before.root);
     expect(model.updates).toBe(before.updates);

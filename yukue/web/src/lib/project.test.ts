@@ -4,26 +4,35 @@ import {
   EXCEED_TOLERANCE,
   RATE_LIMIT,
   accountSplit,
+  allUnlisted,
   budgetFigure,
   colorByKey,
   directTotal,
   exceedsSpent,
   flowBars,
+  endsAtDirect,
   groupPayees,
+  hasAnyAmount,
   latestSpent,
   methodsOf,
+  mixedNames,
+  noSpentWord,
+  notYetSpent,
+  otherName,
   ntaUrl,
   sheetSearchUrl,
   paidShow,
+  payeeLabel,
   payeeListKind,
   payeeProjects,
   payeeScale,
   payeeTotalYear,
   payeeYearOf,
-  paymentsTo,
   rateOver,
   requestFigure,
   shareBase,
+  sheetNames,
+  sheetNamesText,
   yearBars,
   yearRow,
   yearRows
@@ -79,6 +88,14 @@ describe('年度ごとの予算と執行', () => {
   it('現額が空なら、当初＋補正＋繰越し＋予備費で補う。どれも0なら null。執行率も補う', () => {
     expect(yearRow([2025, 100, 0, 50, 0, null, 75, null, null])).toMatchObject({ available: 150, rate: 50 });
     expect(yearRow([2025, 0, 0, 0, 0, null, 246, null, null])).toMatchObject({ available: null, spent: 246, rate: null });
+  });
+
+  it('使えたお金が0と書かれているのに使ったお金がある年度は、使えたお金を「0円」とせず、執行率も出さない', () => {
+    // 000011 の令和4年度の形
+    expect(yearRow([2022, 0, 0, 0, 0, 0, 15_800_000_000, null, null])).toMatchObject({ available: null, spent: 15_800_000_000, rate: null });
+    // 使ったお金も0・記載なしなら、書かれたとおりの0
+    expect(yearRow([2022, 0, 0, 0, 0, 0, 0, null, null]).available).toBe(0);
+    expect(yearRow([2022, 0, 0, 0, 0, 0, null, null, null]).available).toBe(0);
   });
 
   it('古い順に並べ、執行のある最新の年度をえらぶ（最新の年度にまだ執行が無いときは、その前）', () => {
@@ -141,6 +158,52 @@ describe('支出先のまとめ', () => {
 
   it('空なら空', () => {
     expect(groupPayees([])).toEqual({ direct: [], further: [] });
+  });
+
+  it('直接の相手だけで終わるシート（endsAtDirect）：その先の相手がいる・載せきれていない・支出先が無い事業は、ちがう', () => {
+    const [a, b] = [payee('機構', 100), payee('会社', 5, { direct: false })];
+    expect(endsAtDirect({ payees: [a], payeeCount: 1 })).toBe(true);
+    expect(endsAtDirect({ payees: [a, b], payeeCount: 2 })).toBe(false);
+    expect(endsAtDirect({ payees: [a], payeeCount: 11 })).toBe(false);
+    expect(endsAtDirect({ payees: [], payeeCount: 0 })).toBe(false);
+  });
+
+  // 018657 のシートの形：郡山市といわき市に、同じ法人番号が書かれている
+  const mixed = [payee('郡山市', 138_909_000, { corp: '9000020072044', direct: false }), payee('いわき市', 50_507_000, { corp: '9000020072044', direct: false }), payee('郡山市　', 1_000, { corp: '9000020072044', direct: false })];
+
+  it('同じ法人番号に別の名前の記載があれば、行と契約の中身で、その名前を言える', () => {
+    const { further } = groupPayees(mixed);
+    expect(further).toHaveLength(1);
+    const g = further[0]!;
+    expect(g.name).toBe('郡山市');
+    expect(mixedNames(g)).toBe('ほかの名前の記載を含む');
+    // 2つ以上なら、いくつの名前かも言う（空白だけのちがいは、同じ名前）
+    expect(mixedNames({ name: g.name, rows: [...g.rows, { ...g.rows[0]!, name: '北の市' }, { ...g.rows[0]!, name: '北の　市' }] })).toBe('ほかの2つの名前の記載を含む');
+    // 空白や全角・半角だけのちがいは、別の名前にしない
+    expect(g.rows.map(r => otherName(r, g.name))).toEqual([null, 'いわき市', null]);
+    expect(mixedNames(groupPayees(list).direct[0]!)).toBe('');
+  });
+
+  it('支出先の画面：法人の名前とちがう名前で書かれていれば、シートの名前（2つ以上なら、名前ごとの金額も）', () => {
+    expect(sheetNames(mixed, 'いわき市')).toEqual([
+      { name: '郡山市', amount: 138_910_000 },
+      { name: 'いわき市', amount: 50_507_000 }
+    ]);
+    expect(sheetNames([payee('沖縄総合事務局', 5)], '内閣府')).toEqual([{ name: '沖縄総合事務局', amount: null }]);
+    expect(sheetNames([payee('内閣府', 5), payee('内閣府　', 5)], '内閣府')).toBeNull();
+    expect(sheetNames([], '内閣府')).toBeNull();
+    expect(sheetNamesText(mixed, 'いわき市')).toBe('シートの名前：郡山市 1.4億円、いわき市 5,051万円');
+    expect(sheetNamesText([payee('内閣府', 5)], '内閣府')).toBeNull();
+    // たくさんの局の名前があるときは、大きい5つまで。のこりは数を言う
+    const many = Array.from({ length: 8 }, (_, i) => payee(`${'東西南北中上下外'[i]}の局`, 1000 * (9 - i)));
+    expect(sheetNamesText(many, '国土交通省')).toBe('シートの名前：東の局 9,000円、西の局 8,000円、南の局 7,000円、北の局 6,000円、中の局 5,000円、ほか3つ');
+  });
+
+  it('シートに「その他」とだけ書かれた支出先は、画面の「そのほか」と取りちがえない言い方にする', () => {
+    expect(payeeLabel('その他')).toBe('その他（シートに、この名前でまとめて書かれた分）');
+    expect(payeeLabel('その他の支出先')).toBe('その他の支出先');
+    const b = flowBars(project([[2025, 100, 0, 0, 0, 100, 100, 100, null]], [payee('その他', 60), ...mixed.map(m => ({ ...m, amount: 10, direct: true }))]), 2025);
+    expect(b?.payees.kind === 'split' && b.payees.segments.map(s => s.name)).toEqual(['その他（シートに、この名前でまとめて書かれた分）', '郡山市（ほかの名前の記載を含む）', '一覧に載っていない分']);
   });
 });
 
@@ -277,20 +340,6 @@ describe('一般会計と特別会計', () => {
   it('b − g を特別会計とし、特別会計の名前を添える', () => {
     expect(accountSplit({ b: 300, g: 100 }, ['一般会計', '労働保険'])).toEqual({ total: 300, general: 100, special: 200, specialNames: ['労働保険'] });
     expect(accountSplit({ b: 0, g: 0 }, [])).toEqual({ total: 0, general: 0, special: 0, specialNames: [] });
-  });
-});
-
-describe('1つの法人への支払い', () => {
-  it('事業ごとに足し、金額の大きい順。記載の無い事業は除く', () => {
-    const a = project([], [payee('Ａ', 10, { corp: 'X' }), payee('Ａ', 5, { corp: 'X', direct: false }), payee('Ｂ', 99, { corp: 'Y' })], '000001');
-    const b = project([], [payee('Ａ', 30, { corp: 'X', direct: false })], '000002');
-    const c = project([], [payee('Ｂ', 1, { corp: 'Y' })], '000003');
-    const out = paymentsTo('X', [a, b, c]);
-    expect(out.map(p => [p.project.id, p.amount, p.direct, p.rows.length])).toEqual([
-      ['000002', 30, false, 1],
-      ['000001', 15, true, 2]
-    ]);
-    expect(paymentsTo('Z', [a, b, c])).toEqual([]);
   });
 });
 
@@ -578,5 +627,54 @@ describe('支出先の残りの記載をさがす、公式の「シート検索�
     expect(sheetSearchUrl('')).toBeNull();
     expect(sheetSearchUrl(null)).toBeNull();
     expect(sheetSearchUrl(undefined)).toBeNull();
+  });
+});
+
+describe('どの行も上位に入っていないとき、わけを1回だけ言う', () => {
+  const listed = (n: number, id = '000001') => project([], Array.from({ length: n }, (_, i) => payee('社' + i, 10)), id);
+  const item = (p: RsProject | null) => ({ project: p, rows: [], amount: null });
+
+  it('2つ以上の事業が、同じ件数の一覧に入っていなければ、その件数', () => {
+    expect(allUnlisted([item(listed(10)), item(listed(10, '000002'))], 100)).toBe(10);
+    // 1つの支出先に名前がいくつも書かれていて、記載が10より多くても、支出先は10まで
+    expect(allUnlisted([item(listed(10)), item(listed(17, '000002'))], 100)).toBe(10);
+  });
+
+  it('1つだけ・件数がちがう・載っている行がある・読めない事業があるときは、行ごとに言う', () => {
+    expect(allUnlisted([item(listed(10))], 100)).toBeNull();
+    expect(allUnlisted([item(listed(10)), item(listed(9, '000002'))], 100)).toBeNull();
+    expect(allUnlisted([item(listed(10)), { project: listed(10, '000002'), rows: [payee('社0', 10)], amount: 10 }], 100)).toBeNull();
+    expect(allUnlisted([item(listed(10)), item(null)], 100)).toBeNull();
+  });
+});
+
+describe('使ったお金が書かれていないときのことば', () => {
+  it('シートの年度からは「まだなし」、終わった年度は「記録なし」', () => {
+    expect(noSpentWord(2026, 2026)).toBe('まだなし');
+    expect(noSpentWord(2027, 2026)).toBe('まだなし');
+    expect(noSpentWord(2025, 2026)).toBe('記録なし');
+    expect(noSpentWord(2021, 2026)).toBe('記録なし');
+  });
+
+  it('「まだ記録がありません」と言うのは、シートの年度からの事業だけ', () => {
+    const now = yearRow([2026, 100, 0, 0, 0, 100, null, null, null]);
+    const before = yearRow([2025, 0, 50, 0, 0, 50, null, null, null]);
+    const empty = yearRow([2025, 0, 0, 0, 0, null, null, null, null]);
+    expect(notYetSpent([now], 2026, 2026)).toBe(true);
+    expect(notYetSpent([], 2027, 2026)).toBe(true);
+    // 前の年度の行があっても、お金が無かったなら、まだ始まっていない
+    expect(notYetSpent([empty, now], 2026, 2026)).toBe(true);
+    expect(notYetSpent([before, now], 2026, 2026)).toBe(false);
+    expect(notYetSpent([now], 2019, 2026)).toBe(false);
+    expect(notYetSpent([now], null, 2026)).toBe(false);
+  });
+
+  it('シートに金額があるか：年度ごとの金額か、支出先の金額のどれか1つでも', () => {
+    const none = yearRow([2026, 0, 0, 0, 0, null, null, null, null]);
+    expect(hasAnyAmount([], [])).toBe(false);
+    expect(hasAnyAmount([none], [{ amount: 0 }])).toBe(false);
+    expect(hasAnyAmount([none], [{ amount: 0 }, { amount: 1000 }])).toBe(true);
+    expect(hasAnyAmount([yearRow([2025, 0, 30, 0, 0, 30, null, null, null])], [])).toBe(true);
+    expect(hasAnyAmount([yearRow([2025, 0, 0, 0, 0, 0, null, null, 100])], [])).toBe(true);
   });
 });

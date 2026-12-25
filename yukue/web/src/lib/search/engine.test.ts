@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { budget, update } from '../../test/fixtures.ts';
 import { catalog, grants, matters, programs, rsIndex, rsPayees } from '../../test/searchFixtures.ts';
 import { budgetCorpus, datasetsCorpus, mattersCorpus, payeesCorpus, programsCorpus, projectsCorpus, updatesCorpus } from './corpora.ts';
-import { anyMatch, excerptOf, hasTerm, makeDoc, orderKinds, parseQuery, scoreDoc, searchAll, searchCorpus, trimLongVowel, type Corpora } from './engine.ts';
+import { anyMatch, excerptOf, hasAllWords, hasTerm, makeDoc, markQuery, officeSay, orderKinds, parseQuery, scoreDoc, searchAll, searchCorpus, trimLongVowel, type Corpora } from './engine.ts';
 import { BONUS, W, type Corpus, type FieldSpec, type SearchKind } from './types.ts';
 import { rowsMaxYen } from './view.ts';
 import type { RsIndexFile } from '../../types.ts';
+import { fullNames, holdsWord, otherSpellings, wordAt } from '../../../../shared/spellings.ts';
+import { foldText } from '../text.ts';
 
 const FIELDS: readonly FieldSpec[] = [
   { key: 'title', w: W.title, name: true },
@@ -67,8 +69,9 @@ describe('文字のそろえ方（さがす側）', () => {
     expect(titles(c, 'gx')).toEqual(['ＧＸ推進']);
   });
 
-  it('かなと漢字のちがいまでは、そろえない', () => {
-    expect(titles(c, '子供')).toEqual([]);
+  it('かなと漢字のちがいまでは、そろえない（「子供」「こども」「子ども」だけは、同じことば。下の「ほかの書き方」）', () => {
+    expect(titles(c, 'れんけい')).toEqual([]);
+    expect(titles(c, '子供')).toEqual(['こども家庭庁の予算']);
   });
 
   it('かなの終わりの長音（ー）は、あってもなくても同じ（コンピューター ⇔ コンピュータ、データー ⇔ データ）', () => {
@@ -181,6 +184,11 @@ describe('文字のそろえ方（さがす側）', () => {
 });
 
 describe('すべてのことばを含むものだけ（AND）', () => {
+  it('そろえた文が、ことばを全部含むか（事業・支出先の一覧も、これで決める）', () => {
+    const has = (words: string): boolean => hasAllWords(foldText('中小企業省エネルギー設備導入補助金'), parseQuery(words));
+    expect(['省エネ 補助金', 'ショウエネ', '省エネ 給付', ''].map(has)).toEqual([true, false, false, true]);
+  });
+
   const c = plain([
     { t: '医療保険の給付', meta: '厚生労働省' },
     { t: '介護保険の給付', meta: '厚生労働省' },
@@ -255,7 +263,7 @@ describe('同じ点数のときの並び（種類ごと）', () => {
     expect(titles(c, '医療')).toEqual(['医療C', '医療B', '医療A']);
   });
 
-  it('追える案件：いちばん新しい出来事の日付が新しい順', () => {
+  it('法案と予算の案件：いちばん新しい出来事の日付が新しい順', () => {
     const c = mattersCorpus([...matters, { ...matters[0]!, id: 'gian:old', title: '医療の古い法案', updatedAt: '2025-01-01' }]);
     expect(titles(c, '法')).toEqual(['医療法等の一部を改正する法律案', '医療の古い法案']);
   });
@@ -373,7 +381,27 @@ describe('当たった所の抜き出し', () => {
   });
 
   it('抜き出してよくない欄（府省など、説明の行に出るもの）だけに当たったときは、抜き出さない', () => {
-    expect(excerptOf(c.docs[0]!, c.fields, c.raw(0), parseQuery('財務省').terms)).toBeUndefined();
+    expect(excerptOf(c.docs[0]!, c.fields, c.raw(0), parseQuery('財務省'))).toBeUndefined();
+  });
+
+  it('題に無いことばが2つ以上あれば、そのどれもが見えるまで、同じ欄の離れた所・ほかの欄からも抜き出す', () => {
+    const fields = [
+      { key: 'title', w: 10, name: true },
+      { key: 'names', w: 8, ex: true, label: '別名' },
+      { key: 'desc', w: 3, ex: true, label: '説明' }
+    ];
+    const at = (title: string, names: string, desc: string, words: string): string | undefined => {
+      const raw = [title, names, desc];
+      const q = parseQuery(words);
+      return excerptOf(makeDoc(raw, 0), fields, raw, q);
+    };
+    // 題にある「年金」ではなく、題に無い「介護」の前後を出す
+    expect(at('年金の話', '', `年金の${'あ'.repeat(50)}介護のこと`, '年金 介護')).toBe(`説明：…${'あ'.repeat(14)}介護のこと`);
+    // 離れた2か所
+    const far = at('予算', '', `医療のこと。${'い'.repeat(60)}介護のこと。`, '医療 介護');
+    expect(far).toBe(`説明：医療のこと。${'い'.repeat(30)}…${'い'.repeat(14)}介護のこと。`);
+    // 2つの欄
+    expect(at('予算', '医療給付費', '年金・介護など', '介護 医療')).toBe('別名：医療給付費 ／ 説明：年金・介護など');
   });
 });
 
@@ -544,5 +572,205 @@ describe('府省・機関の名前でさがしたとき', () => {
     expect(orgKeys(payeesCorpus(rsPayees))).toEqual([]);
     expect(orgKeys(budgetCorpus(budget))).toEqual([]);
     expect(orgKeys(mattersCorpus(matters))).toEqual([]);
+  });
+});
+
+describe('markQuery（当たった所の印）', () => {
+  const marks = (text: string, words: string): string[] =>
+    markQuery(text, parseQuery(words))
+      .filter(p => p.hit)
+      .map(p => p.text);
+
+  it('終わりの長音は、あれば印に入れる（「ー」だけを残さない）。無ければ、そこまで', () => {
+    expect(marks('スーパーコンピューターの整備', 'コンピューター')).toEqual(['コンピューター']);
+    expect(marks('スーパーコンピュータの整備', 'コンピューター')).toEqual(['コンピュータ']);
+    expect(marks('スーパーコンピューターの整備', 'コンピュータ')).toEqual(['コンピュータ']);
+  });
+  it('長音を外したことばは、別のことばの途中で切れている所には付けない', () => {
+    expect(marks('エコカンパニーとエコカー', 'エコカー')).toEqual(['エコカー']);
+  });
+  it('全角・半角、いくつかのことば', () => {
+    expect(marks('ＤＸの推進とdx人材のﾃﾞｼﾞﾀﾙ教育', 'dx デジタル')).toEqual(['ＤＸ', 'dx', 'ﾃﾞｼﾞﾀﾙ']);
+    expect(marks('医療', '')).toEqual([]);
+  });
+});
+
+describe('府省や団体の略した名前（yukue/shared/offices.ts）', () => {
+  const fields: readonly FieldSpec[] = [
+    { key: 't', w: 30, name: true },
+    { key: 'o', w: 5, org: true, ex: true, label: '府省' },
+    { key: 's', w: 3, ex: true, label: '説明' }
+  ];
+  const of = (rows: readonly (readonly [string, string?, string?])[]): Corpus => ({
+    kind: 'projects',
+    fields,
+    docs: rows.map(r => makeDoc([r[0], r[1], r[2]], 0)),
+    raw: i => [rows[i]?.[0] ?? '', rows[i]?.[1] ?? '', rows[i]?.[2] ?? ''],
+    hit: i => ({ kind: 'projects', id: String(i), title: rows[i]?.[0] ?? '', context: '', href: '#', external: false })
+  });
+  const c = of([
+    ['道路の補修', '国土交通省'],
+    ['国土交通省の庁舎', '財務省'],
+    ['国交省の写し', '環境省'],
+    ['港の整備', '国土交通省　海上保安庁'],
+    ['農道の補修', '農林水産省', '国土交通省と連携する'],
+    ['空き家の調査', '総務省']
+  ]);
+  const titles = (q: string): string[] => searchCorpus(c, parseQuery(q), 20).hits.map(h => h.title);
+
+  it('正式な名前で書いてあるものにも、略した名前のままで書いてあるものにも当たる。点数の付け方も、正式な名前でさがしたときと同じ', () => {
+    expect(titles('国交省').sort()).toEqual([...titles('国土交通省'), '国交省の写し'].sort());
+    // 府省の欄がぴったり同じものが先（名前で始まる題より）
+    expect(titles('国交省').slice(0, 2)).toEqual(['道路の補修', '国土交通省の庁舎']);
+    expect(searchCorpus(c, parseQuery('国交省'), 20).strength).toBe(2);
+    expect(titles('国交省　補修')).toEqual(['道路の補修', '農道の補修']);
+    expect(titles('農水省 補修')).toEqual(['農道の補修']);
+  });
+  it('印と抜き出しは、正式な名前にも付く', () => {
+    const q = parseQuery('国交省');
+    expect(markQuery('国土交通省と国交省', q).filter(p => p.hit).map(p => p.text)).toEqual(['国土交通省', '国交省']);
+    expect(searchCorpus(c, parseQuery('国交省 農道'), 20).hits[0]?.excerpt).toBe('説明：国土交通省と連携する');
+  });
+  it('全角・小文字で打っても同じ。正式な名前で打ったとき・略した名前がことばの一部のときは、そのまま', () => {
+    expect(officeSay(parseQuery('ｊｉｃａ 拠出'))).toBe('「jica」は、「国際協力機構」でもさがしています。');
+    expect(officeSay(parseQuery('国交省 農水省'))).toBe('「国交省」は、「国土交通省」でもさがしています。「農水省」は、「農林水産省」でもさがしています。');
+    for (const q of ['国土交通省', '国交省の予算', '道路', '']) expect(officeSay(parseQuery(q)), q).toBe('');
+  });
+});
+
+describe('同じことばの、ほかの書き方（yukue/shared/spellings.ts）', () => {
+  const c = plain([{ t: '児童手当の支給', desc: 'こども手当とも呼ばれた' }, { t: 'こども家庭庁の事業' }, { t: '子ども・子育ての支援' }, { t: '子供の事故を防ぐ' }, { t: '高校無償化の動き' }, { t: '東京大学の研究' }]);
+
+  it('「子供」「こども」「子ども」、「手当て」、呼び名の中の「の」は、どれで書いても同じ', () => {
+    expect(otherSpellings('子供手当').sort()).toEqual(['こども手当', '子ども手当'].sort());
+    expect(otherSpellings('児童手当て')).toEqual(['児童手当']);
+    expect(otherSpellings('もの補助')).toEqual(['ものづくり補助金']);
+    expect(otherSpellings('公選法')).toEqual(['公職選挙法']);
+    expect(['もの補助と公選法の改正', 'もの補助金', '道交法'].map(fullNames)).toEqual(['ものづくり補助金と公職選挙法の改正', 'もの補助金', '道路交通法']);
+    expect(otherSpellings('高校の無償化')).toEqual(['高校無償化']);
+    expect(otherSpellings('子どもの手当て')).toEqual(expect.arrayContaining(['子どもの手当', '子ども手当', 'こども手当', '子供手当']));
+    for (const w of ['it導入の補助金', '大学の授業料の減免']) expect(otherSpellings(w), w).toContain(w.replaceAll('の', ''));
+    // 制度の種類のことばで終わらなければ、「の」は除かない（「東京の大学」は「東京大学」ではない）。1字のあとの「の」も
+    for (const w of ['東京の大学', '日本の銀行', '国の補助金', 'ものづくり', '手当', '補助金', '児童手当']) expect(otherSpellings(w), w).toEqual([]);
+  });
+  it('どの書き方でさがしても、同じものが当たる。題にそのまま書いてあるものが先', () => {
+    for (const q of ['子供', 'こども', '子ども']) expect([...titles(c, q)].sort(), q).toEqual(['児童手当の支給', 'こども家庭庁の事業', '子ども・子育ての支援', '子供の事故を防ぐ'].sort());
+    for (const q of ['子供手当', '子どもの手当', 'こども手当て']) expect(titles(c, q), q).toEqual(['児童手当の支給']);
+    expect(titles(c, '高校の無償化')).toEqual(['高校無償化の動き']);
+    expect(titles(c, '東京の大学')).toEqual([]);
+    expect(titles(c, '子供 家庭庁')).toEqual(['こども家庭庁の事業']);
+  });
+  it('強さ・印・抜き出しも、書いてあるほうの書き方で', () => {
+    expect(searchCorpus(c, parseQuery('高校の無償化の動き'), 20).hits).toEqual([]);
+    expect(searchCorpus(c, parseQuery('子供家庭庁'), 20).strength).toBe(searchCorpus(c, parseQuery('こども家庭庁'), 20).strength);
+    const q = parseQuery('子供');
+    expect(markQuery('子ども・こども・子供', q).filter(p => p.hit).map(p => p.text)).toEqual(['子ども', 'こども', '子供']);
+    expect(searchCorpus(c, parseQuery('子供手当'), 20).hits[0]?.excerpt).toContain('こども手当');
+  });
+});
+
+describe('短い英字のことば（3文字まで）：ほかの英字のことばの一部には、当てない（yukue/shared/spellings.ts の wordAt）', () => {
+  it('前にもうしろにも英字が続かない所だけ。日本語・記号・数字のとなりは、ことばの切れ目。4文字からと、日本語のまざることばは、これまでどおり', () => {
+    const at = (text: string, word: string) => wordAt(foldText(text), foldText(word));
+    for (const [text, word, want] of [
+      ['ITを活用する', 'IT', 0],
+      ['中小企業のＩＴ化', 'it', 5],
+      ['digitalとIT', 'IT', 8],
+      ['INPITの相談', 'IT', -1],
+      ['Development', 'EV', -1],
+      ['EVs と PHEV', 'EV', 0],
+      ['EVsの', 'EV', 0],
+      ['Everest', 'EV', -1],
+      ['ESG・SDGs', 'SDG', 4],
+      ['窓口DXSaaSの提供', 'DX', 2],
+      ['DXSaaSX', 'DX', -1],
+      ['ITSの整備', 'IT', 0],
+      ['ITSMの資格', 'IT', -1],
+      ['GX2040ビジョン', 'GX', 0],
+      ['Beyond5G', '5G', 6],
+      ['15Gbps', '5G', -1],
+      ['5G基地局', '5G', 0],
+      ['H30年度', 'H3', -1],
+      ['H3ロケット', 'H3', 0],
+      ['CO2の排出', 'CO2', 0],
+      ['OpenJAXA', 'JAXA', 4],
+      ['Ｗｅｂサイト', 'web', 0],
+      ['digit導入', 'it導入', 3],
+      ['補助金', '補助', 0],
+      ['', 'IT', -1]
+    ] as const) expect(at(text, word), `${text}／${word}`).toBe(want);
+    expect(wordAt('it, it', 'it', 1)).toBe(4);
+    // 大文字にそろえた文（待ち受けの照合）でも同じ
+    expect([holdsWord('INPITの公募', 'IT'), holdsWord('IT導入補助金', 'IT'), holdsWord('SDGSの推進', 'SDG')]).toEqual([false, true, true]);
+  });
+  it('さがしたとき：一部に当たるだけのものは出ない。印も付けない', () => {
+    const c = plain([{ t: 'ITの活用' }, { t: 'INPITの相談窓口' }, { t: '地域の産業', desc: 'Digital と IT 人材' }, { t: 'Visit Japan' }]);
+    expect(titles(c, 'IT')).toEqual(['ITの活用', '地域の産業']);
+    expect(titles(c, 'digital')).toEqual(['地域の産業']);
+    expect(titles(c, 'it 人材')).toEqual(['地域の産業']);
+    const marks = (text: string, word: string) => markQuery(text, parseQuery(word)).filter(p => p.hit).map(p => p.text);
+    expect(marks('Digital と IT 人材、INPIT', 'it')).toEqual(['IT']);
+    expect(searchCorpus(c, parseQuery('IT'), 20).hits[1]?.excerpt).toContain('Digital と IT 人材');
+  });
+});
+
+describe('短いカタカナのことば（3文字まで）：そのことばだけで書いてあるものを、先に', () => {
+  const fields: readonly FieldSpec[] = [
+    { key: 't', w: 30, name: true },
+    { key: 'c', w: 3, ex: true, kana: true, label: '確かめること' }
+  ];
+  const of = (rows: readonly (readonly [string, string?])[]): Corpus => ({
+    kind: 'programs',
+    fields,
+    docs: rows.map(([t, c]) => makeDoc([t, c], 0, { kana: 1 })),
+    raw: i => [rows[i]?.[0] ?? '', rows[i]?.[1] ?? ''],
+    hit: i => ({ kind: 'programs', id: String(i), title: rows[i]?.[0] ?? '', context: '', href: '#', external: false })
+  });
+  const titles = (c: Corpus, q: string): string[] => searchCorpus(c, parseQuery(q), 20).hits.map(h => h.title);
+  const found = (c: Corpus, q: string) => searchCorpus(c, parseQuery(q), 20).short;
+
+  it('「レジ」：クレジット・レジリエンスは、題がことばで始まっていても、あとに。1件も減らさない', () => {
+    const c = of([['レジリエンス強化'], ['クレジット制度'], ['ＰＯＳレジの改修'], ['ソフトウェア', '（レジやパソコンなどの機器）']]);
+    expect(titles(c, 'レジ')).toEqual(['ＰＯＳレジの改修', 'ソフトウェア', 'レジリエンス強化', 'クレジット制度']);
+    expect(titles(c, 'ﾚｼﾞ')).toEqual(titles(c, 'レジ'));
+    expect(found(c, 'レジ')).toEqual({ alone: 2, unsure: 0, inside: 2, hidden: 0, longer: ['レジリエンス', 'クレジット'] });
+  });
+  it('そのことばだけ：記号・漢字・英字・ひらがなが隣にあってもよい。長音が続けば、長いことばの一部', () => {
+    const c = of([['バス・タクシー'], ['路線バス'], ['BRTバスの整備'], ['バスー'], ['マイクロバス']]);
+    expect(found(c, 'バス')).toEqual({ alone: 3, unsure: 0, inside: 2, hidden: 0, longer: ['バスー', 'マイクロバス'] });
+  });
+  it('ひらがなで書いてある所は、そのことば（「ごみ」）か、ほかのことばの中（「ひとり親」「確かめられる」）か、字からは決められない：先に出さず、「そのことばだけ」とも「長いことばの一部」とも数えない', () => {
+    const c = of([['ひとり親家庭の支援'], ['トリの調査'], ['ペトリオット'], ['確かめられる資料'], ['カメラの更新'], ['ごみの処理'], ['よりフォーラム']]);
+    expect(titles(c, 'トリ')).toEqual(['トリの調査', 'ひとり親家庭の支援', 'ペトリオット']);
+    expect(found(c, 'トリ')).toEqual({ alone: 1, unsure: 1, inside: 1, hidden: 0, longer: ['ペトリオット'] });
+    expect(titles(c, 'カメラ')[0]).toBe('カメラの更新');
+    expect(found(c, 'カメラ')).toMatchObject({ alone: 1, unsure: 1 });
+    // 当たるもの自体は減らさない
+    expect(titles(c, 'ゴミ')).toEqual(['ごみの処理']);
+    expect(found(c, 'ゴミ')).toMatchObject({ alone: 0, unsure: 1, longer: [] });
+    // ひらがなとカタカナにまたがる所も
+    expect(found(c, 'リフォ')).toMatchObject({ alone: 0, unsure: 1, longer: [] });
+  });
+  it('3つ以上の音のことばは、終わりの長音のちがいを、ちがうことばとみなさない（さがすときと同じ）', () => {
+    const c = of([['サーバーワークス'], ['サーバーの更新'], ['人口センサス']]);
+    expect(titles(c, 'サーバ')).toEqual(['サーバーの更新', 'サーバーワークス']);
+    expect(found(c, 'センサ')).toMatchObject({ alone: 0, longer: ['センサス'] });
+  });
+  it('4文字以上のカタカナ・ひらがな・漢字のことばの並びは、変わらない', () => {
+    const c = of([['クレジットカード'], ['クレジット制度'], ['ごみの処理']]);
+    for (const q of ['クレジット', 'ごみ', '制度']) expect(found(c, q), q).toBeUndefined();
+  });
+  it('「確かめること」（kana の欄）は、カタカナのことばだけで見る。ひらがなで書いてある所には当てない', () => {
+    const c = of([['ソフトウェア', 'レジやパソコンなどの機器か。使っていないか'], ['その他', '']]);
+    expect(titles(c, 'パソコン')).toEqual(['ソフトウェア']);
+    expect(searchCorpus(c, parseQuery('パソコン'), 1).hits[0]?.excerpt).toBe('確かめること：レジやパソコンなどの機器か。使っていないか');
+    for (const q of ['機器', 'イカ', 'いか']) expect(titles(c, q), q).toEqual([]);
+  });
+  it('種類の順：そのことばだけのものがある種類が、題に長いことばのある種類より先。ひらがなで書いてあるもののほうが多いことば（「ゴミ」→「ごみ」）では、変えない', () => {
+    const short = (alone: number, unsure: number, inside: number) => ({ alone, unsure, inside, hidden: 0, longer: [] });
+    const of = (projects: ReturnType<typeof short>) => orderKinds([{ kind: 'projects', strength: 2, short: projects }, { kind: 'programs', strength: 0, short: short(1, 0, 0) }]);
+    expect(of(short(0, 0, 3))).toEqual(['programs', 'projects']);
+    expect(of(short(0, 1, 3))).toEqual(['programs', 'projects']);
+    expect(of(short(0, 3, 1))).toEqual(['projects', 'programs']);
   });
 });

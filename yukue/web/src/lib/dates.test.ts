@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { calendarWhenText as serverCalendarWhen, dayText as serverDayText } from '../../../server/src/text.ts';
+import { calendarEndDate as serverCalendarEnd, calendarWhenText as serverCalendarWhen, dayText as serverDayText } from '../../../server/src/text.ts';
+import { addDays } from '../test/days.ts';
 import {
-  addDays,
   ageText,
+  calendarEnd,
   calendarWhen,
   collectedParts,
   collectedText,
@@ -16,6 +17,7 @@ import {
   eventDateLabel,
   fyFull,
   fyLabel,
+  fyOf,
   fyWest,
   isUsableIso,
   isUsableTime,
@@ -27,9 +29,9 @@ import {
   stampJst,
   timeText,
   todayJst,
+  spokenDay,
   trackDate,
-  untilLabel,
-  yearCompact
+  untilLabel
 } from './dates.ts';
 
 /*
@@ -134,18 +136,28 @@ describe('短い形（線・印・表のます目だけ）：「12.05」「2026.
     expect(dayCompact('未定', '2026-12-05')).toBe('未定');
   });
 
-  it('月はいつも年つき「2026.04」、年は「2027年」。範囲の終わりは「〜2026.04」と書けるように、月の形だけを返す', () => {
+  it('月はいつも年つき「2026.04」。範囲の終わりは「〜2026.04」と書けるように、月の形だけを返す', () => {
     expect(monthCompact('2026-04')).toBe('2026.04');
     expect(monthCompact('2025-08')).toBe('2025.08');
     expect(`〜${monthCompact('2026-04')}`).toBe('〜2026.04');
     expect(monthCompact('2026-13')).toBe('2026-13');
-    expect(yearCompact(2027)).toBe('2027年');
   });
 
   it('段階の線の日付：日は dayCompact、月は monthCompact', () => {
     expect(trackDate('2026-11-24', '2026-12-05')).toBe('11.24');
     expect(trackDate('2025-09-04', '2026-12-05')).toBe('2025.09.04');
     expect(trackDate('2026-06', '2026-12-05')).toBe('2026.06');
+  });
+});
+
+describe('短い日付の読み上げ（予算のいまの段階）', () => {
+  it('「2025.08」を小数のように読ませない。「〜」は「まで」', () => {
+    const said = (today: string): string[] => ['2025.08', '2025.12.26', '〜2026.04', '2026.04.07'].map(d => spokenDay(d, today));
+    expect(said('2026-12-17')).toEqual(['2025年8月', '2025年12月26日（金）', '4月まで', '4月7日（火）']);
+    expect(said('2027-04-01')).toEqual(['2025年8月', '2025年12月26日（金）', '2026年4月まで', '2026年4月7日（火）']);
+  });
+  it('ことばは、そのまま', () => {
+    expect(['いまここ', '2027年'].map(d => spokenDay(d, '2026-12-17'))).toEqual(['いまここ', '2027年']);
   });
 });
 
@@ -176,6 +188,31 @@ describe('月と出来事の日付（文で）', () => {
     // 短い形でも、date とちがう日なら、その日とは言わない（データのことばのまま）
     expect(calendarWhen({ date: '2026-12-14', when: '12.15 火' }, '2026-12-05')).toEqual({ text: '12.15 火', exact: false });
   });
+
+  it('予定がいつまで「これから」か：日の決まった予定はその日、決まっていない予定は、ことばの時期の終わり', () => {
+    for (const [date, when, end] of [
+      ['2026-12-14', '12.14 月', '2026-12-14'],
+      ['2026-12-14', '', '2026-12-14'],
+      ['2026-12-25', '12月下旬', '2026-12-31'],
+      ['2026-12-05', '12月上旬', '2026-12-10'],
+      ['2026-12-15', '12月中旬', '2026-12-20'],
+      ['2027-02-15', '2月', '2027-02-28'],
+      ['2027-02-15', '例年は2月ごろ', '2027-02-28'],
+      ['2026-12-28', '12月下旬〜1月上旬', '2027-01-10'],
+      ['2027-01-03', '12月下旬', '2027-01-03'],
+      ['2026-12-10', '2027年1月', '2027-01-31'],
+      ['2026-12-15', '12月20日まで', '2026-12-20'],
+      ['2026-12-15', '12月20日ごろ', '2026-12-31'],
+      ['2027-04-10', '春', '2027-04-30'],
+      ['2026-12-05', '日程は未公表', '2026-12-31'],
+      // 並べ替えのための日より前にはならない
+      ['2026-12-25', '12月中旬', '2026-12-25'],
+      ['読めない', '12月下旬', '読めない']
+    ] as const) {
+      expect(calendarEnd({ date, when }), `${date} ${when}`).toBe(end);
+      expect(serverCalendarEnd(date, when), `サーバー ${date} ${when}`).toBe(end);
+    }
+  });
 });
 
 describe('集めた日時：「12月5日（土）7:05（3日前）」', () => {
@@ -188,11 +225,14 @@ describe('集めた日時：「12月5日（土）7:05（3日前）」', () => {
     expect(dateTimeText(undefined, '2026-12-05')).toBeNull();
   });
 
-  it('古さ：きょう・きのう・N日前（先の日も「きょう」）', () => {
+  it('古さ：きょう・きのう・N日前。先の日（端末の時計が、集めた日より前）には、古さを言わない', () => {
     expect(ageText('2026-12-05', '2026-12-05')).toBe('きょう');
     expect(ageText('2026-12-04', '2026-12-05')).toBe('きのう');
     expect(ageText('2026-12-02', '2026-12-05')).toBe('3日前');
-    expect(ageText('2026-12-06', '2026-12-05')).toBe('きょう');
+    expect(ageText('2026-12-06', '2026-12-05')).toBeNull();
+    // 集めた日時は、そのまま書く。画面の日より先の日を「きょう」とは言わない
+    expect(collectedText(COLLECTED, '2026-12-04')).toBe('12月5日（土）7:05');
+    expect(collectedParts(COLLECTED, '2026-12-04')).toEqual({ day: '12月5日（土）', time: '7:05', age: null });
     expect(ageText('x', '2026-12-05')).toBeNull();
   });
 
@@ -230,6 +270,13 @@ describe('年度：「令和8年度」、西暦を添えて「令和8年度（20
     // 元号で書けない年・整数でない年は、西暦のまま
     expect(fyLabel(1900)).toBe('1900年度');
     expect(fyLabel(2026.5)).toBe('2026.5年度');
+  });
+
+  it('その日の年度は、4月から。読めない日は null', () => {
+    const day = (d: string) => fyOf(d);
+    expect(['2026-04-01', '2026-12-17', '2027-01-01', '2027-03-31'].map(day)).toEqual([2026, 2026, 2026, 2026]);
+    expect(['2027-04-01', '2029-04-01'].map(day)).toEqual([2027, 2029]);
+    expect([null, undefined, '', '2027-04', 'きょう'].map(x => fyOf(x))).toEqual([null, null, null, null, null]);
   });
 
   it('西暦を添えた形', () => {
@@ -278,7 +325,6 @@ describe('2けたの年を書かない', () => {
         ...days.flatMap(d => [dayText(d, today), dayCompact(d, today), eventDateLabel(d, today), trackDate(d, today), deadlineLabel(d, today) ?? '']),
         ...months.flatMap(m => [monthText(m, today), monthCompact(m), trackDate(m, today)]),
         collectedText(COLLECTED, today) ?? '',
-        yearCompact(2027),
         fyFull(2026),
         fyFull(2017)
       ];

@@ -6,20 +6,24 @@ import { cleanCatalog, cleanRsIndex, cleanRsPayees } from '../data/lazy.ts';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
 import { buildModel, type Model } from '../data/model.ts';
 import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
-import { isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
+import { dayText, fyLabel, fyOf, jstDayOf } from '../lib/dates.ts';
+import { confirmNow, fitList, groupPrograms, isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { matchPrograms, type Match } from '../lib/match.ts';
-import { type Profile } from '../lib/profile.ts';
+import { PF0, type Profile } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
-import { isHttps } from '../lib/updates.ts';
+import { isHttps, resolveBriefing } from '../lib/updates.ts';
 import { AppStore, findModeOf, type Env } from '../state/store.ts';
 import { runViewAction, searchLabel } from './actions.ts';
+import { billAsk } from './bills.ts';
+import { budgetWhenAsk, dueAsk } from './dues.ts';
 import { budgetNamesIn, localAnswer, wholeRuns } from './local.ts';
 import { localAnswer as round1Answer } from './local.round1.ts';
+import { absentIn } from './needs.ts';
 import { screenLabel } from './screen.ts';
-import type { ChatContext, ChatReply } from './types.ts';
+import type { ChatContext, ChatReply, ReplyAction } from './types.ts';
 import type { JGrant, Program } from '../types.ts';
 
 /**
@@ -67,14 +71,16 @@ describe('かんたん応答（実際のデータ）', () => {
 });
 
 describe('かんたん応答：制度の受付（実際のデータ。「制度をさがす」と同じ照合・並べ方・受付の状態）', () => {
+  /** データの日に受付中のものが無いときに足すものの、名前のはじめ */
+  const MARK = '確かめ用：';
   /** 答えの「・名前：…」の行の名前 */
-  const listed = (text: string): string[] => text.split('\n').filter(l => l.startsWith('・')).map(l => l.slice(1, l.indexOf('：')));
+  const listed = (text: string): string[] => text.split('\n').filter(l => l.startsWith('・')).map(l => l.slice(1, l.indexOf('：', l.startsWith(`・${MARK}`) ? 1 + MARK.length : 0)));
   const byName = (name: string) => model.programs.find(p => p.name === name);
-  /** 「制度をさがす」の「あなたに合う制度」の並び（対象外の見込みを除く） */
-  const findList = (pf: Profile) => orderMatches(matchPrograms(model.programs, pf), today).filter(x => x.m.lv !== 'no');
+  /** 「制度をさがす」の「あなたに合う制度」に並ぶ順（組ごと。対象外の見込みを除く） */
+  const findList = (pf: Profile) => fitList(groupPrograms(matchPrograms(model.programs, pf), today));
   const jgN = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today).length;
 
-  it('「いま受付中の補助金は？」：受付中の制度を、すべて「制度をさがす」と同じ決まりで締切の近い順に。ほかの状態は、カードと同じ状態のことばで名前を。Jグランツは一覧と同じ数', () => {
+  it('「いま受付中の補助金は？」：受付中の制度を、すべて「制度をさがす」と同じ決まりで締切の近い順に。ほかの状態は、制度の行と同じ状態のことばで名前を。Jグランツは一覧と同じ数', () => {
     const same: Match = { lv: 'maybe', why: [], ask: [], confirm: [], checks: [] };
     const openIn = (ps: readonly Program[]) => orderMatches(ps.filter(p => p.status !== 'always').map(p => ({ p, m: same })), today).map(x => x.p).filter(p => statusWord(p, today) === '受付中');
     // データの日に、受付中の制度か受付中の補助金（Jグランツ）が無ければ、実際のものを写して受付中にしたものを足したデータで確かめる
@@ -83,14 +89,14 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
     if (!openIn(model.programs).length || !jgN) {
       const src = model.programs.find(p => p.status !== 'always');
       if (!src) throw new Error('期間を決めて受け付ける制度が、データに1つもありません');
-      const prog: Program = { ...src, id: `syn:${src.id}`, name: `確かめ用：${src.name}`, status: 'open', deadline: addDays(today, 30) };
+      const prog: Program = { ...src, id: `syn:${src.id}`, name: `${MARK}${src.name}`, status: 'open', deadline: addDays(today, 30) };
       delete prog.cutoffs;
-      const g0 = data.jgrants.items.find(g => !g.procedure);
-      const grant: JGrant | null = g0 ? { ...g0, id: `syn${g0.id}`, title: `確かめ用：${g0.title}`, start: addDays(today, -20), end: addDays(today, 30) } : null;
+      const g0: JGrant = data.jgrants.items.find(g => !g.procedure) ?? { id: '', title: '補助金', area: '全国', maxAmount: null, url: 'https://www.jgrants-portal.go.jp/subsidy/syn', start: null, end: null, employees: null };
+      const grant: JGrant = { ...g0, id: `syn${g0.id}`, title: `${MARK}${g0.title}`, start: addDays(today, -20), end: addDays(today, 30) };
       m = buildModel({
         ...data,
         programs: openIn(model.programs).length ? data.programs : [...data.programs, prog],
-        jgrants: jgN || !grant ? data.jgrants : { ...data.jgrants, items: [...data.jgrants.items, grant] }
+        jgrants: jgN ? data.jgrants : { ...data.jgrants, items: [...data.jgrants.items, grant] }
       });
     }
     const jgOpen = filterJGrants(m.data.jgrants.items, { query: '', area: '' }, today).length;
@@ -109,8 +115,12 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
     expect(a.action?.run).toEqual({ kind: 'programs', aud: 'all' });
   });
 
-  /** 答えのはじめの行の数（「…は11件です」） */
-  const said = (text: string): number => Number((/は(\d+)件です/.exec(text.split('\n')[0] ?? '') ?? [])[1] ?? NaN);
+  /** 答えのはじめの行の数（「…は11件です」。設定とくらべた答えは、組ごとの数「…の結果は、いま申請できそう 1件、…です」の合計） */
+  const said = (text: string): number => {
+    const [, sum] = /とくらべた結果は、(.+)です。$/.exec(text.split('\n')[0] ?? '') ?? [];
+    if (sum) return [...sum.matchAll(/ (\d+)件/g)].reduce((n, m) => n + Number(m[1]), 0);
+    return Number((/は(\d+)件です/.exec(text.split('\n')[0] ?? '') ?? [])[1] ?? NaN);
+  };
   /**
    * 答えのボタンで開く「制度をさがす」の一覧（views/FindView.tsx と同じ決まり：「あなたに合う制度」なら照合の一覧、ほかは立場を押した
    * 一覧を締切の近い順に。どちらも lib/find.ts の並べ方）
@@ -128,7 +138,7 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
     ['自治体が使える制度は？', 'local']
   ] as const;
 
-  it('立場で聞くと、答えの数とはじめの5件は、ボタンで開く「制度をさがす」の一覧と同じ（設定がまだ・例でためすの個人・事業者のどれでも）。どの行もカードと同じ状態のことば', () => {
+  it('立場で聞くと、答えの数とはじめの5件は、ボタンで開く「制度をさがす」の一覧と同じ（設定がまだ・例でためすの個人・事業者のどれでも）。どの行も画面の行と同じ状態のことば', () => {
     for (const preset of [null, 'person', 'biz'] as const) {
       for (const [q, aud] of QS) {
         const store = new AppStore(model, env);
@@ -143,13 +153,30 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
         // 設定の立場が同じなら「あなたに合う制度」、ちがえば（まだなら）立場を押した一覧
         const same = !!preset && (preset === aud || (preset === 'person' && aud === 'family'));
         expect(findModeOf(store.getState()), where).toBe(same ? 'match' : 'all');
-        // 設定があるのに「立場だけで見ています」とは言わない。立場がちがえば、カードに「対象外の見込み」と出る数を言う
+        // 設定があるのに「立場だけで見ています」とは言わない。立場がちがえば、画面の行に「対象外の見込み」と出る数を言う
         expect(a.text.includes('立場だけで見ています'), where).toBe(!preset);
         if (preset && !same) {
           const no = matchPrograms(model.programs.filter(p => p.aud.includes(aud)), store.getState().pf).filter(x => x.m.lv === 'no').length;
           if (no) expect(a.text, where).toContain('「対象外の見込み」と出ます。');
         }
       }
+    }
+  });
+
+  it('一覧の行の金額は、画面の行と同じ短い言い方（「上限 最大9,000万円」と、同じことを2度言わない）。その言い方が何の額かを、「だれのため」の文で言うものは、もとの文', () => {
+    const rows = (['person', 'family', 'biz', 'npo', 'local'] as const).flatMap(aud => {
+      const store = new AppStore(model, env);
+      const a = ask({ person: '個人が使える給付は？', family: '子育て世帯が使える制度は？', biz: '中小企業が申請できる補助金は？', npo: 'NPOが使える助成は？', local: '自治体が使える制度は？' }[aud], store);
+      return a.text.split('\n').filter(l => l.startsWith('・'));
+    });
+    expect(rows.length).toBeGreaterThan(5);
+    for (const l of rows) {
+      const p = byName(l.slice(1, l.indexOf('：')))!;
+      // 「年45万7,200円まで」は、私立の高校の上限。「だれのため」を並べない行では、公立の額も言うもとの文
+      const amt = /金額は/.test(p.short?.who ?? '') ? p.amt : (p.short?.amt ?? p.amt);
+      expect(l, p.id).toMatch(/、(?:受付中。|通年$|これから$|受付終了$|締切を過ぎました$|依頼済みの人だけ$)/);
+      expect(l, p.id).toContain(`：${amt}、${statusWord(p, today)}`);
+      expect(l, p.id).not.toMatch(/上限 ?最大|（[^（）]*（[^（）]*（/);
     }
   });
 
@@ -180,6 +207,8 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
 
 describe('かんたん応答：規則の知らない話題のことば（実際のデータ）。前の回（c473105）と同じ答えか、条件がそろったときだけ、さがすボタンを先に', () => {
   const UNKNOWN = 'この質問には、決まった規則では答えられません。';
+  /** さがすことばもない質問には、何なら答えられるかを言う */
+  const CAN = `${UNKNOWN}答えられるのは、国の予算と税金、政策の動き、制度と補助金のことです。`;
   /** くらべる質問（local.questions.json）：ふだんの質問と、制度の名前を入れて聞く形（{N}。一覧のどの制度の名前でも聞く） */
   const QUESTIONS = JSON.parse(readFileSync(fileURLToPath(new URL('./local.questions.json', import.meta.url)), 'utf8')) as { questions: string[]; forms: string[] };
   /** さがすの画面と同じ7種類（画面のデータの4種類と、要るときに読む事業・支出先・国のデータの目録）。かんたん応答の provider と同じ */
@@ -197,10 +226,54 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   const ctx = (): ChatContext => ctxOf(new AppStore(model, env));
   /** いまの答え（provider と同じく、7種類でさがして当たるときだけ、さがすボタンを先に） */
   const now = (q: string) => localAnswer(q, ctx(), hits);
+  /** ボタンの名前だけ、いまの「制度をさがす」のメニューの名前（「受付中の補助金」）にそろえる。開くものは同じ */
+  const grantsLabel = (x: ReplyAction): ReplyAction => (x.label === '受付中の補助金（Jグランツ）を表示' ? { ...x, label: '受付中の補助金を表示' } : x);
   /** 前の回の答え（local.round1.ts：コミット c473105 の src/chat/local.ts をそのまま写したもの）を、いまのデータで */
-  const before = (q: string): ChatReply => round1Answer(q, ctx());
-  /** 前の回と同じ答え：さがすボタンを先に出さないとき（どのことばも当たらないとしたとき）の答え */
-  const plain = (q: string) => localAnswer(q, ctx(), () => false);
+  const before = (q: string): ChatReply => {
+    // 制度の名前の中の予算の名前（「年金生活者支援給付金（老齢）」の「年金」）は、あとの回から、予算の名前と数えない：
+    // 前の回の答えも、その内訳が無い予算で（そのほかの制度の名前と同じ答えになる）
+    const inside = model.programs.filter(p => [p.name, p.name.replace(/（[^（）]*）$/, '')].some(n => q.includes(n))).flatMap(p => budgetNamesIn(p.name, model.budget).map(n => n.item ?? n.id));
+    const c = ctx();
+    const budget = { ...model.budget, use: model.budget.use.map(u => (u.drill ? { ...u, drill: { ...u.drill, items: u.drill.items.filter(i => !inside.includes(i.id)) } } : u)) };
+    const a = round1Answer(q, inside.length ? { ...c, model: { ...c.model, budget } } : c);
+    return { ...a, ...(a.action ? { action: grantsLabel(a.action) } : {}), ...(a.actions ? { actions: a.actions.map(grantsLabel) } : {}) };
+  };
+  /** さがすボタンを先に出さないとき（どのことばも当たらないとしたとき）の答え */
+  const missed = (q: string) => localAnswer(q, ctx(), () => false);
+  /** 話題が見つからないことを先に言う1文と、かわりに並べる動きの一覧の言い方（右は、一覧の答えの見出しの行）。制度は、並べずに、いまの数だけを言う（shortOf） */
+  const MISSED_RE = /^(?:「([^」]+)」ということばは、|((?:「[^」]+」)+)の(?:両方|すべて)が入ったものは、)このサイトのデータには見つかりませんでした。(?:かわりに、([^\n]+))?\n/;
+  const INSTEAD = new Map([
+    ['最近の動きを並べます。', '最近の動きです。\n'],
+    ['最近、成立・公布された法律を並べます。', '最近、成立・公布された法律です。\n'],
+    ['税の動きを並べます。', '税の動きです。\n']
+  ]);
+  /** 見つからなかった話題のことば（言っていなければ ''） */
+  const missedTopic = (a: ChatReply): string => {
+    const m = MISSED_RE.exec(a.text);
+    return m ? (m[1] ?? m[2]!.slice(1, -1).replaceAll('」「', ' ')) : '';
+  };
+  /**
+   * 前の回と同じ答え：さがすボタンを先に出さないときの答えから、あとの回で足した「見つかりませんでした。かわりに…」の1文を外し、
+   * はじめのボタンを、画面を動かす操作に戻したもの（あとの回から、聞かれたことの答えでない一覧は、画面を動かさない）
+   */
+  const plain = (q: string): ChatReply => {
+    const a = missed(q);
+    const m = MISSED_RE.exec(a.text);
+    if (!m?.[3]) return a;
+    expect(INSTEAD.has(m[3]), q).toBe(true);
+    expect(a.action, q).toBeUndefined();
+    const [action, ...more] = a.actions ?? [];
+    return { ...a, text: `${INSTEAD.get(m[3])}${a.text.slice(m[0].length)}`, action, actions: more.length ? more : undefined };
+  };
+  /** 制度のことを聞かれて、話題のことばが見つからないときの答え：前の回の制度の一覧 b から、並べた制度を除いて、数の行とボタンだけにしたもの */
+  const isShort = (a: ChatReply): boolean => !!MISSED_RE.exec(a.text) && !MISSED_RE.exec(a.text)![3];
+  const shortOf = (a: ChatReply, b: ChatReply): ChatReply => {
+    const [head = '', ...lines] = b.text.split('\n');
+    return {
+      text: [a.text.split('\n')[0], head.replace('（締切の近い順）', ''), ...lines.filter(l => l.startsWith('受付中の補助金（Jグランツ）'))].join('\n'),
+      actions: [...(b.action ? [b.action] : []), ...(b.actions ?? [])]
+    };
+  };
   /** 話題のことば：どのことばも当たるとしたときに、さがすボタンに出ることば（データの中身によらない）。前の回と同じ答えになる質問は '' */
   const topicOf = (q: string): string => {
     const a = localAnswer(q, ctx(), () => true);
@@ -209,7 +282,8 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   };
   /** さがすボタンを先に出す答え（ことばでさがすボタンと、前の回の答えのボタンを2つめに。画面は動かさない） */
   const handOff = (w: string, q: string): ChatReply => {
-    const also = plain(q).action;
+    const old = plain(q);
+    const also = old.action ?? (isShort(old) ? old.actions?.[0] : undefined);
     return { text: `${UNKNOWN}下のボタンで、サイトの中を「${w}」でさがせます。`, actions: [{ label: searchLabel(w), run: { kind: 'search', query: w } }, ...(also ? [also] : [])] };
   };
 
@@ -259,12 +333,146 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
    * そのことばでサイトの中をさがして当たれば、さがすボタンを先に。当たらなければ（このデータでは「パスポート」「産休」など）、前の回と同じ答え
    */
   const HANDOFF = new Map<string, string>([
-    ['高校の授業料の支援は？', '高校 授業料'],
-    ['半導体の補助金は？', '半導体'],
     ['半導体に関する最近の動きは？', '半導体'],
-    ['物価高対策の給付金は？', '物価高対策'],
     ['マイナンバーカードの申請は？', 'マイナンバーカード'],
-    ['介護の補助金は？', '介護'],
+    ['消費税に関する最近の動きは？', '消費税'],
+    ['少子化対策の最近の動きは？', '少子化対策'],
+    ['AIに関する法律は？', 'AI'],
+    ['能登半島地震に関する動きは？', '能登半島地震'],
+    ['最低賃金の引き上げの動きは？', '最低賃金'],
+    ['食料品の値上げに関する最近の動きは？', '食料品'],
+    ['林業の動きは？', '林業'],
+    ['物流の法律は？', '物流'],
+    ['所得税の法律は？', '所得税'],
+    ['児童手当に使われているお金は？', '児童手当'],
+    ['児童手当への支出は？', '児童手当'],
+    ['児童手当にいくらかけている？', '児童手当'],
+    ['児童手当の支出は？', '児童手当'],
+    ['パスポートの申請は？', 'パスポート'],
+    ['給食無償化の動きは？', '給食無償化'],
+    ['減税の動きは？', '減税'],
+    ['少子化対策の動きは？', '少子化対策'],
+    ['物価高の動きは？', '物価高'],
+    ['円安の動きは？', '円安'],
+    ['マイナンバーの動きは？', 'マイナンバー'],
+    ['インボイスの動きは？', 'インボイス'],
+    ['最低賃金の動きは？', '最低賃金'],
+    ['衆議院の動きは？', '衆議院'],
+    ['参議院の動きは？', '参議院'],
+    ['内閣の決定は？', '内閣'],
+    ['総理の動きは？', '総理'],
+    ['首相の動きは？', '首相'],
+  ]);
+  /**
+   * 4回めの確かめの2組のうち、話題のある質問（上の HANDOFF には手を付けず、ここに足す）。分野・場所・病気・技術・名前のある集まりや予算の名前：
+   * 予算（令和8年度補正・第2次補正予算）、福祉の事業所の種類（A型事業所）、病気（B型肝炎・新型コロナ・コロナ後）、場所（東京）、名前のある取り組み（SDGs・Go To・
+   * 2025年問題・NISA・iDeCo）、技術（5G・5G基地局・Web3）、集まり（G7・母子 父子家庭）、金利の分野（低金利）。
+   * あとから足したもの：文の区切りの記号（「…」）のすぐあとの話題（えっと…半導体）、増税・減税の名前、閣議決定（それだけの一覧は無い）
+   */
+  const HANDOFF_MORE = new Map<string, string>([
+    ['令和8年度補正の動きは？', '令和8年度補正'],
+    ['第2次補正予算の動きは？', '第2次補正予算'],
+    ['2025年問題の動きは？', '2025年問題'],
+    ['Web3の動きは？', 'Web3'],
+    ['G7の動きは？', 'G7'],
+    ['定額減税はまだ？', '定額減税'],
+    ['防衛増税の動きは？', '防衛増税'],
+    ['最近の閣議決定は？', '閣議決定'],
+    ['先週の閣議決定は？', '閣議決定']
+  ]);
+  /**
+   * あとの回で、困りごと（needs.ts）・府省の名前（office.ts）・制度のふだんの呼び名や前の名前から、答えるようにした質問。
+   * 右は、いまの答えのはじめと、ボタンで開くもの（制度の id か、さがすことば）。前は、さがすボタンを出すか、立場の制度の一覧を並べていた
+   */
+  const LATER = new Map<string, readonly [string, ...string[]]>([
+    ...['失業したら？', '失業したときに使える制度は？', '失業したときの給付は？'].map((q): [string, [string, ...string[]]] => [q, ['仕事を辞めたときの制度で、', 'kihon', 'kyushokusha', 'jukyo']]),
+    ...['創業の補助金は？', '起業するときに使える補助金は？', '起業するときの補助金は？', '創業したばかりの会社が使える補助金は？'].map((q): [string, [string, ...string[]]] => [
+      q,
+      ['事業を始めるときの制度で、', 'jfc-sogyo', 'jizoku-p', 'jgrants']
+    ]),
+    ...['賃上げの助成金は？', '賃上げの補助金は？'].map((q): [string, [string, ...string[]]] => [q, ['賃金を上げるときの制度で、', 'gyomu', 'jgrants']]),
+    ['医療費の補助は？', ['医療費が高いときの制度で、', 'kougaku']],
+    ['65歳以上が使える制度は？', ['年金や収入が少ないときの制度で、', 'nenkin-shien', 'seiho']],
+    ['65歳以上の給付金は？', ['年金や収入が少ないときの制度で、', 'nenkin-shien', 'seiho']],
+    ['高齢者が使える制度は？', ['年金や収入が少ないときの制度で、', 'nenkin-shien', 'seiho']],
+    ['お年寄りが使える制度は？', ['年金や収入が少ないときの制度で、', 'nenkin-shien', 'seiho']],
+    ['病気で働けないときの給付は？', ['病気やけがで働けないときの制度で、', 'shoubyou', 'kougaku']],
+    ['うつ病で休んだときの給付は？', ['病気やけがで働けないときの制度で、', 'shoubyou', 'kougaku']],
+    ['高校の授業料の支援は？', ['高校に通うときの制度で、', 'shugaku']],
+    ['大学の授業料の支援は？', ['大学や専門学校の学費に困るときの制度で、', 'koutou-shugaku']],
+    ['家賃の支援は？', ['家賃に困ったときの制度で、', 'jukyo', 'seiho']],
+    ['転職の支援は？', ['仕事をさがすときの制度で、', 'kyushokusha', 'kunren', 'kihon']],
+    ['学び直しの支援は？', ['資格を取るときや、学び直すときの制度で、', 'kunren', 'kyushokusha']],
+    ['育休の給付は？', ['育児休業をとるときの制度で、', 'ikukyu']],
+    ['産休の給付は？', ['子どもが生まれるときの制度で、', 'shussan', 'jidou', 'ikukyu']],
+    ['出産したらもらえるお金は？', ['子どもが生まれるときの制度で、', 'shussan', 'jidou', 'ikukyu']],
+    ['出産でもらえる給付は？', ['子どもが生まれるときの制度で、', 'shussan', 'jidou', 'ikukyu']],
+    ['子どもが生まれたときの給付金は？', ['子どもが生まれるときの制度で、', 'shussan', 'jidou', 'ikukyu']],
+    ['母子・父子家庭の給付金は？', ['ひとり親で子どもを育てるときの制度で、', 'jifu', 'jidou']],
+    ['ひとり親家庭の支援は？', ['ひとり親で子どもを育てるときの制度で、', 'jifu', 'jidou']],
+    ['ひとり親が使える制度は？', ['ひとり親で子どもを育てるときの制度で、', 'jifu', 'jidou']],
+    ['子ども食堂の補助金は？', ['団体が、社会の課題に取り組むときの制度で、', 'kyumin', 'jgrants']],
+    ['こども食堂の補助金は？', ['団体が、社会の課題に取り組むときの制度で、', 'kyumin', 'jgrants']],
+    ['DXの補助金は？', ['ソフトウェアやAIを入れるときの制度で、', 'it-dx', 'jgrants']],
+    // どんなときのことかが分からない
+    ['使える制度を教えて', ['どんなときのことかを入れると、そのときに使える制度を答えます。', 'person', 'all', 'view']],
+    // 一覧に載せていないこと
+    ['障害者が使える制度は？', ['特別児童扶養手当など、障害のある人や子どものための制度は、このサイトの制度の一覧にはありません。', '障害者']],
+    ['被災者が使える制度は？', ['災害にあったときの制度は、このサイトの制度の一覧にはありません。', '被災者']],
+    ['地震の補助金は？', ['災害にあったときの制度は、このサイトの制度の一覧にはありません。', '地震']],
+    ['結婚の支援は？', ['結婚したときの制度は、このサイトの制度の一覧にはありません。', '結婚']],
+    ...['保育の補助金は？', '保育園の補助金は？'].map((q): [string, [string, ...string[]]] => [q, ['保育や学童、ベビーシッターのための制度は、このサイトの制度の一覧にはありません。', q.slice(0, q.indexOf('の'))]]),
+    ['リフォームの補助金は？', ['家を買うとき、建てるとき、直すときに、個人が使う制度は、このサイトの制度の一覧にはありません。', '補助金:リフォーム/住宅', 'リフォーム']],
+    ['家を買うときの補助金は？', ['家を買うとき、建てるとき、直すときに、個人が使う制度は、このサイトの制度の一覧にはありません。', '補助金:住宅']],
+    ...['電気代の補助は？', '電気代の補助金は？'].map((q): [string, [string, ...string[]]] => [q, ['電気代やガス代のために、家庭が申請する制度は、このサイトの制度の一覧にはありません。', '動き']]),
+    ...['空き家の補助金は？', '空き家の解体の補助金は？'].map((q): [string, [string, ...string[]]] => [q, ['空き家を直すときや、こわすときの制度は、このサイトの制度の一覧にはありません。', '空き家']]),
+    ['引きこもりの支援は？', ['ひきこもりの人や家族のための制度は、このサイトの制度の一覧にはありません。', '引きこもり']],
+    ['ひきこもり支援の制度は？', ['ひきこもりの人や家族のための制度は、このサイトの制度の一覧にはありません。', 'ひきこもり']],
+    ['移住の支援金は？', ['地方に移り住むときの制度は、このサイトの制度の一覧にはありません。', '移住']],
+    ['外国人の制度は？', ['外国籍の人だけを対象にした制度は、このサイトの制度の一覧にはありません。', '外国人']],
+    ['お米券の給付は？', ['物価高のときに、家庭が受け取る給付金は、このサイトの制度の一覧にはありません。', 'juten']],
+    ['がん検診の補助金は？', ['健診や予防接種、めがねや補聴器などの費用のための制度は、このサイトの制度の一覧にはありません。', 'がん検診']],
+    ['ふるさと納税の補助金は？', ['ふるさと納税や確定申告、控除など、税金の手続きは、このサイトの制度の一覧にはありません。', '補助金:ふるさと納税', 'ふるさと納税']],
+    ...([['ふるさと納税の制度は？', 'ふるさと納税'], ['補助金は確定申告が必要？', '確定申告'], ['補助金の確定申告は？', '確定申告']] as const).map(([q, w]): [string, [string, ...string[]]] => [
+      q,
+      ['ふるさと納税や確定申告、控除など、税金の手続きは、このサイトの制度の一覧にはありません。', w]
+    ]),
+    ...['e-Taxの申請は？', 'ｅ-Ｔａｘの申請は？'].map((q): [string, [string, ...string[]]] => [q, ['ふるさと納税や確定申告、控除など、税金の手続きは、このサイトの制度の一覧にはありません。']]),
+    // 立場だけ・いつもらえるかだけの質問は、どんなときのことかを聞き直す
+    ...['給付金はいつもらえる？', '主婦が使える制度は？', '会社員が使える制度は？', '誰でも使える制度は？', '30歳以下が使える制度は？'].map((q): [string, [string, ...string[]]] => [q, ['どんなときのことかを入れると、そのときに使える制度を答えます。', 'person', 'all', 'view']]),
+    ['学生が使える制度は？', ['大学や専門学校の学費に困るときの制度で、', 'koutou-shugaku']],
+    ...['就職の支援は？', '若い人の就職の支援は？'].map((q): [string, [string, ...string[]]] => [q, ['仕事をさがすときの制度で、', 'kyushokusha', 'kunren', 'kihon']]),
+    ...['第2子の給付金は？', '3人目の給付金は？'].map((q): [string, [string, ...string[]]] => [q, ['子どもを育てているときの制度で、', 'jidou', 'jifu']]),
+    ['介護の補助金は？', ['介護をするときや受けるときに、個人が使う制度は、このサイトの制度の一覧にはありません。', '補助金:介護', '介護']],
+    ['不妊治療の助成は？', ['不妊治療のための制度は、このサイトの制度の一覧にはありません。', '不妊治療']],
+    ['引っ越しの補助金は？', ['引っ越しの費用のための制度は、このサイトの制度の一覧にはありません。', '引っ越し']],
+    // 府省の名前
+    ['こども家庭庁の動きは？', ['こども家庭庁の動きは、', 'こども家庭庁']],
+    ['こども家庭庁の最近の動きは？', ['こども家庭庁の動きは、', 'こども家庭庁']],
+    ['財務省の動きは？', ['財務省の動きは、', '財務省']],
+    ['財務省の最近の動きは？', ['財務省の動きは、', '財務省']],
+    ['厚生労働省の動きは？', ['厚生労働省の動きは、', '厚生労働省']],
+    ['経済産業省の補助金は？', ['経済産業省が担当の制度は、', '経済産業省', 'all']],
+    // 前の名前・名前の似た別の補助金
+    ['IT導入補助金はまだ申し込める？', ['「IT導入補助金」にあたる国の制度は、デジタル化・AI導入補助金2026（通常枠）です。「IT導入補助金」から、名前が変わりました', 'it-dx']],
+    ['IT導入補助金を使った事例は？', ['「IT導入補助金」にあたる国の制度は、', 'it-dx']],
+    ['IT導入補助金の対象は？', ['「IT導入補助金」にあたる国の制度は、', 'it-dx']],
+    ['IT導入補助金2025の締切は？', ['「IT導入補助金」にあたる国の制度は、', 'it-dx']],
+    ['IT導入の補助金は？', ['「IT導入の補助金」にあたる国の制度は、', 'it-dx']],
+    ['高校無償化の動きは？', ['「高校無償化」にあたる国の制度は、高等学校等就学支援金です。制度の予算や動きは、決まった規則では答えられません。', '高等学校等就学支援金', 'shugaku']],
+    ...['はまだ申し込める？', 'の締切は？', 'の締切はいつ？', 'でいくら出る？', 'の上限は？'].map((form): [string, [string, ...string[]]] => [
+      `ものづくり補助金${form}`,
+      ['載せているのは、名前の似た、新事業進出・ものづくり商業サービス補助金（第2回）です。', 'shinmono']
+    ])
+  ]);
+  /**
+   * 話題のことばを言って、補助金や支援を聞いた質問と、その話題のことば。あとの回から、名前や説明にそのことばのある制度と、受付中の補助金を並べる
+   * （local.ts の ansTopic・grants.ts。数や並べ方は grants.test.ts）
+   */
+  const TOPIC = new Map<string, string>([
+    ['半導体の補助金は？', '半導体'],
+    ['介護の人手不足への支援は？', '介護 人手不足'],
+    ['物価高対策の給付金は？', '物価高対策'],
     ['防衛の補助金は？', '防衛'],
     ['医療の補助金は？', '医療'],
     ['年金の給付は？', '年金'],
@@ -275,116 +483,42 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     ['東京都の補助金は？', '東京都'],
     ['大阪の補助金は？', '大阪'],
     ['観光の補助金は？', '観光'],
-    ['DXの補助金は？', 'DX'],
     ['ITの補助金は？', 'IT'],
-    ['学生が使える制度は？', '学生'],
-    ['高齢者が使える制度は？', '高齢者'],
-    ['障害者が使える制度は？', '障害者'],
-    ['病気で働けないときの給付は？', '病気'],
-    ['大学の授業料の支援は？', '大学 授業料'],
-    ['家賃の支援は？', '家賃'],
     ['住宅の補助金は？', '住宅'],
-    ['リフォームの補助金は？', 'リフォーム'],
     ['ガソリンの補助金は？', 'ガソリン'],
     ['農家が使える補助金は？', '農家'],
     ['飲食店が使える補助金は？', '飲食店'],
     ['製造業の補助金は？', '製造業'],
-    ['消費税に関する最近の動きは？', '消費税'],
-    ['少子化対策の最近の動きは？', '少子化対策'],
-    ['AIに関する法律は？', 'AI'],
-    ['財務省の最近の動きは？', '財務省'],
-    ['能登半島地震に関する動きは？', '能登半島地震'],
     ['EVの補助金は？', 'EV'],
     ['太陽光パネルの補助金は？', '太陽光パネル'],
-    ['最低賃金の引き上げの動きは？', '最低賃金'],
-    ['食料品の値上げに関する最近の動きは？', '食料品'],
     ['大学の補助金は？', '大学'],
-    ['保育の補助金は？', '保育'],
-    ['保育園の補助金は？', '保育園'],
-    ['不妊治療の助成は？', '不妊治療'],
-    ['移住の支援金は？', '移住'],
-    ['結婚の支援は？', '結婚'],
     ['防災の補助金は？', '防災'],
     ['漁業の補助金は？', '漁業'],
-    ['林業の動きは？', '林業'],
-    ['物流の法律は？', '物流'],
-    ['外国人の制度は？', '外国人'],
     ['留学の支援は？', '留学'],
-    ['就職の支援は？', '就職'],
-    ['転職の支援は？', '転職'],
     ['副業の制度は？', '副業'],
     ['テレワークの助成金は？', 'テレワーク'],
-    ['育休の給付は？', '育休'],
-    ['所得税の法律は？', '所得税'],
     ['東京都の中小企業が使える補助金は？', '東京都'],
-    ['主婦が使える制度は？', '主婦'],
     ['中小企業の半導体の補助金は？', '半導体'],
-    ['児童手当に使われているお金は？', '児童手当'],
-    ['生活保護にどれくらいのお金を使っている？', '生活保護'],
-    ['児童手当への支出は？', '児童手当'],
-    ['児童手当にいくらかけている？', '児童手当'],
-    ['児童手当の支出は？', '児童手当'],
     ['半導体関連の補助金は？', '半導体関連'],
     ['児童の補助金は？', '児童'],
-    ['IT導入補助金はまだ申し込める？', 'IT導入補助金'],
-    ['IT導入補助金を使った事例は？', 'IT導入補助金'],
-    ['IT導入補助金の対象は？', 'IT導入補助金'],
-    ['IT導入の補助金は？', 'IT導入'],
-    ['介護の人手不足への支援は？', '介護 人手不足'],
-    ['パスポートの申請は？', 'パスポート'],
-    ['産休の給付は？', '産休'],
-    ['給食無償化の動きは？', '給食無償化'],
-    ['減税の動きは？', '減税'],
-    ['定額減税の給付は？', '定額減税'],
-    ['会社員が使える制度は？', '会社員'],
     ['北海道の補助金は？', '北海道'],
-    ['電気代の補助金は？', '電気代'],
     ['太陽光の補助金は？', '太陽光'],
     ['設備投資の補助金は？', '設備投資'],
     ['人手不足の補助金は？', '人手不足'],
-    ['少子化対策の動きは？', '少子化対策'],
-    ['物価高の動きは？', '物価高'],
-    ['円安の動きは？', '円安'],
-    ['マイナンバーの動きは？', 'マイナンバー'],
-    ['インボイスの動きは？', 'インボイス'],
-    ['最低賃金の動きは？', '最低賃金'],
-    ['地震の補助金は？', '地震'],
-    ['被災者が使える制度は？', '被災者'],
-    ['衆議院の動きは？', '衆議院'],
-    ['参議院の動きは？', '参議院'],
-    ['内閣の決定は？', '内閣'],
-    ['総理の動きは？', '総理'],
-    ['首相の動きは？', '首相'],
-    ['厚生労働省の動きは？', '厚生労働省'],
-    ['財務省の動きは？', '財務省'],
-    ['経済産業省の補助金は？', '経済産業省'],
-  ]);
-  /**
-   * 4回めの確かめの2組のうち、話題のある質問（上の HANDOFF には手を付けず、ここに足す）。分野・場所・病気・技術・名前のある集まりや予算の名前：
-   * 予算（令和8年度補正・第2次補正予算）、福祉の事業所の種類（A型事業所）、病気（B型肝炎・新型コロナ・コロナ後）、場所（東京）、名前のある取り組み（SDGs・Go To・
-   * 2025年問題・NISA・iDeCo）、技術（5G・5G基地局・Web3）、集まり（G7・母子 父子家庭）、金利の分野（低金利）。
-   * あとから足したもの：文の区切りの記号（「…」）のすぐあとの話題（えっと…半導体）
-   */
-  const HANDOFF_MORE = new Map<string, string>([
-    ['令和8年度補正の動きは？', '令和8年度補正'],
-    ['第2次補正予算の動きは？', '第2次補正予算'],
-    ['A型事業所の補助金は？', 'A型事業所'],
-    ['B型肝炎の給付金は？', 'B型肝炎'],
-    ['新型コロナの給付金は？', '新型コロナ'],
-    ['コロナ後の補助金は？', 'コロナ後'],
-    ['東京では補助金は？', '東京'],
     ['SDGsの補助金は？', 'SDGs'],
     ['Go Toの補助金は？', 'Go To'],
-    ['2025年問題の動きは？', '2025年問題'],
+    ['5Gの補助金は？', '5G'],
+    ['A型事業所の補助金は？', 'A型事業所'],
+    ['B型肝炎の給付金は？', 'B型肝炎'],
+    ['東京では補助金は？', '東京'],
+    ['新型コロナの給付金は？', '新型コロナ'],
+    ['えっと…半導体の補助金は？', '半導体'],
+    ['定額減税の給付は？', '定額減税'],
     ['NISAの制度は？', 'NISA'],
     ['iDeCoの制度は？', 'iDeCo'],
-    ['5Gの補助金は？', '5G'],
-    ['5G基地局の補助金は？', '5G基地局'],
-    ['Web3の動きは？', 'Web3'],
-    ['G7の動きは？', 'G7'],
-    ['母子・父子家庭の給付金は？', '母子 父子家庭'],
     ['低金利の支援は？', '低金利'],
-    ['えっと…半導体の補助金は？', '半導体']
+    ['5G基地局の補助金は？', '5G基地局'],
+    ['コロナ後の補助金は？', 'コロナ後']
   ]);
   /** 話題のある質問のすべて（HANDOFF と HANDOFF_MORE） */
   const topicQs = new Map([...HANDOFF, ...HANDOFF_MORE]);
@@ -406,7 +540,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   const SPEND_FORMS: readonly string[] = ['{N}の予算は？', '{N}にいくら使っている？', '{N}への支出は？', '{N}の予算はいくら？', '{N}に使われているお金は？', '{N}にいくらかけている？', '{N}の支出は？', '{N}にどれくらいのお金を使っている？'];
   const named = (form: string): string[] => model.programs.map(p => form.replace('{N}', p.name));
   const spendQs = new Set(SPEND_FORMS.flatMap(named));
-  const all = [...new Set([...QUESTIONS.questions, ...NEVER, ...topicQs.keys(), ...FALLBACK.keys(), ...QUESTIONS.forms.flatMap(named), ...SPEND_FORMS.flatMap(named)])];
+  const all = [...new Set([...QUESTIONS.questions, ...NEVER, ...topicQs.keys(), ...LATER.keys(), ...TOPIC.keys(), ...FALLBACK.keys(), ...QUESTIONS.forms.flatMap(named), ...SPEND_FORMS.flatMap(named)])];
   /** 2つの答えが同じか（文・ボタン・図・出典のすべて） */
   const same = (a: ChatReply, b: ChatReply): boolean => {
     try {
@@ -425,9 +559,10 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
 
   /**
    * 申請で気をつけることの答え（ボタンが申請の準備）は、あとの回で、申請の準備の画面の段階にそろえた（lib/apply.ts の applySteps：
-   * そろえるものの一覧がない制度に「次のとおりです」と言わず、下書きのひな形がある制度だけ、申請の準備で下書きまで手伝うと言う。
-   * 受付が終わった回には、下書きを言わない）。前の回の答えの、そろえるものの行だけを、その決まりで書きかえたもの（ほかの文・ボタンは前の回のまま）。
-   * 受付が終わった回のボタンも、あとの回で制度のカードにそろえた（申請の準備をすすめず、制度をさがす と公式ページ。制度について聞かれたときの答えと同じ）
+   * そろえるものの一覧がない制度に「次のとおりです」と言わず、下書きのひな形がある制度だけ、申請の準備で下書きまで手伝うと言う）。
+   * 前の回の答えの、そろえるものの行だけを、その決まりで書きかえたもの（ほかの文・ボタンは前の回のまま）。
+   * 受付が終わった回は、さらにあとの回から、終わったことのあとに、前の回の提出先だけ（local-apply.test.ts が確かめる）。ボタンも、制度の行のボタンにそろえた
+   * （申請の準備をすすめず、その制度を開くボタンと公式ページ。制度について聞かれたときの答えと同じ）
    */
   const applyNow = (b: ChatReply): ChatReply => {
     const run = b.action?.run;
@@ -440,21 +575,215 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const lines = `${steps.includes(1) ? list : ''}${steps.includes(2) ? `\n申請の準備では、${DRAFT_HELP}` : ''}`;
     const end = '\n提出はご本人が行います。';
     expect(b.text, run?.kind === 'apply' ? run.id : '').toContain(`${list}${end}`);
-    const text = b.text.replace(`${list}${end}`, `${lines}${end}`);
-    if (!over) return { ...b, text };
+    if (!over) return { ...b, text: b.text.replace(`${list}${end}`, `${lines}${end}`) };
+    const text = `${b.text.slice(0, b.text.indexOf(`${p.name}の提出先は、`))}前の回の提出先は、${ap.where}でした。次の回では変わることがあります。`;
     expect(b.action, p.id).toEqual({ label: '申請の準備を開く', run: { kind: 'apply', id: p.id } });
-    return { text, action: { label: '制度をさがす を表示', run: { kind: 'programs', aud: p.aud[0] ?? 'all' } }, sources: isHttps(p.link.url) ? [{ name: p.name, url: p.link.url }] : undefined };
+    return { text, action: { label: 'この制度を開く', run: { kind: 'program', id: p.id } }, sources: isHttps(p.link.url) ? [{ name: p.name, url: p.link.url }] : undefined };
   };
 
-  it('さがすボタンを先に出さないときの答えは、前の回（c473105）の答えと、いまのデータで同じ（立場の答えは、あとの回で直した言い方と一覧。ボタンは同じ。申請で気をつけることの答えのそろえるもの・下書きは、申請の準備の段階にそろえたもの）', () => {
+  /**
+   * お金の流れは、あとの回で1つの項目に1つのページになった。項目の名前を言わないボタン「お金の流れを表示」は、開くページの名前を言う
+   * （財源をぜんぶ並べた答えは、いちばん大きい財源ではなく、全体のページ）。
+   * まとめの答えの出典は、ちがう動きのリンクが同じ名前なら、何件目のものかを添える（リンクの先と並びは、前の回のまま）
+   */
+  const pageNow = (b: ChatReply): ChatReply => {
+    const run = b.action?.run;
+    if (b.action?.label === 'お金の流れを表示' && run?.kind === 'flow') {
+      const use = model.budget.use.find(u => u.id === run.id);
+      const src = model.budget.src.find(s => s.id === run.id);
+      if (use) return { ...b, action: { label: `お金の流れ › ${use.name} を表示`, run } };
+      if (src && b.text.startsWith('税でいちばん大きいのは')) return { ...b, action: { label: `お金の流れ › ${src.name} を表示`, run } };
+      return { ...b, action: { label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } } };
+    }
+    if (run?.kind !== 'updates' || !b.sources) return b;
+    const tops = resolveBriefing(model.data.briefing, model.updates).slice(0, 3);
+    const at = (url: string): number => tops.findIndex(t => t.update.links.some(l => l.url === url));
+    const links = b.sources;
+    return { ...b, sources: links.map(l => ({ ...l, name: links.some(o => o.name === l.name && at(o.url) !== at(l.url)) ? `${l.name}（${at(l.url) + 1}件目）` : l.name })) };
+  };
+
+  /**
+   * 制度の答えは、あとの回で、1つの文につめずに「だれが対象の何か」と金額・担当・いまの状態の行に分けた（中身は前の回の文と同じ）。
+   * 条件や対象を聞いていれば、制度を開いた中と同じ条件の行も並べる。ボタンは、立場で絞った一覧ではなく、その制度を開く
+   */
+  const programNow = (q: string, b: ChatReply): ChatReply => {
+    const END = '\n金額と条件は、公式ページで確かめた日の内容です。';
+    const NOTE_NOW = `${END}申請の前に、公式ページで最新の条件を確かめてください。`;
+    const open = (p: { id: string }) => ({ action: { label: 'この制度を開く', run: { kind: 'program' as const, id: p.id } } });
+    const states = `${END}申請の前に、担当省庁のページで最新の条件を確認してください。`;
+    if (b.text.endsWith(states)) {
+      const lines = b.text.slice(0, -states.length).split('\n');
+      const only = lines.length === 1 ? model.programs.find(p => lines[0]!.startsWith(`・${p.name}：`)) : undefined;
+      if (only || !/条件|対象|要件/.test(q)) return { ...b, text: `${lines.join('\n')}${NOTE_NOW}`, ...(only ? open(only) : {}) };
+      // いくつかの制度の条件を聞いているときは、それぞれの制度を開くボタン
+      const ps = lines.map(l => model.programs.find(p => l.startsWith(`・${p.name}：`))!);
+      return {
+        text: `${lines.join('\n')}\n条件は制度ごとにちがいます。下のボタンで開く制度の「公式ページに書かれている条件」で見られます。${NOTE_NOW}`,
+        actions: ps.map(p => ({ label: `${p.name}を開く`, run: { kind: 'program', id: p.id } })),
+        sources: b.sources
+      };
+    }
+    const p = model.programs.find(x => b.text.startsWith(`${x.name}は、${x.who}が対象の${x.kind}です。金額の目安は${x.amt}（${x.amtNote}）、担当は${x.by}`));
+    const one = `${END}くわしい条件は担当省庁のページで確認してください。`;
+    if (!p || !b.text.endsWith(one)) return b;
+    const state = b.text.slice(b.text.indexOf(`、担当は${p.by}`) + `、担当は${p.by}`.length, -one.length);
+    const quoted = `、いまの状態は「${p.statusText}」です。`;
+    const now = state.startsWith(quoted) ? `${p.statusText}。${state.slice(quoted.length)}` : state.replace(/^です。/, '');
+    const cond = /条件|対象|要件|資格[はがに]|所得制限/.test(q);
+    const list = (head: string, items: readonly string[] = []) => (cond && items.length ? `\n${head}：${items.map(x => `\n・${x}`).join('')}` : '');
+    const tail = p.who.endsWith('）') ? p.who.lastIndexOf('（') : p.who.length;
+    return {
+      ...b,
+      text:
+        `${p.name}は、${p.who.slice(0, tail)}が対象の${p.kind}です${p.who.slice(tail)}。\n・金額：${p.amt}。${p.amtNote.replace(/。$/, '')}。\n・担当：${p.by}\n・いまの状態：${now}` +
+        list('公式ページに書かれている条件', p.criteria) +
+        list('自分で確かめること', confirmNow(p, PF0, today)) +
+        NOTE_NOW,
+      ...open(p)
+    };
+  };
+
+  /**
+   * ことばは、あとの回で、1つのことに1つにそろえた（国の予算・目安・公式ページ・このブラウザー。「制度をさがす」はかぎかっこの中）。
+   * 書きかえるのは、この文と出典の文、ボタンの文字だけ。文が見つからなければ、前の回の答えのまま（＝ちがいとして出る）
+   */
+  const WORDS: readonly (readonly [RegExp, string])[] = [
+    [/で、一般会計の([\d.]+%)にあたります。/g, 'で、国の予算の$1にあたります。'],
+    [/で、一般会計の財源の([\d.]+%)です。/g, 'で、国の予算の財源の$1です。'],
+    [
+      /入力は任意で、この端末に保存されます。$/,
+      '入力は任意で、このブラウザーの中にだけ保存します。\n「仕事を辞めた」「家賃が払えない」のように、どんなときのことかを聞いても、使える制度を答えます。'
+    ],
+    [/\n判定はめやすです。正式な条件は、それぞれの募集要領で確認してください。/, '\n判定は目安です。正式な条件は、それぞれの公式ページで確かめてください。'],
+    [/提出はご本人が行います。正式に必要なものは、公募要領や窓口で確認してください。$/, '提出はご本人が行います。正式に必要なものは、公式ページか窓口で確かめてください。'],
+    [
+      /^入れた設定は、この端末に保存されます。合う制度の判定と、申請の下書きに使います。/,
+      '入れた設定は、このブラウザーの中にだけ保存します。合う制度の判定、そろえる書類の一覧、補助金の地域の絞り込み、ウォッチの待ち受けに使います。'
+    ]
+  ];
+  const wordsNow = (b: ChatReply): ChatReply => {
+    const act = <A extends ReplyAction | undefined>(a: A): A => (a && a.label === '制度をさがす を表示' ? { ...a, label: '「制度をさがす」を表示' } : a);
+    return { ...b, text: WORDS.reduce((t, [re, to]) => t.replace(re, to), b.text), ...(b.source ? { source: b.source.replace(/^それぞれの一次情報は、/, 'それぞれの公式ページは、') } : {}), ...(b.action ? { action: act(b.action) } : {}), ...(b.actions ? { actions: b.actions.map(act) } : {}) };
+  };
+
+  const TAX_ONLY = new Map([
+    ['税の動きは？', '税の動きです。'],
+    ['税の法律は？', '最近、成立・公布された、税の法律です。']
+  ]);
+
+  /**
+   * あとの回で、聞かれたことの答えにした質問（右は、いまの答えのはじめ）。前の回は、「こども家庭庁」の「こども」で社会保障の全体の額を、
+   * 「データはどこから？」の「どこから」で税収を、増税・減税の動きを聞かれて税収・防衛・いろいろな動きを、「教育の動き」に修学支援新制度を答えていた。
+   * 「法案は？」に、法律のほかの動きも並べていた。
+   * 国の予算の全体の額と、内訳の名前でもある生活保護の予算（「生活保護・福祉」）は、データにあるのに答えていなかった
+   */
+  const CHANGED: readonly (readonly [RegExp, string])[] = [
+    // 事業のデータ（大きいので、聞かれたときに読む）を読む前の答え。読んだあとの答えは、下の「府省の名前」
+    [/^こども家庭庁の予算は？$/, '府省ごとの事業と予算は、「事業と支出先」で見られます。'],
+    [/^ガソリン税の暫定税率は？$/, 'この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「ガソリン税 暫定税率」でさがせます。'],
+    [/^データはどこから？$/, '集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。'],
+    // サイトそのもののことは、本当のことを答える（chat/site.ts）
+    [/^このサイトは誰が作っているの？$/, '国や府省の公式サイトではありません。'],
+    [/^こんにちは$/, 'こんにちは。'],
+    [/^(?:予算|日本の予算は？)$/, `国の予算（${model.fy.label}の一般会計・当初予算）は122.3兆円です。`],
+    [/^(?:定額減税はまだ|防衛増税の動きは|減税の動きは)？$/, '税の動きです。'],
+    // まだ予算データに無い年度は、どの年度のことかと、まだ入っていないことを言う（前は「聞かれた年度や、補正予算の額ではありません」とだけ）
+    [/^令和9年度予算$/, `令和9年度の予算は、まだこのサイトに入っていません。下の額は、${model.fy.label}の当初予算です。`],
+    [/^来年度の予算は？$/, `来年度（${fyLabel(fyOf(today)! + 1)}）の予算は、まだこのサイトに入っていません。下の額は、${model.fy.label}の当初予算です。`],
+    // 載せている情報がいつのものかを聞かれて、制度の一覧で答えていた
+    [/^補助金の更新日は？$/, '動きと補助金は、'],
+    // 段階で聞かれた法案は、さらにあとの回から、その段階のものだけ（chat/bills.ts。中身は bills.test.ts が確かめる）
+    // しくみ・審査・税金のことを聞かれて、いま受付中の制度の一覧で答えていた
+    [/^補助金の(?:併用|返還|返済|入金日?|振込)は？$|^給付金の振込日は？$/, '返す必要があるか、いつ振り込まれるか、'],
+    [/^補助金の(?:採択(?:率|数|者|後|結果|件数)|審査(?:基準|項目|期間))は？$/, '審査のしかたや、採択される割合は、このサイトには載せていません。'],
+    [/^補助金(?:に税金はかかる|は課税される|は非課税|の税金は)？$/, 'ふるさと納税や確定申告、控除など、税金の手続きは、このサイトの制度の一覧にはありません。'],
+    [/^返済不要の給付金は？$/, 'どんなときのことかを入れると、そのときに使える制度を答えます。'],
+    [/^通常国会の法案は？$|^法案の(?:賛否|提出者|採決|成立時期|内容と目的)は？$/, '法律と法案の動きです。'],
+    [/^(?:可決された|可決した)法案は？$/, `${dayText(jstDayOf(data.matters.generatedAt)!, today)}までの記録で、成立した法律は`],
+    [/^(?:(?:話題|今国会|審議中|提出中|検討中)の|(?:国会に)?提出された)法案は？$|^法案の審議状況は？$/, `${dayText(jstDayOf(data.matters.generatedAt)!, today)}までの記録で、審議中の法案は`],
+    // ふだんの呼び名の制度・申請を代わりにすること・買いたいもの（車）を、制度の一覧で答えていた
+    [/^補助金の申請代行は？$/, 'このサイトから申請を送ることはしません。提出は、本人が公式の窓口で行います。'],
+    [/^車の補助金は？$/, '事業者・中小企業が対象の制度のうち、対象や条件の説明に「車」と書かれたものはありません。'],
+    // 2つの制度をくらべて聞かれて、片方の説明だけを答えていた（chat/sides.ts。中身は sides.test.ts が確かめる）
+    [/^(?!人材開発支援助成金).+と人材開発支援助成金のちがいは？$/, '対象・金額・いまの状態は、それぞれ次のとおりです。'],
+    [/^補助金と助成金の(?:ちがい|違い)は？$/, '「補助金」と「助成金」のちがいの説明は、このサイトには載せていません。'],
+    // 名前の合う制度が2つあるとき、額や対象を聞かれても、受付の文だけを答えていた
+    [/^(?:持続化補助金(?:を使(?:って広告を出したい|ってみたい|ったことがない|った会社は)|の対象になる費用は|は(?:いくら出る|何に使える))|小規模の補助金は)？?$/, '名前の合う制度は、2件あります。対象・金額・いまの状態は、それぞれ次のとおりです。'],
+    // 年や「規模」「公募」だけが名前の一部と同じ制度（「デジタル化・AI導入補助金2026」）のことにしていた
+    [/^(?:2026年度?の補助金|補助金の(?:補助率|公募要領|規模))は？$/, '制度の一覧で、期間を決めて受け付けている制度は'],
+    [/^2026年の動きは？$/, '最近の動きです。'],
+    [/^2025年の法律は？$/, `${dayText(jstDayOf(data.matters.generatedAt)!, today)}までの記録で、成立した法律は`],
+    // 分野で絞った法律の並びは、どの分野かを言う（年金の法律だけに見せない）
+    [/^年金の法律は？$/, '最近、成立・公布された、社会保障に関係する法律です。'],
+    // 市区町村の制度は、ほとんど載せていないのに、国の制度の一覧だけで答えていた
+    [/^市の補助金は？$/, '市区町村の制度は、ほとんど載せていません。お住まいの市区町村のページで確かめてください。'],
+    // さがすボタンに、語の途中で切ったことばや、質問の文そのもの（「まだ間に合う」「きのう決まったこ」）を出していた
+    [/^(?:まだ間に合う？|？|について教えて|きのう決まったことは？|国への支払いは？)$/, CAN],
+    [/^AIに聞くとは？$/, `${UNKNOWN}下のボタンで、サイトの中を「AI」でさがせます。`],
+    [/^教育の最近の動きは？$/, '教育・科学に関係する動きです。'],
+    [/^生活保護(?:の(?:予算|支出)は(?:いくら)?|へ(?:の支出は)|に(?:いくら(?:使って|かけて)いる|使われているお金は|どれくらいのお金を使っている))？$/, '生活保護・福祉は4.7兆円で、社会保障関係費の中の12.1%にあたります。']
+  ];
+  const changed = (q: string): string | undefined => LATER.get(q)?.[0] ?? CHANGED.find(([re]) => re.test(q))?.[1];
+
+  /** 成立した税の法律も並べた答えは、あとの回で、並べたものがすべて入る一覧（種類を絞らない）を開くことにした */
+  const lawsNow = (b: ChatReply): ChatReply => {
+    const run = b.action?.run;
+    if (!b.action || run?.kind !== 'updates' || run.type !== 'law' || !b.text.includes('（税・')) return b;
+    return { ...b, action: { ...b.action, run: { ...run, type: 'all' } } };
+  };
+  /** 成立した法律の並びは、あとの回から、ぜんぶで何件かを先に言い、新しいものだけを並べたことも言う（bills.test.ts が確かめる）。その文を外す */
+  const lawsCut = (text: string): string => text.replace(/^[^\n]+までの記録で、成立した法律は\d+件です。\n/, '').replace(/^(最近、成立・公布された[^\n]*法律)のうち、新しい4件です。/, '$1です。');
+
+  /** 使いみちを決めた法律のある財源（消費税）の答えには、あとの回から、説明のあとにその文を足し、出典に法律を足した */
+  const ruleNow = (b: ChatReply): ChatReply => {
+    const run = b.action?.run;
+    const s = run?.kind === 'flow' ? budget.src.find(x => x.id === run.id) : undefined;
+    const law = budget.sources?.find(x => x.id === s?.rule?.src);
+    return s?.rule && law && b.text.includes(s.desc) ? { ...b, text: b.text.replace(s.desc, `${s.desc}${s.rule.text}`), sources: [...(b.sources ?? []), { name: law.name, url: law.url }] } : b;
+  };
+  const HOW_LINE = /^(?:[^\n]+の提出先と、そろえる書類は、載せていません。申請のしかたは、公式ページで確かめてください。|提出先とそろえる書類は、制度ごとにちがいます。「[^」]+の必要な書類は？」のように、1つずつ聞いてください。|問い合わせや相談の窓口は、制度ごとにちがいます。電話番号などは載せていないので、それぞれの公式ページで確かめてください。)\n/;
+  /** 立場の制度が5件より多ければ、あとの回から、一覧のボタンを「（立場）の制度をすべて見る」にした。a の文に、並べた件数と残りの件数がそろっているか */
+  const listNow = (a: ChatReply, b: ChatReply): ChatReply | null => {
+    const m = /^([^\n]+)が対象の制度は(\d+)件です/.exec(a.text);
+    if (!m) return null;
+    const more = Number(m[2]) - (a.text.match(/^・/gm)?.length ?? 0);
+    if (more > 0 !== a.text.includes(`\nほかに${more}件あります。`)) return null;
+    const act = (x: ReplyAction): ReplyAction => (more > 0 && x.label === '「制度をさがす」を表示' ? { ...x, label: `${m[1]}の制度をすべて見る` } : x);
+    return { text: '', action: b.action && act(b.action), actions: b.actions?.map(act) };
+  };
+
+  it('さがすボタンを先に出さないときの答えは、前の回（c473105）の答えと、いまのデータで同じ（立場の答えは、あとの回で直した言い方と一覧。ボタンは同じ。申請で気をつけることの答えのそろえるもの・下書きは、申請の準備の段階にそろえたもの。お金の流れのボタンは、開くページの名前を言うもの）', () => {
     const differ: string[] = [];
     for (const q of all) {
-      if (FALLBACK.has(q)) continue;
-      const a = plain(q);
-      const b = before(q);
+      if (FALLBACK.has(q) || TOPIC.has(q)) continue;
+      // 日・期間の締切と、予算がいつ決まるかは、あとの回から、聞かれたことに答える（chat/dues.ts。答えは dues.test.ts が確かめる）
+      if (dueAsk(q, today) || budgetWhenAsk(q, model.matters)) continue;
+      // 「税」だけの動きは、あとの回から、種類が「税」の動きだけを並べる
+      const tax = TAX_ONLY.get(q);
+      if (tax) {
+        expect(plain(q).text.split('\n')[0], q).toBe(tax);
+        expect(plain(q).action?.run, q).toEqual({ kind: 'updates', type: 'tax', theme: 'all' });
+        expect(plain(q).text.split('\n').slice(1).every(l => l.includes('（税')), q).toBe(true);
+        continue;
+      }
+      const now = plain(q);
+      const first = changed(q);
+      if (first) {
+        expect(now.text.startsWith(first), `${q}：${now.text}`).toBe(true);
+        continue;
+      }
+      // 制度の申請方法・提出先は、あとの回から、申請の準備と同じ答え（site.test.ts が確かめる）。制度を1つに決めずに聞かれたときは、
+      // 1つずつ聞く聞き方の1行を先に置く（そのあとは、前の回と同じ）
+      if (model.programs.some(p => p.apply && q === `${p.name}の申請方法は？`)) continue;
+      const how = HOW_LINE.exec(now.text)?.[0] ?? '';
+      if (how) expect(q).toMatch(/申請|申込|提出|書類|手続|問い合わせ|相談|連絡/);
+      const a = { ...now, text: lawsCut(now.text.slice(how.length)) };
+      const old = ruleNow(wordsNow(programNow(q, lawsNow(pageNow(applyNow(before(q)))))));
+      const b = isShort(a) ? shortOf(a, old) : old;
+      const list = listNow(a, b);
       const ok = /^[^\n]+が使えそうな制度は\d+件です/.test(b.text)
-        ? /^[^\n]+が対象の制度は\d+件です/.test(a.text) && same({ text: '', action: a.action, actions: a.actions }, { text: '', action: b.action, actions: b.actions })
-        : same(a, applyNow(b));
+        ? !!list && same({ text: '', action: a.action, actions: a.actions }, list)
+        : same(a, b);
       if (!ok) differ.push(`${q} → ${a.text.split('\n')[0]}（前の回：${b.text.split('\n')[0]}）`);
     }
     expect(differ).toEqual([]);
@@ -462,16 +791,71 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
 
   it('制度・動きを聞くことばのない、答えられない質問：さがすことばは、支出先の名前（「への支出」「への支払いは」を外す）。外すと1字になるなら外さず、1字ではさがさない', () => {
     for (const [q, w] of FALLBACK) {
-      expect(now(q), q).toEqual(w ? { text: `${UNKNOWN}下のボタンで、サイトの中を「${w}」でさがせます。`, actions: [{ label: searchLabel(w), run: { kind: 'search', query: w } }] } : { text: UNKNOWN });
+      expect(now(q), q).toEqual(w ? { text: `${UNKNOWN}下のボタンで、サイトの中を「${w}」でさがせます。`, actions: [{ label: searchLabel(w), run: { kind: 'search', query: w } }] } : { text: CAN });
     }
   });
 
-  it('さがすボタンを先に出すのは、話題のことばがあって、さがして当たるときだけ。そのほかは、前の回と同じ答え（同じ文・同じボタン・画面の動き）', () => {
+  /** ボタンで開くもの（LATER）のうち、いまのデータでボタンになるもの：「補助金:住宅」は、名前にそのどれかがある受付中の補助金があるとき。ことばは、さがして当たるとき */
+  const opened = (w: string): string[] => {
+    if (w.startsWith('補助金:')) return w.slice(4).split('/').some(x => filterJGrants(model.data.jgrants.items, { query: x, area: '' }, today).length) ? ['jgrants'] : [];
+    if (w === '動き') return model.upById.has(absentIn('電気代の補助は？')?.update ?? '') ? ['update'] : [];
+    return /^[a-z-]+$/.test(w) || hits(w) ? [w] : [];
+  };
+
+  it('さがすボタンを先に出すのは、話題のことばがあって、さがして当たるときだけ。そのほかは、前の回と同じ答え（同じ文・同じボタン・画面の動き。話題のことばが当たらないときは、見つからなかったことを先に言い、画面は動かさない）', () => {
     for (const q of all) {
       const t = topicOf(q);
+      const later = LATER.get(q);
+      if (later) {
+        const [first, ...opens] = later;
+        const a = now(q);
+        expect(t, q).toBe('');
+        expect(a.text.startsWith(first), `${q}：${a.text}`).toBe(true);
+        const runs = [...(a.action ? [a.action] : []), ...(a.actions ?? [])].map(x => x.run);
+        expect(runs.map(r => (r.kind === 'program' ? r.id : r.kind === 'programs' ? r.aud : r.kind === 'search' ? r.query : r.kind)), q).toEqual(opens.flatMap(opened));
+        continue;
+      }
+      if (TOPIC.has(q)) continue;
       if (NEVER.includes(q)) expect(t, q).toBe('');
       if (topicQs.has(q)) expect(t, q).toBe(topicQs.get(q));
-      expect(now(q), q).toEqual(t && hits(t) ? handOff(t, q) : plain(q));
+      expect(now(q), q).toEqual(t && hits(t) ? handOff(t, q) : missed(q));
+      // 見つからなかったことを先に言うのは、話題のことばがあるときだけ（どの話題かも言う）
+      expect(missedTopic(missed(q)), q).toBe(spendQs.has(q) ? '' : t);
+    }
+  });
+
+  it('話題のことばを言って補助金や支援を聞くと（TOPIC）、名前や説明にそのことばのある制度と受付中の補助金を並べる。画面は動かさない。ボタンで開く一覧の数は、答えに書いた数と同じ', () => {
+    const held = Object.values(modelCorpora(model, today));
+    for (const [q, topic] of TOPIC) {
+      const a = now(q);
+      const where = `${q}：${a.text}`;
+      expect(a.action, q).toBeUndefined();
+      expect(a.text, q).not.toContain('決まった規則では答えられません');
+      const acts = a.actions ?? [];
+      // 名前にも説明にも、サイトのほかのデータにも無い：見つからなかったと言って、いまの制度と補助金の数だけ
+      if (/見つかりませんでした/.test(a.text)) {
+        expect(hits(topic), q).toBe(false);
+        expect(a.text.split('\n')[0], q).toBe(`「${topic}」ということばは、このサイトのデータには見つかりませんでした。`);
+        expect(a.text, q).not.toMatch(/^・/m);
+        expect(acts.map(x => x.run), q).toEqual([{ kind: 'programs', aud: 'all' }, { kind: 'programs', aud: 'jgrants' }]);
+        continue;
+      }
+      // 答えに書いた補助金の数（都道府県だけなら、その地域のものと、全国が対象のものの合計）は、ボタンで開く一覧の数
+      const run = acts.find(x => x.run.kind === 'programs' && x.run.aud === 'jgrants')?.run;
+      const store = new AppStore(model, env);
+      if (run) runViewAction(store, run);
+      const { jgQuery, jgArea } = store.getState();
+      const page = run ? filterJGrants(model.data.jgrants.items, { query: jgQuery, area: jgArea }, today) : [];
+      const counts = [...a.text.matchAll(/^(?:受付中の補助金（Jグランツ）で|ほかの地域が対象のものは|全国が対象のものは).*?(\d+)件(?:です|あります)/gm)].map(m => Number(m[1]));
+      expect(counts.reduce((n, x) => n + x, 0), where).toBe(page.length);
+      // 並べた制度には、名前か説明に、そのことばがある
+      const names = a.text.split('\n').flatMap(l => model.programs.filter(p => l.startsWith(`・${p.name}：`)));
+      for (const p of names) for (const w of topic.split(' ')) expect([p.name, ...(p.aka ?? []), p.scene, p.who].join('\n').toLowerCase(), `${q}：${p.name}`).toContain(w.toLowerCase());
+      // さがすボタンは、当たるときだけ（並べるものがあれば、手元のデータで。無ければ、事業・支出先・国のデータの目録も）。都道府県の名前だけなら、出さない
+      const none = /いまの一覧にはありません|対象のものはありません/.test(a.text);
+      const found = none ? hits(topic) : held.some(c => anyMatch(c, parseQuery(topic)));
+      const search = acts.flatMap(x => (x.run.kind === 'search' ? [x.run.query] : []));
+      expect(search, where).toEqual(found && !/^(?:東京都?|大阪|北海道)$/.test(topic) ? [topic] : []);
     }
   });
 
@@ -479,7 +863,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     expect(all.filter(q => !spendQs.has(q) && !topicQs.has(q) && topicOf(q))).toEqual([]);
   });
 
-  it('どの制度の名前でも：もらえる額・対象・受付・使い方の聞き方は、前の回と同じ答えで、「いくら出る？」には答える。予算・支出の質問は、名前のまま（予算の名前が入った名前は、前の回と同じ答え）', () => {
+  it('どの制度の名前でも：もらえる額・対象・受付・使い方の聞き方は、前の回と同じ答えで、「いくら出る？」には答える。予算・支出の質問は、名前のまま（予算の名前が入った名前も）', () => {
     for (const p of model.programs) {
       for (const q of QUESTIONS.forms.filter(f => !SPEND_FORMS.includes(f)).map(f => f.replace('{N}', p.name))) {
         expect(topicOf(q), q).toBe('');
@@ -488,7 +872,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       expect(now(`${p.name}はいくら出る？`).text, p.name).not.toContain('決まった規則では答えられません');
       for (const f of SPEND_FORMS) {
         const q = f.replace('{N}', p.name);
-        expect(topicOf(q), q).toBe(budgetNamesIn(p.name, model.budget).length ? '' : p.name);
+        expect(topicOf(q), q).toBe(changed(q) ? '' : p.name);
       }
     }
   });
@@ -545,10 +929,156 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       if (t && !names.has(t)) for (const w of t.split(' ')) expect(occursWhole(q, w, true), `${q}：「${w}」`).toBe(true);
       // いまの答えの、どのさがすボタンも：語の途中で切っていない（決まりで答えられない質問の、質問のことばでさがすボタンも）
       for (const a of [...(now(q).actions ?? []), ...(localAnswer(q, ctx(), () => true).actions ?? [])]) {
-        if (a.run.kind !== 'search') continue;
+        // 「審議中」でさがすボタンは、審議中の法案を並べた答えの、段階のことば（chat/bills.ts）
+        if (a.run.kind !== 'search' || (billAsk(q) && a.run.query === '審議中')) continue;
+        // ふだんの呼び名で聞かれた制度の、予算や動きは、その制度の名前でさがす（質問の中には、その名前は無い）
+        const called = model.programs.some(p => p.name.replace(/（[^（）]*）$/, '') === (a.run.kind === 'search' ? a.run.query : ''));
+        if (called && !q.includes(a.run.query)) {
+          expect(now(q).text, q).toMatch(/^「[^」]+」にあたる国の制度は、/);
+          continue;
+        }
+        // 一覧に載せていないこと（needs.ts）は、決めておいたことばでさがす（「ひきこもり支援」の「ひきこもり」）
+        if (absentIn(q)?.word === a.run.query) {
+          expect(q, q).toContain(a.run.query);
+          continue;
+        }
         const ws = names.has(a.run.query) ? [a.run.query] : a.run.query.split(' ');
         for (const w of ws) expect(occursWhole(q, w, false), `${q}：「${w}」`).toBe(true);
       }
     }
+  });
+});
+
+/**
+ * 人が打つ聞き方（かな・短いことば・ならべた2つ・前の答えの続き）。前は、聞かれたことと別のことを答えていたか、
+ * データにあるのに答えられなかったもの。右は、いまの答えのはじめと、開くページ（action が無いものは null）
+ */
+describe('かんたん応答（実際のデータ）：聞かれたことに答える', () => {
+  const at = (hash: string): AppStore => new AppStore(model, { ...env, readHash: () => hash });
+  const check = (q: string, text: string | RegExp, run: object | null, store?: AppStore): void => {
+    const a = ask(q, store);
+    if (typeof text === 'string') expect(a.text.slice(0, text.length), q).toBe(text);
+    else expect(a.text, q).toMatch(text);
+    if (run) expect(a.action?.run, q).toMatchObject(run);
+    else expect(a.action, q).toBeUndefined();
+  };
+  const cho = (oku: number): string => `${(Math.round(oku / 1000) / 10).toFixed(1)}兆円`;
+  const use = (id: string) => model.useById.get(id)!;
+
+  it('かなの「すくない」「ちいさい」、「減ったところ」「削られた予算」：いちばん小さいもの・減ったもので答える', () => {
+    const small = ask('一番少ない支出は？');
+    for (const q of ['一番すくないのは？', 'いちばんちいさい支出は？']) expect(ask(q), q).toEqual(small);
+    expect(small.text).toMatch(/^使いみちでいちばん小さいのは/);
+    const down = ask('一番減った予算は？');
+    for (const q of ['予算が減ったところは？', '削られた予算は？', '減らされたのは何']) expect(ask(q), q).toEqual(down);
+    // 分野のことばでも、その分野の内訳でくらべる（名前に「教育」のある制度の答えにしない）
+    check('教育の中で一番増えたのは？', /^教育・科学の内訳でいちばん増えたのは/, { kind: 'flow' });
+    check('教育の動き', '教育・科学に関係する動きです。', { kind: 'updates', theme: 'edu' });
+  });
+
+  it('「2番目に大きい支出は？」：いちばん大きいものと、その次を並べる答え（図は大きい順）', () => {
+    const top = [...model.budget.use].sort((a, b) => (b.exact?.oku ?? 0) - (a.exact?.oku ?? 0));
+    for (const q of ['2番目に大きい支出は？', '二番目に多い支出は？', '事業費が一番多い分野は？']) {
+      check(q, `使いみちでいちばん大きいのは${top[0]!.name}の`, { kind: 'flow', id: top[0]!.id });
+      expect(ask(q).text, q).toContain(`次が${top[1]!.name}`);
+    }
+  });
+
+  it('省庁・事業・会社の順位は、分野の順位で答えず、「事業と支出先」のボタンを出す', () => {
+    for (const q of ['一番予算が多い省は？', '一番予算が少ない省庁は？', '一番金額が大きい事業は？', '一番もらっている会社は？']) {
+      check(q, 'この質問には、決まった規則では答えられません。府省・事業・支出先ごとの額は、「事業と支出先」で見られます。', null);
+      expect(ask(q).actions?.map(a => a.run), q).toEqual([{ kind: 'view', view: 'projects' }]);
+    }
+  });
+
+  it('税率がいつ変わるか：数字や「いつ」の並びがちがっても、成立した法律で。いまの税率（10%）や、データにない税の率は、その法律で答えない', () => {
+    const law = ask('消費税はいつ下がる？');
+    expect(law.action?.run).toEqual({ kind: 'update', id: 'curated:vat' });
+    for (const q of ['消費税いつまで1%？', '消費税1%いつから', '税率が変わるのはいつ？']) expect(ask(q), q).toEqual(law);
+    expect(ask('いつ下がるの？', at('flow/consumption')).text).toBe(law.text);
+    check('消費税10%いつから', '消費税は', { kind: 'flow', id: 'consumption' });
+    check('ガソリンの暫定税率いつなくなる', 'この質問には、決まった規則では答えられません。', null);
+  });
+
+  it('増税・減税・税制改正：税収や防衛の額で答えない（ことばが載っていなければ、そう言ってから税の動き）。財源の名前にない税は、額が無いと言う', () => {
+    for (const q of ['減税の法律は？', '防衛増税はいつから', '減税される？', '税制改正いつ']) {
+      check(q, /^(?:この質問には、決まった規則では答えられません。下のボタンで|「[^」]+」ということばは、このサイトのデータには見つかりませんでした。かわりに、税の動きを並べます。\n)/, null);
+    }
+    check('固定資産税はいくら？', '「固定資産税」だけの額は、お金の流れのデータにはありません。', null);
+    check('相続税いくら', '「相続税」だけの額は、お金の流れのデータにはありません。「その他の税」に入っています。\nその他の税は', { kind: 'flow', id: 'othertax' });
+  });
+
+  it('国の予算の全体の額。ほかの年度・補正予算を聞かれたら、いまの年度の当初予算の額だと先に言う', () => {
+    const total = `国の予算（${model.fy.label}の${model.fy.kind}）は${cho(model.fy.exact!.oku)}です。`;
+    for (const q of ['国の予算はいくら', '予算の総額教えて', `${model.fy.label}の予算は？`, '歳出は', '国家予算は']) check(q, total, { kind: 'view', view: 'flow' });
+    check('国の収入は？', '財源', { kind: 'view', view: 'flow' });
+    const lead = `下の額は、${model.fy.label}の当初予算です。聞かれた年度や、補正予算の額ではありません。\n`;
+    check('補正予算はいくら', lead + total, { kind: 'view', view: 'flow' });
+    for (const q of ['防衛費の補正予算は？', '令和5年度の防衛費は？']) check(q, `${lead}防衛関係費は`, { kind: 'flow', id: 'defense' });
+    // まだ無い年度は、どの年度かを言う（chat/when.test.ts）
+    check('来年度の防衛費は？', `来年度（${fyLabel(fyOf(today)! + 1)}）の予算は、まだこのサイトに入っていません。下の額は、${model.fy.label}の当初予算です。\n防衛関係費は`, { kind: 'flow', id: 'defense' });
+    for (const q of [`${model.fy.label}の防衛費は？`, '防衛費は去年より増えた？', '防衛費は令和7年度より増えた？']) check(q, '防衛関係費は', { kind: 'flow', id: 'defense' });
+  });
+
+  it('2つをならべて聞く言い方（「あと」「それと」「〜は〜より」「何倍」）は、どちらにも答える', () => {
+    for (const q of ['防衛費いくら？あと教育費も', '防衛費あと教育費', '防衛費それと教育費']) expect(ask(q).actions?.map(a => a.run), q).toMatchObject([{ id: 'defense' }, { id: 'edu' }]);
+    expect(ask('こども予算と防衛費どっちが多い？').actions?.map(a => a.run)).toMatchObject([{ id: 's-child' }, { id: 'defense' }]);
+    const more = ask('防衛費は教育費より多い？');
+    expect(more.text).toMatch(/\n防衛のほうが、教育・科学より.+多いです。$/);
+    const x = use('defense').exact!.oku / use('edu').exact!.oku;
+    expect(ask('防衛費は教育費の何倍？').text.endsWith(`\n防衛は、教育・科学の約${x.toFixed(1)}倍です。`)).toBe(true);
+  });
+
+  it('制度の名前のすぐあとに助詞なしで続く質問は、その制度。「こども予算」は子ども・子育ての内訳、長い語の一部（「こども家庭庁」）は分野の額で答えない', () => {
+    check('児童手当いくらもらえるの', '児童手当は、', { kind: 'program', id: 'jidou' });
+    check('こども予算はいくら', '子ども・子育ては', { kind: 'flow', id: 's-child' });
+    check('生活保護の予算はいくら', '生活保護・福祉は', { kind: 'flow', id: 's-welfare' });
+    // 「生活保護」の制度のことを聞いていれば、制度
+    for (const q of ['生活保護はいくらもらえる？', '生活保護で支出した経費は対象？']) check(q, '生活保護は、', { kind: 'program', id: 'seiho' });
+    check('こども家庭庁の予算は？', '府省ごとの事業と予算は、「事業と支出先」で見られます。', null);
+    // ふだんの呼び名は、その制度
+    check('大学無償化は', '「大学無償化」にあたる国の制度は、高等教育の修学支援新制度', { kind: 'program', id: 'koutou-shugaku' });
+    check('子ども手当いくら', '「子ども手当」にあたる国の制度は、児童手当です。', { kind: 'program', id: 'jidou' });
+    // 「地域の補助金」を、名前に「地域」のある制度の質問としない
+    expect(ask('地域の補助金をさがしたい')).toEqual(ask('補助金をさがしたい'));
+  });
+
+  it('開いている制度・予算の項目の続きの質問（「条件は？」「締切は？」「内訳は？」）は、その制度・その項目のこと。開いていなければ、当てはめない', () => {
+    const p = model.programs.find(x => x.id === 'jidou')!;
+    // もう開いているページのボタンは、押したときだけ（actions）
+    const open = (q: string, text: string, run: object, hash: string): void => {
+      check(q, text, null, at(hash));
+      expect(ask(q, at(hash)).actions?.[0]?.run, q).toMatchObject(run);
+    };
+    for (const q of ['条件は？', '締切は？', '締め切りいつ？', 'いくら？', '対象は？', '自分は対象？']) open(q, `${p.name}は、`, { kind: 'program', id: p.id }, `find/${p.id}`);
+    expect(ask('条件は？', at(`find/${p.id}`)).text).toContain('公式ページに書かれている条件');
+    check('必要な書類は？', `${p.name}の提出先は`, { kind: 'apply', id: p.id }, at(`find/${p.id}`));
+    check('内訳は？', '防衛関係費は', { kind: 'flow', id: 'defense' }, at('flow/defense'));
+    check('税率は？', '消費税は', { kind: 'flow', id: 'consumption' }, at('flow/consumption'));
+    // ほかのことを聞けば、そのこと
+    check('防衛費は？', '防衛関係費は', { kind: 'flow', id: 'defense' }, at(`find/${p.id}`));
+    for (const h of ['home', 'flow', 'find']) for (const q of ['条件は？', '内訳は？']) check(q, 'この質問には、決まった規則では答えられません。', null, at(h));
+  });
+
+  it('このサイトのこと（出典・使い方・消し方・申請を送れるか・画面の名前）：予算や税収で答えない', () => {
+    for (const q of ['データはどこから？', '出典は？']) {
+      check(q, '集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。', null);
+      expect(ask(q).actions?.[0]?.run, q).toEqual({ kind: 'view', view: 'about' });
+    }
+    for (const q of ['全部消したい', '設定を消す方法は？', '履歴を消して']) check(q, 'マイページの「すべて消す」で、', null);
+    // 政策のことを聞いていれば、消し方ではない
+    expect(ask('規制をすべて削除する法律は？').text).not.toContain('マイページ');
+    // 題を「」で引いた質問は、題のことばが何でも、その動き
+    for (const u of model.updates.filter(u => !u.noise && !/[「」]/.test(u.title))) expect(ask(`「${u.title}」について教えて`).text, u.title).not.toMatch(/^(?:集めている情報源|マイページの「すべて消す」|このサイトから申請を)/);
+    check('申請はここでできるの？', 'このサイトから申請を送ることはしません。提出は、本人が公式の窓口で行います。', null);
+    for (const [q, view] of [['お金の流れを見せて', 'flow'], ['マイページを開いて', 'me'], ['ウォッチを見せて', 'watch']]) check(q!, `${q!.split(/を/)[0]}を開きます。`, { kind: 'view', view });
+    // 制度の「使い方」は、制度の答え
+    check('教育訓練給付金の使い方は？', '教育訓練給付金は、', { kind: 'program', id: 'kunren' });
+  });
+
+  it('「法案は？」は、国会の法案だけ（審議中のものと、ほかの法案の数）。「閣議決定は？」は、そのことばでさがす', () => {
+    check('法案は？', /^\d+月\d+日（.）までの記録で、審議中の法案は(?:\d+件です|ありません)。/, { kind: 'updates', type: 'law' });
+    for (const l of ask('法案は？').text.split('\n').filter(x => x.startsWith('・'))) expect(l).toMatch(/：[衆参]議院で/);
+    for (const q of ['閣議決定は？', '閣議決定されたものは？']) check(q, /閣議決定」/, null);
   });
 });

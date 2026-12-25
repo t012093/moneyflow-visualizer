@@ -4,12 +4,13 @@ import { test } from 'node:test';
 import { classify } from '../src/classify.ts';
 import { parseFeed } from '../src/feeds.ts';
 import { decodeBody } from '../src/http.ts';
-import { areaLabel, formatYen, grantFromApi, grantToItem } from '../src/sources/jgrants.ts';
+import { areaLabel, formatYen, grantFromApi, grantToItem, rederiveGrantItem } from '../src/sources/jgrants.ts';
 import { cabinetItem, itemUrl, kakugiToItems, parseKakugiIndex, parseKakugiMeeting } from '../src/sources/kakugi.ts';
 import { pubcommentItems } from '../src/sources/pubcomment.ts';
 import { entriesToItems } from '../src/sources/rss.ts';
-import { billKey, billToItem, parseBillList, parseKeika, type BillRow } from '../src/sources/shugiin.ts';
+import { billKey, billProgress, billToItem, oneRowPerBill, parseBillList, parseKeika, type BillRow } from '../src/sources/shugiin.ts';
 import { plainSentence } from '../src/sources/wording.ts';
+import type { JGrantsFile } from '../../shared/types.ts';
 
 const bytes = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
 const utf8 = (name: string) => bytes(name).toString('utf8');
@@ -184,6 +185,75 @@ test('議案：前の国会から持ち越した議員立法。付託の日付�
   assert.ok(item.importance < fresh.importance);
 });
 
+/**
+ * 前の国会から持ち越した衆法（fixtures/shugiin-keika-carried.html：衆議院の受理の日は空、付託は10月5日）を衆議院が可決したあとの、経過のページの欄の形。
+ * 参議院の受理の日は、衆議院が議決した日（衆議院から送られてきた日）。議決・参議院の受理と付託の日付は、ここで仮に入れたもの
+ */
+const carriedPassed = (): Record<string, string> => ({
+  ...parseKeika(sjis('shugiin-keika-carried.html')),
+  '衆議院審議終了年月日／衆議院審議結果': '令和 8年11月10日 ／ 可決',
+  参議院議案受理年月日: '令和 8年11月10日',
+  '参議院付託年月日／参議院付託委員会': '令和 8年11月12日 ／ 政治改革に関する特別'
+});
+
+test('議案：前の国会から持ち越した法案は、もう一方の院が受理した日を「提出」としない。説明は、いちばん古い付託から、日付の順に', () => {
+  const keika = carriedPassed();
+  assert.deepEqual([keika['衆議院議案受理年月日'], keika['衆議院付託年月日／衆議院付託委員会']], ['', '令和 8年10月 5日 ／ 政治改革に関する特別']);
+  const r = row({ kind: '衆法', kaiji: '221', title: keika['議案件名'], status: '参議院で審議中' });
+  const moving = billProgress(r, keika, NOW);
+  // 前は「11月10日に提出、11月10日に衆議院で可決」（参議院が受理した日を、提出の日にしていた）
+  assert.deepEqual(moving.events.map(e => [e.date, e.text]), [
+    ['2026-10-05', '政治改革に関する特別委員会に付託'],
+    ['2026-11-10', '衆議院で可決'],
+    ['2026-11-12', '参議院の政治改革に関する特別委員会に付託']
+  ]);
+  assert.ok(moving.events.every(e => e.text !== '提出'));
+  assert.equal(moving.item.summary, '衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託、11月10日に衆議院で可決されました。いまは参議院で審議中です。');
+  assert.equal(moving.item.date, '2026-11-12', '項目の日付は、いちばん新しい付託の日');
+  // 成立したあとも、同じ。成立させた議決は参議院の可決
+  const done = billProgress({ ...r, status: '成立' }, { ...keika, '参議院審議終了年月日／参議院審議結果': '令和 8年11月20日 ／ 可決' }, NOW);
+  assert.deepEqual(done.events.map(e => e.text), ['政治改革に関する特別委員会に付託', '衆議院で可決', '参議院の政治改革に関する特別委員会に付託', '参議院で可決し、成立']);
+  assert.equal(done.item.summary, '衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託、11月10日に衆議院で可決、11月20日に参議院で可決されました。');
+  // どちらの院の受理の日も無いとき（内閣が提出した法案でも）：始まりは、いちばん古い付託（前は、いちばん新しい付託から始め、
+  // 「11月12日に…付託、11月10日に衆議院で可決」と、日付の順にならなかった）
+  const { 参議院議案受理年月日: _recv, ...noRecv } = keika;
+  for (const kind of ['衆法', '閣法']) {
+    const p = billProgress({ ...r, kind }, noRecv, NOW);
+    assert.deepEqual(p.events.map(e => [e.date, e.text]), [['2026-10-05', '政治改革に関する特別委員会に付託'], ['2026-11-10', '衆議院で可決'], ['2026-11-12', '参議院の政治改革に関する特別委員会に付託']], kind);
+    assert.match(p.item.summary, /10月5日に政治改革に関する特別委員会に付託、11月10日に衆議院で可決されました。/, kind);
+  }
+  // 提出の日のある法案は、いままでどおり「提出」から（参議院が受理した日は、提出の日より後）
+  const fresh = billProgress(row({ title: '〇〇法の一部を改正する法律案', status: '参議院で審議中' }), { ...keika, 衆議院議案受理年月日: '令和 8年10月 1日' }, NOW);
+  assert.deepEqual(fresh.events.map(e => [e.date, e.text]).slice(0, 2), [['2026-10-01', '提出'], ['2026-10-05', '衆議院の政治改革に関する特別委員会に付託']]);
+});
+
+test('議案：一覧が「成立」でも、経過のページに議決の日がまだ無いときは、項目の日付を「きょう」にしない（提出・付託のいちばん新しい日）', () => {
+  const passed = (keika: Record<string, string>) => billToItem(row({ title: '〇〇法の一部を改正する法律案', status: '成立' }), keika, NOW);
+  const submitted = { 衆議院議案受理年月日: '令和 8年10月 9日', '衆議院付託年月日／衆議院付託委員会': '令和 8年10月20日／財務金融' };
+  // 前は、きょう（2026-11-25）。経過を読み直すたびに、日付が動いた
+  assert.equal(passed(submitted).date, '2026-10-20');
+  assert.equal(passed({ 衆議院議案受理年月日: '令和 8年10月 9日' }).date, '2026-10-09');
+  // 議決の日があれば、いちばん新しい議決の日
+  assert.equal(passed({ ...submitted, '衆議院審議終了年月日／衆議院審議結果': '令和 8年11月 6日／可決' }).date, '2026-11-06');
+  assert.equal(passed({ ...submitted, '衆議院審議終了年月日／衆議院審議結果': '令和 8年11月 6日／可決', 参議院議案受理年月日: '令和 8年11月 6日', '参議院審議終了年月日／参議院審議結果': '令和 8年11月13日／可決' }).date, '2026-11-13');
+  // 使える日付が1つも無いときだけ、きょう
+  assert.equal(passed({}).date, '2026-11-25');
+});
+
+test('議案の一覧：同じ議案の行が2つあれば、「成立」の行を残す。「成立」の行が無ければ、最初の行（一覧の順のまま）', () => {
+  const r = (no: string, status: string, page: string) => row({ no, status, keikaUrl: `https://www.shugiin.go.jp/keika/${page}.htm` });
+  const pages = (rows: BillRow[]) => oneRowPerBill(rows).map(x => x.keikaUrl.slice(-8, -4));
+  // 第189回国会の一覧の形：閣法 43 は「成立」（48C6）と「参議院回付案（同意）」（4A86）、参法 12 は「議決不要」（4A12）と「参議院議了」（4A1A）
+  assert.deepEqual(pages([r('42', '成立', '48C2'), r('43', '成立', '48C6'), r('43', '参議院回付案（同意）', '4A86'), r('44', '成立', '48CA')]), ['48C2', '48C6', '48CA']);
+  assert.deepEqual(pages([r('43', '参議院回付案（同意）', '4A86'), r('43', '成立', '48C6'), r('44', '成立', '48CA')]), ['48C6', '48CA'], '「成立」の行が後にあっても');
+  assert.deepEqual(pages([r('12', '議決不要', '4A12'), r('12', '参議院議了', '4A1A')]), ['4A12']);
+  // 回次か種類がちがえば、別の議案
+  assert.equal(oneRowPerBill([r('43', '成立', '48C6'), { ...r('43', '成立', '0000'), kaiji: '188' }, { ...r('43', '成立', '0001'), kind: '衆法' }]).length, 3);
+  // 同じ行が2か所に載っている一覧（fixtures/shugiin-list.html）は、1行ずつに
+  const rows = parseBillList(sjis('shugiin-list.html'), 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm');
+  assert.deepEqual([rows.length, oneRowPerBill(rows).length, new Set(rows.map(billKey)).size], [8, 6, 6]);
+});
+
 /** 衆議院で結果の欄にことばが入った法案（結果の欄のことばと、一覧の状態は、ここで仮に入れたもの。どんなことばでも文がくずれないことを見る） */
 const decidedIn = (note: string, status: string) => billToItem(row({ title: '〇〇法の一部を改正する法律案', status }), {
   衆議院議案受理年月日: '令和 8年10月 9日',
@@ -239,7 +309,7 @@ test('Jグランツ：締切はいつも年つきで書く（何年も先の締�
   assert.equal(grantToItem({ ...g, end: null }, NOW).summary, 'Jグランツに掲載された補助金です。対象地域は全国です。');
 });
 
-test('Jグランツ：採択のあとの手続き（交付申請・実績報告・報告・届・請求）と練習用の窓口には印を付け、申し込みそのものには付けない', () => {
+test('Jグランツ：新しく申し込めない窓口（採択のあとの手続き・公募の終わった補助金・練習用）には印を付け、申し込みそのものには付けない', () => {
   // 題は、programs/jgrants.json に実際に載っているもの
   const procedures = [
     '［第十回］事業再構築補助金（交付申請等）',
@@ -252,18 +322,44 @@ test('Jグランツ：採択のあとの手続き（交付申請・実績報告�
     '設備投資支援事業_事業完了後申請（令和8年）',
     '中東情勢による原材料価格高騰に伴う経営基盤安定化緊急対策事業【変更承認申請/変更届/中止申請/実績報告】',
     'デジタル技術活用推進助成金に係る状況報告等について',
-    '申請練習用補助金【補助金の支払いはありません】'
+    '申請練習用補助金【補助金の支払いはありません】',
+    '女性活躍情報公開促進奨励金 中止届',
+    '【事前着手届出】令和8年度GX戦略地域制度におけるコンビナート等再生に向けた事業化促進事業（二次公募 コンビナート等再生Pre-FEED補助金）',
+    '令和8年度【2年目申請用】ES（社員満足度）向上による若手人材確保・定着事業助成金',
+    '令和8年度【３年目申請用】ES（社員満足度）向上による若手人材確保・定着事業助成金',
+    '【経済産業省】ものづくり・商業・サービス生産性向上促進補助金（２３次締切）',
+    '事業再構築補助金（共同申請_リース会社）',
+    '［第六回以降］事業再構築補助金（共同申請者）'
   ];
   const calls = [
     '女性活躍情報公開促進奨励金 支給申請',
     '令和8年度【1年目申請用】ES（社員満足度）向上による若手人材確保・定着事業助成金',
     '【令和8年度】INPIT外国出願補助金（中間手続補助）',
-    '事業再構築補助金（共同申請_リース会社）',
     '東京都民間事業者に係る低公害・低燃費車導入促進補助金（補助金申請）',
-    '令和6年度補正予算 商用車等の電動化促進事業'
+    '令和6年度補正予算 商用車等の電動化促進事業',
+    '岡崎ものづくり支援補助金（共同研究事業）',
+    '令和8年度第2回ふくいの逸品創造ファンド事業',
+    '建築GX・DX推進事業（令和8年度）【代表事業者及び事業者の登録】',
+    '令和8年度「GX戦略地域制度におけるコンビナート等再生に向けた 事業化促進事業」に係る間接補助事業者の公募（二次公募 コンビナート等再生Pre-FEED補助金）'
   ];
   for (const t of procedures) assert.equal(grantFromApi({ id: 'a0W1', title: t })?.procedure, true, t);
   for (const t of calls) assert.equal('procedure' in grantFromApi({ id: 'a0W1', title: t })!, false, t);
+});
+
+test('Jグランツ：題からは分からず、説明文に、新しい申し込みは終わったと書いてあるものは、確かめた表のIDで印を付ける。前に出した「動き」からも外す', () => {
+  const title = '令和8年度【1年目申請用】ES（社員満足度）向上による若手人材確保・定着事業助成金';
+  assert.equal(grantFromApi({ id: 'a0WJ200000CDYkAMAX', title })?.procedure, true);
+  assert.equal('procedure' in grantFromApi({ id: 'a0WJ200000CDYkZZZZ', title })!, false, '同じ題の、別の回');
+  const item = grantToItem({ id: 'a0WJ200000CDYkAMAX', title, area: '全国', maxAmount: null, start: '2026-05-12', end: '2030-11-15', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/a0WJ200000CDYkAMAX' }, NOW);
+  assert.equal(rederiveGrantItem(item), null);
+  assert.ok(rederiveGrantItem({ ...item, id: 'jgrants:a0WJ200000CDYkZZZZ' }));
+});
+
+test('Jグランツ：保存した一覧（programs/jgrants.json）の、新しく申し込めない窓口。公募の終わった、ものづくり補助金と事業再構築補助金は、どれも受付中として数えない', () => {
+  const { items } = JSON.parse(readFileSync(new URL('../../data/programs/jgrants.json', import.meta.url), 'utf8')) as JGrantsFile;
+  for (const g of items.filter(x => /ものづくり・商業・サービス生産性向上促進補助金|事業再構築補助金|[2-9]年目申請/.test(x.title))) assert.equal(g.procedure, true, g.title);
+  // いま申し込めるもの（新事業進出・ものづくり商業サービス補助金は、Jグランツではなく、専用のシステムで受け付ける）は、そのまま
+  assert.ok(items.filter(g => !g.procedure).length > items.length / 2);
 });
 
 test('Jグランツ：対象地域は、全国ならひとことに、多いときは数にまとめる', () => {
@@ -309,6 +405,9 @@ test('説明の文：規則で作る説明（閣議案件・意見募集・補�
   look('議案 公布', billToItem(row({ no: '9', title: keika('shugiin-keika-promulgated.html')['議案件名'], status: '成立' }), keika('shugiin-keika-promulgated.html'), NOW).summary);
   look('議案 成立', billToItem(row({ no: '9', title: '〇〇法案', status: '成立' }), keika('shugiin-keika-pending.html'), NOW).summary);
   look('議案 持ち越し', billToItem(row({ kind: '衆法', kaiji: '221', title: keika('shugiin-keika-carried.html')['議案件名'], status: '衆議院で審議中' }), keika('shugiin-keika-carried.html'), NOW).summary);
+  // 持ち越した法案が可決されたあと（「提出」の無い、付託から始まる文）
+  look('議案 持ち越し 可決', billToItem(row({ kind: '衆法', kaiji: '221', title: '〇〇法案', status: '参議院で審議中' }), carriedPassed(), NOW).summary);
+  look('議案 持ち越し 成立', billToItem(row({ kind: '衆法', kaiji: '221', title: '〇〇法案', status: '成立' }), carriedPassed(), NOW).summary);
   look('議案 出来事なし', billToItem(row({ kind: '参法', title: '〇〇法案', status: '参議院で審議中' }), {}, NOW).summary);
   // 結果の欄のことばや、いまの状態が「可決」「審議中」でない法案（閉会中審査・本院議了・撤回・状態の欄が空）
   for (const [note, status] of [['閉会中審査', '衆議院で閉会中審査'], ['否決', '本院議了'], ['審議未了', '未了'], ['空', '撤回'], ['撤回', '撤回'], ['空', '']] as const) look(`議案 ${note}／${status || '状態なし'}`, decidedIn(note, status));

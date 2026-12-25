@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { looselyIncludes } from '../src/data.ts';
 import { addDays, amountText, calendarWhenText, capLimit, choOf, dayText, dedupeSources, field, fmtCho, fmtOku, fmtYen, looserTerms, norm, perPerson, score, terms, todayJst } from '../src/text.ts';
 
 test('文字合わせ：全角・半角、大文字・小文字、カタカナ・ひらがなをそろえる', () => {
@@ -25,6 +26,40 @@ test('合い方の点数：すべてのことばを含むときだけ点が付�
   assert.ok(score([field('消費税', 3)], ['消費税']) > score([field('消費税', 1)], ['消費税']));
   // ことばがなければ、すべて合う
   assert.equal(score(fields, []), 1);
+});
+
+test('同じことばの、ほかの書き方（「子供」「こども」「子ども」、「手当て」、呼び名の中の「の」）でも合う', () => {
+  const at = (text: string, query: string) => score([field(text, 2)], terms(query));
+  for (const q of ['子供', 'こども', '子ども']) for (const t of ['子供の医療', 'こども家庭庁', '子ども・子育て']) assert.ok(at(t, q) > 0, `${q}：${t}`);
+  assert.equal(at('子ども手当、こども手当', '子供手当て'), at('子ども手当、こども手当', '子ども手当'));
+  assert.ok(at('高校無償化', '高校の無償化') > 0);
+  assert.equal(at('東京大学', '東京の大学'), 0);
+  assert.ok(looselyIncludes('こども家庭庁', '子ども家庭庁'));
+});
+
+test('3文字までの英字のことば（「IT」「EV」）は、ほかの英字のことばの一部には合わない', () => {
+  const at = (text: string, query: string) => score([field(text, 2)], terms(query));
+  assert.equal(at('INPITの公募', 'IT'), 0);
+  assert.equal(at('Development', 'ＥＶ'), 0);
+  assert.ok(at('中小企業のIT導入', 'it') > 0);
+  // 欄のはじめに書いてあれば、少し上げる
+  assert.ok(at('IT導入補助金', 'IT') > at('中小企業のIT導入', 'IT'));
+  assert.equal(at('Item と IT', 'IT'), at('中小企業のIT導入', 'IT'));
+  assert.ok(looselyIncludes('IT総合戦略本部', 'IT'));
+  assert.ok(!looselyIncludes('INPIT', 'IT'));
+});
+
+test('府省や団体の略した名前（「国交省」「JICA」）は、正式な名前にも合う', () => {
+  const at = (text: string, query: string) => score([field(text, 2)], terms(query));
+  assert.equal(at('国土交通省', '国交省'), at('国土交通省', '国土交通省'));
+  assert.ok(at('独立行政法人国際協力機構', 'ＪＩＣＡ') > 0);
+  assert.ok(at('国交省の写し', '国交省') > 0, '略した名前のままで書いてあるものにも合う');
+  assert.equal(at('国土交通省の道路', '国交省 農水省'), 0);
+  assert.equal(at('国土の交通', '国交省'), 0);
+  // 府省で絞るとき（list_updates・search_projects の ministry）
+  assert.ok(looselyIncludes('国土交通省　海上保安庁', '国交省'));
+  assert.ok(looselyIncludes('国土交通省　海上保安庁', '海保'));
+  assert.ok(!looselyIncludes('農林水産省', '国交省'));
 });
 
 test('件数の上限：既定10、最大30、1より小さくしない', () => {

@@ -6,10 +6,12 @@
  */
 import type { AboutSectionId } from './about.ts';
 
-/** AIが書いた題・要約・説明の札（政策の動きのカード、さがすの行、ウォッチ、ホーム） */
+/** AIが書いた題・要約・説明の札（政策の動きの行、さがすの行、ウォッチ、ホーム） */
 export const AI_MARK = 'AI要約';
 /** 文の中で、AIが書いた文の前に付ける形（チャットの答え、押す前に出る文、読み上げの名前） */
 export const AI_MARK_TEXT = `［${AI_MARK}］`;
+/** 読み上げの名前などに、文（text）を引くとき：AIが書いた文（ai が、その文の中の題）なら、印を前に付ける */
+export const aiMarked = (text: string, ai: unknown): string => `${ai ? AI_MARK_TEXT : ''}${text}`;
 /** 案件の「まだ決まっていないこと」のうち、AIが発表から整理した点（OpenPoint の by が 'ai'）の札 */
 export const AI_ARRANGED = 'AIが整理';
 /** 文の中で、AIが整理した点のあとに添える形（チャットの答えの行、段階の線の札の押す前に出る文と読み上げの名前） */

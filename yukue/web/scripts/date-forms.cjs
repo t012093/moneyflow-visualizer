@@ -41,15 +41,16 @@ const dayCompact = (ymd, today) => {
   const md = `${String(p.m).padStart(2, '0')}.${String(p.d).padStart(2, '0')}`;
   return String(today).slice(0, 4) === String(p.y) ? md : `${p.y}.${md}`;
 };
-/** 集めた日時の古さ：「きょう」「きのう」「3日前」 */
+/** 集めた日時の古さ：「きょう」「きのう」「3日前」。画面の日より先なら ''（時計がちがう端末） */
 const ageText = (ymd, today) => {
   const n = daysBetween(ymd, today);
-  return n <= 0 ? 'きょう' : n === 1 ? 'きのう' : `${n}日前`;
+  return n < 0 ? '' : n === 0 ? 'きょう' : n === 1 ? 'きのう' : `${n}日前`;
 };
 /** 集めた日時：「12月5日（土）7:05（3日前）」 */
 const collectedText = (iso, today) => {
   const j = jstOf(iso);
-  return `${dayText(j.ymd, today)}${j.time}（${ageText(j.ymd, today)}）`;
+  const age = ageText(j.ymd, today);
+  return `${dayText(j.ymd, today)}${j.time}${age && `（${age}）`}`;
 };
 /** 年度：「令和8年度」「平成29年度」（元年は「元」） */
 const fyLabel = year => {
@@ -60,10 +61,15 @@ const fyLabel = year => {
 const fyFull = year => (year >= 1989 ? `${fyLabel(year)}（${year}年度）` : fyLabel(year));
 /** 締切の残り：「あと16日」「きょうまで」 */
 const leftText = n => (n === 0 ? 'きょうまで' : `あと${n}日`);
-/** 締切：「締切 12月21日（月）・あと16日」。過ぎていれば null */
-const deadlineLabel = (ymd, today) => {
+/** 締切の時刻：受付のようすの文（制度の statusText）の「17時まで」「12時30分まで」から「17時」「12時30分」。書いていなければ '' */
+const timeOf = text => {
+  const m = /(\d{1,2})時(?:(\d{1,2})分)?\s*まで/.exec(text || '');
+  return m ? `${Number(m[1])}時${Number(m[2]) ? `${Number(m[2])}分` : ''}` : '';
+};
+/** 締切：「締切 12月21日（月）・あと16日」。時刻（time。「17時」）が分かれば、日のすぐあとに。過ぎていれば null */
+const deadlineLabel = (ymd, today, time = '') => {
   const n = daysBetween(today, ymd);
-  return n < 0 ? null : `締切 ${dayText(ymd, today)}・${leftText(n)}`;
+  return n < 0 ? null : `締切 ${dayText(ymd, today)}${time}・${leftText(n)}`;
 };
 
 /*
@@ -93,4 +99,12 @@ const RULE_BREAKS = [
  */
 const BARE_DAY = /(?<![\d年])(?:\d{4}年)?\d{1,2}月\d{1,2}日(?!（[日月火水木金土]）)/g;
 
-module.exports = { DOW, partsOf, dowOf, daysBetween, jstOf, dayText, dayCompact, ageText, collectedText, fyLabel, fyFull, leftText, deadlineLabel, RULE_BREAKS, BARE_DAY };
+/**
+ * 前回よりあとに集めた情報が無いとき、ウォッチの帯（answer と body）と、ホームの池が言う文。iso は、いちばん新しい情報を集めた日時
+ */
+const unread = (iso, today) => ({
+  answer: '新しい情報は、まだありません。',
+  body: `いちばん新しい情報は、${collectedText(iso, today).replace(/（[^（）]*）$/, '')}に集めたものです。このあとに集めた情報に動きがあれば、ここに出します。`
+});
+
+module.exports = { unread, DOW, partsOf, dowOf, daysBetween, jstOf, dayText, dayCompact, ageText, collectedText, fyLabel, fyFull, leftText, timeOf, deadlineLabel, RULE_BREAKS, BARE_DAY };

@@ -7,14 +7,18 @@ import lazyFiles from '../../data/lazy-files.json';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../../data/load.ts';
 import { buildModel, type Model } from '../../data/model.ts';
 import { filterJGrants } from '../jgrants.ts';
+import { corpRows, filterCorps, filterProjects, ministryNames, projectRows } from '../projects.ts';
+import { namesTown } from '../place.ts';
 import { foldText } from '../text.ts';
+import { SHORT_NAMES } from '../../../../shared/offices.ts';
 import type { JGrant } from '../../types.ts';
 import { canonicalKey, jgrantIdOfUrl, programKey } from '../watch.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from './corpora.ts';
-import { clipQuery, FIRST_LIMIT, orderKinds, parseQuery, QUERY_MAX, QUOTE_MAX, quoteText, searchAll, searchCorpus, type Corpora } from './engine.ts';
+import { clipQuery, FIRST_LIMIT, orderKinds, parseQuery, QUERY_MAX, QUOTE_MAX, quoteText, scoreDoc, searchAll, searchCorpus, type Corpora } from './engine.ts';
 import { candidateWords, exampleWords } from './examples.ts';
 import { SEARCH_KINDS, type Corpus, type Doc, type SearchKind } from './types.ts';
-import { ALL_READY, announce, noHitHead, noHitHelp, rowsMaxYen, tallies } from './view.ts';
+import { fewerWords } from './fewer.ts';
+import { ALL_READY, announce, bandSay, rowsMaxYen, shortSay, tallies, totalOf } from './view.ts';
 
 /**
  * 実際のデータ（yukue/data）で「さがす」を確かめる：大きなファイルを1回だけそろえること、
@@ -53,6 +57,12 @@ const payees = cleanRsPayees(read(lazyPath('rs/payees.json')))!;
 const catalog = cleanCatalog(read(lazyPath('catalog/datasets.json')))!;
 
 const corpora: Corpora = { ...modelCorpora(model, TODAY), projects: projectsCorpus(index), payees: payeesCorpus(payees), datasets: datasetsCorpus(catalog) };
+
+/** ある日の、ある種類の項目の、さがすもとの字（項目のIDごと） */
+const rawOn = (day: string, kind: 'updates' | 'matters' | 'budget'): Map<string, string> => {
+  const c = modelCorpora(model, day)[kind]!;
+  return new Map(c.docs.map((_, i) => [c.hit(i).id, c.raw(i).join('\n')]));
+};
 
 const kindsOf = (q: string): SearchKind[] => orderKinds(Object.values(searchAll(corpora, q).kinds));
 
@@ -213,7 +223,7 @@ describe('実際のデータ：長すぎることば', () => {
     const quoted = { ...r.query, text: quoteText(r.query.text) };
     const short = 'あ'.repeat(QUOTE_MAX) + '…';
     expect(announce(quoted, tallies(r, ALL_READY))).toBe(`${short}：見つかりませんでした。`);
-    expect(noHitHead(quoted, noHitHelp(r.query, ALL_READY), ALL_READY)).toBe(`「${short}」に当たるものは、見つかりませんでした`);
+    expect(bandSay(r.query.text, tallies(r, ALL_READY))).toEqual({ lead: '合うものは、ありませんでした。', sup: [`「${short}」でさがしました。`] });
   });
 });
 
@@ -311,6 +321,46 @@ describe('実際のデータ：並び', () => {
     }
   });
 
+  it('府省の略した名前（「国交省」）でも、正式な名前と同じものが、同じ順で当たる。一覧（事業・支出先）も同じ', () => {
+    for (const [short, name] of Object.entries(SHORT_NAMES)) {
+      const [a, b] = [searchAll(corpora, short, { noise: true }), searchAll(corpora, name, { noise: true })];
+      for (const kind of SEARCH_KINDS) {
+        const [x, y] = [a.kinds[kind]!, b.kinds[kind]!];
+        // 略した名前のままで書いてあるもの（支出先の「ＮＨＫ…」など）の分だけ、多いことがある
+        expect(x.total, `${short}：${kind}`).toBeGreaterThanOrEqual(y.total);
+        expect(x.strength, `${short}：${kind}`).toBeGreaterThanOrEqual(y.strength);
+        if (x.total === y.total) expect(x.hits.map(h => h.id), `${short}：${kind}`).toEqual(y.hits.map(h => h.id));
+      }
+    }
+    expect(kindsOf('国交省')).toEqual(kindsOf('国土交通省'));
+    const rows = projectRows(index.projects, ministryNames(index));
+    expect(filterProjects(rows, { q: parseQuery('厚労省'), m: '', c: '' }).length).toBe(filterProjects(rows, { q: parseQuery('厚生労働省'), m: '', c: '' }).length);
+    expect(filterCorps(corpRows(payees.items), parseQuery('JICA')).map(r => r.c.n)).toEqual(['独立行政法人国際協力機構']);
+  });
+  it('同じことばの、ほかの書き方（「子供」「こども」「子ども」、「手当て」、呼び名の中の「の」）でも、同じものが当たる。一覧（事業・支出先）も同じ', () => {
+    const found = (q: string) => {
+      const r = searchAll(corpora, q, { noise: true, limits: Object.fromEntries(SEARCH_KINDS.map(k => [k, 400])) });
+      return SEARCH_KINDS.map(k => [k, r.kinds[k]!.total, r.kinds[k]!.hits.map(h => h.id).sort()]);
+    };
+    for (const same of [['子ども', 'こども', '子供'], ['子ども手当', '子供手当', 'こどもの手当', '子どもの手当て'], ['児童手当', '児童手当て'], ['高校無償化', '高校の無償化'], ['大学無償化', '大学の無償化'], ['IT導入補助金', 'IT導入の補助金'], ['ひとり親手当', 'ひとり親の手当']]) {
+      const [first, ...rest] = same;
+      const want = found(first!);
+      expect(want.some(([k, n]) => k === 'programs' && Number(n) > 0), first).toBe(true);
+      for (const q of rest) expect(found(q), q).toEqual(want);
+    }
+    const rows = projectRows(index.projects, ministryNames(index));
+    const n = (q: string) => filterProjects(rows, { q: parseQuery(q), m: '', c: '' }).length;
+    expect(n('子供')).toBe(n('こども'));
+    expect(n('子供')).toBeGreaterThan(0);
+  });
+  it('略した名前の表：団体の正式な名前は、事業か支出先のデータにあるとおり。正式な名前に入っている呼び方は、そのままで当たるので入れない', () => {
+    const names = [corpora.projects, corpora.payees].flatMap(c => c!.docs.map(d => d.all)).join('\n');
+    for (const [short, name] of Object.entries(SHORT_NAMES)) {
+      // 府省の名前は、動きにだけ出てくることがある（集め直すと、無い日もある）ので、データにあるかは見ない
+      if (!/(?:省|庁|委員会)$/.test(name)) expect(names.includes(foldText(name)), `「${name}」が、データに無い`).toBe(true);
+      expect(foldText(name).includes(foldText(short)), `「${short}」は「${name}」に入っている`).toBe(false);
+    }
+  });
   it('府省の名前が支出先にもある・ないで、並びが変わらない（厚生労働省・防衛省も、事業が支出先・データより先）', () => {
     for (const name of ['厚生労働省', '防衛省', 'デジタル庁', 'こども家庭庁']) {
       const order = kindsOf(name);
@@ -324,6 +374,20 @@ describe('実際のデータ：並び', () => {
     const b = searchAll(corpora, 'コンピュータ');
     for (const k of SEARCH_KINDS) expect(a.kinds[k]?.total, k).toBe(b.kinds[k]?.total);
     expect(SEARCH_KINDS.reduce((n, k) => n + (a.kinds[k]?.total ?? 0), 0)).toBeGreaterThan(6);
+  });
+
+  it('「さがす」と、そこから開く一覧（事業・支出先）は、同じことばで同じ数だけ当たる', () => {
+    const words = ['厚生労働省', '科学技術振興費', '厚生労働省 女性', 'モニター', 'データー', '3 介護', '2 農業', '3', '003649', '2026', '1 総合病院', '7010-0050-13337', '７０１０００５０１３３３７', '7010', 'ＩＴ 人材', 'エコカー'];
+    const rows = projectRows(index.projects, ministryNames(index));
+    const corps = corpRows(payees.items);
+    for (const w of words) {
+      const q = parseQuery(w);
+      expect(filterProjects(rows, { q, m: '', c: '' }).length, `事業：${w}`).toBe(searchCorpus(corpora.projects!, q, 0).total);
+      expect(filterCorps(corps, q).length, `支出先：${w}`).toBe(searchCorpus(corpora.payees!, q, 0).total);
+    }
+    // 府省の名前で、名前にその府省が入らない事業も出る。番号の一部では、番号に当たらない
+    expect(filterProjects(rows, { q: parseQuery('厚生労働省'), m: '', c: '' }).length).toBeGreaterThan(500);
+    expect(filterCorps(corps, parseQuery('7010-0050-13337')).map(r => r.c.id)).toEqual(['7010005013337']);
   });
 
   it('長音：「カー」「ゴー」「ツアー」は打ったとおりにさがす（そのことばを含むものだけが当たる）', () => {
@@ -396,6 +460,29 @@ describe('実際のデータ：結果の形', () => {
     }
   });
 
+  it('ふだんの呼び方・前の名前・「こんなとき」のことばで、その制度がいちばん上に出る', () => {
+    const first = (q: string) => searchAll(corpora, q).kinds.programs?.hits[0];
+    const want: [string, string][] = [
+      ['IT導入補助金', 'デジタル化・AI導入補助金'],
+      ['高校無償化', '高等学校等就学支援金'],
+      ['大学無償化', '高等教育の修学支援新制度'],
+      ['失業保険', '雇用保険の基本手当'],
+      ['失業手当', '雇用保険の基本手当'],
+      ['母子手当', '児童扶養手当'],
+      ['子ども手当', '児童手当'],
+      ['高額医療費', '高額療養費制度'],
+      ['出産一時金', '出産育児一時金'],
+      ['育休手当', '育児休業等給付'],
+      ['雇調金', '雇用調整助成金'],
+      ['入院', '高額療養費制度'],
+      ['離婚', '児童扶養手当'],
+      ['リスキリング', '教育訓練給付金']
+    ];
+    for (const [q, name] of want) expect(first(q)?.title, q).toContain(name);
+    // 名前の説明にだけある名前は、説明を抜き出して見せる（似た名前の、ちがう補助金だと分かるように）
+    expect(first('ものづくり補助金')?.excerpt).toMatch(/^名前について：.*ものづくり補助金/);
+    expect(first('ひとり親')?.excerpt).toMatch(/^対象：ひとり親/);
+  });
   it('制度と同じとされたJグランツの補助金は、制度の1行にまとまる（補助金の名前でさがしても、制度の行が出る）', () => {
     // まとまった補助金ごとに、その名前でさがすと制度の行が出て、補助金の行は出ないことを確かめ、まとまった数を返す
     const mergedIn = (m: Model, programs: Corpus): number => {
@@ -435,7 +522,7 @@ describe('実際のデータ：結果の形', () => {
   });
 });
 
-describe('実際のデータ：追える案件の行き先', () => {
+describe('実際のデータ：法案と予算の案件の行き先', () => {
   it('どの案件も、ウォッチの画面のその案件（#watch/<ID>）へ行く', () => {
     const r = searchCorpus(corpora.matters!, parseQuery('の'), 100);
     for (const m of model.matters) {
@@ -445,6 +532,26 @@ describe('実際のデータ：追える案件の行き先', () => {
       expect(h.external, m.id).toBe(false);
     }
     expect(r.total).toBeGreaterThan(0);
+  });
+});
+
+describe('実際のデータ：日によって変わる文', () => {
+  it('消費税の税率は、その日の率で', () => {
+    const vat = (day: string): string => rawOn(day, 'budget').get('consumption')!;
+    expect(vat(TODAY)).toContain('飲食料品などは8%で、2027年4月1日から2029年3月31日までの2年間は、飲食料品が1%に下がります。');
+    expect(vat('2027-04-01')).toContain('飲食料品は、2027年4月1日から2029年3月31日までの2年間、1%です。');
+    expect(vat('2027-04-01')).not.toContain('下がります');
+  });
+
+  it('議案の「いまは…審議中です」は、集めてから7日を過ぎたら、集めた日のこととして', () => {
+    const day = (iso: string, n: number): string => new Date(Date.parse(iso) + 9 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
+    for (const kind of ['updates', 'matters'] as const) {
+      const at = (n: number): string[] => [...rawOn(day(data.updates.generatedAt, n), kind).values()];
+      const now = (texts: string[]): number => texts.filter(t => /いまは[^。「」]*審議中|いまの状況は/.test(t)).length;
+      expect(now(at(7)), kind).toBeGreaterThan(0);
+      expect(now(at(8)), kind).toBe(0);
+      expect(at(8).filter(t => /の時点(?:では、.議院で審議中です。|の状況は「)/.test(t)).length, kind).toBeGreaterThan(0);
+    }
   });
 });
 
@@ -468,5 +575,51 @@ describe('実際のデータ：ことばの例', () => {
       const hitKinds = SEARCH_KINDS.filter(k => (r.kinds[k]?.total ?? 0) > 0);
       expect(hitKinds.length, e.word).toBeGreaterThanOrEqual(3);
     }
+  });
+});
+
+describe('実際のデータ：短いことば・何も見つからないとき', () => {
+  it('「レジ」：機器のことを書いたデジタル化・AI導入補助金が、いちばん先。その文が見える', () => {
+    const r = searchAll(corpora, 'レジ');
+    expect(orderKinds(Object.values(r.kinds))[0]).toBe('programs');
+    const first = r.kinds.programs!.hits[0]!;
+    expect(first.id).toBe('it-dx');
+    expect(first.excerpt).toContain('レジやパソコンなどの機器は、この通常枠の対象の費用に入っていません');
+    expect(shortSay(r, tallies(r, ALL_READY))).toMatch(/^「レジ」だけのことばがあるのは\d+件で、先に並べています。ほかは、「/);
+  });
+  it('短いことばのことを言う文は、実際に見つかったもののとおり。「先に並べています」と言うときの先頭は、そのことばだけで書いてあるもの', () => {
+    let said = 0;
+    for (const w of ['レジ', 'トリ', 'カメラ', 'カニ', 'サル', 'クニ', 'フロ', 'ムシ', 'コメ', 'イヌ', 'ネジ', 'ドア', 'バス', 'ゴミ']) {
+      const r = searchAll(corpora, w);
+      const own = new RegExp(`(?<![ァ-ヶー])${w}(?![ァ-ヶー])`);
+      const rows = Object.values(corpora).flatMap(c => c.docs.flatMap((d, i) => (!d.noise && scoreDoc(d, c.fields, r.query) ? [c.raw(i).join('\n').normalize('NFKC')] : [])));
+      const alone = rows.filter(t => own.test(t)).length;
+      expect(Object.values(r.kinds).reduce((sum, k) => sum + (k.short?.alone ?? 0), 0), w).toBe(alone);
+      const say = shortSay(r, tallies(r, ALL_READY));
+      if (!say) continue;
+      said++;
+      // 「先に並べています」：いちばん先の種類の、いちばん先の行
+      const top = r.kinds[orderKinds(Object.values(r.kinds))[0]!]!;
+      if (alone) expect(`${top.hits[0]!.title} ${top.hits[0]!.excerpt ?? ''}`.normalize('NFKC'), w).toMatch(own);
+      // ひらがなで書いてあるもの：同じ字の並びが、カタカナで書いてある所より多い
+      const times = (text: string, part: string): number => text.split(part).length - 1;
+      const unsure = rows.filter(t => !own.test(t) && times(foldText(t), foldText(w)) > times(t, w)).length;
+      expect(say, w).toContain(`${unsure ? 'カタカナの' : ''}「${w}」だけのことば${alone ? `があるのは${alone}件で` : 'は、見つかりませんでした。'}`);
+      expect(say.includes('カタカナの'), w).toBe(unsure > 0);
+      expect(say.includes('ほとんどは'), w).toBe(unsure > 0);
+      expect(unsure * 10, w).toBeLessThan(rows.length);
+    }
+    expect(said).toBeGreaterThan(2);
+  });
+  it('「横浜市 子ども 手当」：1つ減らすと見つかるものだけ。件数は、押した先と同じ', () => {
+    const got = fewerWords('横浜市 子ども 手当', corpora)!;
+    expect(got.drop).toBe(true);
+    expect(got.tries.map(t => t.text)).toContain('子ども 手当');
+    for (const t of got.tries) expect(totalOf(tallies(searchAll(corpora, t.text), ALL_READY)), t.text).toBe(t.hits);
+  });
+  it('市・区・町・村の名前の支出先は、どれも市区町村の名前と読む', () => {
+    const towns = payees.items.map(p => p.n).filter(n => /^[^\s（]{1,8}[市区町村]$/.test(n));
+    expect(towns.length).toBeGreaterThan(300);
+    expect(towns.filter(n => !namesTown(n))).toEqual([]);
   });
 });

@@ -1,6 +1,8 @@
 /**
  * 日本語の文字合わせと、金額・日付の書き方。どれも純粋な関数。
  */
+import { SHORT_NAMES } from '../../shared/offices.ts';
+import { holdsWord, otherSpellings, wordAt } from '../../shared/spellings.ts';
 
 /**
  * 比べるための形にそろえる：全角・半角（NFKC）、大文字・小文字、カタカナ・ひらがな。
@@ -18,6 +20,15 @@ export function terms(query: string | undefined | null): string[] {
   if (!query) return [];
   return [...new Set(norm(query).split(/[\s,、，]+/).filter(Boolean))];
 }
+
+/** 府省や団体の略した名前（「国交省」「JICA」）→ 正式な名前。どちらも norm() した形（表は画面と共通：yukue/shared/offices.ts） */
+const OFFICES: ReadonlyMap<string, string> = new Map(Object.entries(SHORT_NAMES).map(([short, name]) => [norm(short), norm(name)]));
+
+/** ことば（norm したもの）の、読みかえ：略した名前なら正式な名前でも、ほかの書き方（「子供」「子ども」。yukue/shared/spellings.ts）でも、合うとみなす。はじめは、ことばそのもの */
+export const wordForms = (t: string): string[] => {
+  const name = OFFICES.get(t);
+  return [t, ...(name ? [name] : []), ...otherSpellings(t)];
+};
 
 /**
  * 合うものがなかったときに、ゆるめて探し直すことば。
@@ -46,16 +57,17 @@ export const field = (text: string | null | undefined, w: number): Field => ({ t
 
 /**
  * どれだけ合っているか。どれかのことばがどの欄にもなければ 0。
- * ことばごとに、含んでいる欄の重みのうち大きいものを足す。欄がそのことばで始まるときは少し上げる。
+ * ことばごとに、含んでいる欄（shared/spellings.ts の holdsWord）の重みのうち大きいものを足す。欄がそのことばで始まるときは少し上げる。
  */
 export function score(fields: readonly Field[], ts: readonly string[]): number {
   if (!ts.length) return 1;
   let total = 0;
   for (const t of ts) {
     let best = 0;
+    const forms = wordForms(t);
     for (const f of fields) {
-      if (!f.text.includes(t)) continue;
-      const w = f.text.startsWith(t) ? f.w * 1.2 : f.w;
+      if (!forms.some(x => holdsWord(f.text, x))) continue;
+      const w = forms.some(x => wordAt(f.text, x) === 0) ? f.w * 1.2 : f.w;
       if (w > best) best = w;
     }
     if (best === 0) return 0;
@@ -178,6 +190,18 @@ export function dayText(ymd: string, today: string): string {
 }
 
 /**
+ * 載せている情報が古いことの1文（集めてから7日を過ぎたら。古くない・日時が読めないなら null）。道具の結果の note に入れて、
+ * 「いま」のことばが、集めた日までのことだと AI に分かるようにする。画面（web/src/lib/stale.ts の staleText）と同じ文（そろっていることは画面のテストで確かめる）
+ */
+export function staleNote(iso: string | null | undefined, today: string): string | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t) || !YMD_RE.test(today)) return null;
+  const day = todayJst(new Date(t));
+  const age = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000);
+  return age > 7 ? `載せている情報は、${dayText(day, today)}までのものです（${age}日前）。そのあとの動きや補助金は、入っていません。` : null;
+}
+
+/**
  * 予定の日付のことば。when が空か、date と同じ日を指す形（「12.14 月」「12/14」）なら、date から書く（dayText）。
  * 日の決まっていない予定（「12月下旬」）は、データのことばのまま（画面の web/src/lib/dates.ts の calendarWhen と同じ）
  */
@@ -186,6 +210,39 @@ export function calendarWhenText(date: string, when: string, today: string): str
   const m = /^(\d{1,2})[./](\d{1,2})(?:\s*[（(]?[日月火水木金土][)）]?)?$/.exec(w);
   const same = !!m && YMD_RE.test(date) && Number(m[1]) === Number(date.slice(5, 7)) && Number(m[2]) === Number(date.slice(8, 10));
   return !w || same ? (YMD_RE.test(date) ? dayText(date, today) : w) : w;
+}
+
+const WHEN_MONTH = /(?:(\d{4})年)?(\d{1,2})月(?:(上旬|初旬|中旬)|(\d{1,2})日(?!ごろ|頃|前後))?/g;
+
+/**
+ * 予定が、いつまで「これから」か（この日を過ぎたら、これからの予定ではない）。日の決まった予定は、その日。日の決まっていない予定は、
+ * ことばの時期の終わりまで（「12月下旬」なら12月31日）。画面の web/src/lib/dates.ts の calendarEnd と同じ（そろっていることは画面のテストで確かめる）
+ */
+export function calendarEndDate(date: string, when: string): string {
+  const w = when.trim();
+  if (!YMD_RE.test(date) || calendarWhenText(date, w, date) !== w) return date;
+  const [dy, dm] = [Number(date.slice(0, 4)), Number(date.slice(5, 7))];
+  const last = [...w.normalize('NFKC').matchAll(WHEN_MONTH)].at(-1);
+  const m = last ? Number(last[2]) : dm;
+  const y = last?.[1] ? Number(last[1]) : dy + (m - dm > 6 ? -1 : dm - m > 6 ? 1 : 0);
+  const part = last?.[3];
+  const day = part ? (part === '中旬' ? 20 : 10) : last?.[4] ? Number(last[4]) : new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const end = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return m >= 1 && m <= 12 && day >= 1 && day <= 31 && end > date ? end : date;
+}
+
+/** 期間の終わりの日（「2027年4月1日から2029年3月31日まで」の2つめ） */
+const SPAN_END = /(\d{4}年\d{1,2}月(?:\d{1,2}日)?から)\d{4}年\d{1,2}月(?:\d{1,2}日)?(?=まで)/g;
+
+/**
+ * 文が、きょうより先の日か月（「2027年4月1日」「2027年1月末」）を言っているか。年の無い日付は数えない。期間は、始まりの日だけを見る。
+ * 画面の web/src/lib/dates.ts の namesLaterDay と同じ（そろっていることは画面のテストで確かめる）
+ */
+export function namesLaterDay(text: string, today: string): boolean {
+  return [...text.replace(SPAN_END, '$1').matchAll(/(\d{4})年(\d{1,2})月(?:(\d{1,2})日)?/g)].some(([, y, m, d]) => {
+    const ymd = [y, m!.padStart(2, '0'), ...(d ? [d.padStart(2, '0')] : [])].join('-');
+    return ymd > today.slice(0, ymd.length);
+  });
 }
 
 /** YYYY-MM-DD に日数を足す */

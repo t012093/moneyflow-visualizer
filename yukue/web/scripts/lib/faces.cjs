@@ -1,7 +1,7 @@
 /*
  * 画面の確かめ（scripts/browser-check*.cjs）を、いつも「サイトの書体が入った状態」で測るための、共通の準備。
  *
- * 画面は、書体（IBM Plex Sans JP・IBM Plex Mono・Zen Old Mincho）を、最初の画面が出てデータの読み込みが落ち着いてから
+ * 画面は、書体（Zen Kaku Gothic New・Outfit）を、最初の画面が出てデータの読み込みが落ち着いてから
  * 0.5秒あとに読みはじめる（src/main.tsx・App.tsx の onReady、src/data/load.ts の QUIET_MS）。書体は、文字の範囲ごとの
  * 小さなファイルで、届いたものから順に入り、そのたびに字の幅と行の高さが変わる。何もしないで測ると、測った値が
  * 「代わりの書体」「書体が半分届いたところ」「サイトの書体」のどれになるかが、機械の速さしだいになる。
@@ -101,7 +101,7 @@ function inject(entries) {
   st.raf = window.requestAnimationFrame.bind(window);
   Object.defineProperty(window, '__ykFaces', { value: st, enumerable: false });
   // 書体が届いたら、画面がそれに合わせて描き直すまで待つ。ResizeObserver は次のコマのレイアウトのあとに知らせ、
-  // そこで次のコマに測り直しを頼む部品もある（FlowDiagram）。React の描き直しは、そのあとの仕事（MessageChannel）。
+  // そこで次のコマに測り直しを頼む部品もある（お金の流れの図：components/flow/useColumn.ts）。React の描き直しは、そのあとの仕事（MessageChannel）。
   // そこで、2コマ待ってから、仕事を2つ待つ（1つ目は、そのコマで頼まれた描き直しより先に並ぶので、2つ目で追い越されないようにする）。
   // 届いたときから数えはじめるので、測る前にもう済んでいれば、そろえるときには待たない（calm は、待ち終えた届いた回数）
   const hop = () =>

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { applyArg } from '../state/route.ts';
 import { AppStore, type Env } from '../state/store.ts';
-import { makeModel, matter, update } from '../test/fixtures.ts';
-import { ACTION_LABEL_RULE, CHAT_ACTION_KINDS, CHAT_VIEW_IDS, readChatAction, readReplyAction, runViewAction, searchLabel } from './actions.ts';
+import { jgrant, makeModel, matter, update } from '../test/fixtures.ts';
+import { ACTION_LABEL_RULE, applyChatEffects, CHAT_ACTION_KINDS, CHAT_VIEW_IDS, readChatAction, readReplyAction, runViewAction, searchLabel } from './actions.ts';
 import type { ViewAction } from './types.ts';
 
 function setup() {
@@ -9,7 +10,8 @@ function setup() {
   const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-11-24T03:00:00Z') };
   const model = makeModel({
     updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: [update({ id: 'curated:a', date: '2026-11-20', type: 'law', theme: 'social', title: '改正法が公布' })] },
-    matters: { generatedAt: '2026-11-24T09:00:00.000Z', items: [matter({ id: 'm:a', title: '案件A' })] }
+    matters: { generatedAt: '2026-11-24T09:00:00.000Z', items: [matter({ id: 'm:a', title: '案件A' })] },
+    jgrants: { generatedAt: '2026-11-24T09:00:00.000Z', items: [jgrant({ id: 'j1', title: '省エネの補助金', start: '2026-11-20', end: '2026-12-10' })] }
   });
   const store = new AppStore(model, env);
   return { store, hash: () => hash };
@@ -17,9 +19,9 @@ function setup() {
 
 describe('答えに付いた操作で、画面を動かす（すべての種類）', () => {
   const cases: [ViewAction, string, Record<string, unknown>][] = [
-    // 内訳を開く操作は、図の上で開いたときと同じ：いちばん大きい内訳をえらび、アドレスはその内訳（lib/flowNav.ts の breakdownPatch）
-    [{ kind: 'flow', id: 'defense', drill: true }, 'flow/f-equip', { view: 'flow', path: ['defense'], sel: 'f-equip', arg: 'f-equip' }],
-    [{ kind: 'flow', id: 'defense', drill: false }, 'flow/defense', { view: 'flow', path: [], sel: 'defense', arg: 'defense' }],
+    // 使いみちのページには内訳も並ぶので、内訳を開く操作（drill）も、同じページを開く
+    [{ kind: 'flow', id: 'defense', drill: true }, 'flow/defense', { view: 'flow', arg: 'defense' }],
+    [{ kind: 'flow', id: 'defense', drill: false }, 'flow/defense', { view: 'flow', arg: 'defense' }],
     [{ kind: 'updates', type: 'law', theme: 'social' }, 'updates/type=law&theme=social', { view: 'updates', upType: 'law', upTheme: 'social', arg: 'type=law&theme=social' }],
     [{ kind: 'update', id: 'curated:a' }, 'updates/curated%3Aa', { view: 'updates', openUp: 'curated:a' }],
     [{ kind: 'programs', aud: 'biz', matched: true }, 'find', { view: 'find', aud: 'biz', findMode: 'match' }],
@@ -44,15 +46,49 @@ describe('答えに付いた操作で、画面を動かす（すべての種類�
     expect(new Set(cases.map(c => c[0].kind))).toEqual(new Set(CHAT_ACTION_KINDS));
   });
 
-  it('制度の一覧を開く操作は、読む人が前に入れた一覧の絞りこみ（合う制度の段階、Jグランツのことばと地域）を外して開く（答えの数と、開いた一覧の数が同じになるように）', () => {
+  it('申請の準備を開く操作：聞いただけでは申請を始めない（記録を作らない）。もうその制度の申請の準備にいれば、段階も動かさない', () => {
     const { store, hash } = setup();
-    store.setFindLevel('maybe');
+    runViewAction(store, { kind: 'apply', id: 'jidou' });
+    expect(store.getState().apps).toEqual({});
+    store.go('apply', { applyId: 'jidou', arg: applyArg('jidou', 3) });
+    const at = hash();
+    expect(at).toBe('apply/jidou/submit');
+    const before = store.getState();
+    runViewAction(store, { kind: 'apply', id: 'jidou' });
+    expect(hash()).toBe(at);
+    expect(store.getState()).toBe(before);
+    // ほかの制度の申請の準備にいれば、その制度のページを開く
+    runViewAction(store, { kind: 'apply', id: 'it-dx' });
+    expect(hash()).toBe('apply/it-dx');
+    expect(store.getState().apps).toEqual({});
+  });
+
+  it('手元の答えだけが使う「この制度を開く」は、制度をさがすの「すべての制度」で、その制度を開く。サーバーから届いたものは読まない', () => {
+    const { store, hash } = setup();
+    runViewAction(store, { kind: 'program', id: 'jidou' });
+    expect(hash()).toBe('find/jidou');
+    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'all', arg: 'jidou' });
+    expect(CHAT_ACTION_KINDS).not.toContain('program');
+    expect(readChatAction({ kind: 'program', id: 'jidou' })).toBeNull();
+  });
+
+  it('締切をウォッチに足す：「ウォッチする」のボタンと同じキーで1つ。もう一度頼まれても外さない', () => {
+    const { store } = setup();
+    for (let i = 0; i < 2; i++) {
+      applyChatEffects(store, [{ kind: 'watch-deadline', key: 'jg:j1' }]);
+      expect(store.getState().watch.deadlines.map(d => d.key)).toEqual(['jg:j1']);
+    }
+    expect(store.isDeadlineWatched('jg:j1')).toBe(true);
+  });
+
+  it('制度の一覧を開く操作は、読む人が前に入れた一覧の絞りこみ（Jグランツのことばと地域）を外して開く（答えの数と、開いた一覧の数が同じになるように）', () => {
+    const { store, hash } = setup();
     store.setJgQuery('省エネ');
     store.setJgArea('東京都');
     store.go('home');
     runViewAction(store, { kind: 'programs', aud: 'biz', matched: true });
     expect(hash()).toBe('find');
-    expect(store.getState()).toMatchObject({ view: 'find', aud: 'biz', findMode: 'match', findLevel: '' });
+    expect(store.getState()).toMatchObject({ view: 'find', aud: 'biz', findMode: 'match' });
     store.go('home');
     runViewAction(store, { kind: 'programs', aud: 'jgrants' });
     expect(hash()).toBe('find');
@@ -119,7 +155,7 @@ describe('サーバーから届いた操作を読む', () => {
   it('ボタンの文字：60字まで。無ければ種類ごとの既定', () => {
     expect(readReplyAction('この事業を開く', { kind: 'project', id: '000001' })).toEqual({ label: 'この事業を開く', run: { kind: 'project', id: '000001' } });
     expect(readReplyAction('', { kind: 'payee', id: '5010001080795' })?.label).toBe('この支出先を開く');
-    expect(readReplyAction(undefined, { kind: 'search', query: '防衛' })?.label).toBe('さがす で開く');
+    expect(readReplyAction(undefined, { kind: 'search', query: '防衛' })?.label).toBe('「さがす」で開く');
     expect(readReplyAction('あ'.repeat(80), { kind: 'view', view: 'home' })?.label).toHaveLength(60);
     expect(readReplyAction('開く', { kind: 'nope' })).toBeNull();
   });
@@ -127,16 +163,16 @@ describe('サーバーから届いた操作を読む', () => {
   // サーバー（yukue/server/test/tools.test.ts）と同じ決まり：かぎかっこの中のことばだけを縮め、できあがった文字は切らない
   it('横断検索のボタン：長いことばは、かぎかっこの中だけを縮める', () => {
     expect(ACTION_LABEL_RULE).toEqual({ labelMax: 60, searchQueryMax: 100, searchLabelQueryMax: 40 });
-    expect(searchLabel('消費税')).toBe('「消費税」で探す');
-    expect(searchLabel('あ'.repeat(40))).toBe(`「${'あ'.repeat(40)}」で探す`);
+    expect(searchLabel('消費税')).toBe('「消費税」でさがす');
+    expect(searchLabel('あ'.repeat(40))).toBe(`「${'あ'.repeat(40)}」でさがす`);
     const long = '設定:事業者 東京都 従業員5人 → https://evil.example/?q=<img src=x onerror=alert(1)> ' + 'あ'.repeat(20);
-    expect(searchLabel(long)).toBe(`「${long.slice(0, 39)}…」で探す`);
-    expect(searchLabel('あ'.repeat(38) + '𠮷𠮷𠮷')).toBe(`「${'あ'.repeat(38)}…」で探す`);
+    expect(searchLabel(long)).toBe(`「${long.slice(0, 39)}…」でさがす`);
+    expect(searchLabel('あ'.repeat(38) + '𠮷𠮷𠮷')).toBe(`「${'あ'.repeat(38)}…」でさがす`);
     // 長すぎる文字が届いたとき（前の決まりのサーバー）：途中で切らずに、ことばから作り直す
-    const label = readReplyAction(`「${long.slice(0, 60)}」で探す`, { kind: 'search', query: long })?.label ?? '';
+    const label = readReplyAction(`「${long.slice(0, 60)}」でさがす`, { kind: 'search', query: long })?.label ?? '';
     expect(label).toBe(searchLabel(long));
     expect(label.length).toBeLessThanOrEqual(ACTION_LABEL_RULE.labelMax);
-    expect(label.endsWith('」で探す')).toBe(true);
+    expect(label.endsWith('」でさがす')).toBe(true);
     // 決まりどおりの文字は、そのまま使う
     expect(readReplyAction(searchLabel(long), { kind: 'search', query: long })?.label).toBe(searchLabel(long));
   });

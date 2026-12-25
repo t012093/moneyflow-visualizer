@@ -1,5 +1,7 @@
 // collect をネットワークにつながずに通して動かすための差し替え（node --import で読み込む）。
 // 衆議院の一覧と経過は実際の応答を切り出したものを返し、府省の発表ページは資料のリンクが1つあるページを返す。
+// 経過は、一覧で「成立」の法案（衆法 222-2・閣法 222-2）には公布まで載ったページを、ほかの法案には審議中のページを返す
+// （成立した法案は、公布を記録するまで、一覧が変わっていなくても経過を読み直しつづけるので：src/sources/shugiin.ts の followUpBills）。
 import dns from 'node:dns';
 import { existsSync, readFileSync } from 'node:fs';
 
@@ -14,7 +16,7 @@ globalThis.fetch = (async (input: RequestInfo | URL) => {
   if (url.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow:\n');
   if (url.hostname === 'www.shugiin.go.jp') {
     if (url.pathname.endsWith('/menu.htm')) return new Response(fixture('shugiin-list.html'), { headers: sjis });
-    if (url.pathname.includes('/keika/')) return new Response(fixture('shugiin-keika-pending.html'), { headers: sjis });
+    if (url.pathname.includes('/keika/')) return new Response(fixture(/\/keika\/(?:1DE374A|1DE3442)\.htm$/.test(url.pathname) ? 'shugiin-keika-promulgated.html' : 'shugiin-keika-pending.html'), { headers: sjis });
   }
   // 国土交通省の大臣会見のフィード（定例の発表だけを届けると登録した情報源）。2026年12月5日に読んだフィードの先頭2件を、UTF-8 にした写し
   if (url.hostname === 'www.mlit.go.jp' && url.pathname === '/index.rdf') return new Response(fixture('derive/mlit-index.rdf'), { headers: { 'content-type': 'application/xml; charset=utf-8' } });

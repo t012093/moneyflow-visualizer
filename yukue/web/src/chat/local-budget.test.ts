@@ -46,7 +46,7 @@ describe('かんたん応答：実際の予算データのとおりに答える'
   it.skipIf(!real)('防衛：金額・割合・1人あたり・前年度からの増減・内訳の大きい2つ・推移、出典のリンク', () => {
     const a = localAnswer('防衛費は何に使われているの？', ctx());
     // 1人あたりは総人口（人口推計）で割った値なので「人口1人あたり」
-    expect(a.text).toContain('防衛関係費は9.0兆円で、一般会計の7.3%にあたります。人口1人あたりにすると約7.3万円です。');
+    expect(a.text).toContain('防衛関係費は9.0兆円で、国の予算の7.3%にあたります。人口1人あたりにすると約7.3万円です。');
     // 歳入歳出概算 3ページ「防衛関係費 86,691 89,843 3,153 3.6」
     expect(a.text).toContain('前年度の当初予算と比べると、3,153億円の増（+3.6%）です。');
     // 内訳の金額は公表の正確な金額から（海上自衛隊は 23,456.95億円 → 2.3兆円。0.01兆円に丸めた 2.35 から書くと 2.4兆円になり、公表とずれる）
@@ -102,8 +102,10 @@ describe('かんたん応答：実際の予算データのとおりに答える'
     for (const s of real!.src) expect(a.text, s.id).toContain(`${s.short ?? s.name}（`);
     expect(a.sources?.map(s => s.url)).toEqual([url('mof-gaisan'), url('mof-point'), url('mof-yosetsu')]);
     const one = localAnswer('消費税はいくら？', ctx());
-    expect(one.text).toMatch(/^消費税は26\.7兆円で、一般会計の財源の21\.8%です。前年度の当初予算と比べると、1兆7,800億円の増（\+7\.1%）です。/);
-    expect(one.sources?.map(s => s.url)).toEqual([url('mof-point'), url('mof-yosetsu')]);
+    expect(one.text).toMatch(/^消費税は26\.7兆円で、国の予算の財源の21\.8%です。前年度の当初予算と比べると、1兆7,800億円の増（\+7\.1%）です。/);
+    // 使いみちを決めた法律（データの rule）も言うので、その法律も出典に
+    expect(one.text).toContain(real!.src.find(s => s.id === 'consumption')!.rule!.text);
+    expect(one.sources?.map(s => s.url)).toEqual([url('mof-point'), url('mof-yosetsu'), url('egov-shouhizei')]);
   });
 
   it.skipIf(!real)('財源をひとつずつ：前年度からの増減は、資料に印刷された増減と同じ', () => {
@@ -136,18 +138,18 @@ describe('かんたん応答：実際の予算データのとおりに答える'
   it.skipIf(!real)('「〜は全体のどれくらい？」は、名前で使いみちか財源かを決める（「国債費」を財源の「国債」と読まない）', () => {
     const c = ctx();
     const debt = localAnswer('国債費は全体のどれくらい？', c);
-    expect(debt.text).toMatch(/^国債費は31\.3兆円で、一般会計の25\.6%にあたります。/);
+    expect(debt.text).toMatch(/^国債費は31\.3兆円で、国の予算の25\.6%にあたります。/);
     expect(debt.text).not.toContain('国債（借金）は');
     expect(debt.action?.run).toEqual({ kind: 'flow', id: 'debt', drill: true });
     const defense = localAnswer('防衛費は全体のどれくらい？', c);
-    expect(defense.text).toMatch(/^防衛関係費は9\.0兆円で、一般会計の7\.3%にあたります。/);
+    expect(defense.text).toMatch(/^防衛関係費は9\.0兆円で、国の予算の7\.3%にあたります。/);
     expect(defense.action?.run).toEqual({ kind: 'flow', id: 'defense', drill: true });
     const social = localAnswer('社会保障は全体のどれくらい？', c);
-    expect(social.text).toMatch(/^社会保障関係費は39\.1兆円で、一般会計の31\.9%にあたります。/);
+    expect(social.text).toMatch(/^社会保障関係費は39\.1兆円で、国の予算の31\.9%にあたります。/);
     expect(social.action?.run).toEqual({ kind: 'flow', id: 'social', drill: true });
     // 財源の名前なら財源で答える
     const bond = localAnswer('国債（借金）は全体のどれくらい？', c);
-    expect(bond.text).toMatch(/^国債（借金）は29\.6兆円で、一般会計の財源の24\.2%です。/);
+    expect(bond.text).toMatch(/^国債（借金）は29\.6兆円で、国の予算の財源の24\.2%です。/);
     expect(bond.action?.run).toEqual({ kind: 'flow', id: 'bond', drill: false });
     // 借金の返済・利払いは、財源の国債ではなく使いみちの国債費
     for (const q of ['国の借金の返済にいくら使っている？', '国債の利払いはいくら？']) expect(localAnswer(q, c).action?.run, q).toEqual({ kind: 'flow', id: 'debt', drill: true });
@@ -166,7 +168,7 @@ describe('かんたん応答：実際の予算データのとおりに答える'
     expect(localAnswer('税金が一番使われているのは？', ctx()).text).toMatch(/^使いみちでいちばん大きいのは社会保障の39\.1兆円で/);
   });
 
-  it.skipIf(!real)('画面の質問の例：どの分野も（その他も）、えらんだときと内訳を開いたときの最初の例に、その分野の正式な名前で答える', () => {
+  it.skipIf(!real)('画面の質問の例：どの分野も（その他も）、使いみちのページと、その内訳のページの最初の例に、その分野の正式な名前で答える', () => {
     const model = makeModel({ budget: real! });
     let hash = 'home';
     const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-03T03:00:00Z') };
@@ -176,11 +178,11 @@ describe('かんたん応答：実際の予算データのとおりに答える'
       return localAnswer(q, { model, state: st, screen: screenLabel(model, st), today: '2026-12-03' });
     };
     for (const u of real!.use) {
-      for (const drill of [false, true]) {
-        store.selectFlow(u.id, { drill });
+      for (const id of [u.id, ...(u.drill?.items ?? []).slice(0, 1).map(i => i.id)]) {
+        store.selectFlow(id);
         const qs = suggestions(model, store.getState());
-        const where = `${u.id}${drill ? '（内訳）' : ''}`;
-        // 内訳を開いて内訳の項目をえらんでいても、例は開いている分野について
+        const where = id;
+        // 内訳のページでも、例は、その分野について
         expect(qs.slice(0, 2), where).toEqual([`${u.name}は何に使われているの？`, `${u.name}に関係する最近の動きは？`]);
         const a = ask(qs[0]!);
         expect(a.text.startsWith(`${u.long}は`), where).toBe(true);
@@ -207,6 +209,10 @@ describe('かんたん応答：実際の予算データのとおりに答える'
         if (it.name === u.name) {
           // 分野と同じ名前の内訳（地方交付税）は、分野で答える。開く内訳の図では、いちばん大きいその内訳をえらぶ
           expect(a.action?.run, it.id).toEqual({ kind: 'flow', id: u.id, drill: true });
+          // その内訳のページで聞いたときは、その内訳で答える（使いみちの金額と取りちがえず、ページも動かない）
+          const on = localAnswer(`${it.name}について教えて`, { ...c, state: { ...c.state, view: 'flow', arg: it.id } });
+          expect(on.text, it.id).toContain(`${u.long}の中の`);
+          expect(on.action?.run, it.id).toEqual({ kind: 'flow', id: it.id, drill: false });
           continue;
         }
         expect(a.text.startsWith(`${it.name}は`), it.id).toBe(true);

@@ -1,0 +1,103 @@
+/**
+ * 政策の動きの帯。答え（何件あるか）、えらんでいる条件の札（押すと外す）、数に入れていない発表の件数、集めた日時。左に種類の切りかえ、右に絞り込みを開くボタン。
+ * 種類の数は、その種類をえらんだら何件出るか（ほかの条件はそのまま）
+ */
+import { TYPES, TYPE_IDS } from '../../content.ts';
+import { routineLeft, typeCounts } from '../../lib/updates.ts';
+import { collectedText } from '../../lib/dates.ts';
+import { staleOf } from '../../lib/stale.ts';
+import { useApp, useUi } from '../../state/context.ts';
+import { Ic } from '../Icons.tsx';
+import { KeepDates } from '../KeepDates.tsx';
+import { Band, Local, P } from '../Kit.tsx';
+import { StaleLine } from '../StaleLine.tsx';
+import type { UpdateCond } from './conds.ts';
+
+/** 集めた日時と、その古さ、集めている所。ことばのまとまりの途中では折らない。日時が読めなければ、集めている所だけ */
+function Collected({ today }: { today: string }) {
+  const { model } = useApp();
+  const at = collectedText(model.data.updates.generatedAt, today);
+  return (
+    <p className="eyebrow">
+      {at && (
+        <span className="up-at">
+          <span className="up-nw">集めた日時</span> <KeepDates text={at} />{' '}
+        </span>
+      )}
+      <span>
+        <span className="up-nw">各府省・</span>
+        <span className="up-nw">国会・</span>
+        <span className="up-nw">補助金の</span>
+        {/* 電話の幅では、1行に収める（「補助金の「Jグランツ」から」） */}
+        <span className="up-nw k-long">申請システム</span>
+        <span className="up-nw">「Jグランツ」から</span>
+      </span>
+    </p>
+  );
+}
+
+interface Props {
+  /** 一覧の件数 */
+  n: number;
+  /** えらんでいる条件 */
+  conds: readonly UpdateCond[];
+  /** 絞り込みの欄を開いているか */
+  open: boolean;
+  onOpen: () => void;
+}
+
+export function UpdatesBand({ n, conds, open, onOpen }: Props) {
+  const { store, model } = useApp();
+  const st = useUi();
+  const counts = typeCounts(model.updates, { type: 'all', theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
+  /** 出していない、定例の発表（人事・入札・会見など。帯の件数にも、種類の数にも入れていない） */
+  const left = routineLeft(model.updates, { type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
+  const kinds = [{ k: 'all' as const, label: 'すべて' }, ...TYPE_IDS.map(k => ({ k, label: TYPES[k].n }))];
+  /** 一覧を減らす条件があるか（「定例の発表も」は、増やす条件） */
+  const narrowed = conds.some(c => c.key !== 'all');
+  // 札は消えるので、フォーカスは絞り込みのボタンへ
+  const drop = (c: UpdateCond): void => {
+    document.getElementById('upF')?.focus({ preventScroll: true });
+    c.clear();
+  };
+  return (
+    <Band
+      className="up-band"
+      title="政策の動き"
+      local={<Local className="chips up-types" label="種類" items={kinds.map(({ k, label }) => ({ label, n: counts.get(k) ?? 0, on: st.upType === k, go: () => store.setUpType(k) }))} />}
+      answer={
+        <>
+          {narrowed ? '条件に合う動きは、' : '載せている動きは、'}
+          {/* 0件は、大きな数にしない */}
+          <span className="up-cnt nb">
+            <b className={n ? 'n' : undefined}>{n.toLocaleString('ja-JP')}</b>件
+          </span>
+          {n ? '。' : 'です。'}
+        </>
+      }
+      support={
+        <>
+          {conds.length > 0 && (
+            <div className="chips up-conds" role="group" aria-label="えらんでいる条件">
+              {conds.map(c => (
+                <button key={c.key} className="chip" type="button" aria-label={c.label} onClick={() => drop(c)}>
+                  {c.text}
+                  <Ic name="x" />
+                </button>
+              ))}
+            </div>
+          )}
+          {left > 0 && <P className="k-sup up-left">{`定例の発表（人事・入札・会見など）${left.toLocaleString('ja-JP')}件は、数に入れていません。`}</P>}
+          {/* 古くなったら、いつまでの情報かの1行に替える（同じ日付を2回言わない） */}
+          {staleOf(model.data.updates.generatedAt, st.today) ? <StaleLine /> : <Collected today={st.today} />}
+        </>
+      }
+      action={
+        <button className="btn" id="upF" type="button" aria-expanded={open} aria-controls={open ? 'upFP' : undefined} onClick={onOpen}>
+          絞り込む
+          <Ic name="chev" />
+        </button>
+      }
+    />
+  );
+}

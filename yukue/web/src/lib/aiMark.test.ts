@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { AI_ARRANGED, AI_ARRANGED_TEXT, AI_MADE, AI_MARK, AI_MARK_TEXT, AI_MARKS_HEAD, AI_SECTION_ID, aiHelpLine, aiMarkName } from './aiMark.ts';
+import { AI_ARRANGED, AI_ARRANGED_TEXT, AI_MADE, AI_MARK, AI_MARK_TEXT, AI_MARKS_HEAD, AI_SECTION_ID, aiHelpLine, aiMarked, aiMarkName } from './aiMark.ts';
 import { ABOUT_SECTIONS } from './about.ts';
 
 const SRC = fileURLToPath(new URL('..', import.meta.url));
@@ -30,6 +30,12 @@ describe('AIの印のことば（lib/aiMark.ts）', () => {
     expect(AI_ARRANGED_TEXT).toBe(`（${AI_ARRANGED}）`);
     expect(AI_MADE).toBe('AIが作成');
     expect(AI_MARKS_HEAD).toBe('AIの札が付いた文');
+  });
+
+  it('読み上げの名前に引く題：AIが書いた題なら、前に印。人が書いた題は、そのまま', () => {
+    expect(aiMarked('作った題', '作った題')).toBe(`${AI_MARK_TEXT}作った題`);
+    expect(aiMarked('作った題', null)).toBe('作った題');
+    expect(aiMarked('作った題', false)).toBe('作った題');
   });
 
   it('札のリンクの行き先は「このサイトについて」の節。読み上げの名前は、印のことばから始まり、説明を開くことを言う', () => {

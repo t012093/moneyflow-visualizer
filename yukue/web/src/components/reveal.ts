@@ -1,7 +1,7 @@
 /**
  * 画面の中の1つの要素まで動かして見せる（ほかの画面から「この件」を開いたときなど）。
- * 止まる所（revealTop）：本文の見えている高さ（上の帯の下から、下のタブの上まで：viewFocus.ts の readingBand）より低い要素は、
- * その高さの真ん中に。高い要素は、上の端を上の帯の 16px 下に（スマホで、上が画面の外に切れないように）。ページの端では、端で止まる。
+ * 止まる所（revealTop）：本文の見えている高さ（上のメニューの下から、下のメニューの上まで：viewFocus.ts の readingBand）より低い要素は、
+ * その高さの真ん中に。高い要素は、上の端を上のメニューの 16px 下に（スマホで、上が画面の外に切れないように）。ページの端では、端で止まる。
  * 動かしはじめたあとも、ページが止まって中身が落ち着くまで、コマごとに行き先を測り直し、変わったら、そこへ動かし直す（followStep）。
  * 一覧のうしろのほうまで行を足して動かすときは、足した行の文字の書体があとから届き、上の行の高さが変わる（狭い画面ほど、
  * 折り返しが変わって大きくずれる）。なめらかに動かしている途中は、ブラウザーのスクロールの固定も効かないので、
@@ -15,11 +15,11 @@
  */
 /// <reference path="../env.d.ts" />
 // ↑ __YUKUE_FONTS__ の宣言（テストの型の確かめでも読むように）
-import { readingBand } from './viewFocus.ts';
+import { focusQuietly, readingBand } from './viewFocus.ts';
 
 const MARK_MS = 2400;
 
-/** 高い要素の上の端と、上の帯とのあき（px） */
+/** 高い要素の上の端と、上のメニューとのあき（px） */
 export const REVEAL_GAP = 16;
 
 /** 見えている高さから引く余り（px）。見えている高さからこれを引いた高さより高い要素は、上の端に合わせる */
@@ -48,13 +48,13 @@ export interface RevealBox {
   height: number;
   /** いまのスクロールの位置 */
   scrollY: number;
-  /** 本文の見えている高さの範囲（上の帯の下から、下のタブの上まで） */
+  /** 本文の見えている高さの範囲（上のメニューの下から、下のメニューの上まで） */
   band: { top: number; bottom: number };
   /** いちばん下までスクロールしたときの位置 */
   maxScroll: number;
 }
 
-/** 要素を見せるスクロールの位置：低い要素は見えている高さの真ん中に、高い要素は上の端を上の帯の 16px 下に（ページの端では、端で止まる） */
+/** 要素を見せるスクロールの位置：低い要素は見えている高さの真ん中に、高い要素は上の端を上のメニューの 16px 下に（ページの端では、端で止まる） */
 export function revealTop(b: RevealBox): number {
   const room = b.band.bottom - b.band.top - ROOM_SLACK;
   const shift = b.height > room ? b.top - (b.band.top + REVEAL_GAP) : b.top + b.height / 2 - (b.band.top + b.band.bottom) / 2;
@@ -129,7 +129,7 @@ export function revealElement(el: HTMLElement, opt: { smooth: boolean; focus?: b
   if (following++ === 0) for (const e of anchorRoots()) e.style.overflowAnchor = 'none';
   const to = want();
   window.scrollTo({ top: to, behavior });
-  if (opt.focus) el.focus({ preventScroll: true });
+  if (opt.focus) focusQuietly(el);
   if (opt.mark) {
     el.classList.add('w-hi');
     window.setTimeout(() => el.classList.remove('w-hi'), MARK_MS);

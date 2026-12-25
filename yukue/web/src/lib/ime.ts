@@ -51,6 +51,12 @@ export function imeWatch(later: (f: () => void) => void = f => void setTimeout(f
 /** 全角の数字（０〜９）を半角にする */
 export const halfDigits = (s: string): string => s.replace(/[０-９]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
 
+/** 数の欄の字をそろえる：全角の数字は半角に、空白とけた区切りのカンマは除く */
+export const plainCount = (s: string): string =>
+  halfDigits(s)
+    .replace(/[\s　]+/g, '')
+    .replace(/(?<=[0-9])[,，](?=[0-9])/g, '');
+
 /** 数の欄の字を読んだ結果 */
 export interface CountRead {
   /** 数として残す字（半角の数字だけ。はじめの数字のまとまりを、max けたまで。何も読めなければ ''。マイナスの数なら ''） */
@@ -79,9 +85,7 @@ export const POINT = /^[.．]$/;
  *   ・数字は max けたまで（それより長ければ cut）
  */
 export function readCount(text: string, max = 6): CountRead {
-  const s = halfDigits(text)
-    .replace(/[\s　]+/g, '')
-    .replace(/(?<=[0-9])[,，](?=[0-9])/g, '');
+  const s = plainCount(text);
   const m = /[0-9]+/.exec(s);
   if (!m) return { digits: '', dropped: s, cut: false, stop: '', minus: false };
   const head = s.slice(0, m.index);

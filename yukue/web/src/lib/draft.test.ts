@@ -48,7 +48,7 @@ describe('AIに渡す設定の要約', () => {
   it('マイページの項目の名前と、選択肢の言い方で。その立場の項目だけ', () => {
     expect(aiProfileText(biz())).toBe('立場：事業者／活動している都道府県：大阪府／事業の形：個人事業主／業種：小売・飲食／創業からの年数：2年／従業員の数：3人／取り組みたいこと：販路を広げる・賃上げ');
     const person = cleanProfile({ ...PRESETS.person, bform: 'large' });
-    expect(aiProfileText(person)).toBe('立場：個人／住んでいる都道府県：東京都／子ども：小・中学生／働き方：会社員・公務員／雇用保険：入っている・入っていた／世帯の年収のめやす：300〜600万円');
+    expect(aiProfileText(person)).toBe('立場：個人／住んでいる都道府県：東京都／子ども：小・中学生／働き方：会社員・公務員／雇用保険：入っている・入っていた／世帯の年収の目安：300〜600万円');
     expect(aiProfileText(cleanProfile({ kind: 'npo', oform: 'npo', staff: '4' }))).toBe('立場：NPO・団体／団体の形：NPO法人／職員の数：4人');
   });
 

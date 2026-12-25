@@ -36,13 +36,13 @@ function parse(...pieces: string[]): SseMessage[] {
 }
 
 const BODY =
-  'event: tool\ndata: {"type":"tool","name":"search","label":"データ全体から探しています"}\n\n' +
+  'event: tool\ndata: {"type":"tool","name":"search","label":"データ全体からさがしています"}\n\n' +
   ': ping\n\n' +
   'event: text\ndata: {"type":"text","text":"防衛は9.0兆円です。"}\n\n' +
   'event: done\ndata: {"type":"done","stop":"end"}\n\n';
 
 const EXPECTED: SseMessage[] = [
-  { event: 'tool', data: '{"type":"tool","name":"search","label":"データ全体から探しています"}' },
+  { event: 'tool', data: '{"type":"tool","name":"search","label":"データ全体からさがしています"}' },
   { event: 'text', data: '{"type":"text","text":"防衛は9.0兆円です。"}' },
   { event: 'done', data: '{"type":"done","stop":"end"}' }
 ];

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Matter, MattersFile, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { MEMBER_STAGES, STAGES, stageOf } from '../src/classify.ts';
-import { BUDGET_SETTLEMENT, BUDGET_UNDERWAY, buildMatters, loadCuratedMatters, matterChanges, rewordMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
+import { BUDGET_SETTLEMENT, BUDGET_UNDERWAY, buildMatters, loadCuratedMatters, matterChanges, mattersAhead, rewordMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
 import type { BillState } from '../src/sources/types.ts';
 import { kakugiToItems } from '../src/sources/kakugi.ts';
 import { CABINET_BILL, CABINET_PROMULGATION, cabinetEvents } from '../src/sources/shugiin.ts';
@@ -56,16 +56,26 @@ test('案件：国会の議案は、項目と同じIDで、段階・出来事・
   assert.equal(moving.events[1].text, '参議院の法務委員会に付託', '記録があれば、そちらを使う');
 });
 
-test('案件：人が書いた動きの陰の法案は、実際の経過から組み立て、人が書いた動きも関係する動きに入れる', () => {
-  const KEIKA = 'https://www.shugiin.go.jp/keika/gian:kaku-222-1.htm';
+test('案件：人が書いた動きの陰の法案は、実際の経過から組み立て、人が書いた動きも関係する動きに入れる（最初のリンクがその法案の経過のページの動きだけ）', () => {
+  // 経過のページは、実際のリンクの形（人が書いた動きが法案そのものを書いたものかは、最初のリンクがこの形かで見る：store.ts の billPageOf）
+  const KEIKA = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm';
   const hand = item({ id: 'curated:vat', sourceId: 'curated', enriched: 'curated', type: 'tax', importance: 92, date: '2026-11-06', title: '人が書いた題', links: [{ name: '衆議院 議案経過', url: KEIKA }] });
-  const hidden = bill({ id: 'gian:kaku-222-1', type: 'tax', date: '2026-11-11', importance: 63, title: '消費税の法律案', stage: stageOf('tax', 3, '参議院で審議中'), summary: '内閣提出の法案。10月9日に提出、11月6日に衆議院で可決。いまは参議院で審議中。' });
-  const { matters } = buildMatters({ items: [hand], hidden: [hidden], defs: [], gian: {}, prev: [] });
+  const hidden = bill({ id: 'gian:kaku-222-1', type: 'tax', date: '2026-11-11', importance: 63, title: '消費税の法律案', stage: stageOf('tax', 3, '参議院で審議中'), summary: '内閣提出の法案。10月9日に提出、11月6日に衆議院で可決。いまは参議院で審議中。', links: [{ name: '衆議院 議案経過', url: KEIKA }] });
+  // 2つ目のリンクで法案に触れているだけの動き（補正予算の動きが、関連の法案として経過のページを挙げる）
+  const cites = item({ id: 'curated:hosei', sourceId: 'curated', enriched: 'curated', type: 'budget', importance: 99, date: '2026-11-24', title: '補正予算と、関連の法案', links: [{ name: '財務省', url: 'https://www.mof.go.jp/hosei.html' }, { name: '関連の法案', url: KEIKA }] });
+  const { matters } = buildMatters({ items: [cites, hand], hidden: [hidden], defs: [], gian: {}, prev: [] });
   assert.equal(matters.length, 1);
   const m = matters[0];
   assert.deepEqual([m.id, m.title, m.type, m.steps[m.cur], m.top], ['gian:kaku-222-1', '消費税の法律案', 'tax', '国会審議', true], '重要度は人が書いた動きのほうも見る');
-  assert.deepEqual(m.updateIds, ['gian:kaku-222-1', 'curated:vat']);
+  assert.deepEqual(m.updateIds, ['gian:kaku-222-1', 'curated:vat'], '触れているだけの動きは入れない（前は、どのリンクで触れていても入れ、画面ではその動きから法案の案件を開いた）');
   assert.deepEqual(m.events.map(e => [e.at, e.text]), [[3, '提出'], [3, '衆議院で可決']]);
+  // 触れているだけの動きの重要度は、案件の重要度に入れない（人が書いた動きが無ければ、法案の重要度だけで決める）
+  assert.equal(buildMatters({ items: [cites], hidden: [hidden], defs: [], gian: {}, prev: [] }).matters[0]?.top, undefined);
+  // 触れているだけの動きしか無ければ、収集（store.ts の mergeUpdates）は法案を陰にせず、一覧に出す（同じ法案の項目を、一覧の項目として渡す）。
+  // 案件の関係する動きは、一覧にある法案の行（画面は、この行から案件を開く）。ここで確かめるのは buildMatters の動きの選び方だけで、
+  // 法案を一覧に出すことは、derive-bills.test.ts の「重ね合わせと案件」が確かめる（前は法案を隠したので、updateIds には一覧に無い法案の id しか残らなかった）
+  const [listed] = buildMatters({ items: [cites, hidden], hidden: [], defs: [], gian: {}, prev: [] }).matters;
+  assert.deepEqual([listed?.id, listed?.updateIds, listed?.top], ['gian:kaku-222-1', ['gian:kaku-222-1'], undefined]);
 });
 
 test('案件：国会の議案の案件の説明は、議案の項目と同じいまの書き方にそろえ、その文から出来事を読み戻す（結果のことばが「可決」などでない法案、撤回した法案も）', () => {
@@ -191,9 +201,30 @@ test('案件：人が定義した案件に、決まりに合う動きを出来�
   ], '人が書いた出来事と同じ動きは重ねない。同じ日の同じ題は1つに。定型の発表と「補助金」は入れない');
   assert.deepEqual(m.events[1].links, [{ name: '財務省', url: 'https://www.mof.go.jp/mof:frame.html' }]);
   assert.deepEqual(m.updateIds, ['kantei:speech', 'mof:dup', 'mof:dup2', 'mof:frame', 'curated:hosei2'], '新しい順、同じ日はIDの順');
-  assert.deepEqual(m.open, [{ q: '規模', s: '規模', at: 1, basis: 'silent', by: 'curated' }, prevAi], '人が書いた点は by: curated。AIが書いた点は前回から引き継ぐ');
+  assert.deepEqual(m.open, [prevAi], '人が書いた点は、着いた段階までのもの（at が1）は出さない。AIが書いた点は前回から引き継ぐ');
   assert.deepEqual([m.updatedAt, m.top, m.origin], ['2026-12-12', true, 'curated']);
   assert.deepEqual(fresh.get('m:hosei2')?.map(e => e.updateId), ['mof:frame', 'kantei:speech', 'mof:dup'], '前回なかった出来事');
+});
+
+test('案件：集めた動きで先の段階に進んだら、着いた段階までの「まだ決まっていないこと」・次の節目・「規模は未公表」を出さない。書いたときの段階のあいだは、そのまま', () => {
+  const def: CuratedMatterDef = {
+    ...hosei, amount: '規模は未公表', open: [{ q: '規模', s: '規模', at: 1, basis: 'silent' }, { q: '国会での修正', s: '修正', at: 3, basis: 'silent' }],
+    next: { at: 1, when: '日程は未公表', until: '2027-03-31', what: '政府案の閣議決定' }, stageRules: [{ when: '補正予算案を閣議決定', at: 1, advance: true }, ...hosei.stageRules!]
+  };
+  const built = (over: Partial<CuratedMatterDef>, ...items: UpdateItem[]) => buildMatters({ items, hidden: [], defs: [{ ...def, ...over }], gian: {}, prev: [] }).matters[0]!;
+  const see = (m: Matter) => [m.cur, m.amount, (m.open ?? []).map(o => o.q), m.next?.at];
+  assert.deepEqual(see(built({})), [0, '規模は未公表', ['規模', '国会での修正'], 1]);
+  const decided = item({ id: 'mof:frame', title: '令和8年度補正予算（第2号）の概要', summary: '補正予算案を閣議決定しました。', date: '2026-12-10' });
+  const moved = built({}, decided);
+  assert.deepEqual(see(moved), [1, undefined, ['国会での修正'], undefined]);
+  assert.deepEqual(see(built({ amount: '概算要求 143.1兆円', next: { at: 2, when: '例年は1月', what: '国会に提出' } }, decided)), [1, '概算要求 143.1兆円', ['国会での修正'], 2], '額の書いてある金額と、先の段階の節目は残す');
+  assert.deepEqual(see(built({ cur: 1, open: [{ q: '規模', s: '規模', at: 1, basis: 'silent' }] }, decided)), [1, '規模は未公表', ['規模'], 1], '人が、いまの段階で書いたものは、人が書いたまま');
+  // 書き直す合図：定義より先に進んだ案件だけを挙げる（成立と書いた予算が執行の段階になるのは、決まりどおり）
+  assert.deepEqual(mattersAhead([def], [moved]), [{ id: def.id, title: def.title, own: '編成を指示', live: '政府案を決定' }]);
+  assert.deepEqual(mattersAhead([def], [built({})]), []);
+  assert.deepEqual(mattersAhead([def], []), [], '案件の一覧に無ければ、挙げない');
+  const enacted: CuratedMatterDef = { ...def, cur: 3, events: [{ date: '2026-12-20', at: 3, text: '成立' }] };
+  assert.deepEqual([see(built(enacted))[0], mattersAhead([enacted], [built(enacted)])], [4, []]);
 });
 
 test('案件：出来事のない案件は出さず、並びは新しい順・IDの順', () => {
@@ -227,6 +258,8 @@ test('data/matters/curated.json：書きまちがいがなく、人が書いた�
       assert.ok([...o.s].length <= 6, `${d.id}: s は6字まで: ${o.s}`);
     }
     if (d.next) assert.ok(/未公表|例年は|日に|月に/.test(d.next.when), `${d.id}: next.when はページの言葉か、例年の時期と分かる書き方: ${d.next.when}`);
+    // 次の節目には、いつまでのことかを必ず書く（「例年は12月下旬」なら時期の終わり、「日程は未公表」なら属する年度の終わりなど。過ぎたあとに、これからの予定として出さないため）
+    if (d.next) assert.match(d.next.until ?? '', /^\d{4}-\d{2}-\d{2}$/, `${d.id}: 次の節目には、その終わりの日（next.until）を書く`);
   }
 });
 
@@ -246,6 +279,31 @@ test('人が書いた説明（data/updates/curated.json・data/matters/curated.j
   const ALLOWED: string[] = [];
   const plain = texts.map(([where, t]) => [where, plainSentence(t)] as const).filter(([, s]) => s !== null && !ALLOWED.includes(s));
   assert.deepEqual(plain, []);
+});
+
+test('人が書いた説明で、まだ決まっていない・公表されていないと言う文には、いつの時点のことかを書く（あとから決まっても、まちがいにならないように）', () => {
+  const updates = JSON.parse(readFileSync(UPDATES_CURATED, 'utf8')) as UpdatesFile;
+  const texts = [...updates.items, ...loadCuratedMatters(CURATED).defs].flatMap(x => [x.summary ?? '', ...Object.values(x.qa ?? {})].map(t => [x.id, t] as const));
+  const unknown = texts.flatMap(([id, t]) => t.split(/(?<=。)/).filter(s => /未公表|未定|(?:公表されて|決まって|分かり)(?:いません|おらず|いない|ません)|まだ/.test(s)).map(s => `${id}：${s}`));
+  assert.ok(unknown.length >= 4, `決まっていないと言う文を読めている（${unknown.length}）`);
+  assert.deepEqual(unknown.filter(s => !s.includes('時点')), []);
+});
+
+test('人が書いた文に、日がたつとちがう年を指すことば（今年度・来年度・昨年度・今年・来年・昨年）が無い。年を書く', () => {
+  const at = (path: string): unknown => JSON.parse(readFileSync(fileURLToPath(new URL(`../../data/${path}`, import.meta.url)), 'utf8'));
+  // 発表の元の言葉（quote）と、公式の名前（links・originalTitle）、題を選ぶきまり（match・stageRules）は、そのまま
+  const ASIS = new Set(['quote', 'links', 'originalTitle', 'match', 'stageRules']);
+  const found: string[] = [];
+  let n = 0;
+  const walk = (v: unknown, where: string): void => {
+    if (typeof v === 'string') {
+      n++;
+      if (/(?:今|来|昨|再来|一昨)年|本年/.test(v)) found.push(`${where}：${v}`);
+    } else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!ASIS.has(k)) walk(x, `${where}/${k}`);
+  };
+  for (const f of ['matters/curated.json', 'updates/curated.json', 'calendar.json', 'budget/fy2026.json']) walk(at(f), f);
+  assert.ok(n > 300, `人が書いた文を読めている（${n}）`);
+  assert.deepEqual(found, []);
 });
 
 test('data/matters/curated.json：「成立を前提に」のような、まだ起きていないことを指す発表では、段階を進めない', () => {

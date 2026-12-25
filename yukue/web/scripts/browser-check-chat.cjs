@@ -16,7 +16,7 @@
  *      かんたん応答が答え、そのことを答えのいちばん上に出す。設定の要約は送らない。
  *      かんたん応答が大きなデータを待つあいだは、ここでも、何を待っているかを1行で言う
  * どれも 1440px と 390px、ライトとダークで、コンソールのエラーがなく、横にはみ出さないこと。390px では、押すところが 44px 以上、
- * 質問の例は横に流れる1列で、キーボードで移ると全部見える。質問の例を Enter で押すと、フォーカスは「AIに聞く」の中（入力欄）に移る（1440px でも）。
+ * 質問の例は（はじめの1問までは）横に流れる1列で、キーボードで移ると全部見える。質問の例を Enter で押すと、フォーカスは「AIに聞く」の中（入力欄）に移る（1440px でも）。
  * 「AIとつなぐ」の最初の画面の、文の字数も出す。
  * 390px（本文にかぶさって開く）では、「AIに聞く」は対話の窓：role=dialog・aria-modal、うしろ（ヘッダー・本文・下のタブ）は触れない（inert）、
  * Tab・Shift+Tab は窓の中をめぐる、Esc で閉じて開いたボタンへフォーカスを戻す。1440px（横に並べて開く）では窓にしない。
@@ -47,6 +47,12 @@ const os = require('os');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
 const cases = require('./lib/cases.cjs');
+const { pinFrom } = require('./lib/pin.cjs');
+const { STEP } = require('./lib/steps.cjs');
+const { setField } = require('./lib/settings.cjs');
+const { progRules, stopOf } = require('./lib/kit.cjs');
+const { openAllRows, readRows, sectionCounts, FIT, LV_WORD } = require('./checks/shared/programs.cjs');
+const { wipeAll } = require('./checks/shared/records.cjs');
 // 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
 const forms = require('./date-forms.cjs');
 
@@ -67,21 +73,19 @@ const HOSTED_MCP = REAL + '/mcp';
 /* 画面の文言（src/content.ts・src/chat/texts.ts と同じ） */
 const LOCAL_LINE = 'AIではなく、決まった規則で答えます。何も送りません。';
 const DOWN_LINE = 'AIにつながらないため、決まった規則で答えます。';
-const UP_LINE = '質問は、AIの提供元にも送ります。設定は送りません。';
-const UP_PROFILE_LINE = '質問と設定の要約を、AIの提供元にも送ります。';
+const UP_LINE = '質問は、AIの会社（Anthropic）にも送ります。設定は送りません。';
+const UP_PROFILE_LINE = '質問と設定の要約を、AIの会社（Anthropic）にも送ります。';
+/** ホームの聞く欄の下の1行（AIにつながり、設定を送らないとき。設定のことは、送るときだけ言う） */
+const HOME_UP_LINE = '質問は、AIの会社（Anthropic）にも送ります。';
 const FALLBACK_NOTE = 'AIにつながらないため、代わりに答えました。';
 /** 答え（の操作）が届いたとき、ほかの画面にいたので画面を動かさなかった答えの知らせ（texts.ts の NOTE.stayed） */
-const STAYED_NOTE = 'ほかの画面をご覧になっていたので、画面は動かしていません。下のボタンで開けます。';
+const STAYED_NOTE = 'ほかの画面をご覧になっていたので、画面は動かしていません。上のボタンで開けます。';
 const PAYEE = { id: '7010005013337', name: '全国健康保険協会' };
 /**
- * 答えの操作で分野の内訳を開いたときのアドレス。図の上で内訳を開いたときと同じで、いちばん大きい内訳（src/lib/flowNav.ts の breakdownPatch）。
- * サーバーの show_flow も、かんたん応答も { kind: 'flow', id: 分野, drill: true } を送り、画面はこのアドレスにする
+ * 答えの操作で使いみちを開いたときのアドレス。サーバーの show_flow も、かんたん応答も { kind: 'flow', id: 使いみち, drill: true } を送り、
+ * 画面は、その使いみちのページ（#flow/<使いみち>。内訳の図もそこにある）を開く
  */
-const BUDGET = JSON.parse(fs.readFileSync(path.join(WEB, '../data/budget/fy2026.json'), 'utf8'));
-const breakdownHash = id => {
-  const items = BUDGET.use.find(u => u.id === id).drill.items;
-  return '#flow/' + items.reduce((a, b) => (b.v > a.v ? b : a)).id;
-};
+const useHash = id => '#flow/' + id;
 const PROJECT = { id: '002304', name: '保険料等交付金に必要な経費（年金特別会計健康勘定）' };
 
 /** 3つの作り方（ビルドのときの環境変数） */
@@ -187,7 +191,6 @@ async function setup() {
 }
 
 const HOUR_MS = 3600 * 1000;
-const DAY_MS = 24 * HOUR_MS;
 /** 画面に出すデータ（public/data）のファイル。無ければ null */
 const dataJson = p => {
   try {
@@ -196,28 +199,8 @@ const dataJson = p => {
     return null;
   }
 };
-/**
- * 確かめの「いま」（ミリ秒。browser-check.cjs の pinOf と同じ決まり）：集めたデータのいちばん新しい日時（政策の動き・補助金・収集の記録・
- * まとめ・案件）の1分あと。日本時間の23時をすぎるときは、次の日の9時。どのブラウザーの文脈の時計もここから始める（run）。
- * かんたん応答の、制度の受付の状態・締切までの日数が、データの古さ（実際の日付）で変わらないように
- */
-function pinOf() {
-  const stamps = [
-    (dataJson('updates/latest.json') || {}).generatedAt,
-    (dataJson('programs/jgrants.json') || {}).generatedAt,
-    (dataJson('runs/latest.json') || {}).finishedAt,
-    (dataJson('runs/datasets.json') || {}).finishedAt,
-    (dataJson('briefing.json') || {}).generatedAt,
-    (dataJson('matters.json') || {}).generatedAt
-  ]
-    .map(s => Date.parse(s || ''))
-    .filter(Number.isFinite);
-  if (!stamps.length) return null;
-  const at = Math.max(...stamps) + 60 * 1000;
-  if (new Date(at + 9 * HOUR_MS).getUTCHours() < 23) return at;
-  const dayStart = Math.floor((at + 9 * HOUR_MS) / DAY_MS) * DAY_MS - 9 * HOUR_MS;
-  return dayStart + DAY_MS + 9 * HOUR_MS;
-}
+/** 確かめの「いま」（ミリ秒。lib/pin.cjs）。どのブラウザーの文脈の時計もここから始める。run のはじめに決める。データに日時が無ければ、実際の時計 */
+let NOW = Date.now();
 
 const fakeRequests = async () => (await fetch(FAKE + '/__requests')).json();
 const fakeReset = () => fetch(FAKE + '/__reset', { method: 'POST' });
@@ -229,9 +212,10 @@ async function run() {
   const browser = await chromium.launch();
   // どの文脈も、サイトの書体が入った状態で測る（ここで1回だけ準備する。えらんだブロックだけ faces で別の状態にする）
   const F = await faces.prepare(browser, { bases: CONFIGS.map(c => site(c.name) + '/'), check });
-  // どの文脈も、時計をデータの日時（pinOf）から始める（時間は、そこから実際の速さで進む）。書体の準備より後に置く（browser-check.cjs と同じ）
-  const pinned = pinOf();
+  // どの文脈も、時計をデータの日時から始める（時間は、そこから実際の速さで進む）。書体の準備より後に置く（browser-check.cjs と同じ）
+  const pinned = await pinFrom(dataJson);
   if (pinned != null) {
+    NOW = pinned;
     console.log(`画面の時計は、データの日時に合わせます：${new Date(pinned).toISOString()}`);
     const plainContext = browser.newContext.bind(browser);
     browser.newContext = async (...args) => {
@@ -311,17 +295,14 @@ async function fallbackPass(browser, F) {
     };
     await page.goto(BASE + '#home');
     await page.waitForSelector('section.view[data-view="home"]');
-    // 広い画面では、はじめから開いている
-    if (!(await page.locator('#shell.dock-open').count())) {
-      await page.click(width < 760 ? '.tabbar button:has-text("AIに聞く")' : '.hdr .btn-ai');
-      await page.waitForSelector('#shell.dock-open');
-    }
+    await page.click(width < STEP.words ? '.tabbar button:has-text("AIに聞く")' : '.hdr .btn-ai');
+    await page.waitForSelector('#shell.dock-open');
     await page.fill('#q', '防衛費は何に使われているの？');
     await page.keyboard.press('Enter');
     await page.waitForSelector('.dock .msg.ai');
     await page.waitForSelector('.dock .send[aria-label="送信"]', { timeout: 20000 });
     await sweep('かんたん応答');
-    if (width < 920) {
+    if (width < STEP.dock) {
       await page.click('.dock .dock-h .icon-btn');
       await page.waitForSelector('#shell:not(.dock-open)');
     }
@@ -423,7 +404,7 @@ async function runOne(browser, c, size, scheme, where) {
     };
   };
 
-  const overlay = size.width < 920;
+  const overlay = size.width < STEP.dock;
   const shot = async (name, full = false) => {
     if (!SHOTS) return;
     fs.mkdirSync(SHOTS, { recursive: true });
@@ -432,6 +413,11 @@ async function runOne(browser, c, size, scheme, where) {
   const text = sel => page.locator(sel).first().innerText();
   const count = sel => page.locator(sel).count();
   const hash = () => page.evaluate(() => decodeURIComponent(location.hash));
+  /** ホームの聞く欄の下の1行（だれが答えるか）。ほかの画面にいたら、ホームへ行って読む */
+  const homeSays = async () => {
+    if (!(await count('section.view[data-view="home"]'))) await go('home');
+    return page.evaluate(() => document.getElementById('homeAskNote')?.textContent.trim() ?? null);
+  };
   const go = async view => {
     await page.evaluate(v => {
       window.location.hash = v;
@@ -451,7 +437,7 @@ async function runOne(browser, c, size, scheme, where) {
   };
   const openDock = async () => {
     if (await count('#shell.dock-open')) return;
-    if (size.width < 760) await page.click('.tabbar button:has-text("AIに聞く")');
+    if (size.width < STEP.words) await page.click('.tabbar button:has-text("AIに聞く")');
     else await page.click('.hdr .btn-ai');
     await page.waitForSelector('#shell.dock-open');
   };
@@ -527,7 +513,7 @@ async function runOne(browser, c, size, scheme, where) {
         }
       return bad;
     });
-  /** 質問の例：狭い画面では横に流れる1列。キーボードで移ると、その例が全部見える。広い画面では、どれも欄の中に収まる */
+  /** 質問の例（はじめの1問の前）：狭い画面では横に流れる1列。キーボードで移ると、その例が全部見える。広い画面では、どれも欄の中に収まる */
   const checkSuggestions = async () => {
     const n = await count('.dock .sugg button');
     check(where, '質問の例が出ている', n >= 1, n);
@@ -561,7 +547,7 @@ async function runOne(browser, c, size, scheme, where) {
       const users = await count('.dock .msg.user');
       await page.locator('.dock .sugg button').nth(1).click();
       await page.waitForFunction(k => document.querySelectorAll('.dock .msg.user').length > k, users, { timeout: 5000 }).catch(() => undefined);
-      check(where, '端で切れて見えている質問の例を押すと、その質問を送る', (await count('.dock .msg.user')) === users + 1 && (await page.locator('.dock .msg.user').last().innerText()) === q2, q2);
+      check(where, '端で切れて見えている質問の例を押すと、その質問を送る', (await count('.dock .msg.user')) === users + 1 && (await page.locator('.dock .msg.user .bub').last().innerText()) === q2, q2);
       await idle();
       // 指やマウスで押しても、フォーカスは押す前の所（入力欄）に残る（消えた列といっしょに、ページの外へ落ちない）
       const at = await page.evaluate(() => (document.activeElement ? document.activeElement.id || document.activeElement.tagName : ''));
@@ -581,7 +567,7 @@ async function runOne(browser, c, size, scheme, where) {
       const a = document.activeElement;
       return { inDock: !!a && !!a.closest('.dock'), id: a ? a.id || a.tagName : '' };
     });
-    check(where, '質問の例を Enter で押すと、その質問を送り、フォーカスは「AIに聞く」の中（入力欄）に移る', (await page.locator('.dock .msg.user').last().innerText()) === q && at.inDock && at.id === 'q', { q, at });
+    check(where, '質問の例を Enter で押すと、その質問を送り、フォーカスは「AIに聞く」の中（入力欄）に移る', (await page.locator('.dock .msg.user .bub').last().innerText()) === q && at.inDock && at.id === 'q', { q, at });
     await shot('chat-sugg-enter');
     // 狭い画面：キーボードで質問の例に移ってから、ほかの質問の例を指やマウスで押しても、その質問を送り、フォーカスは入力欄へ
     // （押した例にはフォーカスが移らないので、キーボードで移った例に残すと、列が消えたときに body へ落ちる）
@@ -597,18 +583,20 @@ async function runOne(browser, c, size, scheme, where) {
         await idle();
       }
       const at2 = await page.evaluate(() => (document.activeElement ? document.activeElement.id || document.activeElement.tagName : ''));
-      check(where, 'キーボードで質問の例に移ってから、ほかの質問の例を指やマウスで押すと、その質問を送り、フォーカスは入力欄へ（body へ落ちない）', n >= 2 && (await page.locator('.dock .msg.user').last().innerText()) === q2 && at2 === 'q', { n, q2, at2 });
+      check(where, 'キーボードで質問の例に移ってから、ほかの質問の例を指やマウスで押すと、その質問を送り、フォーカスは入力欄へ（body へ落ちない）', n >= 2 && (await page.locator('.dock .msg.user .bub').last().innerText()) === q2 && at2 === 'q', { n, q2, at2 });
     }
   };
-  /** 「AIとつなぐ」：数で見せる札、道具の一覧、開閉、コピー、はみ出し。最初の画面の文の字数を返す */
+  /** 公開の場所の節が、「いまは公開していません」と言っているか */
+  const notHosted = async () => (await text('#cn-hosted')).includes('いまは公開していません。');
+  /** 「AIとつなぐ」：いまの状態の数、道具の一覧、開閉、コピー、はみ出し。最初の画面の文の字数を返す */
   const checkConnect = async hosted => {
     if (overlay) await closeDock();
     await go('connect');
     await page.evaluate(() => window.scrollTo(0, 0));
-    const tiles = (await text('#v-connect .cn-tiles')).replace(/\s+/g, '');
-    check(where, 'AIとつなぐ：はじめに数で見せる', tiles.includes(`公開の場所${hosted ? 'あり' : 'なし'}`) && tiles.includes(`道具${tools.length}種類`) && tiles.includes(`つなぎ方${hosted ? 2 : 1}通り`), tiles);
-    check(where, 'AIとつなぐ：公開していないと言うのは、公開の場所がないときだけ', (await count('#v-connect .cn-none')) === (hosted ? 0 : 1), undefined);
-    check(where, 'AIとつなぐ：道具はサーバーの定義と同じ', JSON.stringify(await page.locator('#v-connect .cn-tool code').allInnerTexts()) === JSON.stringify(tools), undefined);
+    const tiles = (await text('#v-connect .cn-now')).replace(/\s+/g, '');
+    check(where, 'AIとつなぐ：はじめに数で見せる', tiles.includes(`公開のURL${hosted ? 'あり' : 'なし'}`) && tiles.includes(`道具${tools.length}種類`) && tiles.includes(`つなぎ方${hosted ? 2 : 1}通り`), tiles);
+    check(where, 'AIとつなぐ：公開していないと言うのは、公開のURLがないときだけ', (await notHosted()) === !hosted, await text('#cn-hosted'));
+    check(where, 'AIとつなぐ：道具はサーバーの定義と同じ', JSON.stringify(await page.locator('#cn-tools .cn-code').allInnerTexts()) === JSON.stringify(tools), undefined);
     check(where, 'AIとつなぐ：開閉は、はじめはどれも閉じている', (await count('#v-connect details[open]')) === 0, undefined);
     // 最初の画面の文（見えている文だけ）の字数
     const chars = await page.evaluate(() => {
@@ -629,26 +617,26 @@ async function runOne(browser, c, size, scheme, where) {
     });
     await shot(`connect-${hosted ? 'hosted' : 'nohost'}`);
     // 道具の説明は、名前の行を押すと開く
-    const tool = page.locator('#v-connect .cn-tool details').first();
+    const tool = page.locator('#cn-tools details').first();
     await tool.locator('summary').click();
     check(where, 'AIとつなぐ：道具の説明が開く', (await tool.locator('p').isVisible()) && (await tool.locator('p').innerText()).length > 4, undefined);
     // 「Claude Code」の手順を開いて、コマンドをコピーする（公開の場所があれば、その場所を足すコマンド）
-    const code = page.locator('#v-connect details.cn-app', { has: page.locator('summary span', { hasText: /^Claude Code$/ }) }).first();
+    const code = page.locator('#v-connect details', { has: page.locator('summary .fold-h', { hasText: /^Claude Code$/ }) }).first();
     await code.locator('summary').click();
     const want = hosted ? `claude mcp add --transport http yukue ${HOSTED_MCP}` : 'claude mcp add --transport stdio yukue -- node';
     check(where, 'AIとつなぐ：開くと、手順とコマンドが出る', (await code.innerText()).includes(want), undefined);
-    await code.locator('.cn-copy').click();
+    await code.locator('.cn-snip button').click();
     await page.waitForTimeout(100);
     const copied = await page.evaluate(() => navigator.clipboard.readText()).catch(e => 'readText: ' + e);
-    check(where, 'AIとつなぐ：コマンドをコピーする', (hosted ? copied === want : copied.startsWith(want)) && (await code.locator('.cn-copy span').first().innerText()) === 'コピー済み', copied);
+    check(where, 'AIとつなぐ：コマンドをコピーする', (hosted ? copied === want : copied.startsWith(want)) && (await code.locator('.cn-snip button').innerText()) === 'コピー済み', copied);
     if (hosted) {
-      const pro = page.locator('#v-connect details.cn-app').first();
+      const pro = page.locator('#cn-hosted details').first();
       await pro.locator('summary').click();
       check(where, 'AIとつなぐ：Pro・Max の手順', (await pro.innerText()).includes('Add custom connector'), undefined);
       check(where, 'AIとつなぐ：公開の場所を出す', (await text('#v-connect')).includes(HOSTED_MCP), undefined);
     }
     if (overlay) {
-      const copyH = await code.locator('.cn-copy').evaluate(b => b.getBoundingClientRect().height);
+      const copyH = await code.locator('.cn-snip button').evaluate(b => b.getBoundingClientRect().height);
       check(where, 'AIとつなぐ：コピーのボタンは 44px 以上', copyH >= 43.5, copyH);
     }
     await noOverflow(`AIとつなぐ（公開の場所${hosted ? 'あり' : 'なし'}・開いたところ）`);
@@ -703,17 +691,18 @@ async function runOne(browser, c, size, scheme, where) {
         await page.keyboard.press('Escape');
         await page.waitForSelector('#shell:not(.dock-open)');
         const back = await dlg();
-        check(where, 'Esc で閉じ、開いたボタン（下のタブの「AIに聞く」）へフォーカスを戻す。うしろにまた触れる', back.inTab && back.at.includes('AIに聞く') && back.inert.every(x => !x) && back.role === null, back);
+        check(where, 'Esc で閉じ、開いたボタン（下のタブの「AIに聞く」）へフォーカスを戻す。うしろにまた触れる', back.inTab && back.at.includes('AIに聞く') && back.inert.every(x => !x) && back.role === 'complementary', back);
         await openDock();
       } else {
-        check(where, '横に並べて開いた「AIに聞く」は窓にしない（うしろの画面にも触れる）', d.role === null && d.modal === null && d.inert.every(x => !x), d);
+        check(where, '横に並べて開いた「AIに聞く」は窓にしない（うしろの画面にも触れる）', d.role === 'complementary' && d.modal === null && d.inert.every(x => !x), d);
       }
     }
     let w = await who();
     check(where, '見出しの札：かんたん応答', w.tag === 'かんたん応答' && w.state === 'local' && w.side === '', w);
     check(where, '入力欄の下の1行：AIではなく、決まった規則で答える。何も送らない', w.line === LOCAL_LINE, w.line);
+    check(where, 'ホームの聞く欄の下の1行も、同じことを言う（決まった規則で答える。何も送らない）', (await homeSays()) === LOCAL_LINE, await homeSays());
     const more = await footMore();
-    check(where, '「くわしく」：答えられること、この端末の外へは送らない', more.includes('この端末の外へは送りません') && !/提供元|Anthropic/.test(more), more);
+    check(where, '「くわしく」：答えられること、このブラウザーの外へは送らない', more.includes('このブラウザーの外へは送りません') && !/提供元|AIの会社|Anthropic/.test(more), more);
     check(where, '「試作」「公開版」「サンプル」と言わない', !/試作|公開版|サンプル/.test(await text('.dock')), undefined);
     if (overlay) await checkSuggestions();
     await checkSuggestionEnter();
@@ -730,7 +719,7 @@ async function runOne(browser, c, size, scheme, where) {
     );
     const by = await byMark();
     check(where, '答えのいちばん上に「かんたん応答」（代わりに答えた、とは言わない）', by && by.by === 'local' && by.label === 'かんたん応答' && by.fallback === '' && by.first, by);
-    check(where, '画面を動かす（防衛の内訳の図で、いちばん大きい内訳）', (await hash()) === breakdownHash('defense'), await hash());
+    check(where, '画面を動かす（防衛のページ）', (await hash()) === useHash('defense'), await hash());
     const links = await inLast('.ch-src a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.getAttribute('target')]));
     check(where, '出典は公式のページへのリンク（新しいタブ）', links.length >= 1 && links.every(([h, t]) => h.startsWith('https://') && t === '_blank'), links);
     check(where, 'ボタンが残る', (await inLast('.ch-acts .act').count()) === 1, undefined);
@@ -740,6 +729,37 @@ async function runOne(browser, c, size, scheme, where) {
     if (overlay) check(where, '押すところは 44px 以上', (await smallTargets()).length === 0, await smallTargets());
     await noOverflow('かんたん応答');
     await shot('chat-local');
+    /*
+     * つらいこと・困りごとの相談先（src/chat/urgent.ts）：番号は、押すと電話をかけられるリンク（字は、文のまま）。指で押す画面では 44px 以上で、となりの番号と
+     * 重ならない。画面は動かさない。ほかの答えの数や金額は、リンクにしない
+     */
+    {
+      check(where, '相談先のほかの答えでは、文の中の数をリンクにしない', (await inLast('.bub a').count()) === 0, undefined);
+      for (const q of ['いじめのことで相談したい', 'もう限界']) {
+        const at = await hash();
+        await ask(q);
+        await idle();
+        const t = await inLast('.bub').innerText();
+        const tel = await inLast('.bub a').evaluateAll(as =>
+          as.map(a => {
+            const r = a.getBoundingClientRect();
+            return { t: a.textContent, href: a.getAttribute('href'), name: a.getAttribute('aria-label') || '', rows: a.getClientRects().length, box: [r.left, r.top, r.right, r.bottom].map(Math.round) };
+          })
+        );
+        const said = t.match(/0120-[\d-]+|11[09]番/g) || [];
+        check(
+          where,
+          `「${q}」：書いてある番号は、どれも、押すと電話をかけられる（${said.length}件）。画面は動かさない`,
+          said.length >= 3 && JSON.stringify(tel.map(x => x.t)) === JSON.stringify(said) && tel.every(x => x.href === 'tel:' + x.t.replace(/\D/g, '') && x.name.startsWith(x.t) && x.rows === 1) && (await hash()) === at,
+          { said, tel }
+        );
+        const over = tel.flatMap((a, i) => tel.slice(i + 1).filter(b => a.box[0] < b.box[2] && b.box[0] < a.box[2] && a.box[1] < b.box[3] - 1 && b.box[1] < a.box[3] - 1).map(b => [a.t, b.t]));
+        if (overlay) check(where, `「${q}」：番号の押すところは 44px 以上で、となりの番号と重ならない`, tel.every(x => x.box[3] - x.box[1] >= 43 && x.box[2] - x.box[0] >= 24) && over.length === 0, { over, tel });
+        check(where, `「${q}」：答えのあとに、質問の例（お金や政策のこと）を並べない`, (await count('.dock .sugg button')) === 0, await count('.dock .sugg button'));
+        await noOverflow(`相談先の答え（${q}）`);
+        await shot(q === 'もう限界' ? 'chat-help-life' : 'chat-help-school');
+      }
+    }
     /*
      * 題に「」の入った動き（閣議の案件には、題が「」で始まるものがある）：「<題>」をわかりやすく説明して、と聞くと、対になる閉じかっこまでを
      * 題として読み、その動きを答えて開く（前は、はじめの」までを題として読み、決まった説明の文を返していた）。
@@ -807,11 +827,11 @@ async function runOne(browser, c, size, scheme, where) {
       await page.keyboard.press('Enter');
       await page.waitForFunction(k => document.querySelectorAll('.dock .msg.user').length > k, n0);
       await idle();
-      check(where, 'ふつうの Enter は送る（改行もそのまま）', (await users()) === n0 + 1 && (await page.locator('.dock .msg.user').last().innerText()) === '防衛費は\n何に使われているの？' && (await page.locator('#q').inputValue()) === '', await page.locator('.dock .msg.user').last().innerText());
+      check(where, 'ふつうの Enter は送る（改行もそのまま）', (await users()) === n0 + 1 && (await page.locator('.dock .msg.user .bub').last().innerText()) === '防衛費は\n何に使われているの？' && (await page.locator('#q').inputValue()) === '', await page.locator('.dock .msg.user .bub').last().innerText());
       await cdp.detach();
     }
     /*
-     * 入力欄のフォーカスの輪：ほかの入力の部品（.inp・.sel・.ta）と同じ 2px の輪（サイトの色）を、入力欄の箱に付ける。
+     * 入力欄のフォーカスの輪：ほかの入力の部品（.inp・.sel・.ta）と同じ輪（字と同じ色の 3px）を、入力欄の箱に付ける。
      * 輪は「AIに聞く」の中に収まって、切れずに見える。送信のボタンにフォーカスを移すと、箱の輪は消える（ボタンの輪だけ）
      */
     {
@@ -833,14 +853,14 @@ async function runOne(browser, c, size, scheme, where) {
         const out = parseFloat(s.outlineOffset) + parseFloat(s.outlineWidth);
         return { ring: `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}`, site, inside: r.left - out >= d.left && r.right + out <= d.right && r.top - out >= d.top && r.bottom + out <= d.bottom };
       });
-      check(where, '入力欄にフォーカスがあると、入力欄の箱に、ほかの入力の部品と同じ 2px の輪。「AIに聞く」の中で切れない', ring.ring === ring.site && ring.site.startsWith('solid 2px') && ring.inside, ring);
+      check(where, '入力欄にフォーカスがあると、入力欄の箱に、ほかの入力の部品と同じ 3px の輪。「AIに聞く」の中で切れない', ring.ring === ring.site && ring.site.startsWith('solid 3px') && ring.inside, ring);
       await shot('chat-composer-focus');
       await page.locator('.dock .send').focus();
       const off = await page.evaluate(() => getComputedStyle(document.querySelector('.dock .composer')).outlineStyle);
       check(where, '送信のボタンにフォーカスを移すと、入力欄の箱の輪は消える', off === 'none', off);
     }
     /*
-     * かんたん応答の、制度の受付・答えられない質問・質問の例（全体レビューの質問。時計はデータの日：pinOf）。
+     * かんたん応答の、制度の受付・答えられない質問・質問の例（全体レビューの質問。時計はデータの日：lib/pin.cjs）。
      *   「いま受付中の補助金は？」：受付中の制度を締切の近い順に締切と。ほかの状態は、カードと同じことばで名前。Jグランツは数と、一覧へのボタン。
      *     答えのあとは「制度をさがす」（すべての制度）。受付中の答えの行は、受付中のカードと同じ制度・同じ締切。ボタンで Jグランツの一覧（同じ数）
      *   「持続化補助金はまだ申し込める？」：その制度のカードの「受付」と同じ文
@@ -881,21 +901,25 @@ async function runOne(browser, c, size, scheme, where) {
         await idle();
         return { t: await answerText(), acts: await acts(), hash: await hash() };
       };
-      /** 「制度をさがす」で、いま見えている制度のカード（たたんだ「対象外の見込み」を除く）：名前・段階・状態（カードの札のことば）・締切の札 */
-      const cards = async () =>
-        (
-          await page.$$eval('#v-find article.fd-card', as =>
-            as
-              .filter(a => !a.closest('details'))
-              .map(a => {
-                const due = a.querySelector('.fd-dues .fd-due');
-                const st = a.querySelector('.fd-dues .st');
-                const live = due && !due.classList.contains('closed') && !due.classList.contains('past') ? due.querySelector('b') : null;
-                const word = a.classList.contains('cutpast') ? '依頼済みの人だけ' : due && due.classList.contains('closed') ? '受付終了' : due && due.classList.contains('past') ? '締切を過ぎました' : st ? st.textContent.trim() : live ? '受付中' : '';
-                return { name: a.querySelector('.prog-name').textContent.trim(), lv: (a.querySelector('.fd-lv') || { textContent: '' }).textContent.trim(), word, left: live ? live.textContent.trim() : '', day: live ? due.textContent.replace(live.textContent, '').trim() : '' };
-              })
-          )
-        ).map(c => (c.word === '受付中' && (progs.find(p => p.name === c.name) || {}).status === 'soon' ? { ...c, word: 'これから' } : c));
+      /** 今日（画面の時計の日。日本時間） */
+      const pinDay = new Date(NOW + 9 * HOUR_MS).toISOString().slice(0, 10);
+      const rules = progRules(pinDay);
+      /** 行のいちばん左（いつまで）の文と、データから、その制度の状態のことば */
+      const wordOf = (p, when) =>
+        /^受付終了|^締切を過ぎました/.exec(when)?.[0] ?? (rules.isCutPastP(p) ? '依頼済みの人だけ' : p.status === 'soon' ? 'これから' : p.status === 'always' ? '通年' : '受付中');
+      /** 「制度をさがす」の一覧の制度の行（対象外の見込みを除く。「ほかN件を見る」は開いてから）：名前・段階・状態のことば・残りの日数・締切の日 */
+      const cards = async () => {
+        // 狭い画面では「AIに聞く」が本文にかぶさって、うしろは押せない。閉じてから読む
+        if (overlay) await closeDock();
+        await openAllRows(page);
+        return (await readRows(page))
+          .filter(r => r.group !== 'no')
+          .map(r => {
+            const p = progs.find(x => x.id === r.id);
+            const left = /^(?:きょう|あした|あと\d+日)/.exec(r.when)?.[0] ?? '';
+            return { name: p.name, lv: LV_WORD[r.lv] ?? '', word: wordOf(p, r.when), left, day: left ? r.when.slice(left.length) : '' };
+          });
+      };
       /** 答えの行が、そのカードと同じ（状態のことば。段階のあるカードは段階も。受付中で締切の札があれば、その日付と「あとN日」も） */
       const likeCard = (t, c) => {
         const l = lineOf(t, c.name);
@@ -906,19 +930,23 @@ async function runOne(browser, c, size, scheme, where) {
         const l = lineOf(t, c.name);
         return !!l && (!c.left.startsWith('あと') || (l.includes(c.day) && l.includes(`（${c.left}）`)));
       };
-      const pressedMode = () => page.locator('#v-find .seg[aria-label="表示する制度"] button[aria-pressed="true"]').innerText().catch(() => '');
-      /** 受付中の補助金（Jグランツ）の一覧の数（「もっと見る」の横の「N件のうち」。無ければ並んだカードの数） */
-      const jgCount = () =>
-        page.evaluate(() => {
-          const cap = document.querySelector('#v-find .feed-more .cap');
-          const m = cap && /^([\d,]+)件のうち/.exec(cap.textContent);
-          return m ? Number(m[1].replace(/,/g, '')) : document.querySelectorAll('#v-find .progs > article').length;
-        });
+      /** 帯のメニューで押してあるもの（電話の幅の短い名前は、長い名前になおす） */
+      const MODE = { 合う制度: 'あなたに合う制度' };
+      const pressedMode = () =>
+        page
+          .locator('#v-find .fd-modes button[aria-pressed="true"]')
+          .innerText()
+          .then(t => MODE[t.trim()] ?? t.trim())
+          .catch(() => '');
+      /** 帯のメニューで、その一覧が押してあるようになるまで待つ */
+      const modeOn = m => page.waitForFunction(w => [...document.querySelectorAll('#v-find .fd-modes button[aria-pressed="true"]')].some(b => b.textContent.startsWith(w)), m, { timeout: 5000 }).catch(() => undefined);
+      /** 受付中の補助金（Jグランツ）の一覧の数（見出しの下の大きな数） */
+      const jgCount = async () => Number(((await page.locator('#fd-grants .k-cnt').textContent({ timeout: 5000 }).catch(() => '')) || '').replace(/[^\d]/g, ''));
 
       // いま受付中の補助金は？
       await visit('home', 'ホーム');
       const calls = await asked('いま受付中の補助金は？');
-      await page.waitForSelector('#v-find article.fd-card').catch(() => undefined);
+      await page.waitForSelector('#v-find .fd-row').catch(() => undefined);
       const all = await cards();
       // 受付中のカードを、画面に並んだ順に（並べ方の決まり（lib/find.ts の byDue：まだの手順の期限か締切の、近いほう）は、ここで作り直さない。
       // 答えの並びは、開いた画面の並びとくらべる）
@@ -952,8 +980,6 @@ async function runOne(browser, c, size, scheme, where) {
       let jgMade = null;
       if (!cases.real(jgLine)) {
         const jgrants = dataJson('programs/jgrants.json') || { items: [] };
-        // データの日（画面の時計の日。日本時間）
-        const pinDay = new Date((pinOf() ?? Date.now()) + 9 * HOUR_MS).toISOString().slice(0, 10);
         const g0 = cases.openGrant({ jgrants, programs: progs }, pinDay);
         const g1 = cases.openGrant({ jgrants: g0.files['programs/jgrants.json'], programs: progs }, pinDay, 1);
         jgMade = { item: g0.item, from: `${g0.from}・${g1.from}`, files: g1.files };
@@ -967,17 +993,20 @@ async function runOne(browser, c, size, scheme, where) {
       if (jgL) {
         const calls = jgCalls;
         const jgLine = jgL;
-        check(where, 'かんたん応答：受付中の補助金（Jグランツ）は、数と、その一覧を開くボタン', calls.acts.includes('受付中の補助金（Jグランツ）を表示'), calls.acts);
-        await lastMsg().locator('.ch-acts .act', { hasText: '受付中の補助金（Jグランツ）を表示' }).click().catch(() => undefined);
-        await page.waitForFunction(() => (document.querySelector('#v-find .seg[aria-label="表示する制度"] button[aria-pressed="true"]') || {}).textContent === '受付中の補助金（Jグランツ）', null, { timeout: 5000 }).catch(() => undefined);
+        check(where, 'かんたん応答：受付中の補助金（Jグランツ）は、数と、その一覧を開くボタン', calls.acts.includes('受付中の補助金を表示'), calls.acts);
+        await openDock();
+        await lastMsg().locator('.ch-acts .act', { hasText: '受付中の補助金を表示' }).click().catch(() => undefined);
+        await modeOn('受付中の補助金');
         const jg = await jgCount();
-        check(where, 'かんたん応答：Jグランツのボタンで「受付中の補助金（Jグランツ）」の一覧。答えの数と同じ数', (await pressedMode()) === '受付中の補助金（Jグランツ）' && jg === Number(jgLine[1].replace(/,/g, '')), { jg, said: jgLine[1] });
+        check(where, 'かんたん応答：Jグランツのボタンで「受付中の補助金」の一覧。答えの数と同じ数', (await pressedMode()) === '受付中の補助金' && jg === Number(jgLine[1].replace(/,/g, '')), { jg, said: jgLine[1] });
         await shot('chat-calls');
         // 読む人が一覧の上で、地域をえらび、ことば（はじめのカードの名前）を打つ：一覧が絞れ、ほかの画面へ行って戻っても、そのまま
         if (overlay) await closeDock();
         const area = await page.$$eval('#jgArea option', os => (os.find(o => o.value) || { value: '' }).value);
         await page.selectOption('#jgArea', area);
-        const word = await page.locator('#v-find .progs > article .prog-name').first().innerText();
+        // えらぶと「全国と〈県〉」。地域で絞れることを見るので、「〈県〉だけ」にする
+        await page.locator('#v-find .fd-area .chips button', { hasText: `${area}だけ` }).click();
+        const word = await page.locator('#fd-grants .k-rows > .fd-jg h3').first().textContent();
         await page.fill('#jgQ', word);
         const narrowed = await jgCount();
         await go('home');
@@ -992,8 +1021,8 @@ async function runOne(browser, c, size, scheme, where) {
         // そのあとで聞いて、答えのボタンを押す：ことばと地域を外した一覧（答えの数と同じ数）
         await visit('home', 'ホーム');
         const again = await asked('いま受付中の補助金は？');
-        await lastMsg().locator('.ch-acts .act', { hasText: '受付中の補助金（Jグランツ）を表示' }).click();
-        await page.waitForFunction(() => (document.querySelector('#v-find .seg[aria-label="表示する制度"] button[aria-pressed="true"]') || {}).textContent === '受付中の補助金（Jグランツ）', null, { timeout: 5000 }).catch(() => undefined);
+        await lastMsg().locator('.ch-acts .act', { hasText: '受付中の補助金を表示' }).click();
+        await modeOn('受付中の補助金');
         const said = (/受付中の補助金（Jグランツ）は([\d,]+)件です。/.exec(again.t) || [])[1];
         const opened = { q: await page.inputValue('#jgQ').catch(() => null), area: await page.inputValue('#jgArea').catch(() => null), n: await jgCount() };
         check(
@@ -1013,8 +1042,8 @@ async function runOne(browser, c, size, scheme, where) {
       // 狭い画面では「AIに聞く」が本文にかぶさるので、閉じてからカードを開く
       if (overlay) await closeDock();
       for (const n of jzNames) {
-        const card = page.locator('#v-find article.fd-card', { has: page.locator('.prog-name', { hasText: n }) }).first();
-        await card.locator('button', { hasText: 'くわしい条件' }).click({ timeout: 5000 }).catch(() => undefined);
+        const card = page.locator(`#v-find [id="prog-${progs.find(p => p.name === n)?.id}"]`);
+        await card.locator('.k-more-b[aria-expanded="false"]').click({ timeout: 5000 }).catch(() => undefined);
         const status = await card.locator('.fd-dl div', { has: page.locator('dt', { hasText: '受付' }) }).locator('dd').innerText({ timeout: 5000 }).catch(() => '');
         jzRows.push({ n, status, line: lineOf(jz.t, n) });
       }
@@ -1028,18 +1057,30 @@ async function runOne(browser, c, size, scheme, where) {
       /**
        * 立場で聞いた答えと、そのボタンで開いた「制度をさがす」の一覧をくらべる。開いた画面の表示（mode）と押された立場（aud。
        * 「あなたに合う制度」では null）が、そのボタンの指すものになるまで待ってから、見えているカードを読む（前の一覧のカードで決めない）。
-       * 答えのはじめの行の数がカードの数と、答えの5件がはじめの5枚と、同じ並び・同じ状態（設定で照合したカードは段階も）
+       * 答えのはじめの行の数がカードの数と、答えの5件がはじめの5行と、同じ並び・同じ状態（設定で照合したカードは段階も）
        */
-      const pressedAud = () => page.locator('#v-find .chips[aria-label="立場"] button[aria-pressed="true"]').innerText().catch(() => '');
-      const saidN = t => Number((/は(\d+)件です/.exec(t.split('\n')[0]) || [])[1] || NaN);
+      const pressedAud = () => page.locator('#v-find .fd-aud button[aria-pressed="true"]').innerText().catch(() => '');
+      /** 開いている「あなたに合う制度」の、組の見出しの名前と数（対象外の見込みを除く） */
+      const headCounts = async () => {
+        const n = await sectionCounts(page);
+        return ['now', 'cond', 'when', 'over']
+          .filter(k => n[k])
+          .map(k => `${FIT[k]} ${n[k]}件`)
+          .join('、');
+      };
+      /** 答えのはじめの行の数。設定とくらべた答えは、組ごとの数の合計 */
+      const saidN = t => {
+        const sum = /とくらべた結果は、(.+)です。$/.exec(t.split('\n')[0]);
+        return sum ? [...sum[1].matchAll(/ (\d+)件/g)].reduce((n, m) => n + Number(m[1]), 0) : Number((/は(\d+)件です/.exec(t.split('\n')[0]) || [])[1] || NaN);
+      };
       const sameAsPage = async (q, mode, aud) => {
         const a = await asked(q);
         await page
           .waitForFunction(
             ([m, au]) => {
-              const pm = document.querySelector('#v-find .seg[aria-label="表示する制度"] button[aria-pressed="true"]');
-              const pa = document.querySelector('#v-find .chips[aria-label="立場"] button[aria-pressed="true"]');
-              return !!pm && pm.textContent.trim() === m && (au === null ? !pa : !!pa && pa.textContent.trim() === au) && !!document.querySelector('#v-find article.fd-card');
+              const pm = document.querySelector('#v-find .fd-modes button[aria-pressed="true"]');
+              const pa = document.querySelector('#v-find .fd-aud button[aria-pressed="true"]');
+              return !!pm && pm.textContent.startsWith(m) && (au === null ? !pa : !!pa && pa.textContent.trim() === au) && !!document.querySelector('#v-find .fd-row');
             },
             [mode, aud],
             { timeout: 5000 }
@@ -1054,7 +1095,9 @@ async function runOne(browser, c, size, scheme, where) {
           all.length > 0 &&
           saidN(a.t) === all.length &&
           JSON.stringify(listed(a.t)) === JSON.stringify(first.map(x => x.name)) &&
-          first.every(x => likeCard(a.t, mode === 'あなたに合う制度' ? x : { ...x, lv: '' }));
+          first.every(x => likeCard(a.t, mode === 'あなたに合う制度' ? x : { ...x, lv: '' })) &&
+          // 組ごとの数（いま申請できそう 3件、…）は、開いた画面の見出しの数と同じ
+          (mode !== 'あなたに合う制度' || a.t.split('\n')[0].endsWith(`とくらべた結果は、${await headCounts()}です。`));
         return { ...a, all, first, ok };
       };
 
@@ -1073,7 +1116,7 @@ async function runOne(browser, c, size, scheme, where) {
         const r = await sameAsPage(q, 'すべての制度', aud);
         check(
           where,
-          `かんたん応答「${q}」（設定がまだ）：答えの数とはじめの5件が、開いた「すべての制度 › ${aud}」の数・はじめの5枚と同じ（並び・状態も）。立場だけで見ていると言う`,
+          `かんたん応答「${q}」（設定がまだ）：答えの数とはじめの5件が、開いた「すべての制度 › ${aud}」の数・はじめの5行と同じ（並び・状態も）。立場だけで見ていると言う`,
           r.ok && r.t.includes('立場だけで見ています。'),
           { t: r.t, said: saidN(r.t), cards: r.all.length, first: r.first.map(x => x.name), hash: r.hash }
         );
@@ -1081,12 +1124,12 @@ async function runOne(browser, c, size, scheme, where) {
       // 立場だけ（マイページで「事業者」だけ）
       await visit('me', 'マイページ');
       if (overlay) await closeDock();
-      await page.locator('#v-me .chips[aria-labelledby="l-kind"] button', { hasText: '事業者' }).click();
+      await setField(page, 'kind', 'biz');
       await page.waitForFunction(() => JSON.parse(localStorage.getItem('yukue.profile') || '{}').kind === 'biz');
       const stance = await sameAsPage(Q_BIZ, 'あなたに合う制度', null);
       check(
         where,
-        'かんたん応答「中小企業が申請できる補助金は？」（立場だけ）：答えの数とはじめの5件が、開いた「あなたに合う制度」の数・はじめの5枚と同じ（並び・段階・状態も）',
+        'かんたん応答「中小企業が申請できる補助金は？」（立場だけ）：答えの数とはじめの5件が、開いた「あなたに合う制度」の数・はじめの5行と同じ（並び・段階・状態も）',
         stance.ok,
         { stance: stance.t, said: saidN(stance.t), cards: stance.all.length, first: stance.first }
       );
@@ -1099,42 +1142,46 @@ async function runOne(browser, c, size, scheme, where) {
       await page.locator('#v-me button', { hasText: '例でためす：創業2年の個人事業主' }).first().click();
       await page.waitForFunction(() => JSON.parse(localStorage.getItem('yukue.profile') || '{}').kind === 'biz');
       const preset = await sameAsPage(Q_BIZ, 'あなたに合う制度', null);
-      // 並びは、開いた画面のはじめの5枚とくらべる（sameAsPage。段階ごとに並べるので、受付中のものが先とは限らない：lib/find.ts の orderMatches）
+      // 並びは、開いた画面のはじめの5行とくらべる（sameAsPage。段階ごとに並べるので、受付中のものが先とは限らない：lib/find.ts の orderMatches）
       check(
         where,
-        'かんたん応答「中小企業が申請できる補助金は？」（例でためす：事業者）：その設定の「あなたに合う制度」と同じ数、はじめの5枚と同じ並び・段階・状態（受付中のものは、カードと同じ締切）',
+        'かんたん応答「中小企業が申請できる補助金は？」（例でためす：事業者）：その設定の「あなたに合う制度」と同じ数、はじめの5行と同じ並び・段階・状態（受付中のものは、カードと同じ締切）',
         preset.ok,
         { preset: preset.t, said: saidN(preset.t), cards: preset.all.length, presetCards: preset.first }
       );
       if (size.name === '1440' && scheme === 'light') console.log('  例でためす（事業者）の答えのはじめ：\n    ' + preset.t.split('\n').slice(0, 3).join('\n    '));
       await shot('chat-biz-preset');
-      // 読む人が「あなたに合う制度」で段階を押す（いちばん少ない段階）：その段階のカードだけになり、ほかの画面へ行って戻っても、そのまま
+      // 読む人が「すべての制度」で立場を押す（いちばん少ない立場）：その立場の制度だけになり、ほかの画面へ行って戻っても、そのまま
       if (overlay) await closeDock();
       await go('find');
-      const lvChips = page.locator('#v-find .fd-chips button.fd-chip:not(.all):not([disabled])');
-      const levels = await lvChips.evaluateAll(bs => bs.map((b, i) => ({ i, t: b.innerText.replace(/\s+/g, ' ').trim(), n: Number(b.querySelector('b').textContent) })));
-      const fewest = levels.reduce((a, b) => (b.n < a.n ? b : a), levels[0] || { i: -1, t: '', n: 0 });
-      if (fewest.t) await lvChips.nth(fewest.i).click();
-      const lvPressed = () => page.locator('#v-find .fd-chips button[aria-pressed="true"]').first().innerText().then(t => t.replace(/\s+/g, ' ').trim()).catch(() => '');
+      await page.locator('#v-find .fd-modes button', { hasText: 'すべての制度' }).click();
+      await page.waitForSelector('#v-find .fd-aud');
+      const auds = await page.$$eval('#v-find .fd-aud button', bs => bs.map(b => ({ v: b.dataset.v, t: b.textContent.trim() })).filter(x => x.v !== 'all'));
+      const sizes = auds.map(a => ({ ...a, n: progs.filter(p => p.aud.includes(a.v)).length })).filter(a => a.n > 0 && a.v !== 'biz');
+      const fewest = sizes.reduce((a, b) => (b.n < a.n ? b : a), sizes[0] || { v: '', t: '', n: 0 });
+      if (fewest.v) await page.locator(`#v-find .fd-aud button[data-v="${fewest.v}"]`).click();
       const narrowed = (await cards()).length;
       await go('home');
       await go('find');
-      const keptLv = { pressed: await lvPressed(), n: (await cards()).length };
+      const keptAud = { mode: await pressedMode(), aud: await pressedAud(), n: (await cards()).length };
       check(
         where,
-        '「あなたに合う制度」で、読む人が段階を押すと、その段階のカードだけ。ほかの画面へ行って戻っても、押した段階のまま',
-        !!fewest.t && fewest.n < preset.all.length && narrowed === fewest.n && keptLv.pressed === fewest.t && keptLv.n === fewest.n,
-        { levels, fewest, narrowed, keptLv, all: preset.all.length }
+        '「すべての制度」で、読む人が立場を押すと、その立場の制度だけ。ほかの画面へ行って戻っても、押した立場のまま',
+        !!fewest.v && fewest.n < progs.length && narrowed === fewest.n && keptAud.mode === 'すべての制度' && keptAud.aud === fewest.t && keptAud.n === fewest.n,
+        { fewest, narrowed, keptAud }
       );
-      // そのあとで聞く：答えのボタンで開く「あなたに合う制度」は、段階で絞らない（答えと同じ数・はじめの5枚。段階の札は「すべて」）
+      // そのあとで聞く：答えのボタンで開く「あなたに合う制度」は、立場で絞らない（答えと同じ数・はじめの5行）。「すべての制度」にもどすと、聞いた立場の一覧
       await visit('home', 'ホーム');
-      const unLv = await sameAsPage(Q_BIZ, 'あなたに合う制度', null);
-      const unLvPressed = await lvPressed();
+      const unAud = await sameAsPage(Q_BIZ, 'あなたに合う制度', null);
+      if (overlay) await closeDock();
+      await page.locator('#v-find .fd-modes button', { hasText: 'すべての制度' }).click();
+      await page.waitForSelector('#v-find .fd-aud');
+      const after = { aud: await pressedAud(), n: (await cards()).length, want: progs.filter(p => p.aud.includes('biz')).length };
       check(
         where,
-        'かんたん応答「中小企業が申請できる補助金は？」（段階を押したあと）：ボタンで開いた「あなたに合う制度」は段階で絞らず、答えの数とはじめの5件が同じ（段階の札は「すべて」）',
-        unLv.ok && unLvPressed.startsWith('すべて'),
-        { t: unLv.t, said: saidN(unLv.t), cards: unLv.all.length, first: unLv.first.map(x => x.name), pressed: unLvPressed }
+        'かんたん応答「中小企業が申請できる補助金は？」（ほかの立場を押したあと）：開いた「あなたに合う制度」は立場で絞らず、答えの数とはじめの5件が同じ。「すべての制度」に切りかえると、聞いた立場（事業者・中小企業）の一覧',
+        unAud.ok && after.aud === '事業者・中小企業' && after.n === after.want,
+        { t: unAud.t, said: saidN(unAud.t), cards: unAud.all.length, first: unAud.first.map(x => x.name), after }
       );
 
       // 例でためす（子育て中の会社員）：個人・子育て世帯で聞けば「あなたに合う制度」、中小企業で聞けば「すべての制度 › 事業者・中小企業」で、カードは対象外の見込み
@@ -1150,7 +1197,7 @@ async function runOne(browser, c, size, scheme, where) {
         const r = await sameAsPage(q, 'あなたに合う制度', null);
         check(
           where,
-          `かんたん応答「${q}」（例でためす：子育て中の会社員）：答えの数とはじめの5件が、開いた「あなたに合う制度」の数・はじめの5枚と同じ（並び・段階・状態も）`,
+          `かんたん応答「${q}」（例でためす：子育て中の会社員）：答えの数とはじめの5件が、開いた「あなたに合う制度」の数・はじめの5行と同じ（並び・段階・状態も）`,
           r.ok && !r.t.includes('立場だけで見ています'),
           { t: r.t, said: saidN(r.t), cards: r.all.length, first: r.first.map(x => x.name) }
         );
@@ -1186,7 +1233,7 @@ async function runOne(browser, c, size, scheme, where) {
         await visit('home', 'ホーム');
         const n = await count('.dock .msg.ai');
         const sent = page.waitForRequest(r => BIG.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
-        await ask('半導体の補助金は？');
+        await ask('半導体に関する最近の動きは？');
         const waiting = await sent;
         // 待っているあいだは、何を待っているかを1行で言う（「考えています…」のままにしない。読み上げの欄にも同じ1行）
         const waitLine = page.locator('.dock .msg.ai').nth(n).locator('.ch-act');
@@ -1196,7 +1243,7 @@ async function runOne(browser, c, size, scheme, where) {
         );
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧を待っているあいだは、「事業・支出先・国のデータを調べています」と1行で言う（「考えています…」は出さない。読み上げの欄にも同じ1行）',
+          'かんたん応答「半導体に関する最近の動きは？」：事業の一覧を待っているあいだは、「事業・支出先・国のデータを調べています」と1行で言う（「考えています…」は出さない。読み上げの欄にも同じ1行）',
           waitNote.line === '事業・支出先・国のデータを調べています' && waitNote.thinking === 0 && waitNote.status === waitNote.line,
           waitNote
         );
@@ -1211,24 +1258,25 @@ async function runOne(browser, c, size, scheme, where) {
         const stopped = { waiting, back, held: held.length, note: await stopMsg.locator('.ch-note[data-kind="stopped"]').innerText().catch(() => ''), text: await stopMsg.locator('.bub').count(), line: await stopMsg.locator('.ch-act').count(), acts: await stopMsg.locator('.ch-acts .act').allInnerTexts(), hash: await hash(), focus: await focusInDock() };
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧が届かないあいだに「止める」を押すと、待つのをやめて、短い知らせ「止めました。」だけ（「ここまでの答えです」と言わず、調べている1行も消える）。送信のボタンにもどり（ファイルは届いていないまま）、画面は動かさず、フォーカスは「AIに聞く」の中',
+          'かんたん応答「半導体に関する最近の動きは？」：事業の一覧が届かないあいだに「止める」を押すと、待つのをやめて、短い知らせ「止めました。」だけ（「ここまでの答えです」と言わず、調べている1行も消える）。送信のボタンにもどり（ファイルは届いていないまま）、画面は動かさず、フォーカスは「AIに聞く」の中',
           waiting && back && held.length === 1 && stopped.note === '止めました。' && stopped.text === 0 && stopped.line === 0 && stopped.acts.length === 0 && stopped.hash === '#home' && stopped.focus,
           stopped
         );
         await shot('chat-stopped');
         // 届かないまま、もう一度聞く
-        const late = await asked('半導体の補助金は？');
+        const late = await asked('半導体に関する最近の動きは？');
         const lateMsg = page.locator('.dock .msg.ai').nth(n + 1);
         const lateFocus = await focusInDock();
         const dockOpen = (await count('#shell.dock-open')) === 1;
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧が届かないままなら、決まった長さで待つのをやめ、前の回と同じ答え（制度の一覧。さがすボタンを出さない）。画面は動かさず（「AIに聞く」も開いたまま、フォーカスもその中）、答えの下に一覧を開くボタン',
+          'かんたん応答「半導体に関する最近の動きは？」：事業の一覧が届かないままなら、決まった長さで待つのをやめ、「いま調べきれませんでした」と先に言ってから、最近の動き（ボタンは、さがすを先に、一覧を2つめに）。画面は動かさず（「AIに聞く」も開いたまま、フォーカスもその中）、答えの下に一覧を開くボタン',
           held.length === 1 &&
-            late.t.startsWith('制度の一覧で、') &&
+            late.t.startsWith('「半導体」ということばは、いま調べきれませんでした。かわりに、最近の動きを並べます。') &&
+            /\n・12月\d+日（.）/.test(late.t) &&
             !late.t.includes('決まった規則では答えられません') &&
-            !late.acts.some(x => x.endsWith('で探す')) &&
-            late.acts[0] === '制度をさがす を表示' &&
+            late.acts[0] === '「半導体」でさがす' &&
+            late.acts[1] === '政策の動きを表示' &&
             late.hash === '#home' &&
             dockOpen &&
             lateFocus,
@@ -1236,10 +1284,10 @@ async function runOne(browser, c, size, scheme, where) {
         );
         await shot('chat-late');
         await noOverflow('待つ長さを過ぎた答え');
-        // 一覧のボタンを押すと、「制度をさがす」のすべての制度
-        await lateMsg.locator('.ch-acts .act', { hasText: '制度をさがす を表示' }).first().click().catch(() => undefined);
-        await page.waitForSelector('section.view[data-view="find"]', { timeout: 5000 }).catch(() => undefined);
-        check(where, 'かんたん応答「半導体の補助金は？」（待つ長さを過ぎた答え）：「制度をさがす を表示」を押すと、「制度をさがす」のすべての制度', (await hash()) === '#find' && (await pressedMode()) === 'すべての制度', await hash());
+        // 一覧のボタンを押すと、「政策の動き」のすべての動き
+        await lateMsg.locator('.ch-acts .act', { hasText: '政策の動きを表示' }).first().click().catch(() => undefined);
+        await page.waitForSelector('section.view[data-view="updates"]', { timeout: 5000 }).catch(() => undefined);
+        check(where, 'かんたん応答「半導体に関する最近の動きは？」（待つ長さを過ぎた答え）：「政策の動きを表示」を押すと、「政策の動き」', (await hash()) === '#updates', await hash());
         await visit('home', 'ホーム');
         // 止めていた事業の一覧を届けてから、止める決まりをはずす（先にはずすと、止めていた通信は、もう届けられない：Route is already handled）
         const arrived = page.waitForResponse(r => BIG.test(r.url()), { timeout: 15000 }).then(
@@ -1249,13 +1297,13 @@ async function runOne(browser, c, size, scheme, where) {
         for (const r of held.splice(0)) await r.continue();
         await page.unroute(BIG);
         // 事業の一覧を使う答えが出たときには、届いたファイルは読み終わっている（そのあとで、前の答えが画面を動かしていないかを見る）
-        const now = await asked('半導体の補助金は？');
+        const now = await asked('半導体に関する最近の動きは？');
         const lateAfter = { acts: await lateMsg.locator('.ch-acts .act').allInnerTexts(), t: (await lateMsg.locator('.bub').last().textContent()) || '' };
         check(
           where,
-          'かんたん応答「半導体の補助金は？」：事業の一覧が届いたあとは、さがすボタンを先に。止めた答えは止めたまま、待つ長さを過ぎた答えもそのまま（あとから画面を動かさない）',
+          'かんたん応答「半導体に関する最近の動きは？」：事業の一覧が届いたあとは、さがすボタンを先に。止めた答えは止めたまま、待つ長さを過ぎた答えもそのまま（あとから画面を動かさない）',
           (await arrived) &&
-            now.acts[0] === '「半導体」で探す' &&
+            now.acts[0] === '「半導体」でさがす' &&
             now.hash === '#home' &&
             (await stopMsg.locator('.ch-note[data-kind="stopped"]').count()) === 1 &&
             (await stopMsg.locator('.ch-acts .act').count()) === 0 &&
@@ -1279,41 +1327,46 @@ async function runOne(browser, c, size, scheme, where) {
         const a = await asked(q);
         check(
           where,
-          `かんたん応答「${q}」：答えられないと1行で言い、画面は動かさない。ボタンは「「${w}」で探す」だけ`,
-          a.t === `この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「${w}」でさがせます。` && a.hash === '#home' && JSON.stringify(a.acts) === JSON.stringify([`「${w}」で探す`]),
+          `かんたん応答「${q}」：答えられないと1行で言い、画面は動かさない。ボタンは「「${w}」でさがす」だけ`,
+          a.t === `この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「${w}」でさがせます。` && a.hash === '#home' && JSON.stringify(a.acts) === JSON.stringify([`「${w}」でさがす`]),
           a
         );
         // ボタンが無ければ押さない（そのときは、下の確かめが失敗する）
         if (a.acts.length) {
           await inLast('.ch-acts .act').first().click();
           await page.waitForSelector('section.view[data-view="search"]', { timeout: 5000 }).catch(() => undefined);
-          // さがした結果がそろうまで（読み上げの文が、そのことばの文になり、読み込み中の種類が無くなるまで）
+          // さがした結果がそろうまで（欄がそのことばになり、「すべて」の数から、読み込み中の印の + が無くなるまで）
           await page
-            .waitForFunction(w => ((document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || '').startsWith(w + '：') && !document.querySelector('#v-search .sx-chip.is-loading, #v-search .sx-chip.is-part-loading'), w, { timeout: 15000 })
+            .waitForFunction(w => (document.querySelector('#sxQ') || {}).value === w && /^[\d,]+件$/.test((document.querySelector('#sx-k-all .n') || {}).textContent || ''), w, { timeout: 15000 })
             .catch(() => undefined);
         }
-        const hits = await page.evaluate(() => Number(((document.querySelector('#v-search .sx-chip .sx-cn') || {}).textContent || '').replace(/[^\d]/g, '')) || 0);
-        check(where, `「「${w}」で探す」を押すと、さがすの画面（#search/${w}）で、当たりがある`, (await hash()) === `#search/${w}` && hits > 0, { hash: await hash(), hits });
+        const hits = await page.evaluate(() => Number(((document.querySelector('#sx-k-all .n') || {}).textContent || '').replace(/[^\d]/g, '')) || 0);
+        check(where, `「「${w}」でさがす」を押すと、さがすの画面（#search/${w}）で、当たりがある`, (await hash()) === `#search/${w}` && hits > 0, { hash: await hash(), hits });
         if (w === '半導体 事業') await shot('chat-unknown-search');
       }
 
-      // 規則の知らない話題と、制度・動きを聞くことば：一覧を答えにせず、話題のことばでさがすボタンを先に、一覧を開くボタンを2つめに。画面は動かさない
-      for (const [q, w, second] of [
-        ['半導体の補助金は？', '半導体', '制度をさがす を表示'],
+      // 規則の知らない話題と、制度・動きを聞くことば：一覧を答えにせず、話題のことばでさがすボタンを先に、一覧（か、その制度）を開くボタンを2つめに。画面は動かさない
+      for (const [q, w, second, text] of [
+        [
+          '半導体の補助金は？',
+          '半導体',
+          '「制度をさがす」を表示',
+          '名前や説明に「半導体」とある制度や、受付中の補助金（Jグランツ）は、いまの一覧にはありません。\n下のボタンで、政策の動きや国の事業を「半導体」でさがせます。'
+        ],
         ['半導体に関する最近の動きは？', '半導体', '政策の動きを表示'],
-        ['児童手当の予算は？', '児童手当', '制度をさがす を表示'],
+        ['児童手当の予算は？', '児童手当', 'この制度を開く'],
         ['電通への支出は？', '電通', null]
-      ]) {
+      ].map(([q, w, second, text]) => [q, w, second, text || `この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「${w}」でさがせます。`])) {
         await visit('home', 'ホーム');
         const a = await asked(q);
-        const want = [`「${w}」で探す`, ...(second ? [second] : [])];
+        const want = [`「${w}」でさがす`, ...(second ? [second] : [])];
         check(
           where,
-          `かんたん応答「${q}」：一覧や制度の説明を答えにせず、画面は動かさない。ボタンは「「${w}」で探す」${second ? `、2つめに「${second}」` : 'だけ'}`,
-          a.t === `この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「${w}」でさがせます。` && a.hash === '#home' && JSON.stringify(a.acts) === JSON.stringify(want),
+          `かんたん応答「${q}」：一覧や制度の説明を答えにせず、画面は動かさない。ボタンは「「${w}」でさがす」${second ? `、2つめに「${second}」` : 'だけ'}`,
+          a.t === text && a.hash === '#home' && JSON.stringify(a.acts) === JSON.stringify(want),
           a
         );
-        if (w === '半導体' && second === '制度をさがす を表示') {
+        if (w === '半導体' && second === '「制度をさがす」を表示') {
           await shot('chat-handoff');
           // 2つめのボタンで、制度の一覧が開く
           await lastMsg().locator('.ch-acts .act', { hasText: second }).click().catch(() => undefined);
@@ -1326,17 +1379,17 @@ async function runOne(browser, c, size, scheme, where) {
           if (again.acts.length) await inLast('.ch-acts .act').first().click();
           await page.waitForSelector('section.view[data-view="search"]', { timeout: 5000 }).catch(() => undefined);
           await page
-            .waitForFunction(w => ((document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || '').startsWith(w + '：') && !document.querySelector('#v-search .sx-chip.is-loading, #v-search .sx-chip.is-part-loading'), w, { timeout: 15000 })
+            .waitForFunction(w => (document.querySelector('#sxQ') || {}).value === w && /^[\d,]+件$/.test((document.querySelector('#sx-k-all .n') || {}).textContent || ''), w, { timeout: 15000 })
             .catch(() => undefined);
-          const hits = await page.evaluate(() => Number(((document.querySelector('#v-search .sx-chip .sx-cn') || {}).textContent || '').replace(/[^\d]/g, '')) || 0);
-          check(where, `「「${w}」で探す」を押すと、さがすの画面（#search/${w}）で、当たりがある`, (await hash()) === `#search/${w}` && hits > 0, { hash: await hash(), hits });
+          const hits = await page.evaluate(() => Number(((document.querySelector('#sx-k-all .n') || {}).textContent || '').replace(/[^\d]/g, '')) || 0);
+          check(where, `「「${w}」でさがす」を押すと、さがすの画面（#search/${w}）で、当たりがある`, (await hash()) === `#search/${w}` && hits > 0, { hash: await hash(), hits });
         }
       }
       // さがすことばが2字に満たないときは、さがすボタンを出さない
       for (const q of ['の', 'は？']) {
         await visit('home', 'ホーム');
         const a = await asked(q);
-        check(where, `かんたん応答「${q}」：答えられないと1行で言い、さがすボタンは出さない（1字ではさがさない）。画面は動かさない`, a.t === 'この質問には、決まった規則では答えられません。' && a.acts.length === 0 && a.hash === '#home', a);
+        check(where, `かんたん応答「${q}」：答えられないことと、何なら答えられるかを言い、さがすボタンは出さない（1字ではさがさない）。画面は動かさない`, a.t === 'この質問には、決まった規則では答えられません。答えられるのは、国の予算と税金、政策の動き、制度と補助金のことです。' && a.acts.length === 0 && a.hash === '#home', a);
       }
       // 話題が、打ったままのひとつながりのことばでないとき（時・ようす・一覧そのものを言う語、かなで切れることば、制度の名前）は、
       // 答えられないと言わず、さがすボタンも出さない（いままでどおりの答え）。制度のお金を聞いても、使うお金（予算・支出）でなければ、制度の説明
@@ -1350,7 +1403,28 @@ async function runOne(browser, c, size, scheme, where) {
       ]) {
         await visit('home', 'ホーム');
         const a = await asked(q);
-        check(where, `かんたん応答「${q}」：いままでどおり「${head}」と答え、答えられないとは言わない。さがすボタンを出さない`, a.t.startsWith(head) && !a.t.includes('決まった規則では答えられません') && !a.acts.some(x => x.endsWith('で探す')), a);
+        check(where, `かんたん応答「${q}」：いままでどおり「${head}」と答え、答えられないとは言わない。さがすボタンを出さない`, a.t.startsWith(head) && !a.t.includes('決まった規則では答えられません') && !a.acts.some(x => x.endsWith('でさがす')), a);
+      }
+
+      // 聞かれたことに答えて、そのページを開く（かなの「すくない」・税率がいつ変わるか・国の予算の全体・2つをならべた質問・前の答えの続き）
+      for (const [q, head, h] of [
+        ['一番すくないのは？', '使いみちでいちばん小さいのは', null],
+        ['消費税いつまで1%？', '', '#updates/curated:vat'],
+        ['国の予算はいくら', '国の予算（', '#flow'],
+        ['防衛費は教育費の何倍？', '', '#home'],
+        ['全部消したい', 'マイページの「すべて消す」で、', '#home']
+      ]) {
+        await visit('home', 'ホーム');
+        const a = await asked(q);
+        const at = await hash();
+        check(where, `かんたん応答「${q}」：聞かれたことに答え${h === '#home' ? '、画面は動かさない（ボタンだけ）' : 'て、そのページを開く'}`, a.t.startsWith(head) && !a.t.includes('決まった規則では答えられません') && (h ? at === h : at.startsWith('#flow/')) && a.acts.length > 0, { ...a, at });
+      }
+      await visit('home', 'ホーム');
+      await asked('児童手当いくら');
+      {
+        const a = await asked('条件は？');
+        check(where, 'かんたん応答「児童手当いくら」のあとの「条件は？」：開いている児童手当の、公式ページに書かれている条件。画面は動かさない', a.t.startsWith('児童手当は、') && a.t.includes('公式ページに書かれている条件') && (await hash()) === '#find/jidou', a);
+        await shot('chat-followup');
       }
 
       // 質問の例：その画面のデータから答えない画面では出さない。「このサイトについて」は入れた情報の扱いだけ（答えられる）
@@ -1373,6 +1447,38 @@ async function runOne(browser, c, size, scheme, where) {
           // 「このサイトについて」の質問の例は、その画面の「設定とプライバシー」と同じことなので、画面を動かさずに答える（マイページへ連れて行かない）
           if (h === 'about') check(where, `質問の例「${q}」（このサイトについて）：画面は動かさず、マイページへのボタンも出さない`, a.hash === '#about' && a.acts.length === 0, { hash: a.hash, acts: a.acts });
         }
+      }
+
+      // 制度を開いた中の「条件を「AIに聞く」で見る」：サーバーが無いので「AIに確認」とは言わない。条件の行で答え、開いている制度の画面は動かさない
+      {
+        await visit('find/jidou', '制度をさがす');
+        const btn = page.locator('#v-find button:has-text("条件を「AIに聞く」で見る")').first();
+        await btn.waitFor({ timeout: 8000 }).catch(() => undefined);
+        const n = await count('.dock .msg.ai');
+        const before = await hash();
+        if (overlay) await closeDock();
+        await btn.click({ timeout: 5000 }).catch(() => undefined);
+        await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, n, { timeout: 8000 }).catch(() => undefined);
+        await idle();
+        const t = (await lastMsg().locator('.bub').last().textContent()) || '';
+        check(
+          where,
+          '制度を開いた中の「条件を「AIに聞く」で見る」：公式ページに書かれている条件を1行ずつ答え、開いている制度の画面のまま',
+          t.startsWith('児童手当は、') && t.includes('公式ページに書かれている条件：\n・') && t.includes('\n・担当：') && before === '#find/jidou' && (await hash()) === before && (await count('#v-find button:has-text("条件をAIに確認")')) === 0,
+          { t: t.slice(0, 200), before, hash: await hash() }
+        );
+      }
+      // マイページの「すべて消す」：「AIに聞く」のやりとりも消え、はじめのあいさつだけになる
+      {
+        await visit('me', 'マイページ');
+        const had = await count('.dock .msg');
+        if (overlay) await closeDock();
+        await wipeAll(page);
+        await page.waitForFunction(() => /すべて消しました/.test((document.querySelector('#me-keep .me-msg') || {}).textContent || ''), null, { timeout: 5000 }).catch(() => undefined);
+        const saidWiped = await text('#me-keep .me-msg');
+        await openDock();
+        const left = { msgs: await count('.dock .msg'), user: await count('.dock .msg.user'), said: saidWiped };
+        check(where, '「すべて消す」で、「AIに聞く」のやりとりも消え、あいさつだけになる（そうも言う）', had > 1 && left.msgs === 1 && left.user === 0 && left.said.includes('「AIに聞く」のやりとりも消しました。'), { had, ...left });
       }
     }
     /*
@@ -1460,19 +1566,6 @@ async function runOne(browser, c, size, scheme, where) {
      * 見る法案は、決まった番号ではなく、そのときのデータから選ぶ（止まった印 stop のあるものを先に。いまの状況は、そのことばで言う）
      */
     {
-      const STOPPED = /撤回|未了|否決|廃案|本院議了|参議院議了|議決不要/;
-      /** 止まった印（stop）があればそれ。無ければ、いちばん新しい出来事の文の中のことば。idx は止まったことを記録した出来事の番号 */
-      const stopOf = m => {
-        const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
-        const label = (m.stop || '').trim();
-        if (label) {
-          const hit = byNewest.find(({ e }) => STOPPED.test(e.text || ''));
-          return { label, idx: hit ? hit.idx : null };
-        }
-        const top = byNewest[0];
-        const hit = top ? STOPPED.exec(top.e.text || '') : null;
-        return hit ? { label: hit[0], idx: top.idx } : null;
-      };
       const items = (dataJson('matters.json') || { items: [] }).items;
       const recorded = x => {
         const st = stopOf(x);
@@ -1483,8 +1576,7 @@ async function runOne(browser, c, size, scheme, where) {
       const label = 'かんたん応答：ウォッチした、審議が止まった法案の「その後は？」は、記録だけを言い、次の段階も次の節目も（未定の点が無ければ、未定の点のことも）言わない';
       if (!m) skip(where, label, '実データ（matters.json）に、否決・審議未了・本院議了・参議院議了・議決不要などで止まったことを記録した法案が無い');
       else {
-        const pin = pinOf();
-        const year = new Date((pin == null ? Date.now() : pin) + 9 * HOUR_MS).toISOString().slice(0, 4);
+        const year = new Date(NOW + 9 * HOUR_MS).toISOString().slice(0, 4);
         const DONE_BY = /(?:提出|付託|可決|否決|修正|議決|公布)$/;
         /** 答えの1行め：止まったことを記録した出来事とその日、審議状況のことば。題はかぎかっこで囲む（chat/watch.ts の titleOf） */
         const firstOf = st => {
@@ -1505,10 +1597,12 @@ async function runOne(browser, c, size, scheme, where) {
         await page.reload();
         await go('watch');
         await closeDock();
-        const card = `article[id="wm-${m.id}"]`;
-        await page.waitForSelector(`${card} .wm-top button:has-text("その後は")`, { timeout: 15000 });
+        // 「その後は？」は、行を開いた中にある
+        const card = `li[id="wm-${m.id}"]`;
+        await page.waitForSelector(card, { timeout: 15000 });
+        await page.locator(`${card} .k-act button[aria-expanded="false"]`).click();
         const before = await count('.dock .msg.ai');
-        await page.locator(`${card} .wm-top button:has-text("その後は")`).click();
+        await page.locator(`${card} button:has-text("その後は")`).click();
         await page.waitForFunction(k => document.querySelectorAll('.dock .msg.ai').length > k, before, { timeout: 15000 });
         await idle();
         const a = await lastMsg().innerText();
@@ -1532,9 +1626,10 @@ async function runOne(browser, c, size, scheme, where) {
     await page.waitForFunction(() => document.querySelector('.dock .ch-who')?.dataset.state === 'up', null, { timeout: 8000 }).catch(() => undefined);
     let w = await who();
     check(where, '開いたら、AIにつながるか確かめて「AIが回答」', w.tag === 'AIが回答' && w.state === 'up' && w.side === '' && healthCalls.length === 1, { w, healthCalls });
-    check(where, '入力欄の下の1行：質問はAIの提供元にも送る。設定は送らない', w.line === UP_LINE && (await count('.dock .ch-foot-l a[href="#me"]')) === 1, w.line);
+    check(where, '入力欄の下の1行：質問はAIの会社（Anthropic）にも送る。設定は送らない', w.line === UP_LINE && (await count('.dock .ch-foot-l a[href="#me"]')) === 1, w.line);
+    check(where, 'ホームの聞く欄の下の1行も、質問はAIの会社（Anthropic）にも送ると言う（送らない設定を、送るとは言わない）', (await homeSays()) === HOME_UP_LINE, await homeSays());
     const more = await footMore();
-    check(where, '「くわしく」：サーバーとAIの提供元に送る、データだけから出典つきで答える、つながらないときはかんたん応答', more.includes('このサイトのサーバーとAIの提供元（Anthropic）') && more.includes('出典を付けます') && more.includes('かんたん応答') && more.includes('マイページの設定は送りません'), more);
+    check(where, '「くわしく」：サーバーとAIの会社（Anthropic）に送る、データだけから出典つきで答える、つながらないときはかんたん応答', more.includes('このサイトのサーバーとAIの会社（Anthropic）') && more.includes('出典を付けます') && more.includes('かんたん応答') && more.includes('マイページの設定は送りません'), more);
     if (overlay) {
       await checkSuggestions();
       // 質問の例を1つ送ったので、読み込み直して、会話をはじめからにする
@@ -1570,7 +1665,7 @@ async function runOne(browser, c, size, scheme, where) {
     check(where, '調べている1行が出る', sawActivity, undefined);
     check(where, '調べている1行は、答え終わると消える', (await inLast('.ch-act').count()) === 0, undefined);
     // サーバーの show_flow の操作（社会保障の内訳）も、図の上で内訳を開いたときと同じアドレス
-    check(where, '画面が動く（届いた操作）', (await hash()) === breakdownHash('social'), await hash());
+    check(where, '画面が動く（届いた操作）', (await hash()) === useHash('social'), await hash());
     let by = await byMark();
     check(where, '答えのいちばん上に「AIの回答」', by && by.by === 'ai' && by.label === 'AIの回答' && by.fallback === '' && by.first, by);
     const srcs = await inLast('.ch-src a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.getAttribute('target')]));
@@ -1742,7 +1837,7 @@ async function runOne(browser, c, size, scheme, where) {
       };
       check(
         where,
-        '答えが届く前にほかの画面へ行っていたら、画面は動かさない。答えの文が「画面に開きました」と言っても、答えの下に「ほかの画面をご覧になっていたので、画面は動かしていません。下のボタンで開けます。」と1行（知らせの種類は stayed、見た目は止めたときと同じ）。さがすボタンは残り、フォーカスは動かない',
+        '答えが届く前にほかの画面へ行っていたら、画面は動かさない。答えの文が「画面に開きました」と言っても、答えの下に「ほかの画面をご覧になっていたので、画面は動かしていません。上のボタンで開けます。」と1行（知らせの種類は stayed、見た目は止めたときと同じ）。さがすボタンは残り、フォーカスは動かない',
         stayed.hash === '#updates' &&
           stayed.text.includes('画面に開きました') &&
           stayed.note.length === 1 &&
@@ -1809,6 +1904,7 @@ async function runOne(browser, c, size, scheme, where) {
       await page.locator('#ch-pf').check();
       w = await who();
       check(where, '入力欄の上でオンにすると、入力欄の下の1行：設定の要約も送ると言う', w.line === UP_PROFILE_LINE && (await count('.dock .ch-foot-l a[href="#me"]')) === 1 && /送る要約：「立場：/.test(await text('.dock label[for="ch-pf"]')), w.line);
+      check(where, 'ホームの聞く欄の下の1行も、設定の要約も送ると言う', (await homeSays()) === UP_PROFILE_LINE, await homeSays());
       const morePf = await footMore();
       check(
         where,
@@ -1832,6 +1928,25 @@ async function runOne(browser, c, size, scheme, where) {
       await idle();
       const noPf = (await fakeRequests()).pop();
       check(where, '設定を使わない：何も送らない', !('profile' in noPf) && !JSON.stringify(noPf).includes('立場'), Object.keys(noPf));
+      // 切りかえも、保存できないときはそう言い、保存できるようになったら「もう一度保存する」で残る（ほかの保存するものは checks/keep.cjs の again）
+      if (overlay) await closeDock();
+      await go('me');
+      await page.evaluate(() => {
+        window.__put = Storage.prototype.setItem;
+        Storage.prototype.setItem = () => {
+          throw new DOMException('Quota exceeded', 'QuotaExceededError');
+        };
+      });
+      await page.check('#pf-ai');
+      const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('yukue.profile')).sendToAi === true);
+      const lost = { on: await page.locator('#pf-ai').isChecked(), mark: await count('.keep-mark'), says: (await text('#me-keep .k-text')).includes('保存できていません（設定）'), stored: await stored() };
+      await page.evaluate(() => (Storage.prototype.setItem = window.__put));
+      await page.click('.keep-mark');
+      await page.click('.keep-pane button:has-text("もう一度保存する")');
+      await page.waitForSelector('.keep-mark', { state: 'detached' });
+      check(where, '切りかえを保存できないと、そう言う（画面ではオンのまま）。「もう一度保存する」で残る', lost.on && lost.mark === 1 && lost.says && !lost.stored && (await stored()) && (await page.locator('#pf-ai').isChecked()), lost);
+      await page.uncheck('#pf-ai');
+      await openDock();
     } else {
       check(where, '例でためすのボタンで設定を入れられる', false, undefined);
     }
@@ -1846,7 +1961,8 @@ async function runOne(browser, c, size, scheme, where) {
     await page.waitForSelector('.dock .ch-state', { timeout: 10000 }).catch(() => undefined);
     w = await who();
     check(where, '届かない：質問する前から、札は「かんたん応答」、横に「AIにつながりません」', w.tag === 'かんたん応答' && w.state === 'down' && w.side === 'AIにつながりません' && chatCalls.length === calls, w);
-    check(where, '届かない：1行は「決まった規則で答えます」（AIの提供元に送るとは言わない）', w.line === DOWN_LINE && (await count('.dock .ch-foot-l a')) === 0, w.line);
+    check(where, '届かない：1行は「決まった規則で答えます」（AIの会社（Anthropic）に送るとは言わない）', w.line === DOWN_LINE && (await count('.dock .ch-foot-l a')) === 0, w.line);
+    check(where, '届かない：ホームの聞く欄の下の1行も、同じ', (await homeSays()) === DOWN_LINE, await homeSays());
     await ask('防衛費は何に使われているの？');
     await idle();
     by = await byMark();
@@ -1874,10 +1990,11 @@ async function runOne(browser, c, size, scheme, where) {
     await page.waitForSelector('.dock .ch-state', { timeout: 10000 }).catch(() => undefined);
     let w = await who();
     check(where, '鍵がない：質問する前から、札は「かんたん応答」、横に「AIにつながりません」', w.tag === 'かんたん応答' && w.state === 'down' && w.side === 'AIにつながりません' && chatCalls.length === 0 && healthCalls.length >= 1, { w, chatCalls, healthCalls });
-    check(where, '鍵がない：1行は「決まった規則で答えます」（AIの提供元に送るとは言わない）', w.line === DOWN_LINE, w.line);
+    check(where, '鍵がない：1行は「決まった規則で答えます」（AIの会社（Anthropic）に送るとは言わない）', w.line === DOWN_LINE, w.line);
+    check(where, '鍵がない：ホームの聞く欄の下の1行も、同じ', (await homeSays()) === DOWN_LINE, await homeSays());
     check(where, '鍵がない：AIが答えないので、入力欄の上に切りかえを出さない', (await count('#ch-pf')) === 0, undefined);
     const more = await footMore();
-    check(where, '鍵がない：「くわしく」で、AIの提供元には届かないこと、設定は送らないこと', more.includes('AIの提供元には届かず') && more.includes('設定は、つながらないあいだは送りません'), more);
+    check(where, '鍵がない：「くわしく」で、AIの会社（Anthropic）には届かないこと、設定は送らないこと', more.includes('AIの会社（Anthropic）には届かず') && more.includes('設定は、つながらないあいだは送りません'), more);
     if (overlay) check(where, '押すところは 44px 以上（AIにつながらないとき）', (await smallTargets()).length === 0, await smallTargets());
     const res = page.waitForResponse(r => r.url().endsWith('/api/chat') && r.request().method() === 'POST', { timeout: 15000 });
     await ask('防衛費は何に使われているの？');
@@ -1893,7 +2010,7 @@ async function runOne(browser, c, size, scheme, where) {
     check(where, '答えの下に、同じ知らせをくり返さない', (await ans.locator('.ch-note').count()) === 0, undefined);
     w = await who();
     check(where, '答えたあとも、札は「かんたん応答」、横に「AIにつながりません」', w.tag === 'かんたん応答' && w.side === 'AIにつながりません' && w.line === DOWN_LINE, w);
-    check(where, 'かんたん応答の答えでも、画面が動く', (await hash()) === breakdownHash('defense'), await hash());
+    check(where, 'かんたん応答の答えでも、画面が動く', (await hash()) === useHash('defense'), await hash());
     await noOverflow('かんたん応答に切りかえ');
     await shot('chat-fallback');
     // かんたん応答に切りかわった質問でも、大きなデータ（事業の一覧 rs/index.json）を待つあいだは、何を待っているかを1行で言う
@@ -1902,15 +2019,15 @@ async function runOne(browser, c, size, scheme, where) {
       const BIG = /\/data\/rs\/index\.json(\?|$)/;
       const held = [];
       await page.route(BIG, r => void held.push(r));
-      // 読み込んだ事業の一覧は、ページが覚えている。読み直して、まだ読んでいないところから
-      await page.reload();
-      await page.waitForSelector('section.view');
+      // 読み込んだ事業の一覧は、ページが覚えている。それを使わない画面（ホーム）で読み直して、まだ読んでいないところから
       await go('home');
+      await page.reload();
+      await page.waitForSelector('section.view[data-view="home"]');
       await openDock();
       await page.waitForSelector('.dock .ch-state', { timeout: 10000 }).catch(() => undefined);
       const n = await count('.dock .msg.ai');
       const sent = page.waitForRequest(r => BIG.test(r.url()), { timeout: 15000 }).then(() => true, () => false);
-      await ask('半導体の補助金は？');
+      await ask('半導体に関する最近の動きは？');
       const waiting = await sent;
       const waitLine = page.locator('.dock .msg.ai').nth(n).locator('.ch-act');
       const waitNote = await waitLine.waitFor({ timeout: 3000 }).then(
@@ -1939,7 +2056,7 @@ async function runOne(browser, c, size, scheme, where) {
     }
     if (overlay) await closeDock();
     await go('connect');
-    check(where, 'AIとつなぐ：公開していないと言う', (await count('#v-connect .cn-none')) === 1, undefined);
+    check(where, 'AIとつなぐ：公開していないと言う', await notHosted(), await text('#cn-hosted'));
     await noOverflow('AIとつなぐ');
   }
 

@@ -124,10 +124,7 @@ export function conversation(messages: readonly ChatMessage[]): ChatTurn[] {
  */
 export function withFileState(m: ChatMessage, data: Pick<Model['data'], 'missing' | 'waiting'>): ChatMessage {
   if (!m.files?.length) return m;
-  const failed = (k: OptionalKey): boolean => {
-    const s = fileStatus(data, k);
-    return s.state === 'missing' && s.file.kind !== 'absent';
-  };
+  const failed = (k: OptionalKey): boolean => fileStatus(data, k).state === 'missing';
   const loading = (k: OptionalKey): boolean => fileStatus(data, k).state === 'waiting';
   // 答えが出たときは読めなかったファイルなので、読めない、のほかになっていれば、読み直した（読み直している）
   const files = m.files.map(f => (f.tried || failed(f.key) ? f : { ...f, tried: true }));
@@ -163,6 +160,9 @@ export function replyButtons(m: Pick<ChatMessage, 'action' | 'actions'>): ReplyA
   return out;
 }
 
+/** はじめのあいさつ */
+const GREETING: ChatMessage = { id: 0, role: 'ai', text: CHAT_GREETING };
+
 export class ChatController {
   readonly provider: ChatProvider;
   private readonly store: AppStore;
@@ -184,7 +184,7 @@ export class ChatController {
     this.provider = provider;
     this.reducedMotion = reducedMotion;
     this.frame = frame;
-    this.state = { messages: [{ id: 0, role: 'ai', text: CHAT_GREETING }], busy: false, input: '', notice: null, ai: 'unknown' };
+    this.state = { messages: [GREETING], busy: false, input: '', notice: null, ai: 'unknown' };
     this.seenModel = store.model;
     store.subscribe(() => {
       if (store.model === this.seenModel) return;
@@ -243,12 +243,23 @@ export class ChatController {
   };
 
   /**
-   * 答えに付いたボタンを押したとき。画面を動かすボタンなら、狭い画面では「AIに聞く」を閉じて、動いた画面を見せる。
+   * やりとりをすべて消して、はじめのあいさつだけに戻す（マイページの「すべて消す」。「この設定（…）に合う制度は」のように、設定や聞いたことが
+   * 答えの文に残っているため）。答えを待っていれば止め、おくれて届いた答えは、出さず、何もしない（ask の、this.ctl をくらべる所）
+   */
+  reset = (): void => {
+    const ctl = this.ctl;
+    this.ctl = null;
+    ctl?.abort();
+    this.set({ messages: [GREETING], busy: false, input: '', notice: null });
+  };
+
+  /**
+   * 答えに付いたボタンを押したとき。画面を動かすボタンなら、狭い画面では「AIに聞く」を閉じて、動いた画面を見せる（フォーカスも、開いた所へ）。
    * 読み直し（retry）は、その場で結果を答えの下に出すので（syncFiles）、閉じない
    */
   runAction = (action: ViewAction): void => {
     runViewAction(this.store, action);
-    if (action.kind !== 'retry' && this.store.isOverlay()) this.store.setDock(false);
+    if (action.kind !== 'retry') this.store.leaveDock();
   };
 
   /** 1回に送れる質問の長さを超えているとき、その字数（超えていなければ null） */
@@ -261,7 +272,12 @@ export class ChatController {
 
   ask = async (question: string): Promise<void> => {
     const q = String(question ?? '').trim();
-    if (!q || this.state.busy) return;
+    if (!q) return;
+    // 答えているあいだに、画面の中の「AIに聞く」を押したとき：閉じていれば開いて、いまの答えを見せる（押しても何も起きない、にしない）
+    if (this.state.busy) {
+      if (!this.store.getState().dock) this.store.setDock(true);
+      return;
+    }
     // 長すぎる質問は、削らずに、送らないでそう知らせる（入力は残す）
     const over = this.overLimit(q);
     if (over) {
@@ -275,7 +291,8 @@ export class ChatController {
     const userId = this.nextId++;
     const aiId = this.nextId++;
     this.set({
-      input: '',
+      // 欄に打ったことばを送ったときだけ、欄を空にする（質問の例や、画面の中の「AIに聞く」を押したときは、打ちかけのことばを残す）
+      input: this.state.input.trim() === q ? '' : this.state.input,
       notice: null,
       busy: true,
       messages: [...this.state.messages, { id: userId, role: 'user', text: q }, { id: aiId, role: 'ai', text: '', thinking: true }]
@@ -306,7 +323,7 @@ export class ChatController {
     // 聞いたときの画面のアドレス。答え（や操作）が届いたとき、読む人がほかの画面へ行っていれば、画面を動かさない（操作はボタンとして残る）
     const askedAt = addressOf(store);
     const runOnce = (a: ReplyAction | undefined): void => {
-      if (!a || ran) return;
+      if (!a || ran || this.ctl !== ctl) return;
       ran = true;
       if (addressOf(store) !== askedAt) {
         // 読み直し（retry）は画面を動かさないので、動かさなかったとは言わない
@@ -360,6 +377,8 @@ export class ChatController {
         }
       );
       dropFrame();
+      // 待っているあいだに、やりとりを消した（reset）
+      if (this.ctl !== ctl) return;
       const by = reply.by ?? this.provider.kind ?? 'local';
       // この答えで分かった、AIにつながるか
       if (reply.reach) {
@@ -370,7 +389,7 @@ export class ChatController {
       // 書きかえがこのブラウザーに保存できなかったら、そう言う文（unstored）にかえ、答えの下に「ファイルに保存」を出す
       const stored = reply.effects?.length ? applyChatEffects(store, reply.effects) : true;
       const text = !stored && reply.unstored ? reply.unstored : reply.text;
-      // かんたん応答は、action だけを届いたときに実行する。actions は押されたときだけ（答えられない質問の「〜で探す」は、画面を動かさない）
+      // かんたん応答は、action だけを届いたときに実行する。actions は押されたときだけ（答えられない質問の「〜でさがす」は、画面を動かさない）
       runOnce(reply.action ?? (by === 'ai' ? reply.actions?.[0] : undefined));
       const note = stayed ? withStayed(reply.note) : reply.note;
       if (!streamed && text && !this.reducedMotion()) {
@@ -417,8 +436,11 @@ export class ChatController {
         by: this.provider.kind ?? 'local'
       });
     } finally {
-      if (this.ctl === ctl) this.ctl = null;
-      this.set({ busy: false });
+      // やりとりを消したあと（reset）に始まった、つぎの答えのじゃまをしない
+      if (this.ctl === ctl) {
+        this.ctl = null;
+        this.set({ busy: false });
+      }
     }
   };
 }

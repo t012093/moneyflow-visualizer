@@ -23,7 +23,8 @@ import type {
   UpdateItem,
   UpdateType
 } from '../../shared/types.ts';
-import { field, isHttps, norm, YMD_RE, type Field } from './text.ts';
+import { holdsWord } from '../../shared/spellings.ts';
+import { field, isHttps, norm, wordForms, YMD_RE, type Field } from './text.ts';
 
 /**
  * yukue/data の読み込み。
@@ -130,7 +131,7 @@ const MatterS = z.object({
   qa: Qa.optional().catch(undefined),
   events: z.array(z.unknown()).catch([]).transform(v => v.flatMap(e => { const r = MatterEventS.safeParse(e); return r.success ? [r.data] : []; })),
   open: z.array(z.unknown()).optional().catch(undefined).transform(v => (v ? v.flatMap(p => { const r = OpenPointS.safeParse(p); return r.success ? [r.data] : []; }) : undefined)),
-  next: z.object({ at: z.number().int().min(0), when: z.string(), s: optStr, what: z.string(), note: optStr }).optional().catch(undefined),
+  next: z.object({ at: z.number().int().min(0), when: z.string(), until: optStr, s: optStr, what: z.string(), note: optStr }).optional().catch(undefined),
   links: Links,
   updateIds: z.array(z.string()).catch([]),
   origin: z.enum(['bill', 'curated']).catch('curated'),
@@ -163,12 +164,15 @@ const CutoffS = z.object({ date: Day, what: z.string().trim().min(1) });
 const ProgramS = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
+  aka: z.array(z.string()).optional().catch(undefined),
+  nameNote: optStr,
   kind: z.string().catch(''),
   aud: z.array(z.enum(AUDIENCES)).catch([]),
   theme: ThemeS,
   amt: z.string().catch(''),
   amtNote: z.string().catch(''),
   who: z.string().catch(''),
+  scene: optStr,
   by: z.string().catch(''),
   status: z.enum(['open', 'soon', 'always', 'closed']).catch('always'),
   statusText: z.string().catch(''),
@@ -194,7 +198,7 @@ const JGrantS = z.object({
   end: Ymd.nullable().catch(null),
   employees: z.string().nullable().catch(null),
   url: z.string().refine(isHttps),
-  // 採択のあとの手続きや練習用の窓口に、収集システムが付ける印（公募として数えない・並べない）
+  // 新しく申し込めない窓口（採択のあとの手続き・受付の終わった補助金・練習用）に、収集システムが付ける印（公募として数えない・並べない）
   procedure: z.boolean().optional().catch(undefined)
 });
 
@@ -212,6 +216,7 @@ const FlowSourceS = z.object({
   alias: z.array(z.string()).optional().catch(undefined),
   trend: z.array(z.number()).optional().catch(undefined),
   desc: z.string().catch(''),
+  rule: z.object({ text: z.string().min(1), src: z.string().min(1) }).optional().catch(undefined),
   exact: ExactS
 });
 const DrillItemS = z.object({
@@ -418,7 +423,7 @@ const parseBudget: Parser<Budget> = (raw, log) => {
     if (t && typeof t.name === 'string') themes[id] = { name: t.name, c: str(t.c) };
   }
   const entries: Indexed<BudgetEntry>[] = [];
-  for (const s of src) entries.push({ item: { kind: 'src', id: s.id, name: s.name, v: s.v, src: s }, fields: [field(s.name, 3), field((s.alias ?? []).join(' '), 2.5), field(s.short, 2), field(s.desc, 1)] });
+  for (const s of src) entries.push({ item: { kind: 'src', id: s.id, name: s.name, v: s.v, src: s }, fields: [field(s.name, 3), field((s.alias ?? []).join(' '), 2.5), field(s.short, 2), field(s.desc + (s.rule?.text ?? ''), 1)] });
   for (const u of use) {
     entries.push({ item: { kind: 'use', id: u.id, name: u.name, v: u.v, use: u }, fields: [field(u.name, 3), field(u.long, 2.5), field(u.short, 2), field(u.desc, 1)] });
     for (const d of u.drill?.items ?? []) {
@@ -465,7 +470,7 @@ const parseCurated: Parser<Indexed<Prog>[]> = (raw, log) => {
   if (!Array.isArray(arr)) return null;
   return each(arr, ProgramS, 'programs/curated.json', log).map(p => ({
     item: p,
-    fields: [field(p.name, 3), field(p.kind, 1.5), field(p.who, 1.5), field(p.by, 1.2), field(p.amt + ' ' + p.amtNote, 1), field((p.criteria ?? []).join('\n'), 1), field(p.statusText, 0.5)]
+    fields: [field(p.name, 3), field((p.aka ?? []).join(' '), 2.5), field(p.nameNote, 1.5), field(p.kind, 1.5), field(p.who, 1.5), field(p.scene, 1.5), field(p.by, 1.2), field(p.amt + ' ' + p.amtNote, 1), field((p.criteria ?? []).join('\n'), 1), field(p.statusText, 0.5)]
   }));
 };
 
@@ -783,5 +788,12 @@ export function ministryName(idx: RsIdx, id: string): string {
   return idx.ministries.get(id)?.name ?? id;
 }
 
-/** 名前の比べ方（府省庁・機関の名前を、ことばの一部でも当てる） */
-export const looselyIncludes = (hay: string, needle: string): boolean => norm(hay).includes(norm(needle));
+/** 名前の比べ方（府省庁・機関の名前を、ことばの一部でも、略した名前（「国交省」）でも当てる） */
+export const looselyIncludes = (hay: string, needle: string): boolean => wordForms(norm(needle)).some(x => holdsWord(norm(hay), x));
+
+/**
+ * 発表元の欄に、その府省があるか。いっしょの発表では、あとの府省のほかは「省」を書かない（「厚生労働・財務省」）ので、その書き方の名前も見る。
+ * 画面の web/src/chat/office.ts の isOf と同じ数になる
+ */
+export const ofMinistry = (field: string, said: string): boolean =>
+  looselyIncludes(field, said) || wordForms(norm(said)).some(n => n.endsWith('省') && norm(field).split('・').includes(n.slice(0, -1)));

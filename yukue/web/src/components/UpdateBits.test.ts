@@ -6,9 +6,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { AI_MADE } from '../lib/aiMark.ts';
 import { AI_MARK, updateStage, type RowStage, type Twin } from '../lib/updates.ts';
-import { CutPast } from './FindBits.tsx';
+import { CutPast } from './CutLine.tsx';
 import { update } from '../test/fixtures.ts';
-import { AiAfter, AiHelp, AiTag, KeepDates, StageDots, StageLine, StageMark, stepForm, stoppedStep, TwinLine, UNDATED_MARK, UNRECORDED_MARK, unrecordedNote } from './UpdateBits.tsx';
+import { AiAfter, AiHelp, AiTag, KeepDates, StageDots, StageLine, StageMark, stepForm, STOPPED_TEXT, StoppedLine, stoppedStep, TwinLine, UNDATED_MARK, UNRECORDED_MARK, unrecordedNote } from './UpdateBits.tsx';
 
 /** 札を［札］に置きかえた、行の文（札がどの文字のあとに来るか） */
 const lineOf = (text: string, ai?: string | null): string =>
@@ -66,7 +66,18 @@ describe('行の中の、AIが書いた題の札（AiAfter）', () => {
 });
 
 describe('行の中の短いかっこ書きと日付と年度と残りの日数は、途中で折らない（KeepDates）', () => {
-  const html = (text: string): string => renderToStaticMarkup(createElement(KeepDates, { text }));
+  const raw = (text: string): string => renderToStaticMarkup(createElement(KeepDates, { text }));
+  /** 折ってよい所（<wbr>）と、うしろの助詞ごと離さない囲み（<ja-t>）は、別に確かめる */
+  const html = (text: string): string => raw(text).replace(/<wbr\/>|<\/?ja-t>/g, '');
+  /** 折ってよい所を「｜」、離さないひとつづきを「[ ]」で見せる */
+  const cut = (text: string): string => raw(text).replace(/<wbr\/>/g, '｜').replace(/<ja-t><span class="up-nw">([^<]*)<\/span>([^<]*)<\/ja-t>/g, '[$1$2]').replace(/<span class="up-nw">([^<]*)<\/span>/g, '[$1]').replace(/<\/?ja-t>/g, '');
+
+  it('折ってよいのは、文節の切れ目だけ。日付やかっこ書きのうしろの助詞は離さない（行が「に」や「の」で始まらない）', () => {
+    expect(cut('動きと補助金は、12月17日（木）4:30（7日前）に集めました。')).toBe('動きと｜補助金は、｜[12月17日（木）4:30]｜[（7日前）に]｜集めました。');
+    expect(cut('事業支援計画書（様式4）の発行依頼は、12月4日（金）まで・あと3日')).toBe('事業支援計画書｜[（様式4）の]｜発行依頼は、｜[12月4日（金）まで]・｜[あと3日]');
+    // 長くなりすぎるときは、「まで」を離してよい（細い列からはみ出さない）
+    expect(cut('2026年12月15日（火）17時までです')).toBe('[2026年12月15日（火）17時]｜までです');
+  });
 
   it('短いかっこ書き・日付（年のあるものも）・和暦の年度・「あとN日」だけを、折らない囲みに入れる。文の字は変えない', () => {
     const t = '公募中・12月15日（火）まで・事業支援計画書（様式4）の発行依頼は12月4日（金）まで（あと1日）';
@@ -89,16 +100,19 @@ describe('行の中の短いかっこ書きと日付と年度と残りの日数�
   });
 
   it('札を付ける行（AiAfter）でも、日付は折らない。札の位置は変わらない', () => {
-    expect(renderToStaticMarkup(createElement(AiAfter, { text: `${'AIの題'}の締切は12月15日`, ai: 'AIの題' }))).toMatch(/^AIの題<span class="up-ai"[^>]*>[^<]*<\/span>の締切は<span class="up-nw">12月15日<\/span>$/);
+    const cuts = renderToStaticMarkup(createElement(AiAfter, { text: `${'AIの題'}の締切は12月15日（火）17時まで`, ai: 'AIの題' })).replace(/<wbr\/>/g, '｜').replace(/<\/?ja-t>/g, '');
+    // 折ってよい所（｜）は、文節の切れ目だけ。日付の中と、時刻の中には置かない
+    expect(cuts.replace(/｜/g, '')).toMatch(/^AIの題<span class="up-ai"[^>]*>[^<]*<\/span>の締切は12月15日（火）17時まで$/);
+    expect(cuts).toMatch(/｜12月15日（火）｜?17時まで$/);
     expect(lineOf('締切が近づいています（あと9日）')).toBe('締切が近づいています（あと9日）');
   });
 });
 
-describe('手順の期限を過ぎたことの1文（FindBits.tsx の CutPast。制度のカード・政策の動きのカード・ウォッチの案件と締切の札）', () => {
+describe('手順の期限を過ぎたことの1文（CutLine.tsx の CutPast。制度をさがすと申請の準備・政策の動き・ウォッチの行）', () => {
   const p = { status: 'open' as const, deadline: '2026-12-15', cutoffs: [{ what: '事業支援計画書（様式4）の発行依頼', date: '2026-12-04' }] };
 
   it('日付と短いかっこ書きは、狭い画面でも途中で折らない（KeepDates と同じ囲み）。文の字は変えない', () => {
-    const html = renderToStaticMarkup(createElement(CutPast, { p, today: '2026-12-05' }));
+    const html = renderToStaticMarkup(createElement(CutPast, { p, today: '2026-12-05' })).replace(/<wbr\/>|<\/?ja-t>/g, '');
     expect(html).toContain('<b>事業支援計画書<span class="up-nw">（様式4）</span>の発行依頼は<span class="up-nw">12月4日（金）</span>で締め切られました。</b>');
     expect(html.replace(/<[^>]+>/g, '')).toBe('事業支援計画書（様式4）の発行依頼は12月4日（金）で締め切られました。すでに依頼した人だけが申請できます。');
   });
@@ -109,7 +123,6 @@ describe('手順の期限を過ぎたことの1文（FindBits.tsx の CutPast。
 });
 
 describe('審議が止まった案件の、止まった段階より先の段階（stoppedStep）：ウォッチの案件の段階の線・政策の動きの段階の線・行の段階の点で同じ形', () => {
-  const SR = '（審議が止まり、この段階には進んでいません）';
   const MEMBER_LAW = ['国会審議', '成立', '公布', '施行'];
   const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
   // 参議院で否決されて止まった議員の法案（案件は議員の並び、動きは前の並びのまま。lib/updates.ts の updateStage）
@@ -139,24 +152,35 @@ describe('審議が止まった案件の、止まった段階より先の段階�
     return { cls: [...html.matchAll(/<i aria-hidden="true"( class="([^"]*)")?><\/i>/g)].map(m => m[2] ?? ''), sr: /<span class="sr">([^<]*)<\/span>/.exec(html)?.[1] };
   };
 
-  it('止まった段階より先の段階だけが、stp の class と読み上げの一言。止まった段階まで・止まっていない案件・stopped の無い段階は null', () => {
-    expect(stoppedStep({ at: 1, stopped: true }, 2)).toEqual({ cls: 'stp', sr: SR });
-    expect(stoppedStep({ at: 1, stopped: true }, 3)).toEqual({ cls: 'stp', sr: SR });
+  it('止まった段階より先の段階だけが、stp の class。止まった段階まで・止まっていない案件・stopped の無い段階は null', () => {
+    expect(stoppedStep({ at: 1, stopped: true }, 2)).toBe('stp');
+    expect(stoppedStep({ at: 1, stopped: true }, 3)).toBe('stp');
     for (const i of [0, 1]) expect(stoppedStep({ at: 1, stopped: true }, i), String(i)).toBeNull();
     expect(stoppedStep({ at: 1, stopped: false }, 2)).toBeNull();
     expect(stoppedStep({ at: 1 }, 2)).toBeNull();
   });
 
-  it('政策の動きの段階の線（StageLine）：止まった動きは、止まった段階より先の段階が stp で、ウォッチの案件の段階の線と同じ読み上げの一言', () => {
+  it('政策の動きの段階の線（StageLine）：止まった動きは、止まった段階より先の段階が stp。進んでいないことは、線の下の1文で1回だけ言う（見えていて、読み上げも同じ字）', () => {
     expect(stopped).toEqual({ n: 6, reached: 2, at: 2, word: '参議院で否決', stopped: true, recorded: ONLY_DIET });
     expect(trackOf(LAW, stopped!)).toEqual([
       NR,
       NR,
       { cls: 'now', sr: '' },
-      { cls: 'stp', sr: SR },
-      { cls: 'stp', sr: SR },
-      { cls: 'stp', sr: SR }
+      { cls: 'stp', sr: '' },
+      { cls: 'stp', sr: '' },
+      { cls: 'stp', sr: '' }
     ]);
+    const html = renderToStaticMarkup(createElement(StageLine, { steps: LAW, st: stopped! }));
+    expect(html.replace(/<(?:wbr\/|\/?ja-t)>/g, '')).toMatch(new RegExp(`</ol><p class="[^"]*life-stop[^"]*">${STOPPED_TEXT}</p>$`));
+    expect(renderToStaticMarkup(createElement(StageLine, { steps: LAW, st: moving! }))).not.toContain('life-stop');
+  });
+
+  it('線の下の1文（StoppedLine）は、止まった段階より先の段階があるときだけ', () => {
+    const said = (st: { n: number; at: number; stopped?: boolean }) => renderToStaticMarkup(createElement(StoppedLine, { st })) !== '';
+    expect(STOPPED_TEXT).toBe('審議が止まり、この先の段階には進んでいません。');
+    expect(said({ n: 4, at: 0, stopped: true })).toBe(true);
+    expect(said({ n: 4, at: 3, stopped: true })).toBe(false);
+    expect(said({ n: 4, at: 0 })).toBe(false);
   });
 
   it('行の段階の点（StageDots）：止まった動きは、止まった段階より先の点が stp（前の点とつなぐ線が無い）。点の並びの読み上げは段階の位置のまま', () => {
@@ -183,13 +207,14 @@ describe('審議が止まった案件の、止まった段階より先の段階�
     expect(dotsOf(goingRecorded)).toEqual({ cls: ['on', 'go', '', ''], sr: '（4段階のうち2段階めへ進めているところ）' });
   });
 
-  it('止まった形の決まりは、styles.css の .life の決まりに1つ（段階の線と行の点で同じ。前の線を引かない）。点を点線の輪にする決まりは、どこにも無い', () => {
+  it('止まった形の決まりは、styles/kit.css の .life の決まりに1つ（段階の線と行の点で同じ。前の線を引かず、輪はうすい線の色。色を強制する表示では、ふつうの輪の色）。点を点線の輪にする決まりは、どこにも無い', () => {
     const src = (rel: string): string => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-    expect(src('../styles.css')).toContain('.life li.stp::before,.sg-d i.stp::before{display:none}');
+    const KNOWN = ['.life li.stp::before,.sg-d i.stp::before{display:none', '.life li.stp::after,.sg-d i.stp{border-color:var(--rule-2)', '.life li.stp::after,.sg-d i.stp{border-color:var(--dot-line)'];
+    for (const k of KNOWN) expect(src('../styles/kit.css')).toContain(`${k}}`);
     const sheets = ['../styles.css', ...readdirSync(fileURLToPath(new URL('../styles/', import.meta.url))).filter(f => f.endsWith('.css')).map(f => `../styles/${f}`)];
     for (const f of sheets) {
       const rules = src(f).split('}').filter(r => /\.stp\b/.test(r));
-      expect(rules.filter(r => !r.includes('.life li.stp::before,.sg-d i.stp::before{display:none')), f).toEqual([]);
+      expect(rules.filter(r => !KNOWN.some(k => r.includes(k))), f).toEqual([]);
       expect(rules.some(r => /dashed|dotted/.test(r)), f).toBe(false);
     }
   });
@@ -221,6 +246,13 @@ describe('記録の無い前の段階（stepForm の nr）：済みの形は、�
     expect(unrecordedNote({ reached: 0, at: 0 })).toBe('');
   });
 
+  it('記録の有無がまだ分からないあいだ（unsure）は、点線の輪のまま、「記録なし」とも「前の段階の記録はありません」とも言わない', () => {
+    const st: RowStage = { n: 6, reached: 2, at: 2, word: '国会審議', unsure: true };
+    expect(unrecordedNote(st)).toBe('');
+    expect(renderToStaticMarkup(createElement(StageDots, { st }))).toContain('（6段階のうち3段階め）');
+    expect(renderToStaticMarkup(createElement(StageLine, { steps: LAW, st }))).not.toContain(UNRECORDED_MARK);
+  });
+
   it('段階の線の記録なしの段階には、見える「記録なし」のことば。済みの段階には出さない', () => {
     const html = renderToStaticMarkup(createElement(StageLine, { steps: LAW, st: { n: 6, reached: 2, at: 2, word: '国会審議', recorded: [true, false, true, false, false, false] } }));
     const lis = [...html.matchAll(/<li[^>]*>(.*?)<\/li>/g)].map(m => m[1]!.replace(/<[^>]+>/g, ''));
@@ -228,11 +260,11 @@ describe('記録の無い前の段階（stepForm の nr）：済みの形は、�
     expect(UNRECORDED_MARK).toBe('記録なし');
   });
 
-  it('記録なしの形の決まり（styles/updates.css）：点線の輪で、済みの塗りの点とは別の形。ハイコントラスト表示でも枠の色を CanvasText に', () => {
-    const css = readFileSync(fileURLToPath(new URL('../styles/updates.css', import.meta.url)), 'utf8');
+  it('記録なしの形の決まり（styles/kit.css）：点線の輪で、済みの塗りの点とは別の形。ハイコントラスト表示でも枠の色を CanvasText に', () => {
+    const css = readFileSync(fileURLToPath(new URL('../styles/kit.css', import.meta.url)), 'utf8');
     expect(css).toMatch(/\.sg-d i\.unrec\{[^}]*border-style:dashed/);
     expect(css).toMatch(/\.life li\.unrec::after\{[^}]*border-style:dashed/);
-    const forced = css.slice(css.indexOf('@media (forced-colors: active)'));
+    const forced = css.slice(css.indexOf('@media (forced-colors:active)'));
     expect(forced).toMatch(/\.sg-d i\.unrec,\.life li\.unrec::after\{border-color:CanvasText\}/);
   });
 

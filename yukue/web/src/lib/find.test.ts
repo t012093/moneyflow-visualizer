@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { program, programs } from '../test/fixtures.ts';
 import type { Program } from '../types.ts';
-import { askFields, cardChecks, CARD_TICKS, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, isCutPast, isOpenNow, isOver, LEVELS, levelCounts, namesDate, orderMatches, programsFor, statusLine, statusWord } from './find.ts';
+import { askFields, byActDay, cardChecks, confirmNow, cutNextText, cutoffOf, deadlineTime, dueOf, fieldLabel, fitAnswer, fitList, groupAll, groupPrograms, isCutPast, isOpenNow, isOver, nameLines, namesDate, orderMatches, programsFor, reasonsOf, sourcesOf, statusLine, statusWord, type Stay } from './find.ts';
 import { matchPrograms, type Match, type ProgramMatch } from './match.ts';
 import { PF0, type Profile } from './profile.ts';
 import { dayText } from './dates.ts';
@@ -47,7 +47,6 @@ describe('締切と受付', () => {
 
 describe('合う制度の並べ方', () => {
   it('段階の順が先。段階は合いそうな順に5つ', () => {
-    expect(LEVELS).toEqual(['high', 'when', 'later', 'maybe', 'no']);
     const list = [pm('a', 'no'), pm('b', 'maybe'), pm('c', 'high'), pm('d', 'when'), pm('e', 'later')];
     expect(ids(orderMatches(list, TODAY))).toEqual(['c', 'd', 'e', 'b', 'a']);
   });
@@ -81,13 +80,75 @@ describe('合う制度の並べ方', () => {
     expect(ids(list)).toEqual(before);
     expect(orderMatches([], TODAY)).toEqual([]);
   });
+});
 
-  it('段階ごとの数（ない段階は 0）', () => {
-    expect(levelCounts([])).toEqual({ high: 0, when: 0, later: 0, maybe: 0, no: 0 });
-    expect(levelCounts([pm('a', 'high'), pm('b', 'high'), pm('c', 'no')])).toEqual({ high: 2, when: 0, later: 0, maybe: 0, no: 1 });
-    const all = matchPrograms(programs, pf({ kind: 'person' }));
-    const n = levelCounts(all);
-    expect(Object.values(n).reduce((a, b) => a + b, 0)).toBe(programs.length);
+describe('することで5つに分ける（groupPrograms）', () => {
+  const g = (list: readonly ProgramMatch[], today = TODAY): Record<string, string[]> => Object.fromEntries(Object.entries(groupPrograms(list, today)).map(([k, v]) => [k, ids(v as ProgramMatch[])]));
+
+  it('いま申請できそう：対象の可能性が高く、受付中か通年。締切の近い順、締切の無いものはそのあと', () => {
+    const list = [pm('always', 'high'), pm('late', 'high', { status: 'open', deadline: '2027-01-07' }), pm('near', 'high', { status: 'open', deadline: '2026-12-14' })];
+    expect(g(list)).toEqual({ now: ['near', 'late', 'always'], cond: [], when: [], over: [], no: [] });
+  });
+
+  it('条件しだいの制度は「条件を確かめれば使える」。必要なときに使えるもの・受付を待つもの・これから対象になるものは「必要なとき・これから」', () => {
+    const list = [
+      pm('later', 'later'),
+      pm('maybe', 'maybe'),
+      pm('maybeNear', 'maybe', { status: 'open', deadline: '2026-12-14' }),
+      pm('maybeSoon', 'maybe', { status: 'soon' }),
+      pm('soon', 'high', { status: 'soon' }),
+      pm('when', 'when')
+    ];
+    // 組のなかは、段階の順。同じ段階では、締切の近い順
+    expect(g(list)).toEqual({ now: [], cond: ['maybeNear', 'maybe'], when: ['when', 'soon', 'maybeSoon', 'later'], over: [], no: [] });
+  });
+
+  it('いつ使うかの書かれた制度は、条件しだいでも「必要なとき・これから」。見られる条件が1つも合わない制度も、そのいちばん後ろに', () => {
+    const ng = { field: 'work', state: 'ng', text: '学生が対象', lv: 'maybe' } as const;
+    const ask = { field: 'income', state: 'ask', text: '世帯の年収' } as const;
+    const cap = { field: 'income', state: 'cap', text: '年金収入が一定以下', lv: 'maybe' } as const;
+    const whenNote = '家賃に困ったときに使えます。';
+    const list = [
+      pm('misfit', 'maybe', {}, { checks: [cap, ng] }),
+      pm('later', 'later'),
+      pm('need', 'maybe', { whenNote }, { checks: [ng] }),
+      pm('needAsk', 'maybe', { whenNote }, { checks: [ask] }),
+      // 答えていない項目がある・合う条件がある・設定では分からない条件だけ、の制度は、条件を確かめれば使える
+      pm('ask', 'maybe', {}, { checks: [ng, ask] }),
+      pm('ok', 'maybe', {}, { checks: [ng, { field: 'koyo', state: 'ok', text: '入っている' }] }),
+      pm('cap', 'maybe', {}, { checks: [cap] }),
+      // 対象外・受付が終わったは、そのまま
+      pm('no', 'no', { whenNote }),
+      pm('over', 'maybe', { whenNote, status: 'closed' })
+    ];
+    expect(g(list)).toEqual({ now: [], cond: ['ask', 'ok', 'cap'], when: ['need', 'needAsk', 'later', 'misfit'], over: ['over'], no: ['no'] });
+  });
+
+  it('先に済ませる手順の期限を過ぎたものは、いま申請できそうに入れない（すでに依頼した人だけが申請できる）', () => {
+    const list = [pm('cut', 'high', { status: 'open', deadline: '2026-12-15', cutoffs: [{ what: '発行依頼', date: '2026-12-02' }] })];
+    expect(g(list)).toMatchObject({ now: [], cond: ['cut'] });
+    expect(g(list, '2026-12-02')).toMatchObject({ now: ['cut'], cond: [] });
+  });
+
+  it('受付が終わったもの・締切を過ぎたものは「受付が終わった」。対象外の見込みなら、終わっていても対象外', () => {
+    const list = [
+      pm('closed', 'high', { status: 'closed' }),
+      pm('past', 'maybe', { status: 'open', deadline: '2026-12-01' }),
+      pm('noClosed', 'no', { status: 'closed' }),
+      pm('no', 'no')
+    ];
+    expect(g(list)).toEqual({ now: [], cond: [], when: [], over: ['closed', 'past'], no: ['no', 'noClosed'] });
+  });
+
+  it('どの制度も、どれか1つに入る。もとの並びは変えない', () => {
+    const all = matchPrograms(programs, pf({ kind: 'biz', bform: 'sole', staff: '3' }));
+    const before = ids(all);
+    const r = groupPrograms(all, TODAY);
+    expect(Object.values(r).flat().map(x => x.p.id).sort()).toEqual([...before].sort());
+    expect(ids(all)).toEqual(before);
+    // 対象外の見込みを除いた、画面に並ぶ順
+    expect(ids(fitList(r))).toEqual([...r.now, ...r.cond, ...r.when, ...r.over].map(x => x.p.id));
+    expect(fitList(r).some(x => x.m.lv === 'no')).toBe(false);
   });
 });
 
@@ -155,7 +216,7 @@ describe('答えると分かること', () => {
   });
 });
 
-describe('カードに出す条件', () => {
+describe('行に出す条件', () => {
   it('段階を決めた条件が先、そのあと、ほかの合わない条件・設定で答える項目・合った条件', () => {
     const m = mt('maybe', {
       checks: [
@@ -176,7 +237,7 @@ describe('カードに出す条件', () => {
     const list = cardChecks(x.m, p);
     expect(list[0]).toMatchObject({ state: 'ng', text: '開業日が公募締切から過去1年以内の事業者が対象' });
     expect(list.slice(1).map(c => c.state)).toEqual(['ok', 'ok', 'ok']);
-    expect(list.length).toBeGreaterThan(CARD_TICKS);
+    expect(list.length).toBeGreaterThan(3);
   });
 
   it('条件の無い制度は、判定の理由を出す（「必要なときに使える」の説明は別に出すので入れない）', () => {
@@ -219,6 +280,15 @@ describe('締切より前の手順の期限（cutoffs）と、受付の文', () 
     expect(deadlineTime({ statusText: '受付中 ・ 2026年12月14日 12時まで' })).toBe('12時');
     expect(deadlineTime({ statusText: '受付中 ・ 2026年12月25日 15時30分まで' })).toBe('15時30分');
     expect(deadlineTime({ statusText: '通年' })).toBe('');
+  });
+
+  it('締切の時刻のほかの書き方（全角・17:00・必着・正午・午後5時）も読み、ことばより早くは閉じない', () => {
+    const read = (words: string): string => deadlineTime({ statusText: `受付中 ・ 2026年12月25日 ${words}` });
+    expect(['１７時まで', '17:00まで', '17：30まで', '17時必着', '17時（必着）', '正午まで', '午後5時まで', '午前10時まで'].map(read)).toEqual(['17時', '17時', '17時30分', '17時', '17時', '12時', '17時', '10時']);
+    // 昼とも夜とも読める「午後12時」と、いくつも時刻があるときは、遅いほう
+    expect(['午後12時まで', '12時までに登録、17時まで'].map(read)).toEqual(['24時', '17時']);
+    // 何時か決められない書き方は、時刻なし（その日の終わりまで受付中）
+    expect(['夕方5時まで', 'PM5:00まで', '25時まで', '17時から'].map(read)).toEqual(['', '', '', '']);
   });
 
   it('受付の文：期限の前は、データの文のまま', () => {
@@ -285,5 +355,177 @@ describe('まだの手順の期限を、文の中で言う', () => {
     expect(namesDate('受付中 ・ 12月4日まで', '2027-02-04')).toBe(false);
     expect(namesDate('受付中 ・ 2025年12月4日まで', '2026-12-04')).toBe(false);
     expect(namesDate('受付中', 'あした')).toBe(false);
+  });
+});
+
+describe('自分で確かめること：締切の日までに出せるかを聞く文は、過ぎたら出さない（confirmNow）', () => {
+  const D = '2026-12-25';
+  const p = program({
+    id: 'a',
+    status: 'open',
+    deadline: D,
+    cutoffs: [{ what: '計画書の発行依頼', date: '2026-12-10' }],
+    confirm: ['計画書の発行を2026年12月10日までに依頼できるか', '開業日が2025年12月25日〜2026年12月25日の間か', '2026年12月25日15時までに電子申請できるか', '転換の前日までに計画を出せるか', 'NPO法人なら、12月25日までに認定を受けられるか']
+  });
+  const [cut, opened, inTime, plan, npo] = p.confirm!;
+
+  it('締切を過ぎる（日が変わる・その日の時刻を過ぎる）と、その日までにと聞く文だけが無くなる。その日を言うだけの文（開業日の範囲）は残る', () => {
+    expect(confirmNow(p, PF0, '2026-12-10')).toEqual(p.confirm);
+    expect(confirmNow(p, PF0, D)).toEqual([opened, inTime, plan, npo]);
+    expect(confirmNow({ ...p, timeUp: true }, PF0, D)).toEqual([opened, plan]);
+    expect(confirmNow(p, PF0, '2027-02-15')).toEqual([opened, plan]);
+  });
+
+  it('先に済ませる手順の期限の日も同じ。設定で除く文（confirmFor）は、そのまま', () => {
+    expect(confirmNow(p, PF0, '2026-12-11')).not.toContain(cut);
+    expect(confirmNow(p, { ...PF0, kind: 'biz' }, '2026-12-01')).toEqual([cut, opened, inTime, plan]);
+  });
+});
+
+describe('帯の答え（fitAnswer）', () => {
+  const answer = (...xs: ProgramMatch[]) => fitAnswer(groupPrograms(xs, TODAY));
+  const high = (n: number) => Array.from({ length: n }, (_, i) => pm(`h${i}`, 'high', { status: 'always' }));
+
+  it('いま申請できそうな制度の数。ほかに、条件を確かめれば使えるものの数を言う', () => {
+    expect(answer(...high(3), pm('m1', 'maybe'), pm('m2', 'maybe'), pm('n', 'no'))).toEqual({
+      text: 'いま申請できそうな制度は、',
+      n: 3,
+      rest: '条件を確かめれば使える制度は、ほかに2件です。',
+      restShort: '条件を確かめれば、ほかに2件。'
+    });
+    expect(answer(...high(1))).toEqual({ text: 'いま申請できそうな制度は、', n: 1 });
+  });
+
+  it('0件とは言わない：つぎに言えることを答えにする', () => {
+    expect(answer(pm('m', 'maybe'), pm('w', 'when'))).toMatchObject({ text: '条件を確かめれば使える制度は、', n: 1, rest: '必要なときに使える制度は、ほかに1件です。' });
+    expect(answer(pm('w', 'when'), pm('n', 'no'))).toEqual({ text: '必要なときに使える制度は、', n: 1 });
+    expect(answer(pm('w', 'when'), pm('l', 'later'))).toEqual({ text: '必要なときや、これから使える制度は、', n: 2 });
+    expect(answer(pm('s', 'high', { status: 'soon' }))).toEqual({ text: 'これから受付や対象になる制度は、', n: 1 });
+    // いまの設定では合わない見込みのものがあれば、使えるとは言わない
+    const misfit = pm('x', 'maybe', {}, { checks: [{ field: 'work', state: 'ng', text: '学生が対象', lv: 'maybe' }] });
+    expect(answer(pm('m', 'maybe'), pm('w', 'when'), misfit)).toMatchObject({ n: 1, rest: '「必要なとき・これから」の制度は、ほかに2件です。', restShort: '必要なとき・これから、ほかに2件。' });
+    expect(answer(pm('c', 'high', { status: 'closed' }))).toEqual({ text: 'いまの設定で合いそうな制度は、どれも受付が終わりました。' });
+    expect(answer(pm('n', 'no'))).toEqual({ text: 'いまの設定で合いそうな制度は、ありません。' });
+    expect(answer()).toEqual({ text: 'いまの設定で合いそうな制度は、ありません。' });
+  });
+});
+
+describe('すべての制度を、受付のようすで分ける（groupAll）', () => {
+  const list = [
+    program({ id: 'closed', status: 'closed' }),
+    program({ id: 'always', status: 'always' }),
+    program({ id: 'late', status: 'open', deadline: '2026-12-20' }),
+    program({ id: 'soon', status: 'soon' }),
+    program({ id: 'held', status: 'open', deadline: '2026-12-15', cutoffs: [{ date: '2026-12-01', what: '依頼' }] }),
+    program({ id: 'near', status: 'open', deadline: '2026-12-03' }),
+    program({ id: 'past', status: 'open', deadline: '2026-12-02' })
+  ];
+
+  it('締切がある（近い順）／通年・これから／依頼済みの人だけ／受付が終わった', () => {
+    const g = groupAll(list, 'all', TODAY);
+    expect(g.dated.map(p => p.id)).toEqual(['near', 'late']);
+    expect(g.always.map(p => p.id)).toEqual(['always', 'soon']);
+    expect(g.held.map(p => p.id)).toEqual(['held']);
+    expect(g.over.map(p => p.id)).toEqual(['closed', 'past']);
+  });
+
+  it('つなげると、programsFor と同じ並び（実際の制度でも、どの立場でも）', () => {
+    for (const aud of ['all', 'family', 'person', 'biz', 'npo', 'local'] as const) {
+      const g = groupAll(programs, aud, TODAY);
+      expect([...g.dated, ...g.always, ...g.held, ...g.over]).toEqual(programsFor(programs, aud, TODAY));
+    }
+    // 「通年・これから」の説明（ProgramLists.tsx の ALL_NOTES）は「決まった締切日が無い制度と、これから受付が始まる制度」
+    expect(groupAll(programs, 'all', TODAY).always.filter(p => p.deadline && p.status !== 'soon').map(p => p.id)).toEqual([]);
+    expect(groupAll([], 'all', TODAY)).toEqual({ dated: [], always: [], held: [], over: [] });
+  });
+});
+
+describe('読んでいる行は、時刻が変わっても動かさない（Stay）', () => {
+  const D = '2026-12-25';
+  const open = (id: string, deadline: string, over: Partial<Program> = {}): Program => program({ id, status: 'open', deadline, ...over });
+  /** 15時に締め切られるもの（b・c）と、その前後 */
+  const at = (up: boolean): Program[] => [open('a', '2026-12-25'), open('b', D, up ? { timeUp: true } : {}), open('c', D, up ? { timeUp: true } : {}), open('d', '2027-01-07'), program({ id: 'e' }), program({ id: 'f', status: 'closed' })];
+  const all = (ps: Program[], today: string, stay?: Stay): Record<string, string[]> => Object.fromEntries(Object.entries(groupAll(ps, 'all', today, stay)).map(([k, v]) => [k, v.map(p => p.id)]));
+  const before: Stay = new Map([['b', { today: D, timeUp: false }]]);
+
+  it('すべての制度：締切の時刻を過ぎても、開いている行は、同じ節の同じ所。ほかの行は、受付が終わった節へ', () => {
+    expect(all(at(false), D)).toEqual({ dated: ['a', 'b', 'c', 'd'], always: ['e'], held: [], over: ['f'] });
+    expect(all(at(true), D)).toEqual({ dated: ['a', 'd'], always: ['e'], held: [], over: ['b', 'c', 'f'] });
+    expect(all(at(true), D, before)).toEqual({ dated: ['a', 'b', 'd'], always: ['e'], held: [], over: ['c', 'f'] });
+    // 時刻が変わる前は、何も変わらない
+    expect(all(at(false), D, before)).toEqual(all(at(false), D));
+    // 過ぎてから開いた行は、受付が終わった節のまま
+    expect(all(at(true), D, new Map([['b', { today: D, timeUp: true }]]))).toEqual(all(at(true), D));
+  });
+
+  it('日付が変わったときも同じ（時刻の無い締切・先に済ませる手順の期限）。動かない行は、日付が2回変わっても、もとの所', () => {
+    const list = [open('a', D), open('cut', '2027-01-29', { cutoffs: [{ what: '計画書の発行依頼', date: '2026-12-24' }] }), open('d', '2027-01-07')];
+    const day = '2026-12-24';
+    expect(all(list, day)).toEqual({ dated: ['cut', 'a', 'd'], always: [], held: [], over: [] });
+    expect(all(list, '2026-12-26')).toEqual({ dated: ['d'], always: [], held: ['cut'], over: ['a'] });
+    const stay: Stay = new Map(['a', 'cut'].map(id => [id, { today: day, timeUp: false }]));
+    for (const today of [D, '2026-12-26']) expect(all(list, today, stay)).toEqual({ dated: ['cut', 'a', 'd'], always: [], held: [], over: [] });
+  });
+
+  it('あなたに合う制度：開いている行は、その組に残る。設定が変われば、新しい組へ', () => {
+    const list = (up: boolean, lv: Match['lv'] = 'high'): ProgramMatch[] => at(up).map(p => ({ p, m: mt(p.id === 'b' ? lv : 'high') }));
+    const of = (l: ProgramMatch[], stay?: Stay): Record<string, string[]> => Object.fromEntries(Object.entries(groupPrograms(l, D, stay)).map(([k, v]) => [k, ids(v)]));
+    expect(of(list(true))).toEqual({ now: ['a', 'd', 'e'], cond: [], when: [], over: ['b', 'c', 'f'], no: [] });
+    expect(of(list(true), before)).toEqual({ now: ['a', 'b', 'd', 'e'], cond: [], when: [], over: ['c', 'f'], no: [] });
+    expect(of(list(true, 'maybe'), before)).toMatchObject({ now: ['a', 'd', 'e'], cond: ['b'] });
+    expect(of(list(true, 'no'), before)).toMatchObject({ now: ['a', 'd', 'e'], no: ['b'] });
+  });
+
+  it('準備している申請の順（byActDay）も同じ', () => {
+    const order = (up: boolean, stay?: Stay): string[] => byActDay(at(up), D, p => p, stay).map(p => p.id);
+    expect(order(false)).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(order(true)).toEqual(['a', 'd', 'e', 'b', 'c', 'f']);
+    expect(order(true, before)).toEqual(['a', 'b', 'd', 'e', 'c', 'f']);
+  });
+});
+
+describe('設定とくらべた理由（reasonsOf）と、公式ページ（sourcesOf）', () => {
+  it('合っている点・合わない点・条件・設定に入れるとはっきりすること、に分ける', () => {
+    const m = mt('no', {
+      checks: [
+        { field: 'bform', state: 'ok', text: '小規模な事業者' },
+        { field: 'years', state: 'ng', text: '1年以内が対象', lv: 'no' },
+        { field: 'staff', state: 'ng', text: '5人以下が条件', lv: 'maybe' },
+        { field: 'aims', state: 'cap', text: '収益事業をしているか', lv: 'maybe' },
+        { field: 'industry', state: 'ask', text: '業種' }
+      ]
+    });
+    expect(reasonsOf({}, m)).toEqual({ ok: ['小規模な事業者'], no: ['1年以内が対象'], cond: ['5人以下が条件', '収益事業をしているか'], asks: [{ field: 'industry', text: '業種' }] });
+  });
+
+  it('いつ使えるかの説明は、必要なときに使える制度と、設定がまだの人に。設定がまだなら、ほかの理由は無い', () => {
+    const whenNote = '出産したときに使えます。';
+    expect(reasonsOf({ whenNote }, null)).toEqual({ ok: [], no: [], cond: [whenNote], asks: [] });
+    expect(reasonsOf({ whenNote }, mt('when', { why: [whenNote] })).cond).toEqual([whenNote]);
+    expect(reasonsOf({ whenNote }, mt('maybe', { checks: [{ field: 'work', state: 'ng', text: '求職中の人が対象', lv: 'maybe' }] })).cond).toEqual([whenNote, '求職中の人が対象']);
+    expect(reasonsOf({ whenNote }, mt('no', { why: ['個人が対象'] }))).toEqual({ ok: [], no: ['個人が対象'], cond: [], asks: [] });
+    expect(reasonsOf({}, null)).toEqual({ ok: [], no: [], cond: [], asks: [] });
+  });
+
+  it('いまの設定では合わない見込みの制度では、合わない条件を「合わない点」に', () => {
+    const m = mt('maybe', { checks: [{ field: 'work', state: 'ng', text: '学生が対象', lv: 'maybe' }, { field: 'income', state: 'cap', text: '年金収入が一定以下', lv: 'maybe' }] });
+    expect(reasonsOf({}, m)).toEqual({ ok: [], no: ['学生が対象'], cond: ['年金収入が一定以下'], asks: [] });
+  });
+
+  it('名前について：説明の文と、ほかの呼び方。説明が、どの呼び方ももう言っていれば、くり返さない', () => {
+    expect(nameLines({})).toEqual([]);
+    expect(nameLines({ aka: ['子ども手当', 'こども手当'] })).toEqual(['ほかの呼び方：子ども手当、こども手当']);
+    expect(nameLines({ nameNote: '「失業手当」とも呼ばれる給付です。', aka: ['失業保険', '失業手当'] })).toEqual(['「失業手当」とも呼ばれる給付です。', 'ほかの呼び方：失業保険、失業手当']);
+    expect(nameLines({ nameNote: '「IT導入補助金」から、名前が変わりました。', aka: ['IT導入補助金'] })).toEqual(['「IT導入補助金」から、名前が変わりました。']);
+    expect(nameLines({ nameNote: '「ものづくり補助金」とは、別の補助金です。' })).toEqual(['「ものづくり補助金」とは、別の補助金です。']);
+  });
+
+  it('公式ページは、https のものだけ・同じページは1つ', () => {
+    const link = { name: '案内', url: 'https://example.go.jp/a' };
+    expect(sourcesOf({ link })).toEqual([link]);
+    expect(sourcesOf({ link, sources: [{ name: '要領', url: 'https://example.go.jp/b' }, { name: '案内', url: 'https://example.go.jp/a' }, { name: '古い', url: 'http://example.go.jp/c' }] }).map(l => l.url)).toEqual([
+      'https://example.go.jp/b',
+      'https://example.go.jp/a'
+    ]);
   });
 });

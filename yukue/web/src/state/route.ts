@@ -73,7 +73,7 @@ export function argParams(arg: string): URLSearchParams {
 
 /**
  * 申請の準備の段階の、アドレスでの名前（#apply/制度/段階）。並びは content.ts の ASTEPS と同じ
- * （0：対象の確認、1：そろえるもの、2：下書き、3：提出）
+ * （0：対象を確かめる、1：書類をそろえる、2：下書きをつくる、3：提出する）
  */
 export const APPLY_STEP_KEYS = ['check', 'needs', 'draft', 'submit'] as const;
 
@@ -118,7 +118,7 @@ export function paramsArg(params: Readonly<Record<string, string | null | undefi
 /**
  * 政策の動きのアドレスの arg（#updates/そのさき）の、条件の形。どれも、あるときだけ書く：
  *   type  種類（law など。すべてなら書かない）     theme  分野（すべてなら書かない）
- *   q     打ったことば                              all    1 なら「すべての発表を表示」
+ *   q     打ったことば                              all    1 なら「定例の発表も出す」
  *   open  開いている動きのID
  * #updates/動き（1件の動きのID）は、前からの1件を指す形（ホーム・さがす・AIの答えのリンク）で、これとは別に読む
  */

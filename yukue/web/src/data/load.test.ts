@@ -107,6 +107,12 @@ describe('読み込んだデータの形を確かめる', () => {
     expect(cleanCalendar('x')).toBeNull();
   });
 
+  it('制度の、ホームに出す組と順（home）：読めないものは落とし、制度そのものは残す', () => {
+    const at = (home: unknown) => cleanPrograms([{ id: 'a', name: '制度', home }])?.map(p => p.home);
+    expect(at({ g: 'life', o: 1 })).toEqual([{ g: 'life', o: 1 }]);
+    for (const bad of [undefined, null, 'life', { g: 'other', o: 1 }, { g: 'life' }, { g: 'life', o: '1' }]) expect(at(bad), JSON.stringify(bad)).toEqual([undefined]);
+  });
+
   it('予算：人が整えるファイルなので、形がちがえば全体を通さない', () => {
     expect(isBudget(budget)).toBe(true);
     expect(isBudget({ ...budget, use: [] })).toBe(false);
@@ -116,6 +122,13 @@ describe('読み込んだデータの形を確かめる', () => {
     expect(isBudget({ ...budget, use: [{ ...budget.use[0], drill: { items: [{ id: 'i', name: '内訳', v: '1', desc: '' }] } }] })).toBe(false);
     expect(isBudget({ ...budget, use: [{ ...budget.use[0], drill: { items: [{ id: 'i', name: '内訳', v: 1, desc: '', cats: '年金給付費' }] } }] })).toBe(false);
     expect(isBudget(null)).toBe(false);
+    // 使いみちの決まり（rule）は、文と、出典の一覧にある資料の両方があるときだけ
+    const law = { id: 'law', name: '「消費税法」', url: 'https://laws.e-gov.go.jp/law/363AC0000000108' };
+    const ruled = (rule: unknown, sources = [...(budget.sources ?? []), law]) => ({ ...budget, sources, src: [{ ...budget.src[0], rule }, ...budget.src.slice(1)] });
+    expect(isBudget(ruled({ text: '年金に使うと、法律で決まっています。', src: 'law' }))).toBe(true);
+    expect(isBudget(ruled({ text: '年金に使うと、法律で決まっています。', src: 'law' }, budget.sources ?? []))).toBe(false);
+    expect(isBudget(ruled({ text: '', src: 'law' }))).toBe(false);
+    expect(isBudget(ruled('年金'))).toBe(false);
   });
 
   describe('予算：2段（分野と内訳）のファイルと、出典', () => {
@@ -367,12 +380,17 @@ describe('発表に付いていた資料と、資料のポイント', () => {
         criteria: ['対象の文', '', 3],
         confirm: ['たしかめること'],
         whenNote: '必要なとき',
+        aka: ['呼び方', ' ', 4],
+        nameNote: '「前の名前」から、名前が変わりました。',
+        scene: '困ったとき',
         checkedAt: '2026-12-02',
         sources: [{ name: '省', url: 'https://example.go.jp/a' }, { name: 'ちがう形', url: 'javascript:alert(1)' }, { name: 'http', url: 'http://example.go.jp/' }, { name: 'URLなし' }],
         rules
       },
-      { id: 'b', name: '条件の書かれていない制度', checkedAt: '12月2日', whenNote: ' ' }
+      { id: 'b', name: '条件の書かれていない制度', checkedAt: '12月2日', whenNote: ' ', aka: '呼び方', nameNote: '', scene: 3 }
     ]);
+    expect(list?.[0]).toMatchObject({ aka: ['呼び方'], nameNote: '「前の名前」から、名前が変わりました。', scene: '困ったとき' });
+    expect([list?.[1]?.aka, list?.[1]?.nameNote, list?.[1]?.scene]).toEqual([undefined, undefined, undefined]);
     expect(list?.[0]).toMatchObject({
       status: 'closed',
       criteria: ['対象の文'],
@@ -383,6 +401,16 @@ describe('発表に付いていた資料と、資料のポイント', () => {
     });
     expect(list?.[0]?.rules).toEqual(rules);
     expect(list?.[1]).toMatchObject({ rules: undefined, criteria: undefined, confirm: undefined, sources: undefined, checkedAt: undefined, whenNote: undefined });
+  });
+
+  it('一覧の行に出す短い言い方（short）は、文字のものだけを通す。空・ほかの形は、無いことにする（元の文を出す）', () => {
+    const list = cleanPrograms([
+      { id: 'a', name: '制度', short: { name: ' 短い名前 ', amt: '上限50万円', who: '', when: '通年', whenText: 15, other: 'x' } },
+      { id: 'b', name: '制度', short: { who: ' ' } },
+      { id: 'c', name: '制度', short: '短い' },
+      { id: 'd', name: '制度' }
+    ]);
+    expect(list?.map(p => p.short)).toEqual([{ name: '短い名前', amt: '上限50万円', when: '通年' }, undefined, undefined, undefined]);
   });
 
   it('条件を1つでも読めない制度は、出さない（条件を落としたまま判定しない）', () => {

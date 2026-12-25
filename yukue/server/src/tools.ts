@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
-import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
-import { looselyIncludes, ministryName, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
-import { addDays, amountText, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, norm, pct, perPerson, score, terms, YMD_RE, type Amountish } from './text.ts';
+import type { CalendarEntry, CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
+import { calendarDone } from '../../shared/calendar.ts';
+import { vatDescOn } from '../../shared/vatRate.ts';
+import { looselyIncludes, ministryName, ofMinistry, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
+import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, namesLaterDay, norm, pct, perPerson, score, staleNote, terms, YMD_RE, type Amountish } from './text.ts';
 
 /**
  * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
@@ -14,6 +16,8 @@ export interface ToolContext {
   data: DataStore;
   /** きょう（日本時間、YYYY-MM-DD） */
   today: string;
+  /** いまの時刻（ミリ秒）。締切に時刻（「15時まで」）が書かれた制度を、その時刻に終わりにする。無ければ、日付だけで見る */
+  now?: number;
   /** 道具が思わぬ失敗をしたときに、くわしいことを書く先（既定は標準エラー出力。結果には入れない） */
   log?: (line: string) => void;
 }
@@ -129,17 +133,17 @@ const VIEW_NAMES: Record<ChatViewId, string> = {
 export const ACTION_LABEL_RULE: ActionLabelRule = { labelMax: 60, searchQueryMax: 100, searchLabelQueryMax: 40 };
 
 /**
- * 横断検索のボタンの文字（「「ことば」で探す」）。ことばが長いときは、かぎかっこの中のことばだけを縮める
+ * 横断検索のボタンの文字（「「ことば」でさがす」）。ことばが長いときは、かぎかっこの中のことばだけを縮める
  * （できあがった文字は切らない。画面の chat/actions.ts の searchLabel と同じ）
  */
 export function searchLabel(query: string): string {
   const max = ACTION_LABEL_RULE.searchLabelQueryMax;
-  if (query.length <= max) return `「${query}」で探す`;
+  if (query.length <= max) return `「${query}」でさがす`;
   // 「…」の分を1字あけ、サロゲートペアの途中では切らない
   let end = max - 1;
   const c = query.charCodeAt(end - 1);
   if (c >= 0xd800 && c <= 0xdbff) end--;
-  return `「${query.slice(0, end)}…」で探す`;
+  return `「${query.slice(0, end)}…」でさがす`;
 }
 
 /** show_on_screen の view で選べる画面（VIEW_NAMES の並び） */
@@ -168,7 +172,7 @@ const WRITTEN_BY: Record<string, string> = { curated: '人が確かめて書い�
 export const RS_CAVEATS = [
   '行政事業レビューの対象の事業だけです。国の支出のすべてではありません。',
   '支出先の金額は、事業の中で支出の段階（国から法人へ、その法人からさらに先へ）が重なると、二重に数えていることがあります。',
-  '金額は円です。今年度の当初予算は、一般会計と特別会計の合計です。'
+  '金額は円です。当初予算は、シートの年度（sheetYear）のもので、一般会計と特別会計の合計です。'
 ];
 
 const themeName = (data: DataStore, t: string): string => data.budget()?.themes[t as ThemeId]?.name ?? THEME_NAMES[t as ThemeId] ?? t;
@@ -304,7 +308,7 @@ function relatedProjects(data: DataStore, cats: string[] | undefined) {
   };
 }
 
-function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry): ToolResult {
+function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry, today: string): ToolResult {
   const base = budgetBase(b);
   if (e.kind === 'src') {
     const s = e.src;
@@ -316,10 +320,11 @@ function budgetEntryResult(data: DataStore, b: Budget, e: BudgetEntry): ToolResu
       name: s.name,
       amount: { v: s.v, text: amountText(s), shareOfRevenue: pct(choOf(s), totalOf(b)) },
       tax: !!s.tax,
-      desc: s.desc,
+      // 消費税の説明の税率は、きょうの率で（画面と同じ決まり）
+      desc: vatDescOn(s.desc, today) + (s.rule?.text ?? ''),
       ...(s.exact ? { changeFromPreviousYear: changeOf(b, s.exact) } : {}),
       ...(trendOf(b, s.trend) ? { trend: trendOf(b, s.trend) } : {}),
-      sources: budgetSources(b, [s.exact?.src])
+      sources: budgetSources(b, [s.exact?.src, s.rule?.src])
     };
   }
   if (e.kind === 'use') {
@@ -413,7 +418,7 @@ function yearRow(y: RsProject['years'][number]) {
 
 /* ---------- 動き・案件 ---------- */
 
-/** 締切まで受け付ける段階の名前（収集システムの段階の名前：collector/src/classify.ts の STEPS）と、状態を言わない呼び名 */
+/** 締切まで受け付ける段階の名前（収集システムの段階の名前：collector/src/classify.ts の STAGES）と、状態を言わない呼び名 */
 const CALL_STEP: Readonly<Record<string, '公募' | '意見募集'>> = { 公募中: '公募', 公募: '公募', 意見募集: '意見募集' };
 
 /** 段階の呼び名を、状態を言わない名前に（「公募中」→「公募」。ほかはそのまま）。いまの状態は callNow が、きょうの日付で決める */
@@ -428,35 +433,65 @@ const CALL_RULE =
   'status のとおりに伝え、締切を過ぎたもの（openNow が false）を「公募中」「意見募集中」「受付中」と言わないでください。' +
   'openNow がないものは、受付中かどうかを言い切らないでください。';
 
+/** いまの段階が、締切まで受け付ける段階なら、その呼び名（画面の lib/updates.ts の callKind） */
+const callStage = ({ stage: s }: Pick<UpdateItem, 'stage'>): '公募' | '意見募集' | null => (s ? (CALL_STEP[s.steps[s.index] ?? ''] ?? CALL_STEP[s.label] ?? null) : null);
+
 /** 公募・意見募集の、きょうの状態。status は、そのまま伝えられることば（「公募中」「公募は終了」「意見募集中」「意見募集は終了」） */
 interface CallNow {
   stage: '公募' | '意見募集';
   status: string;
   openNow?: boolean;
   deadline?: string;
+  /** 締切の時刻（「17時」）。同じ公募の制度に書かれているときだけ */
+  deadlineTime?: string;
+  /** 締切が、この動きではなく、同じ件の知らせの記録のとき、そのこと（twinDeadline） */
+  deadlineNote?: string;
   daysLeft?: number;
 }
 
+/** 同じ件の知らせのリンクの名前の終わりの印（収集システムの collector/src/store.ts の TWIN_MARK） */
+const TWIN_MARK = '（同じ件の知らせ）';
+
 /**
- * 公募・意見募集の動きが、きょう（日本時間）どうなっているか。締切をきょうとくらべて決める（締切の日までは受付中）。
+ * 締切を記録していない公募・意見募集の動き（府省のページの知らせ）に、同じ件の知らせ（e-Gov・Jグランツ）が記録している締切を借りる。
+ * 相手は、印のあるリンクの行き先が最初のリンクの動きで、同じ段階の名前のもの。無ければ null。画面の lib/updates.ts の twinOf・twinDeadline と同じ決まり
+ */
+function twinDeadline(data: DataStore, u: UpdateItem): { deadline: string; note: string } | null {
+  for (const l of u.links) {
+    if (!l.name.endsWith(TWIN_MARK)) continue;
+    const t = data.updates()?.list.find(x => x.item.links[0]?.url === l.url)?.item;
+    if (!t || t.id === u.id) continue;
+    if (!t.deadline || t.stage?.steps[t.stage.index] !== u.stage?.steps[u.stage.index]) return null;
+    return { deadline: t.deadline, note: `締切の日は、同じ件を知らせている${l.name.slice(0, -TWIN_MARK.length)}の記録です。` };
+  }
+  return null;
+}
+
+/**
+ * 公募・意見募集の動きが、いま（日本時間）どうなっているか。締切をきょうとくらべて決める（締切の日までは受付中）。
+ * 同じ公募の、人が確かめた制度（callProgram）に締切の時刻が書いてあれば、その日のうちでも、その時刻から終了。締切より前に済ませる手順の期限を
+ * 過ぎていれば、制度と同じことばで、済ませた人だけが申請できると言う（openNow は false）。
  * 収集したときの段階の名前（「公募中」「意見募集」）を、締切を過ぎてからも、いまの状態として伝えないため。
- * 画面も同じ決め方をする（web/src/lib/updates.ts の callState）。
+ * 画面も同じ決め方をする（web/src/lib/updates.ts の callState）。締切を記録していない動きは、同じ件の知らせの締切で決める（twinDeadline）。
  * 公募・意見募集の段階でない動きは null。締切の日付がない・読めないものは、状態を決めない（CALL_UNKNOWN）
  */
-function callNow(u: Pick<UpdateItem, 'stage' | 'deadline'>, today: string): CallNow | null {
-  const s = u.stage;
-  if (!s) return null;
-  const stage = CALL_STEP[s.steps[s.index] ?? ''] ?? CALL_STEP[s.label];
+function callNow(data: DataStore, u: UpdateItem, clock: Clock): CallNow | null {
+  const stage = callStage(u);
   if (!stage) return null;
-  const deadline = u.deadline;
+  const lent = u.deadline ? null : twinDeadline(data, u);
+  const deadline = u.deadline ?? lent?.deadline;
   if (!deadline || !YMD_RE.test(deadline) || Number.isNaN(Date.parse(`${deadline}T00:00:00Z`))) return { stage, status: CALL_UNKNOWN };
-  if (deadline < today) return { stage, status: `${stage}は終了`, openNow: false, deadline };
-  return { stage, status: `${stage}中`, openNow: true, deadline, daysLeft: daysBetween(today, deadline) };
+  const prog = stage === '公募' ? callProgram(data, { ...u, deadline }) : null;
+  const hour = prog && deadlineHour(prog);
+  const due = { deadline, ...(hour ? { deadlineTime: hour.text } : {}), ...(lent ? { deadlineNote: lent.note } : {}) };
+  if (deadline < clock.today || (prog && pastDeadline(prog, clock))) return { stage, status: `${stage}は終了`, openNow: false, ...due };
+  const held = !!prog && !!cutoffState(prog, clock.today).passed;
+  return { stage, status: held ? curatedStatus(prog, clock) : `${stage}中`, openNow: !held, ...due, daysLeft: daysBetween(clock.today, deadline) };
 }
 
 /** 動きの段階と締切。公募・意見募集は、きょうの状態（status・openNow）を付け、段階の名前では状態を言わない */
-function stageFields(u: UpdateItem, today: string): Record<string, string | number | boolean> {
-  const call = callNow(u, today);
+function stageFields(data: DataStore, u: UpdateItem, clock: Clock): Record<string, string | number | boolean> {
+  const call = callNow(data, u, clock);
   if (call) return { ...call };
   return {
     ...(u.stage ? { stage: u.stage.label || u.stage.steps[u.stage.index] } : {}),
@@ -474,16 +509,23 @@ type MatterStopNow = { label: string; event: Matter['events'][number] | null };
 
 /**
  * 審議が止まった案件なら、止まった状態のことば（label）と、止まったことを記録した出来事（event：文に止まったことばのある、いちばん新しい出来事）。
- * ことばは、収集システムが付けた止まった印（Matter.stop。一覧の審議状況「参議院議了」）。印が無ければ、国会の議案の案件と同じIDの動きの
- * 段階の呼び名（収集システムが印を付けるのと同じ、一覧の審議状況）。それも無い前のファイルでは、いちばん新しい出来事の文の中のことば
- * （画面の matterStop と同じ）。動いている案件は null
+ * ことばは、収集システムが付けた止まった印（Matter.stop。一覧の審議状況「参議院議了」）。印はどの案件でも読む。
+ * 印が無いときに読むのは、国会の議案の案件（origin が bill）だけ：案件と同じIDの動きの段階の呼び名（収集システムが印を付けるのと同じ、
+ * 一覧の審議状況）。それも無い前のファイルでは、いちばん新しい出来事の文の中のことば（画面の matterStop と同じ）。
+ * 人が定義した案件（curated）の出来事の文には、集めた発表の題（「参院予算委、野党の組み替え動議を否決」は、案件の審議が止まったことではない）も入り、
+ * 収集システムも止まった印を付けないので、文に「否決」「未了」などがあっても止まったとは読まない（読むと、答えから次の節目が消える）。
+ * 成立の段階に着いた法案の文も、止まったとは読まない（参議院で否決されたあと、衆議院の再可決で成立した法案。画面の matterStop と同じ）。
+ * 動いている案件は null
  */
 function matterStop(data: DataStore, m: Matter): MatterStopNow | null {
   const byNewest = m.events.map((e, idx) => ({ e, idx })).sort((a, b) => (a.e.date < b.e.date ? 1 : a.e.date > b.e.date ? -1 : b.idx - a.idx));
   const recorded = byNewest.find(({ e }) => STOPPED.test(e.text))?.e ?? null;
   const mark = m.stop?.trim();
   if (mark) return { label: mark, event: recorded };
-  const own = m.origin === 'bill' ? data.updates()?.byId.get(m.id)?.stage?.label.trim() : undefined;
+  if (m.origin !== 'bill') return null;
+  const enacted = m.steps.indexOf('成立');
+  if (enacted >= 0 && m.cur >= enacted) return null;
+  const own = data.updates()?.byId.get(m.id)?.stage?.label.trim();
   if (own && STOPPED.test(own)) return { label: own, event: recorded };
   const top = byNewest[0];
   const hit = top ? STOPPED.exec(top.e.text) : null;
@@ -556,20 +598,21 @@ const stageDateFields = (m: Matter, now: { reached: number; toward: number | nul
   now.undated ? { stageDate: undatedNote(m, now) } : now.reachedOn && now.reachedOn !== m.updatedAt ? { stageReachedOn: now.reachedOn } : {};
 
 /** 案件のいまの段階が公募・意見募集のとき、その段階の動き（案件と同じIDの動き、ひも付いた動き）の締切から決めた、きょうの状態 */
-function matterCall(data: DataStore, m: Matter, today: string): Omit<CallNow, 'stage'> | null {
+function matterCall(data: DataStore, m: Matter, clock: Clock): Omit<CallNow, 'stage'> | null {
   if (!CALL_STEP[m.steps[m.cur] ?? '']) return null;
   const up = data.updates();
   for (const id of [m.id, ...m.updateIds]) {
     const u = up?.byId.get(id);
-    const call = u ? callNow(u, today) : null;
+    const call = u ? callNow(data, u, clock) : null;
     if (call?.openNow == null) continue;
-    return { status: call.status, openNow: call.openNow, deadline: call.deadline, ...(call.daysLeft != null ? { daysLeft: call.daysLeft } : {}) };
+    const { stage: _stage, ...state } = call;
+    return state;
   }
   // 締切の分かる動きがひも付いていない：受け付けているかどうかは決めない
   return { status: CALL_UNKNOWN };
 }
 
-function updateLite(data: DataStore, u: UpdateItem, today: string) {
+function updateLite(data: DataStore, u: UpdateItem, clock: Clock) {
   return {
     id: u.id,
     date: u.date,
@@ -578,15 +621,57 @@ function updateLite(data: DataStore, u: UpdateItem, today: string) {
     title: u.title,
     summary: clip(u.summary, 140),
     ministry: u.ministry,
-    ...stageFields(u, today),
+    ...stageFields(data, u, clock),
     ...(u.amount ? { amount: u.amount } : {}),
     ...(u.noise ? { routine: true } : {})
   };
 }
 
-function matterLite(data: DataStore, m: Matter, today: string) {
+/** 目安の時期を過ぎた次の節目に添える一文（画面の web/src/lib/matters.ts の NEXT_PAST と同じ文。そろっていることはテストで確かめる） */
+export const NEXT_PAST = 'この時期は過ぎましたが、その後の記録は、まだありません';
+
+/** 次の節目：何が・いつ（目安）と、添える一文。目安の時期（until）を過ぎていれば、過ぎたことと、記録が無いことを言う */
+function nextOut(n: NonNullable<Matter['next']>, today: string): { what: string; when: string; note?: string } {
+  const past = !!n.until && today > n.until;
+  const note = `${n.note?.trim() ?? ''}${past ? `${NEXT_PAST}。` : ''}`;
+  return { what: n.what, when: n.when, ...(note ? { note } : {}) };
+}
+
+/**
+ * 案件の「何が変わる・だれに関係・いつから」。案件に無ければ、人が書いたいちばん新しい動きのもの（from）。画面の web/src/lib/matters.ts の matterQa と同じ
+ * （同じであることは、画面のテストが実際のデータで確かめる）
+ */
+function matterQa(data: DataStore, m: Matter): { qa: NonNullable<Matter['qa']>; from: UpdateItem | null } | null {
+  const from = handWritten(data, m);
+  return m.qa ? { qa: m.qa, from: null } : from?.qa ? { qa: from.qa, from } : null;
+}
+
+/** 案件の動きのうち、人が書いた、いちばん新しいもの（3つの答えを持つもの） */
+function handWritten(data: DataStore, m: Matter): UpdateItem | null {
+  const up = data.updates();
+  return [...new Set([m.id, ...m.updateIds])]
+    .flatMap(id => up?.byId.get(id) ?? [])
+    .filter(u => u.enriched === 'curated' && !!u.qa)
+    .reduce<UpdateItem | null>((a, u) => (a && a.date >= u.date ? a : u), null);
+}
+
+/**
+ * 案件の次に起きること。次の節目（Matter.next）が無くても、時期の記録の無い次の段階について、人が書いた動きの「いつから」が、きょうより先の日か月を
+ * 言っていれば、次の段階の名前とその文（段階の日だとは言わない）。画面の web/src/lib/matters.ts の nextWord と同じ決まり
+ */
+function nextOf(data: DataStore, m: Matter, reached: number, today: string): { what: string; when: string; note?: string; stage?: string | null } | null {
+  if (m.next) return { ...nextOut(m.next, today), stage: stepName(m.steps[m.next.at]) };
+  const step = m.steps[reached + 1];
+  const when = handWritten(data, m)?.qa?.when.trim() ?? '';
+  if (!step || step === '公布' || !when || !namesLaterDay(when, today)) return null;
+  const name = stepName(step) ?? step;
+  return { what: name, when, note: `when は、「${name}」の日ではなく、人が確かめて書いた動きの「いつから」の文です。`, stage: name };
+}
+
+function matterLite(data: DataStore, m: Matter, clock: Clock) {
   // いまの段階のことばは、画面と同じ（matterNow）。進めている段階（まだ着いていない）があれば、着いた段階も添える
   const now = matterNow(data, m);
+  const next = now.stop ? null : nextOf(data, m, now.reached, clock.today);
   return {
     id: m.id,
     title: m.title,
@@ -594,12 +679,12 @@ function matterLite(data: DataStore, m: Matter, today: string) {
     theme: themeName(data, m.theme),
     stage: now.word,
     ...(now.toward != null ? { reached: stepName(m.steps[now.reached]) } : {}),
-    ...matterCall(data, m, today),
+    ...matterCall(data, m, clock),
     progress: `${now.reached + 1}/${m.steps.length}`,
     updatedAt: m.updatedAt,
     ...stageDateFields(m, now),
     // 審議が止まった案件は、止まった記録だけ（次の節目は言わない）
-    ...(now.stop ? { stopped: stoppedOut(now.stop) } : m.next ? { next: { what: m.next.what, when: m.next.when } } : {}),
+    ...(now.stop ? { stopped: stoppedOut(now.stop) } : next ? { next: { what: next.what, when: next.when, ...(next.note ? { note: next.note } : {}) } } : {}),
     openPoints: m.open?.length ?? 0,
     ...(m.top ? { active: true } : {})
   };
@@ -616,53 +701,118 @@ function cutoffState(p: Prog, today: string) {
   return { passed: list.filter(c => c.date < today).at(-1), next: list.find(c => c.date >= today) };
 }
 
-function curatedOpen(p: Prog, today: string): boolean {
+/** きょうの日付と、いまの時刻（ToolContext） */
+type Clock = Pick<ToolContext, 'today' | 'now'>;
+
+/** 受付の文の中の、締切の時刻（読み方の説明は、画面の lib/find.ts の DEADLINE_TIME。同じ形にする） */
+const DEADLINE_TIME = /(?:(?<![\d:])(?<!(?:午[前後]|夕方?|[夜朝晩]|[AP]\.?M\.?)\s*)|(午[前後])\s*)(?:(\d{1,2})(?:時(?:(\d{1,2})分|(半))?|:(\d{2}))|正午)\s*\(?(?:まで|必着)/giu;
+
+/**
+ * 締切の時刻：受付の文の「12月15日 17時まで」の「17時」と、その時刻（ミリ秒。日本時間）。書かれていない・読めなければ null。
+ * 読み方は画面の lib/find.ts の deadlineTime と同じ（そろっていることは、テストで確かめる）
+ */
+export function deadlineHour(p: Pick<Prog, 'deadline' | 'statusText'>): { text: string; at: number } | null {
+  const times = [...p.statusText.normalize('NFKC').matchAll(DEADLINE_TIME)].map(([, half, hh, mm, thirty, colon]) => {
+    const n = hh == null ? 12 : Number(hh);
+    // 「午後12時」は、昼とも夜とも読めるので、遅いほうの24時
+    const h = half === '午後' && hh != null && n < 12 ? n + 12 : half === '午後' && n === 12 ? 24 : n;
+    const min = thirty ? 30 : Number(mm ?? colon ?? 0);
+    return min > 59 || (half === '午前' && n > 12) ? NaN : h * 60 + min;
+  });
+  const t = Math.max(...times);
+  if (!p.deadline || !(t >= 0 && t <= 1440)) return null;
+  return { text: `${Math.floor(t / 60)}時${t % 60 ? `${t % 60}分` : ''}`, at: Date.parse(`${p.deadline}T00:00:00+09:00`) + t * 60_000 };
+}
+
+/** 締切を過ぎたか。時刻が書かれた締切は、その日のうちでも、その時刻から（画面の lib/timeUp.ts と同じ決まり） */
+const pastDeadline = (p: Prog, { today, now }: Clock): boolean => !!p.deadline && (p.deadline < today || (now != null && (deadlineHour(p)?.at ?? Infinity) <= now));
+
+function curatedOpen(p: Prog, clock: Clock): boolean {
   // soon：受付の前か、日程の発表待ち／closed：この年度（この回）の受付は終わった
   if (p.status === 'soon' || p.status === 'closed') return false;
-  if (p.deadline && p.deadline < today) return false;
+  if (pastDeadline(p, clock)) return false;
   // 先に済ませる手順の期限を過ぎたら、すでに済ませた人しか申請できないので「いま受付中」とはしない
-  return !cutoffState(p, today).passed;
+  return !cutoffState(p, clock.today).passed;
 }
 
 /** 受付が終わった回か：この回の受付が終わった（closed）か、締切を過ぎた（画面の lib/find.ts の isOver と同じ決まり） */
-function curatedOver(p: Prog, today: string): boolean {
-  return p.status === 'closed' || (!!p.deadline && p.deadline < today);
-}
+const curatedOver = (p: Prog, clock: Clock): boolean => p.status === 'closed' || pastDeadline(p, clock);
 
 /** 受付の状態の文。締切や、先に済ませる手順の期限を過ぎたら、データの「受付中…」の文は使わない */
-function curatedStatus(p: Prog, today: string): string {
+function curatedStatus(p: Prog, clock: Clock): string {
+  const { today } = clock;
   if (p.status === 'soon' || p.status === 'closed') return p.statusText;
-  // 文の中の日付は「12月15日（火）」の形（text.ts の dayText。docs/dates.md）
-  if (p.deadline && p.deadline < today) return `締切の${dayText(p.deadline, today)}を過ぎました。次の受付は公式ページで確かめてください。`;
+  // 文の中の日付は「12月15日（火）17時」の形（text.ts の dayText。docs/dates.md）
+  const until = p.deadline ? `${dayText(p.deadline, today)}${deadlineHour(p)?.text ?? ''}` : '';
+  if (pastDeadline(p, clock)) return `締切の${until}を過ぎました。次の受付は公式ページで確かめてください。`;
   const { passed } = cutoffState(p, today);
-  if (passed) return `${passed.what}は${dayText(passed.date, today)}で締め切られました。すでに依頼した人だけが${p.deadline ? `、${dayText(p.deadline, today)}までに` : ''}申請できます。`;
+  if (passed) return `${passed.what}は${dayText(passed.date, today)}で締め切られました。すでに依頼した人だけが${until ? `、${until}までに` : ''}申請できます。`;
   return p.statusText;
 }
 
 /** 次に動くべき日：まだの手順の期限か、締切の近いほう */
-function actBy(p: Prog, today: string): string | undefined {
-  const next = cutoffState(p, today).next?.date;
-  const deadline = p.deadline && p.deadline >= today ? p.deadline : undefined;
+function actBy(p: Prog, clock: Clock): string | undefined {
+  const next = cutoffState(p, clock.today).next?.date;
+  const deadline = pastDeadline(p, clock) ? undefined : p.deadline;
   return next && (!deadline || next <= deadline) ? next : deadline;
 }
 
-function jgrantOpen(g: JGrant, today: string): boolean {
-  return (!g.start || g.start <= today) && (!g.end || g.end >= today);
+/** Jグランツの補助金のページか、公開APIの1件から、補助金のIDを取り出す（画面の lib/watch.ts の jgrantIdOfUrl と同じ） */
+const grantIdOfUrl = (url: string): string | null =>
+  /^https:\/\/(?:(?:www\.)?jgrants-portal\.go\.jp\/subsidy|api\.jgrants-portal\.go\.jp\/exp\/v\d+\/public\/subsidies\/id)\/([A-Za-z0-9]+)(?:[/?#]|$)/.exec(url)?.[1] ?? null;
+
+/**
+ * 人が確かめた制度が、どのJグランツの補助金と同じか：公式のページがJグランツならそれ、無ければ、もとにしたページに出てくる補助金が1つだけのとき、それ
+ * （いくつもあれば、Jグランツのデータの公募がそのうち1つだけなら、それ）。画面の lib/watch.ts の programGrantId と同じ決まり
+ */
+function programGrantId(data: DataStore, p: Prog): string | null {
+  const own = grantIdOfUrl(p.link.url);
+  if (own) return own;
+  const ids = [...new Set((p.sources ?? []).map(s => grantIdOfUrl(s.url)).filter((x): x is string => !!x))];
+  const known = ids.length > 1 ? ids.filter(id => data.jgrants()?.list.some(g => g.item.id === id && jgrantIsCall(g.item))) : ids;
+  return known.length === 1 ? (known[0] ?? null) : null;
 }
 
-function programLite(p: Prog, today: string) {
+/** 締切が deadline の回の制度（同じ回かどうかは、締切が同じ日かで決める。画面の lib/updates.ts の sameRound） */
+const roundPrograms = (data: DataStore, deadline: string | null | undefined): Prog[] =>
+  deadline ? (data.curated() ?? []).map(x => x.item).filter(p => p.deadline === deadline) : [];
+
+/**
+ * Jグランツの補助金と同じ公募の、人が確かめた制度（同じ補助金のページで、同じ回）。無ければ null。
+ * 画面の lib/callProgram.ts の grantProgram と同じ決まり。締切の時刻と、締切より前の手順の期限を、これで読む
+ */
+const grantProgram = (data: DataStore, g: Pick<JGrant, 'id' | 'end'>): Prog | null => roundPrograms(data, g.end).find(p => programGrantId(data, p) === g.id) ?? null;
+
+/**
+ * 公募の動きと同じ公募の、人が確かめた制度。同じJグランツの補助金のページか、同じ公募のページ（動きのリンクのどれかが、制度の公式のページか申請のページ）で、
+ * 同じ回のもの。無ければ null。画面の lib/callProgram.ts の callProgram と同じ決まり（意見募集は結ばない。呼ぶのは callNow と get_calendar）
+ */
+function callProgram(data: DataStore, u: UpdateItem): Prog | null {
+  const round = roundPrograms(data, u.deadline);
+  if (!round.length) return null;
+  const grant = u.id.startsWith('jgrants:') ? u.id.slice('jgrants:'.length) : u.links.map(l => grantIdOfUrl(l.url)).find(Boolean);
+  const pages = new Set(u.links.map(l => l.url));
+  return (grant && round.find(p => programGrantId(data, p) === grant)) || (round.find(p => pages.has(p.link.url) || (!!p.apply?.url && pages.has(p.apply.url))) ?? null);
+}
+
+function programLite(p: Prog, clock: Clock) {
+  const { today } = clock;
   return {
     id: p.id,
     name: p.name,
+    // ほかの呼び方（「失業保険」「IT導入補助金」）で聞かれたとき、この制度のことだと分かるように。似た名前のちがう制度は nameNote に
+    ...(p.aka?.length ? { aka: p.aka } : {}),
+    ...(p.nameNote ? { nameNote: p.nameNote } : {}),
     kind: p.kind,
     audience: p.aud.map(a => AUD_NAMES[a] ?? a),
     who: p.who,
+    ...(p.scene ? { scene: p.scene } : {}),
     amount: p.amt,
     amountNote: p.amtNote,
     by: p.by,
-    status: curatedStatus(p, today),
-    openNow: curatedOpen(p, today),
-    ...(p.deadline ? { deadline: p.deadline, ...(p.deadline >= today ? { daysLeft: daysBetween(today, p.deadline) } : {}) } : {}),
+    status: curatedStatus(p, clock),
+    openNow: curatedOpen(p, clock),
+    ...(p.deadline ? { deadline: p.deadline, ...(pastDeadline(p, clock) ? {} : { daysLeft: daysBetween(today, p.deadline) }) } : {}),
     // 締切より前に済ませる手順の期限。「締切まであと◯日」より先に伝える
     ...(p.cutoffs?.length
       ? { cutoffs: p.cutoffs.map(c => ({ date: c.date, what: c.what, passed: c.date < today, ...(c.date >= today ? { daysLeft: daysBetween(today, c.date) } : {}) })) }
@@ -670,38 +820,50 @@ function programLite(p: Prog, today: string) {
     ...(p.criteria?.length ? { criteria: p.criteria.slice(0, 4) } : {}),
     // 下書きのひな形がある（申請の準備に「下書き」の段階がある）。受付が終わった回には渡さない
     // （画面も、その回には下書きの段階を出さない：lib/apply.ts の applySteps。無い下書きを約束しない）
-    ...(p.apply?.draft && !curatedOver(p, today) ? { draftHelp: true } : {}),
+    ...(p.apply?.draft && !curatedOver(p, clock) ? { draftHelp: true } : {}),
     checkedAt: p.checkedAt ?? null,
     link: p.link
   };
 }
 
-/** Jグランツの補助金の受付の状態（きょうの日付で決める） */
-function jgrantStatus(g: JGrant, today: string): '受付中' | '受付前' | '締切済み' {
-  if (g.end && g.end < today) return '締切済み';
-  if (g.start && g.start > today) return '受付前';
-  return '受付中';
-}
-
-/** 締切を過ぎていないか（受付前のものは含む） */
+/**
+ * 締切の日を過ぎていないか（受付前のものは含む）。並べて数えるものは、制度を見ずに、Jグランツの受付の日付だけで決める
+ * （画面の一覧の数と、AIの答えの数がそろうように。画面の lib/jgrants.ts の isListedGrant と同じ）。1件ごとの状態は jgrantState
+ */
 const jgrantNotClosed = (g: JGrant, today: string): boolean => !g.end || g.end >= today;
 
 /**
- * 新しく申し込む公募か。採択のあとの手続き（交付申請・実績報告など）と練習用の窓口（JGrant.procedure）は、
+ * 新しく申し込む公募か。採択のあとの手続き（交付申請・実績報告など）・受付の終わった補助金・練習用の窓口（JGrant.procedure）は、
  * Jグランツには「受付中」として載っているが、公募ではないので、補助金として数えない・並べない
  */
 const jgrantIsCall = (g: JGrant): boolean => !g.procedure;
 
-function jgrantLite(g: JGrant, today: string) {
+/**
+ * Jグランツの補助金の、いまの受付の状態。日付で決め、同じ公募の制度（grantProgram）があれば、その締切の時刻と、締切より前の手順の期限も読む
+ * （画面の lib/jgrants.ts の jgrantPhase と同じ決まり）。手順の期限を過ぎたもの（held）の status は、制度と同じことば。
+ */
+function jgrantState(data: DataStore, g: JGrant, clock: Clock): { phase: 'open' | 'held' | 'soon' | 'closed'; status: string; prog: Prog | null } {
+  const { today } = clock;
+  const prog = grantProgram(data, g);
+  if (!jgrantNotClosed(g, today) || (prog && curatedOver(prog, clock))) return { phase: 'closed', status: '締切済み', prog };
+  if (prog && cutoffState(prog, today).passed) return { phase: 'held', status: curatedStatus(prog, clock), prog };
+  if (g.start && g.start > today) return { phase: 'soon', status: '受付前', prog };
+  return { phase: 'open', status: '受付中', prog };
+}
+
+function jgrantLite(data: DataStore, g: JGrant, clock: Clock) {
+  const { phase, status, prog } = jgrantState(data, g, clock);
+  const hour = prog && deadlineHour(prog);
   return {
     id: g.id,
     title: g.title,
     area: g.area,
     maxAmount: fmtYen(g.maxAmount),
-    status: jgrantStatus(g, today),
-    openNow: jgrantOpen(g, today),
+    status,
+    openNow: phase === 'open',
     start: g.start,
     end: g.end,
+    ...(hour ? { endTime: hour.text } : {}),
     ...(g.employees ? { employees: g.employees } : {}),
     url: g.url
   };
@@ -709,6 +871,15 @@ function jgrantLite(g: JGrant, today: string) {
 
 function datasetLite(c: CatalogItem, orgName: string) {
   return { id: c.id, title: c.t, org: orgName, formats: c.f, updated: c.m, files: c.n, url: `https://data.e-gov.go.jp/data/dataset/${encodeURIComponent(c.id)}` };
+}
+
+/**
+ * いつ集めた記録か。1週間より前なら、そのあとの動きが入っていないことを note で（「いま」の段階や状態は、集めた日までのこと）。
+ * note を先に置くのは、長い結果が途中で切られても残るように
+ */
+function asOf(iso: string, today: string): { generatedAt: string; note?: string } {
+  const note = staleNote(iso, today);
+  return { generatedAt: iso, ...(note ? { note } : {}) };
 }
 
 const unavailable = (what: string) => ({ available: false, note: `${NOT_LOADED}（${what}）`, total: 0, items: [] as unknown[], sources: [] as SourceLink[] });
@@ -722,14 +893,13 @@ const showFlow = tool({
   label: 'お金の流れを調べています',
   description:
     '国の一般会計予算のお金の流れ（財源 → 使いみち）を返し、画面に図を表示します。id を省くと全体（財源と使いみちの一覧、総額に占める割合、人口1人あたり（総人口で割った値））。' +
-    '使いみちの id（social・debt・local・defense・infra・edu・industry・other）を指定すると、その内訳。内訳や財源の id でも、その項目をえらんだ図になります。' +
+    '使いみちの id（social・debt・local・defense・infra・edu・industry・other）を指定すると、その内訳。内訳や財源の id なら、その項目のページになります。' +
     '「予算の全体像」「何にいくら使っているか」「〇〇の内訳を見せて」と聞かれたら使います。金額の単位は兆円。いまは令和8年度の当初予算だけです。' +
     '前年度からの増減は change・changeFromPreviousYear（前年度の当初予算とくらべた、資料の正確な金額の差）を使い、推移（trend。兆円に丸めた値）の差から言わないでください。',
   input: z.object({
-    id: idArg().optional().describe('使いみち・内訳・財源の id。省くと全体'),
-    drill: z.boolean().optional().describe('使いみちの内訳まで開くか（既定 true）')
+    id: idArg().optional().describe('使いみち・内訳・財源の id。省くと全体')
   }),
-  handler: ({ id, drill }, { data }) => {
+  handler: ({ id }, { data, today }) => {
     const b = data.budget();
     if (!b) return { ...unavailable('予算'), sources: [] };
     const base = budgetBase(b);
@@ -755,13 +925,13 @@ const showFlow = tool({
     }
     const e = b.entries.find(x => x.item.id === id)?.item;
     if (!e) return { found: false, note: `「${id}」という項目は予算のデータにありません。id を省いて全体を見てください。`, sources: [] };
-    const result = budgetEntryResult(data, b, e);
+    const result = budgetEntryResult(data, b, e, today);
     const groupId = e.kind === 'use' ? e.id : e.kind === 'drill' ? e.parent.id : null;
     return {
       ...result,
       screen: {
         label: `お金の流れ › ${e.kind === 'drill' ? e.parent.name + ' › ' : ''}${e.name} を表示`,
-        action: { kind: 'flow', id: e.id, drill: e.kind === 'drill' ? true : groupId ? drill !== false : false }
+        action: { kind: 'flow', id: e.id, drill: groupId !== null }
       }
     };
   }
@@ -781,7 +951,7 @@ const getBudgetItem = tool({
     id: idArg().optional().describe('項目の id（例：defense、s-pension）か、予算事業ID（6桁）'),
     name: z.string().max(MAX.name).optional().describe('id が分からないときの名前（例：年金、消費税）')
   }),
-  handler: ({ id, name }, { data }) => {
+  handler: ({ id, name }, { data, today }) => {
     if (id && /^\d{6}$/.test(id)) {
       const idx = data.rsIndex();
       if (!idx) return { ...unavailable('行政事業レビュー'), found: false };
@@ -798,7 +968,7 @@ const getBudgetItem = tool({
       if (ts.length) e = rank(b.entries, ts, (x, y) => y.v - x.v)[0];
     }
     if (!e) return { found: false, note: '予算のデータに、その項目は見つかりません。show_flow で全体の一覧を見てください。', sources: [] };
-    return budgetEntryResult(data, b, e);
+    return budgetEntryResult(data, b, e, today);
   }
 });
 
@@ -823,7 +993,7 @@ const listUpdates = tool({
     includeNoise: z.boolean().optional().describe('定型の発表も含める'),
     limit: limitArg
   }),
-  handler: (q, { data, today }) => {
+  handler: (q, { data, today, now }) => {
     const idx = data.updates();
     if (!idx) return unavailable('政策の動き');
     const ts = terms(q.query);
@@ -834,16 +1004,16 @@ const listUpdates = tool({
       (!q.theme || q.theme === 'all' || u.theme === q.theme) &&
       (!from || u.date >= from) &&
       (!q.to || u.date <= q.to) &&
-      (!q.ministry || looselyIncludes(u.ministry, q.ministry));
+      (!q.ministry || ofMinistry(u.ministry, q.ministry));
     const hits = ts.length ? rank(idx.list, ts, byDateDesc, keep) : idx.list.map(x => x.item).filter(keep);
     const limit = capLimit(q.limit);
     const items = hits.slice(0, limit);
     return {
-      generatedAt: idx.generatedAt,
+      ...asOf(idx.generatedAt, today),
       today,
       total: hits.length,
       limit,
-      items: items.map(u => updateLite(data, u, today)),
+      items: items.map(u => updateLite(data, u, { today, now })),
       sources: dedupeSources(items.flatMap(u => u.links.slice(0, 1)))
     };
   }
@@ -859,16 +1029,17 @@ const getUpdate = tool({
     'list_updates や search で見つけた動きについて、くわしく聞かれたら使います。' +
     CALL_RULE,
   input: z.object({ id: idArg().min(1).describe('動きのID（list_updates・search の結果の id）') }),
-  handler: ({ id }, { data, today }) => {
+  handler: ({ id }, { data, today, now }) => {
     const idx = data.updates();
     if (!idx) return { ...unavailable('政策の動き'), found: false };
     const u = idx.byId.get(id);
     if (!u) return { found: false, note: 'そのIDの動きは見つかりません。list_updates か search で探してください。', sources: [] };
     const matter = data.matters()?.list.find(m => m.item.id === u.id || m.item.updateIds.includes(u.id))?.item;
     const docs = u.docs ?? [];
-    const call = callNow(u, today);
+    const { stage: step, ...call } = callNow(data, u, { today, now }) ?? {};
     return {
       found: true,
+      ...asOf(idx.generatedAt, today),
       today,
       id: u.id,
       date: u.date,
@@ -879,12 +1050,8 @@ const getUpdate = tool({
       summary: u.summary,
       ministry: u.ministry,
       ...(u.amount ? { amount: u.amount } : {}),
-      ...(u.stage ? { stage: { now: call?.stage ?? (u.stage.label || u.stage.steps[u.stage.index]), steps: u.stage.steps.map(stepName), index: u.stage.index } } : {}),
-      ...(call
-        ? { status: call.status, ...(call.openNow != null ? { openNow: call.openNow } : {}), ...(call.deadline ? { deadline: call.deadline } : {}), ...(call.daysLeft != null ? { daysLeft: call.daysLeft } : {}) }
-        : u.deadline
-          ? { deadline: u.deadline }
-          : {}),
+      ...(u.stage ? { stage: { now: step ?? (u.stage.label || u.stage.steps[u.stage.index]), steps: u.stage.steps.map(stepName), index: u.stage.index } } : {}),
+      ...(step ? call : u.deadline ? { deadline: u.deadline } : {}),
       ...(u.qa ? { whatChanges: u.qa.what, whoIsAffected: u.qa.who, when: u.qa.when } : {}),
       ...(docs.length ? { documents: docs.map(d => ({ title: d.title, kind: d.kind, url: d.url })) } : {}),
       ...(u.points?.length
@@ -907,7 +1074,7 @@ const findPrograms = tool({
   description:
     '個人・家庭・事業者などが使える制度と補助金をさがします。2種類を分けて返します：人が公式ページをもとに整えた主な制度（curated）と、Jグランツ（国の補助金の電子申請サイト）に載っている補助金（jgrants）。' +
     'Jグランツの補助金は、締切を過ぎたものを除いて返します（includeClosed で含められます）。受付前のものも含むので、項目ごとの status（受付中・受付前・締切済み）と openNow を伝えてください。' +
-    '採択されたあとの手続き（交付申請・実績報告など）と練習用の窓口は、新しい申請の受付ではないので返しません。' +
+    '新しく申し込めない窓口（採択されたあとの手続き・受付の終わった補助金・練習用）は返しません。' +
     '立場・地域・ことば・いま受付中か・締切が何日以内か、で絞り込めます。「子育て世帯が使える制度は？」「東京都の中小企業向けの補助金」「締切が近い補助金」などを聞かれたら使います。' +
     'Jグランツの補助金には立場の情報がないので、立場では絞り込みません。対象になるかの判断はせず、条件は公式ページで確かめるよう伝えてください。' +
     '主な制度に cutoffs（締切より前に済ませる手順の期限）があるときは、締切までの日数（daysLeft）より先に、その期限と残りの日数を伝えてください。passed が true の期限を過ぎた制度は、その手順を済ませた人だけが申請できます（status のとおりに伝え、「受付中」とは言わないでください）。',
@@ -921,7 +1088,8 @@ const findPrograms = tool({
     source: z.enum(['all', 'curated', 'jgrants']).optional().describe('どちらから探すか（既定 all）'),
     limit: limitArg
   }),
-  handler: (q, { data, today }) => {
+  handler: (q, { data, today, now }) => {
+    const clock = { today, now };
     const ts = terms(q.query);
     const limit = capLimit(q.limit);
     const until = q.deadlineWithinDays != null ? addDays(today, Math.max(0, Math.round(q.deadlineWithinDays))) : null;
@@ -935,11 +1103,11 @@ const findPrograms = tool({
       else {
         const keep = (p: Prog) =>
           (!q.audience || p.aud.includes(q.audience)) &&
-          (!q.openNow || curatedOpen(p, today)) &&
-          (!until || ((d => !!d && d <= until)(actBy(p, today))));
+          (!q.openNow || curatedOpen(p, clock)) &&
+          (!until || ((d => !!d && d <= until)(actBy(p, clock))));
         const hits = ts.length ? rank(curated, ts, () => 0, keep) : curated.map(x => x.item).filter(keep);
         const items = hits.slice(0, limit);
-        out.curated = { total: hits.length, items: items.map(p => programLite(p, today)) };
+        out.curated = { total: hits.length, items: items.map(p => programLite(p, clock)) };
         sources.push(...items.flatMap(p => [p.link, ...(p.sources ?? [])]));
         if (q.area) notes.push('主な制度（curated）は国の制度で、地域では絞り込んでいません。');
         if (items.some(p => !p.checkedAt)) notes.push('checkedAt のない制度は、金額や条件を公式ページで確かめる前のものです。');
@@ -954,20 +1122,22 @@ const findPrograms = tool({
           jgrantIsCall(g) &&
           (!area || norm(g.area).includes(area) || g.area.includes('全国')) &&
           (q.includeClosed || jgrantNotClosed(g, today)) &&
-          (!q.openNow || jgrantOpen(g, today)) &&
-          (!until || (!!g.end && g.end >= today && g.end <= until));
-        // 受付中 → 受付前 → 締切済み の順に、その中は締切の近い順
-        const rankOf = (g: JGrant) => ['受付中', '受付前', '締切済み'].indexOf(jgrantStatus(g, today));
+          (!q.openNow || jgrantState(data, g, clock).phase === 'open') &&
+          (!until || (!!g.end && g.end <= until && jgrantState(data, g, clock).phase !== 'closed'));
+        // 受付中（手順の期限を過ぎたものは、そのあと） → 受付前 → 締切済み の順に、その中は締切の近い順
+        const place = new Map(jg.list.map(({ item: g }) => [g, ['open', 'held', 'soon', 'closed'].indexOf(jgrantState(data, g, clock).phase)]));
         const soonest = (a: JGrant, b: JGrant) =>
-          rankOf(a) - rankOf(b) || ((a.end ?? '9999') < (b.end ?? '9999') ? -1 : (a.end ?? '9999') > (b.end ?? '9999') ? 1 : 0);
+          (place.get(a) ?? 0) - (place.get(b) ?? 0) || ((a.end ?? '9999') < (b.end ?? '9999') ? -1 : (a.end ?? '9999') > (b.end ?? '9999') ? 1 : 0);
         const hits = ts.length ? rank(jg.list, ts, soonest, keep) : jg.list.map(x => x.item).filter(keep).sort(soonest);
         const items = hits.slice(0, limit);
-        out.jgrants = { generatedAt: jg.generatedAt, total: hits.length, items: items.map(g => jgrantLite(g, today)) };
+        out.jgrants = { generatedAt: jg.generatedAt, total: hits.length, items: items.map(g => jgrantLite(data, g, clock)) };
         sources.push(...items.map(g => ({ name: `Jグランツ：${g.title}`, url: g.url })));
+        const old = staleNote(jg.generatedAt, today);
+        if (old) notes.push(old);
         if (q.audience) notes.push('Jグランツの補助金には立場の情報がないため、立場では絞り込んでいません。');
         if (!q.includeClosed) notes.push('Jグランツの補助金は、締切を過ぎたものを除いています。');
         const procedures = jg.list.filter(x => !jgrantIsCall(x.item) && jgrantNotClosed(x.item, today)).length;
-        if (procedures) notes.push(`Jグランツには、このほかに、採択されたあとの手続き（交付申請・実績報告など）や練習用の窓口が${procedures}件載っています。新しい申請の受付ではないので、除いています。`);
+        if (procedures) notes.push(`Jグランツには、このほかに、新しく申し込めない窓口が${procedures}件載っています。採択されたあとの手続き（交付申請・実績報告など）と、受付の終わった補助金と、練習用の窓口です。受付中の補助金には数えていません。`);
       }
     }
     if (notes.length) out.notes = notes;
@@ -978,8 +1148,8 @@ const findPrograms = tool({
 const search = tool({
   name: 'search',
   title: 'まとめて検索する',
-  summary: '動き・制度・案件・予算・事業・データの目録を、ことばでまとめて探します',
-  label: 'データ全体から探しています',
+  summary: '動き・制度・案件・予算・事業・国のデータの目録を、ことばでまとめてさがします',
+  label: 'データ全体からさがしています',
   description:
     'ことばで、政策の動き・制度と補助金・案件・予算の項目・行政事業レビューの事業・国のデータの目録をまとめて検索し、種類ごとに返します。' +
     '何について聞かれているか、どの道具で調べればよいかが分からないときに、最初に使います。空白で区切ると、すべてを含むものを探します（カタカナとひらがな、全角と半角は区別しません）。' +
@@ -988,7 +1158,8 @@ const search = tool({
     query: queryArg('探すことば'),
     limit: z.number().min(1).max(MAX.limit).optional().describe('種類ごとに返す件数（既定5、最大10）')
   }),
-  handler: ({ query, limit }, { data, today }) => {
+  handler: ({ query, limit }, { data, today, now }) => {
+    const clock = { today, now };
     const ts = terms(query);
     const n = capLimit(limit, 5, 10);
     const groups: Record<string, unknown> = {};
@@ -999,7 +1170,7 @@ const search = tool({
     else {
       // 定型の発表は下げる
       const hits = rank(up.list, ts, byDateDesc, () => true, u => (u.noise ? 0.4 : 1));
-      groups.updates = { total: hits.length, items: hits.slice(0, n).map(u => updateLite(data, u, today)) };
+      groups.updates = { total: hits.length, items: hits.slice(0, n).map(u => updateLite(data, u, clock)) };
       sources.push(...hits.slice(0, n).flatMap(u => u.links.slice(0, 1)));
     }
 
@@ -1009,15 +1180,15 @@ const search = tool({
     if (cur) {
       const hits = rank(cur, ts, () => 0);
       programTotal += hits.length;
-      programs.push(...hits.slice(0, n).map(p => ({ from: '主な制度', ...programLite(p, today) })));
+      programs.push(...hits.slice(0, n).map(p => ({ from: '主な制度', ...programLite(p, clock) })));
       sources.push(...hits.slice(0, n).map(p => p.link));
     }
     const jg = data.jgrants();
     if (jg) {
-      // 締切を過ぎた補助金と、公募でないもの（採択のあとの手続きなど）は出さない
+      // 締切を過ぎた補助金と、新しく申し込めない窓口は出さない
       const hits = rank(jg.list, ts, () => 0, g => jgrantIsCall(g) && jgrantNotClosed(g, today));
       programTotal += hits.length;
-      programs.push(...hits.slice(0, Math.max(0, n - programs.length)).map(g => ({ from: 'Jグランツ', ...jgrantLite(g, today) })));
+      programs.push(...hits.slice(0, Math.max(0, n - programs.length)).map(g => ({ from: 'Jグランツ', ...jgrantLite(data, g, clock) })));
     }
     groups.programs = cur || jg ? { total: programTotal, items: programs.slice(0, n) } : unavailable('制度');
 
@@ -1025,7 +1196,7 @@ const search = tool({
     if (!mt) groups.matters = unavailable('案件');
     else {
       const hits = rank(mt.list, ts, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
-      groups.matters = { total: hits.length, items: hits.slice(0, n).map(m => matterLite(data, m, today)) };
+      groups.matters = { total: hits.length, items: hits.slice(0, n).map(m => matterLite(data, m, clock)) };
       sources.push(...hits.slice(0, n).flatMap(m => m.links.slice(0, 1)));
     }
 
@@ -1062,7 +1233,7 @@ const search = tool({
       sources.push(...items.map(i => ({ name: i.title, url: i.url })));
     }
 
-    return { query, today, groups, sources: dedupeSources(sources) };
+    return { query, today, ...(up ? asOf(up.generatedAt, today) : {}), groups, sources: dedupeSources(sources) };
   }
 });
 
@@ -1072,7 +1243,7 @@ const listMatters = tool({
   summary: '法案や予算の編成など、時間をかけて進む案件と、いまの段階を返します',
   label: '案件の進み具合を調べています',
   description:
-    '時間をかけて進む案件（国会に出ている法案、来年度予算・補正予算の編成など）を一覧します。いまの段階、次に起きること、まだ決まっていないことの数を返します。' +
+    '時間をかけて進む案件（国会に出ている法案、次の年度の予算・補正予算の編成など）を一覧します。いまの段階、次に起きること、まだ決まっていないことの数を返します。' +
     '「いま国会で審議中の法案は？」「予算の編成はどこまで進んだ？」「追いかける価値のある動きは？」などを聞かれたら使います。1件をくわしく見るときは get_matter。' +
     CALL_RULE,
   input: z.object({
@@ -1082,7 +1253,7 @@ const listMatters = tool({
     active: z.boolean().optional().describe('いま動いている主な案件だけ'),
     limit: limitArg
   }),
-  handler: (q, { data, today }) => {
+  handler: (q, { data, today, now }) => {
     const mt = data.matters();
     if (!mt) return unavailable('案件');
     const ts = terms(q.query);
@@ -1090,7 +1261,7 @@ const listMatters = tool({
     const hits = ts.length ? rank(mt.list, ts, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1), keep) : mt.list.map(x => x.item).filter(keep);
     const limit = capLimit(q.limit);
     const items = hits.slice(0, limit);
-    return { generatedAt: mt.generatedAt, today, total: hits.length, limit, items: items.map(m => matterLite(data, m, today)), sources: dedupeSources(items.flatMap(m => m.links.slice(0, 1))) };
+    return { ...asOf(mt.generatedAt, today), today, total: hits.length, limit, items: items.map(m => matterLite(data, m, { today, now })), sources: dedupeSources(items.flatMap(m => m.links.slice(0, 1))) };
   }
 });
 
@@ -1104,7 +1275,7 @@ const getMatter = tool({
     '「この法案はいまどうなっている？」「何がまだ決まっていない？」「次はいつ動く？」と聞かれたら使います。' +
     CALL_RULE,
   input: z.object({ id: idArg().min(1).describe('案件のID（list_matters・search の結果の id）') }),
-  handler: ({ id }, { data, today }) => {
+  handler: ({ id }, { data, today, now: ms }) => {
     const mt = data.matters();
     if (!mt) return { ...unavailable('案件'), found: false };
     const m = mt.byId.get(id);
@@ -1112,12 +1283,16 @@ const getMatter = tool({
     const up = data.updates();
     // いまの段階のことばは、画面と同じ（matterNow）。index は着いた段階。進めている段階があれば、着いた段階の名前も
     const now = matterNow(data, m);
+    const got = matterQa(data, m);
+    const next = now.stop ? null : nextOf(data, m, now.reached, today);
     const related = m.updateIds.slice(0, 10).flatMap(uid => {
       const u = up?.byId.get(uid);
       return u ? [{ id: u.id, date: u.date, title: u.title }] : [];
     });
     return {
       found: true,
+      ...asOf(mt.generatedAt, today),
+      today,
       id: m.id,
       title: m.title,
       type: TYPE_NAMES[m.type] ?? m.type,
@@ -1125,10 +1300,12 @@ const getMatter = tool({
       origin: m.origin === 'bill' ? '国会の議案から自動で組み立てた' : '人が定義し、動きを自動でひも付けた',
       steps: m.steps.map(stepName),
       stage: { now: now.word, index: now.reached, ...(now.toward != null ? { reached: stepName(m.steps[now.reached]) } : {}) },
-      ...matterCall(data, m, today),
+      ...matterCall(data, m, { today, now: ms }),
       ...(m.amount ? { amount: m.amount } : {}),
       ...(m.summary ? { summary: m.summary } : {}),
-      ...(m.qa ? { whatChanges: m.qa.what, whoIsAffected: m.qa.who, when: m.qa.when } : {}),
+      ...(got ? { whatChanges: got.qa.what, whoIsAffected: got.qa.who, when: got.qa.when } : {}),
+      // 案件が自分で持たず、動きから引いたとき：どの動きのものか
+      ...(got?.from ? { answersFrom: { id: got.from.id, date: got.from.date, title: got.from.title } } : {}),
       events: m.events.map(e => ({ date: e.date, stage: stepName(m.steps[e.at]), text: e.text, ...(e.links?.length ? { links: e.links } : {}) })),
       open: (m.open ?? []).map(p => ({
         question: p.q,
@@ -1141,8 +1318,8 @@ const getMatter = tool({
       // 審議が止まった案件は、審議状況と止まったことを記録した出来事だけ。次の節目は返さない（記録に無い先のことを言わない）
       ...(now.stop
         ? { stopped: stoppedOut(now.stop) }
-        : m.next
-          ? { next: { what: m.next.what, when: m.next.when, stage: stepName(m.steps[m.next.at]), ...(m.next.note ? { note: m.next.note } : {}) } }
+        : next
+          ? { next }
           : {}),
       updatedAt: m.updatedAt,
       ...stageDateFields(m, now),
@@ -1159,7 +1336,7 @@ const searchProjects = tool({
   summary: '行政事業レビューの事業を、ことば・府省庁・区分でさがします',
   label: '国の事業を調べています',
   description:
-    '行政事業レビューに載っている国の事業（約5,800件）を、ことば・府省庁・主要経費の区分でさがし、今年度の当初予算、前年度の執行額と執行率、翌年度の要求額を返します。' +
+    '行政事業レビューに載っている国の事業（約5,800件）を、ことば・府省庁・主要経費の区分でさがし、レビューシートの年度（sheetYear）の当初予算、その前年度の執行額と執行率、翌年度の要求額を返します。' +
     '「〇〇の事業にいくら使われている？」「〇〇省の大きい事業は？」と、予算の内訳より細かい事業の単位で聞かれたら使います。金額は円。' +
     'レビューの対象の事業だけで国の支出のすべてではないこと、支出の段階が重なると合計が二重になることがあることを、答えに添えてください。' +
     '執行率が100%を超えて書かれた事業は、シートの数字が合わない（記入のまちがいかもしれない）ので、執行率を返さず lastYearCheck で知らせます。そのときは執行率を答えず、合わないことを伝えてください。1件をくわしく見るときは get_project。',
@@ -1288,7 +1465,7 @@ const searchDatasets = tool({
   name: 'search_datasets',
   title: '国のデータの目録をさがす',
   summary: 'e-Govデータポータルにある、国のデータの目録をさがします',
-  label: '国のデータの目録を探しています',
+  label: '国のデータの目録をさがしています',
   description:
     'e-Govデータポータルの、国や自治体が公開しているデータセットの目録を、ことば・機関・ファイルの形式（CSV・XLSX・PDF など）でさがします。題、機関、形式、更新日、ページのURLを返します。' +
     '「〇〇の統計データはどこにある？」「CSVで手に入るデータは？」と聞かれたら使います。データの中身は返しません。',
@@ -1324,20 +1501,30 @@ const searchDatasets = tool({
 const getCalendar = tool({
   name: 'get_calendar',
   title: 'これからの予定を見る',
-  summary: 'これからの締切や会議などの予定を、日付の近い順に返します',
+  summary: '国会や予算などの、これからの予定を、日付の近い順に返します',
   label: 'これからの予定を見ています',
   description:
-    'これからの予定（締切、会議、予算の決定の時期など）を、日付の近い順に返します。「今月の締切は？」「来週なにがある？」と聞かれたら使います。日付が決まっていないものは、目安の時期（「12月下旬」など）で書いてあります。',
+    '国会や予算などの、これからの予定（会議、決定の時期など）を、日付の近い順に返します。「来週なにがある？」「予算案はいつ決まる？」と聞かれたら使います。日付が決まっていないものは、目安の時期（「12月下旬」など）で書いてあります。' +
+    '補助金・制度の締切は、ここにはそろっていません。「今月の締切は？」のように締切を聞かれたら、find_programs（deadlineWithinDays）で調べてください。',
   input: z.object({
     days: daysArg('きょうから何日先までか（既定60、最大366）'),
     limit: limitArg
   }),
-  handler: ({ days, limit }, { data, today }) => {
+  handler: ({ days, limit }, { data, today, now }) => {
     const cal = data.calendar();
     if (!cal) return unavailable('予定');
     const until = addDays(today, Math.min(366, Math.max(0, Math.round(days ?? 60))));
     const up = data.updates();
-    const hits = cal.filter(c => c.date >= today && c.date <= until);
+    // 日の決まっていない予定（「12月下旬」）は、並べ替えのための日を過ぎても、その時期が終わるまで「これから」
+    // 同じ公募の制度に締切の時刻があれば、その時刻を過ぎた締切は、次の日と同じに、もう出さない（画面の lib/home.ts の homeAgenda と同じ）
+    const progOf = (c: CalendarEntry): Prog | null => {
+      const u = c.updateId ? up?.byId.get(c.updateId) : undefined;
+      return u && u.deadline === c.date && callStage(u) === '公募' ? callProgram(data, u) : null;
+    };
+    const timeUp = (p: Prog | null): boolean => !!p && pastDeadline(p, { today, now });
+    // 予定の題が言う案件が、題の言う段階に着いていれば、もう済んだ予定（画面の web/src/data/model.ts と同じ）
+    const matters = (data.matters()?.list ?? []).map(m => m.item);
+    const hits = cal.filter(c => calendarEndDate(c.date, c.when) >= today && c.date <= until && !timeUp(progOf(c)) && !calendarDone(c.title, matters));
     const n = capLimit(limit);
     const items = hits.slice(0, n).map(c => {
       const u = c.updateId ? up?.byId.get(c.updateId) : undefined;
@@ -1345,7 +1532,11 @@ const getCalendar = tool({
       return { date: c.date, when: calendarWhenText(c.date, c.when, today), title: c.title, note: c.note, ...(u ? { update: { id: u.id, title: u.title } } : {}) };
     });
     const linked = hits.slice(0, n).flatMap(c => (c.updateId ? (up?.byId.get(c.updateId)?.links.slice(0, 1) ?? []) : []));
-    return { today, until, total: hits.length, limit: n, items, sources: dedupeSources(linked) };
+    // 予定の表は人が書くので、集めた日時は動きのもの（終わった予定・決まった日を、いつまで見ているか）
+    const at = up ? asOf(up.generatedAt, today) : {};
+    const none = hits.length ? null : 'この期間の予定は、記録にありません。補助金・制度の締切は、find_programs で調べてください。';
+    const note = [none, 'note' in at ? at.note : null].filter(Boolean).join('');
+    return { ...at, ...(note ? { note } : {}), today, until, total: hits.length, limit: n, items, sources: dedupeSources(linked) };
   }
 });
 
@@ -1370,7 +1561,7 @@ const showOnScreen = tool({
     query: z.string().max(ACTION_LABEL_RULE.searchQueryMax).optional(),
     view: z.enum(SCREEN_VIEWS).optional()
   }),
-  handler: (q, { data, today }) => {
+  handler: (q, { data, today, now }) => {
     const fail = (note: string): ToolResult => ({ ok: false, note, sources: [] });
     const done = (screen: ScreenAction): ToolResult => ({ ok: true, screen, sources: [] });
     switch (q.kind) {
@@ -1382,14 +1573,14 @@ const showOnScreen = tool({
         return done({ label: '政策の動きを表示', action: { kind: 'updates', type: q.type ?? 'all', theme: q.theme ?? 'all' } });
       case 'programs':
         return done({
-          label: q.matched ? 'あなたに合う制度を表示' : '制度をさがす を表示',
+          label: q.matched ? 'あなたに合う制度を表示' : '「制度をさがす」を表示',
           action: { kind: 'programs', aud: q.aud ?? 'all', ...(q.matched ? { matched: true } : {}) }
         });
       case 'apply': {
         const p = q.id ? data.program(q.id) : null;
         if (!p?.apply) return fail('その制度には、申請の準備の画面がありません。');
-        // 受付が終わった回には、申請の準備をすすめない（画面の制度のカードも、かんたん応答も、その回には申請の準備を出さない）
-        if (curatedOver(p, today)) return fail('その制度は受付が終わった回なので、申請の準備は開きません。受付の状態と公式ページを伝えてください。');
+        // 受付が終わった回には、申請の準備をすすめない（画面の制度の行も、かんたん応答も、その回には申請の準備を出さない）
+        if (curatedOver(p, { today, now })) return fail('その制度は受付が終わった回なので、申請の準備は開きません。受付の状態と公式ページを伝えてください。');
         return done({ label: '申請の準備を開く', action: { kind: 'apply', id: p.id } });
       }
       case 'watch': {

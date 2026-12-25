@@ -23,5 +23,5 @@
     "noEmit": true
   },
   "include": ["src", "../shared/types.ts"],
-  "exclude": ["src/**/*.test.ts"]
+  "exclude": ["src/**/*.test.ts", "src/test/realData.ts"]
 }

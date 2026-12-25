@@ -2,7 +2,7 @@
  * 読み込めなかったときの、ひとつの形（LoadFailed）と、起動のあとに届くファイルの1行（FileNote）。
  *
  * LoadFailed は、どの画面でも同じ文と同じ「もう一度読み込む」を、3つの大きさで出す：
- *   line   ：カードや節の中の1行（「〜を読み込めませんでした。」と、文字のボタン）
+ *   line   ：行や節の中の1行（「〜を読み込めませんでした。」と、文字のボタン）
  *   section：画面の中の1つの節がまるごと読めないとき（見出し h2・ひとこと・ボタン）
  *   view   ：画面がまるごと読めないとき（見出し h1・ひとこと・ボタン。本文の受け皿 ViewBoundary と同じ箱の形）
  * 置かれていないファイル（404・ページが返ってきた）も、見に来た人には同じ「読み込めませんでした」（data/load.ts）。
@@ -18,7 +18,6 @@ import { useLayoutEffect, useRef, type MouseEvent, type ReactNode, type RefObjec
 import { fileNames, fileWaits } from '../data/fileState.ts';
 import type { OptionalKey } from '../data/load.ts';
 import { useApp } from '../state/context.ts';
-import '../styles/states.css';
 import { focusQuietly, inBand, readingBand } from './viewFocus.ts';
 
 // 待っている・読めなかったの決まりは data/fileState.ts（チャットの答えも、同じものを読む）。画面の部品は、これまでどおりここから読める
@@ -147,7 +146,7 @@ export function LoadFailed({
           <H className="lf-h">{LOAD_FAILED.head(what)}</H>
           <p>{note ? `${LOAD_FAILED.hint}${note}` : LOAD_FAILED.hint}</p>
           <div className="state-act">
-            <button className={size === 'view' ? 'btn btn-solid' : 'btn btn-ghost'} type="button" onClick={e => retryFrom(e, onRetry)}>
+            <button className={size === 'view' ? 'btn' : 'btn btn-ghost'} type="button" onClick={e => retryFrom(e, onRetry)}>
               {LOAD_FAILED.retry}
             </button>
             {children}

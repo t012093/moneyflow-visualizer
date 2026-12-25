@@ -409,6 +409,8 @@ function detectStage(type: UpdateType, t: string): Stage | undefined {
       if (said(ENACTED, t)) return stageOf('tax', 4);
       if (said(DIET, t)) return stageOf('tax', 3);
       if (said(CABINET_NOT_ORDER, t)) return stageOf('tax', 2);
+      // 「税制改正の大綱」は、閣議決定する政府の文書の名前。与党がまとめるのは「税制改正大綱」
+      if (said(/税制改正の大綱/g, t)) return stageOf('tax', 2);
       if (said(/大綱/g, t)) return stageOf('tax', 1);
       return undefined;
     case 'budget':

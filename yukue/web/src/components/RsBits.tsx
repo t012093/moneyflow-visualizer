@@ -2,14 +2,14 @@
  * 行政事業レビューの画面（事業と支出先・1つの事業・1つの支出先）と、お金の流れに置く部品で使う小さな部品。
  * 金額の出し方、横棒、読み込めないときの知らせ方、出典の書き方をそろえる。
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Lazy } from '../data/lazy.ts';
-import { corpRows, projectRows, type CorpRow, type ProjectRow } from '../lib/projects.ts';
+import { corpRows, ministryNames, projectRows, type CorpRow, type ProjectRow } from '../lib/projects.ts';
 import { yenParts } from '../lib/yen.ts';
 import type { RsIndexFile, RsPayeesFile } from '../types.ts';
 import { NEW_TAB, NewTab } from './Bits.tsx';
 import { LoadFailed, type LoadFailedSize } from './FileNote.tsx';
-import { Ic } from './Icons.tsx';
+import { Ja } from './Kit.tsx';
 import { bigDataWait, LongWaitNote } from './LongWait.tsx';
 import { hideTip, showTip } from './tip.ts';
 import '../styles/projects.css';
@@ -23,7 +23,7 @@ const corpsCache = new WeakMap<RsPayeesFile, CorpRow[]>();
 export function rowsOf(index: RsIndexFile): ProjectRow[] {
   let rows = rowsCache.get(index);
   if (!rows) {
-    rows = projectRows(index.projects);
+    rows = projectRows(index.projects, ministryNames(index));
     rowsCache.set(index, rows);
   }
   return rows;
@@ -41,27 +41,27 @@ export function corpsOf(file: RsPayeesFile): CorpRow[] {
 
 /* ---------- 金額 ---------- */
 
-/** 数字を大きく、単位を小さく（「12.3億円」）。数でないときは「—」 */
+/** 数字を大きく細く（Outfit）、単位を小さく（「12.3億円」）。数でないときは「—」 */
 export function Yen({ yen, className }: { yen: number | null | undefined; className?: string }) {
   const p = yenParts(yen);
   return (
     <span className={className ? `pj-yen ${className}` : 'pj-yen'}>
-      {p.num}
+      <span className="n">{p.num}</span>
       {p.unit && <small>{p.unit}</small>}
     </span>
   );
 }
 
-/* ---------- 横棒 ---------- */
+/* ---------- 測る線 ---------- */
 
 export interface BarPart {
-  /** 横棒全体（目盛りの最大）に対する長さ（％） */
+  /** 線全体（目盛りの最大）に対する長さ（％） */
   pct: number;
-  /** CSS の色（var(--accent-solid) など） */
+  /** CSS の色（var(--k1) など） */
   color: string;
 }
 
-/** 行に添える細い横棒。いくつかに分けて描ける（一般会計と特別会計など）。数字の飾りなので、読み上げない */
+/** 行の下の区切りの上に引く、金額の線。いくつかに分けて引ける（一般会計と特別会計など）。数は行に書いてあるので、読み上げない */
 export function Bar({ parts, className }: { parts: readonly BarPart[]; className?: string }) {
   const live = parts.filter(p => p.pct > 0);
   return (
@@ -73,17 +73,18 @@ export function Bar({ parts, className }: { parts: readonly BarPart[]; className
   );
 }
 
-/** 一般会計と特別会計の色（府省の横棒、事業の行、事業の予算の内訳でそろえる。分野の色は使わない：styles.css の --acct-sp） */
-export const ACCOUNT_COLOR = { general: 'var(--accent-solid)', special: 'var(--acct-sp)' } as const;
+/** 一般会計と特別会計の線の色（府省の線、事業の行でそろえる） */
+export const ACCOUNT_COLOR = { general: 'var(--k1)', special: 'var(--k3)' } as const;
 
-/** 支出先の色（色の番号 1〜5。0 は「そのほか」。分野の色とは別の組：styles.css の --pr1〜--pr5・--pr0） */
-export const payeeColor = (n: number): string => (n >= 1 && n <= 5 ? `var(--pr${n})` : 'var(--pr0)');
+/** 支出先の線の色（番号 1〜5。0 は「そのほか」）。見分けるのは番号で、色は、となりどうしを分けるだけ */
+const PAYEE_COLORS = ['var(--dot-line)', 'var(--k0)', 'var(--k2)', 'var(--k3)', 'var(--k1)', 'var(--k2)'] as const;
+export const payeeColor = (n: number): string => PAYEE_COLORS[n] ?? PAYEE_COLORS[0];
 
 /* ---------- たたんだ文 ---------- */
 
 /**
  * たたんだ要素の文が、本当に切れているか。描いた高さ（scrollHeight）が見えている高さ（clientHeight）を、
- * 行の高さの半分より多くこえるときだけ、切れているとする。サイトの明朝体は字の形が行の箱から2pxほどはみ出し、
+ * 行の高さの半分より多くこえるときだけ、切れているとする。字の形が行の箱から少しはみ出す書体では、
  * 1行の名前でも描いた高さが見えている高さより少し大きくなる（切れた行があれば、こえる分は1行の高さになる）。
  * 行の高さが読めないときは、1px より多くこえれば切れているとする
  */
@@ -138,16 +139,14 @@ export function FoldTitle({ name }: { name: string }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const [ref, over] = useOverflow<HTMLHeadingElement>(!open, name);
-  const cls = ['vt', 'pj-title', name.length > 40 ? 'long' : '', open ? '' : 'pj-fold-t'].filter(Boolean).join(' ');
   return (
     <>
-      <h1 className={cls} id={id} ref={ref}>
-        {name}
+      <h1 className={open ? 'pj-title' : 'pj-title is-fold'} id={id} ref={ref}>
+        <Ja text={name} title />
       </h1>
       {(over || open) && (
-        <button className="mini pj-title-more" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-          {open ? '名前をたたむ' : '名前をすべて見る'}
-          <Ic name="chev" />
+        <button className="lnk pj-title-more" type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+          {open ? '名前をとじる' : '名前をすべて見る'}
         </button>
       )}
     </>
@@ -158,7 +157,7 @@ export function FoldTitle({ name }: { name: string }) {
 
 /**
  * 読み込みに失敗したとき（通信の失敗／置かれていない／形がちがう）の知らせ。どの画面でも同じ形（components/FileNote.tsx の LoadFailed）。
- * size は、画面がまるごと（view。既定）・画面の中の節（section）・カードの中の1行（line）。children は、ボタンの横に並べる行き先
+ * size は、画面がまるごと（view。既定）・画面の中の節（section）・行の中の1行（line）。children は、ボタンの横に並べる行き先
  */
 export function LazyFailure({ state, what, size = 'view', children }: { state: LazyFailed; what: string; size?: LoadFailedSize; children?: ReactNode }) {
   // 読み直しているあいだは、同じ箱のまま「〜を読み込んでいます…」（押したボタンは消えるが、フォーカスは箱に残る）
@@ -226,9 +225,9 @@ export type TermKey = keyof typeof TERMS;
 
 /** 事業区分の値ごとの説明（レビューシートの記入の説明から） */
 const KIND_TEXT: Readonly<Record<string, string>> = {
-  前年度事業: '前年度からの事業（前年度で終わった事業を含みます）で、これまで続けて行われている事業です。',
-  新規開始事業: '今年度に新しく予算がついた事業（補正予算を含みます）と、予備費を使うと決めて今年度に新しく始めた事業です。',
-  新規要求事業: '翌年度の予算の概算要求で、新しく要求する事業です。',
+  前年度事業: 'シートの年度より前からの事業（前の年度で終わった事業を含みます）で、これまで続けて行われている事業です。',
+  新規開始事業: 'シートの年度に新しく予算がついた事業（補正予算を含みます）と、予備費を使うと決めて、その年度に新しく始めた事業です。',
+  新規要求事業: 'シートの次の年度の予算の概算要求で、新しく要求する事業です。',
 };
 
 /** 実施方法の値ごとの説明（レビューシートの記入の説明から） */
@@ -296,23 +295,6 @@ export function Term({ term, values, children }: { term: TermKey; values?: reado
   );
 }
 
-/* ---------- 節の見出し ---------- */
-
-/**
- * 節の見出し。見出し（h2）の名前は題だけにし、補いの一言（年度・並べ方・件数など）は見出しの横に小さく置く。
- * 読み上げソフトの見出しの一覧には、題だけが並ぶ。headRef を渡すと、見出しにフォーカスを移せる（結果が変わったとき）
- */
-export function SecHead({ id, title, note, headRef }: { id?: string; title: ReactNode; note?: ReactNode; headRef?: Ref<HTMLHeadingElement> }) {
-  return (
-    <div className="pj-sh">
-      <h2 className="sec-h" id={id} ref={headRef} tabIndex={headRef ? -1 : undefined}>
-        {title}
-      </h2>
-      {note ? <p className="pj-sh-n">{note}</p> : null}
-    </div>
-  );
-}
-
 /* ---------- 出典 ---------- */
 
 /**
@@ -325,7 +307,7 @@ export { NEW_TAB, NewTab };
 export function RsCredit({ source }: { source: RsIndexFile['source'] }) {
   const url = /^https:\/\//.test(source.url) ? source.url : null;
   return (
-    <p className="src pj-credit">
+    <p className="pj-credit">
       出典：{source.name || '行政事業レビュー見える化サイト'}
       {url && (
         <>
@@ -337,7 +319,7 @@ export function RsCredit({ source }: { source: RsIndexFile['source'] }) {
           ）
         </>
       )}
-      。ゆくえで集計し、表示のために加工しています。
+      <Ja text="。ゆくえで集計し、表示のために加工しています。" />
     </p>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { foldText, hasAllTerms, markTerms, queryTerms, tidyText } from './text.ts';
+import { foldText, markTerms, queryTerms, tidyText } from './text.ts';
 
 describe('文字をそろえる', () => {
   it('全角と半角、大文字と小文字', () => {
@@ -23,14 +23,6 @@ describe('さがすことば', () => {
   it('空白で区切り、同じことばは1つにまとめる', () => {
     expect(queryTerms('省エネ　補助金 省エネ')).toEqual(['省えね', '補助金']);
     expect(queryTerms('   ')).toEqual([]);
-  });
-
-  it('すべてのことばを含むものだけが当たる', () => {
-    const hay = foldText('中小企業省エネルギー設備導入補助金');
-    expect(hasAllTerms(hay, queryTerms('省エネ 補助金'))).toBe(true);
-    expect(hasAllTerms(hay, queryTerms('ショウエネ'))).toBe(false);
-    expect(hasAllTerms(hay, queryTerms('省エネ 給付'))).toBe(false);
-    expect(hasAllTerms(hay, [])).toBe(true);
   });
 });
 
