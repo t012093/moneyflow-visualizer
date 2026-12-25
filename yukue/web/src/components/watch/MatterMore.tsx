@@ -89,7 +89,7 @@ function NextItem({ m, stopped }: { m: Matter; stopped: ReturnType<typeof stoppe
           {nw.note && (
             <>
               <br />
-              {nw.note}
+              <KeepDates text={nw.note} />
             </>
           )}
         </>
@@ -116,7 +116,13 @@ function Events({ m, fresh }: { m: Matter; fresh: ReadonlySet<number> }) {
               <time dateTime={e.date}>{eventDateLabel(e.date, today)}</time>
               <span>
                 {isNew && <NewMark />}
-                {isNew ? <b>{e.text}</b> : e.text}
+                {isNew ? (
+                  <b>
+                    <KeepDates text={e.text} />
+                  </b>
+                ) : (
+                  <KeepDates text={e.text} />
+                )}
                 {/* 出来事の文は、もとになった動きの題。その題をAIが書いたなら、文のすぐあとに札（札の説明へのリンク） */}
                 {eventAi(e, model.upById) && <AiTag link />}
                 {links.length > 0 && (

@@ -10,7 +10,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { SrcLink } from '../components/Bits.tsx';
 import { FoldRow, Folds } from '../components/Folds.tsx';
-import { Band, Fold, jumpTo, Local, Num, P, Section } from '../components/Kit.tsx';
+import { Band, Fold, Ja, jumpTo, Local, Num, P, Section } from '../components/Kit.tsx';
 import {
   CONNECT_DOCS,
   CONNECTOR_NAME,
@@ -127,7 +127,9 @@ function Home() {
     <Section id="cn-local" title="手元のパソコンで動かす">
       <P className="k-text ja">ゆくえのソースコード（リポジトリ）を手元に置き、AIのアプリから起動します。Node.js 22.18 以上が要ります。AIのAPIキーは要りません。</P>
       <div className="cn-repo">
-        <label htmlFor={repoId}>リポジトリを置いた場所（省略しない形のパス）</label>
+        <label htmlFor={repoId}>
+          <Ja text="リポジトリを置いた場所（省略しない形のパス）" />
+        </label>
         <input
           id={repoId}
           className="inp"

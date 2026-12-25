@@ -65,16 +65,18 @@ function Elsewhere({ hidden }: { hidden: readonly HomeAgendaRow[] }) {
     <p className="k-after hm-links">
       {updates > 0 && (
         <a className="lnk" href={routeHref('updates', updatesArg({ q: query }))}>
-          {`「政策の動き」にある、ほかの${query && `${query}の`}締切${updates}件`}
+          <KeepDates text={`「政策の動き」にある、ほかの${query && `${query}の`}締切${updates}件`} />
         </a>
       )}
       {rest.map(r =>
         r.href ? (
           <a key={r.key} className="lnk" href={r.href}>
-            {restText(r)}
+            <KeepDates text={restText(r)} />
           </a>
         ) : (
-          <span key={r.key}>{restText(r)}</span>
+          <span key={r.key}>
+            <KeepDates text={restText(r)} />
+          </span>
         )
       )}
     </p>

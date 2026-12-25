@@ -79,11 +79,11 @@ function SourceRow({ s, listed, more, routine }: LogRow) {
       <th scope="row">
         {page ? (
           <a className="lnk" href={page} target="_blank" rel="noopener">
-            {sourceName(s)}
+            <Ja text={sourceName(s)} title />
             <NewTab />
           </a>
         ) : (
-          sourceName(s)
+          <Ja text={sourceName(s)} title />
         )}
       </th>
       {cell('集め方', FETCH_KIND[s.kind])}

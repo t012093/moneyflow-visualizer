@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { guessWidth, smallOf } from '../../lib/flow/lines.ts';
 import type { AmountOf, FlowItem } from '../../lib/flow/lines.ts';
 import { NO_PARTS, trunk } from '../../lib/flow/trunk.ts';
+import { Ja } from '../Kit.tsx';
 import { BranchRow } from './Branches.tsx';
 import { defaultAmount, Figure } from './River.tsx';
 import { useColumn } from './useColumn.ts';
@@ -45,7 +46,7 @@ export function Trunk({ parts, total, unit, index, chosen, chosenNote, head, des
       <BranchRow key={p.id} id={p.id} vb={l.vb} h={b.h} bend={b.bend} lead={b.lead} on={on} up={wide ? b.r - 20 : 0} className={`fl-branch${i ? '' : ' is-first'}`} style={{ '--pad': pc(b.pad) } as CSSProperties}>
         <p className={`fl-amt${chosen && on ? ' is-on' : ''}`} style={{ '--fs': `${size(p, b.fs)}px` } as CSSProperties}><Figure a={a} /></p>
         <div>
-          <h3>{href ? <a href={href}>{p.name}</a> : p.name}</h3>
+          <h3>{href ? <a href={href}><Ja text={p.name} title /></a> : <Ja text={p.name} title />}</h3>
           {chosen === p.id && chosenNote && <p className="fl-here">{chosenNote}</p>}
           {desc && <p>{desc(p)}</p>}
         </div>
