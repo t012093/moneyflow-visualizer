@@ -629,7 +629,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const state = b.text.slice(b.text.indexOf(`、担当は${p.by}`) + `、担当は${p.by}`.length, -one.length);
     const quoted = `、いまの状態は「${p.statusText}」です。`;
     const now = state.startsWith(quoted) ? `${p.statusText}。${state.slice(quoted.length)}` : state.replace(/^です。/, '');
-    const cond = /条件|対象|要件|資格[はがに]/.test(q);
+    const cond = /条件|対象|要件|資格[はがに]|所得制限/.test(q);
     const list = (head: string, items: readonly string[] = []) => (cond && items.length ? `\n${head}：${items.map(x => `\n・${x}`).join('')}` : '');
     const tail = p.who.endsWith('）') ? p.who.lastIndexOf('（') : p.who.length;
     return {
@@ -693,8 +693,13 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     // 載せている情報がいつのものかを聞かれて、制度の一覧で答えていた
     [/^補助金の更新日は？$/, '動きと補助金は、'],
     // 段階で聞かれた法案は、さらにあとの回から、その段階のものだけ（chat/bills.ts。中身は bills.test.ts が確かめる）
+    // しくみ・審査・税金のことを聞かれて、いま受付中の制度の一覧で答えていた
+    [/^補助金の(?:併用|返還|返済|入金日?|振込)は？$|^給付金の振込日は？$/, '返す必要があるか、いつ振り込まれるか、'],
+    [/^補助金の(?:採択(?:率|数|者|後|結果|件数)|審査(?:基準|項目|期間))は？$/, '審査のしかたや、採択される割合は、このサイトには載せていません。'],
+    [/^補助金(?:に税金はかかる|は課税される|は非課税|の税金は)？$/, 'ふるさと納税や確定申告、控除など、税金の手続きは、このサイトの制度の一覧にはありません。'],
+    [/^返済不要の給付金は？$/, 'どんなときのことかを入れると、そのときに使える制度を答えます。'],
     [/^通常国会の法案は？$|^法案の(?:賛否|提出者|採決|成立時期|内容と目的)は？$/, '法律と法案の動きです。'],
-    [/^(?:可決された|可決した)法案は？$/, '最近、成立・公布された法律です。'],
+    [/^(?:可決された|可決した)法案は？$/, `${dayText(jstDayOf(data.matters.generatedAt)!, today)}までの記録で、成立した法律は`],
     [/^(?:(?:話題|今国会|審議中|提出中|検討中)の|(?:国会に)?提出された)法案は？$|^法案の審議状況は？$/, `${dayText(jstDayOf(data.matters.generatedAt)!, today)}までの記録で、審議中の法案は`],
     // ふだんの呼び名の制度・申請を代わりにすること・買いたいもの（車）を、制度の一覧で答えていた
     [/^補助金の申請代行は？$/, 'このサイトから申請を送ることはしません。提出は、本人が公式の窓口で行います。'],
@@ -707,7 +712,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     // 年や「規模」「公募」だけが名前の一部と同じ制度（「デジタル化・AI導入補助金2026」）のことにしていた
     [/^(?:2026年度?の補助金|補助金の(?:補助率|公募要領|規模))は？$/, '制度の一覧で、期間を決めて受け付けている制度は'],
     [/^2026年の動きは？$/, '最近の動きです。'],
-    [/^2025年の法律は？$/, '最近、成立・公布された法律です。'],
+    [/^2025年の法律は？$/, `${dayText(jstDayOf(data.matters.generatedAt)!, today)}までの記録で、成立した法律は`],
     // 分野で絞った法律の並びは、どの分野かを言う（年金の法律だけに見せない）
     [/^年金の法律は？$/, '最近、成立・公布された、社会保障に関係する法律です。'],
     // 市区町村の制度は、ほとんど載せていないのに、国の制度の一覧だけで答えていた
@@ -726,6 +731,8 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     if (!b.action || run?.kind !== 'updates' || run.type !== 'law' || !b.text.includes('（税・')) return b;
     return { ...b, action: { ...b.action, run: { ...run, type: 'all' } } };
   };
+  /** 成立した法律の並びは、あとの回から、ぜんぶで何件かを先に言い、新しいものだけを並べたことも言う（bills.test.ts が確かめる）。その文を外す */
+  const lawsCut = (text: string): string => text.replace(/^[^\n]+までの記録で、成立した法律は\d+件です。\n/, '').replace(/^(最近、成立・公布された[^\n]*法律)のうち、新しい4件です。/, '$1です。');
 
   /** 使いみちを決めた法律のある財源（消費税）の答えには、あとの回から、説明のあとにその文を足し、出典に法律を足した */
   const ruleNow = (b: ChatReply): ChatReply => {
@@ -734,7 +741,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const law = budget.sources?.find(x => x.id === s?.rule?.src);
     return s?.rule && law && b.text.includes(s.desc) ? { ...b, text: b.text.replace(s.desc, `${s.desc}${s.rule.text}`), sources: [...(b.sources ?? []), { name: law.name, url: law.url }] } : b;
   };
-  const HOW_LINE = /^(?:提出先とそろえる書類は、制度ごとにちがいます。「[^」]+の必要な書類は？」のように、1つずつ聞いてください。|問い合わせや相談の窓口は、制度ごとにちがいます。電話番号などは載せていないので、それぞれの公式ページで確かめてください。)\n/;
+  const HOW_LINE = /^(?:[^\n]+の提出先と、そろえる書類は、載せていません。申請のしかたは、公式ページで確かめてください。|提出先とそろえる書類は、制度ごとにちがいます。「[^」]+の必要な書類は？」のように、1つずつ聞いてください。|問い合わせや相談の窓口は、制度ごとにちがいます。電話番号などは載せていないので、それぞれの公式ページで確かめてください。)\n/;
   /** 立場の制度が5件より多ければ、あとの回から、一覧のボタンを「（立場）の制度をすべて見る」にした。a の文に、並べた件数と残りの件数がそろっているか */
   const listNow = (a: ChatReply, b: ChatReply): ChatReply | null => {
     const m = /^([^\n]+)が対象の制度は(\d+)件です/.exec(a.text);
@@ -770,7 +777,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       if (model.programs.some(p => p.apply && q === `${p.name}の申請方法は？`)) continue;
       const how = HOW_LINE.exec(now.text)?.[0] ?? '';
       if (how) expect(q).toMatch(/申請|申込|提出|書類|手続|問い合わせ|相談|連絡/);
-      const a = { ...now, text: now.text.slice(how.length) };
+      const a = { ...now, text: lawsCut(now.text.slice(how.length)) };
       const old = ruleNow(wordsNow(programNow(q, lawsNow(pageNow(applyNow(before(q)))))));
       const b = isShort(a) ? shortOf(a, old) : old;
       const list = listNow(a, b);

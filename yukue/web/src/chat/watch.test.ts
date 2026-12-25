@@ -1652,6 +1652,56 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(text).toContain('条件に合う補助金や制度が出たら、ウォッチとホームに出します。');
   });
 
+  it('何を待つかを言っていなければ、足さずに、言い方を答える。「また出たら」「私が使える…」は、待つものの名前に入れない', () => {
+    const none = setup();
+    for (const q of ['何か出たら教えて', '新しい情報が出たら教えて', '何かあったら知らせて']) {
+      const a = none.ask(q);
+      expect(a.text, q).toBe(none.ask('待ち受けって何？').text);
+      expect(a.action?.run, q).toEqual({ kind: 'watch', target: 'w-stand' });
+    }
+    expect(none.store.getState().watch.conds).toEqual([]);
+    for (const [q, name, words] of [
+      ['省エネの補助金がまた出たら教えて', '省エネの補助金', ['省エネ']],
+      ['私が使える補助金が出たら教えて', '私が使える補助金', []],
+      ['公募が出たら教えて', '公募', ['公募']]
+    ] as const) {
+      const { ask, store } = setup();
+      expect(ask(q).text, q).toMatch(new RegExp(`^待ち受けに足しました：「${name}」`));
+      expect(store.getState().watch.conds.map(c => c.words), q).toEqual([words]);
+    }
+    // 「何かあったら」：案件を開いていれば、その案件のこと
+    const [shown, named] = [setup(), setup()];
+    for (const { store } of [shown, named]) store.openUpdate('curated:hosei2');
+    expect(shown.ask('何かあったら教えて')).toEqual(named.ask('これに動きがあったら教えて'));
+    expect(shown.store.getState().watch.matters).toHaveLength(1);
+  });
+
+  it('「〜たら」のあとで別のことを聞いていれば、待つ頼みではない。「決まったら、いつか教えて」は、待つもののこと', () => {
+    const { ctx, store } = setup();
+    for (const q of ['補助金が出たら税金はどうなるか教えて', '就職が決まったらもらえる手当を教えて', '子どもが生まれたら必要な手続きを教えて', '補助金が出たら何に使えるか教えて']) {
+      expect(watchAnswer(q, ctx()), q).toBeNull();
+      expect(localAnswer(q, ctx()).effects, q).toBeUndefined();
+    }
+    expect(store.getState().watch.conds).toEqual([]);
+    for (const q of ['省エネの補助金が出たら、いつまでか教えて', '省エネの補助金が出たら、いくらか教えて']) expect(setup().ask(q).text, q).toMatch(/^待ち受けに足しました/);
+  });
+
+  it('「出たら、うちが使えるか教えて」は、待つ頼み（使えるかは、待ち受けの札が言う）。ほかのことがもらえるかを聞いていれば、ちがう', () => {
+    for (const q of ['新しい補助金が出たら、うちが使えるか教えて', '新しい補助金が出たら使えるものを教えて', '省エネの補助金が出たら、私がもらえるか教えて']) expect(setup().ask(q).text, q).toMatch(/^待ち受けに足しました/);
+    for (const q of ['就職が決まったら、もらえるものを教えて', '補助金が出たら何に使えるか教えて', '補助金が出たら、いつ使えるか教えて']) expect(watchAnswer(q, setup().ctx())?.effects, q).toBeUndefined();
+  });
+
+  it('「次の公募が始まったら」「この補助金がまた出たら」を、何も開かずに頼まれたら、頼み方を答える。「次」「この制度」ということばの待ち受けにしない', () => {
+    const { ask, store } = setup();
+    for (const q of ['次の公募が始まったら教えて', '今度の募集が始まったら教えて', '次回の公募が出たら教えて', '次が出たら教えて', 'この補助金がまた出たら教えて', 'この制度の次の募集が始まったら教えて', 'これがまた出たら教えて']) {
+      const a = ask(q);
+      expect(a.text, q).toMatch(/^待ち受けは、まだ出ていない補助金や制度を、条件で待つしくみです。/);
+      expect(a.action?.run, q).toEqual({ kind: 'watch', target: 'w-stand' });
+    }
+    for (const q of ['次の公募をウォッチして', 'この給付金をウォッチして', 'この制度の次の募集をウォッチして', 'この手当の額が変わったら教えて']) expect(ask(q).text, q).toMatch(/^どの案件のことか、分かりませんでした。/);
+    expect([store.getState().watch.matters, store.getState().watch.conds]).toEqual([[], []]);
+  });
+
   it('「出たら」を含むだけの質問は、頼みごととして受け取らない', () => {
     const { ctx, store } = setup();
     for (const q of ['補助金が出たらどうなるの？', 'AIの補助金が出たら、申請はだれがするの？', '結果が出たら、すぐ使える？']) {

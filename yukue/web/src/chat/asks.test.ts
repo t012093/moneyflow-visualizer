@@ -4,7 +4,7 @@ import { filterJGrants, nearArea } from '../lib/jgrants.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
-import { cityIn, doItForMeAsk, howAsk, needAsk, notifyAsk, ownDataAsk, ownWish, saysThing, sentAsk, stateAsk, thingToBuy, townIn, watchHelpAsk, whoAsk } from './asks.ts';
+import { bareThing, cityIn, doItForMeAsk, grantRuleAsk, howAsk, needAsk, notifyAsk, ownCase, ownDataAsk, ownWish, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, watchHelpAsk, whoAsk } from './asks.ts';
 import { prefShort } from './grants.ts';
 import { ansSelf, nounWords } from './local.ts';
 
@@ -31,6 +31,17 @@ describe('まとめ：「今日」だけ、または動きのことばといっ�
 });
 
 describe('打ったことばの行き先・ウォッチの使い方・知らせ', () => {
+  it('質問の切り出し・よそで調べたことは、打ったことの行き先を聞いているのではない', () => {
+    for (const q of ['質問があります。児童手当はどこに申請する？', '質問が2つあります。児童手当はいつもらえる？', 'ネットで検索したら、給付金がもらえると書いてあった。どこに送ればいい？', '相談したけど、だれにも見てもらえない']) {
+      expect(sentAsk(q), q).toBe(false);
+      expect(ask(q).text, q).not.toContain('どこにも送りません');
+    }
+    for (const q of ['入力したことはどこかに送られる？', '質問の内容は保存される？', 'ここに書いたことは誰かに見られる？', 'ここで検索したことは残る？']) expect(sentAsk(q), q).toBe(true);
+    for (const q of ['ここで聞いたことは、会社の人に知られる？', 'やりとりは、私のパソコンに残りますか？', '入力した内容は、ほかの人から見えますか？', '質問したら誰かに見られますか？', '入力したら、どこに送られる？', '質問は、ほかの人に見られる？']) expect(sentAsk(q), q).toBe(true);
+    // 漏れたことの相談・窓口での話・書いた申請書の出し先は、このサイトに打ったことではない
+    for (const q of ['個人情報が漏れて困っています。どこに相談すればいい？', '市の窓口に相談したのに、どこにもお金がないと言われた', '相談したいけどどこに行けばいい？', '質問をしたいのですが、どこに電話すればいい？', '書いたものはどこに出せばいい？', '相談したけど、児童手当はどこに出すの？']) expect(sentAsk(q), q).toBe(false);
+  });
+
   const SENT = ['入力したことはどこかに送られる？', '個人情報はどうなる？', '打ったことばは誰かに見られる？', 'ここに書いたことは保存される？', '質問の内容は外に出る？', 'この会話って誰かに見られてる？', '履歴は残る？'];
   it('見分け', () => {
     for (const q of SENT) expect(sentAsk(q), q).toBe(true);
@@ -152,11 +163,48 @@ describe('市区町村の名前と、自分の希望の見分け', () => {
     for (const q of ['私道の補助金は？', '鉄道の補助金は？', '水道の補助金は？', '都市の再開発の予算は？', '地方都市の支援は？', '特区の制度は？', '学区の変更は？', '城下町の観光は？', '農村の支援は？', '朝市の補助は？', '他市の補助金は？', '住みやすい町の支援は？', '子育てする町の補助は？', '元気な町の支援は？']) expect(townIn(q), q).toBe('');
   });
   it('自分がしたいことの言い切りには、予算の額を答えない。お金のこと・知りたいことは、希望ではない', () => {
-    for (const q of ['学校の先生になりたい', '自衛隊に入りたい', '大学で研究をしたい', '保育園に子どもを通わせたい', '介護の仕事に就きたい']) {
+    for (const q of ['学校の先生になりたい', '自衛隊に入りたい', '大学で研究をしたい', '保育園に子どもを通わせたい', '介護の仕事に就きたい', '学校を休ませたい', '学校を休みたい', '大学をやめたい']) {
       expect(ownWish(q), q).toBe(true);
       expect(ask(q).text, q).not.toMatch(/兆円|億円/);
     }
     for (const q of ['防衛費を減らしてほしい', '教育のことを知りたい', '学校の先生になりたい人の予算は？', '防衛費を増やしたい', '介護の動きを見たい']) expect(ownWish(q), q).toBe(false);
+  });
+
+  it('自分や家族のことで、どうすればよいか・お金が出るかを聞いていれば、分野のことばがあっても、予算の額を答えない', () => {
+    for (const q of ['子どもに学校を休ませたい。どうすればいい？', '学校のいじめをどこに相談すればいい？', '介護で困っています', '大学の先生とうまくいかない。どうしたらいい？', '保育園に入れなかった。何をすればいい？', '子どもの病気でお金は出る？']) {
+      expect(ownCase(q), q).toBe(true);
+      expect(ask(q).text, q).not.toMatch(/兆円|億円/);
+    }
+    for (const q of ['防衛費はどうすれば減る？', '国の借金はどうすればいい？', '教育の予算はどこに聞けばいい？', '税金はどうすれば安くなる？', '公共事業はどうすれば増える？', '教育にいくら使っている？']) expect(ownCase(q), q).toBe(false);
+  });
+
+  it('補助金のしくみ（返す・振込・併用・先に買う・審査）を、どの制度と言わずに聞かれたら、説明は載せていないと言う。制度を並べて、答えに見せない', () => {
+    for (const q of ['補助金は返さなくていい？', '補助金は返済が必要？', '補助金は返済不要？', '補助金はいつ振り込まれる？', '給付金の振込はいつ？', '補助金は後払い？', '補助金は併用できる？', '補助金を2つもらえる？', '補助金をもらう前に買ってもいい？', '助成金と補助金は同時に使える？']) {
+      expect(grantRuleAsk(q), q).toBe(true);
+      const a = ask(q);
+      expect(a.text, q).toMatch(/^返す必要があるか、いつ振り込まれるか、.*このサイトには載せていません。/);
+      expect(a.text, q).not.toMatch(/^・/m);
+      expect(acts(a).map(x => x.run), q).toEqual([{ kind: 'programs', aud: 'all' }]);
+    }
+    for (const q of ['返済不要の補助金は？', '補助金の一覧は？', '受付中の補助金は？', '国債の返済は？', '児童手当の振込日は？', '前に補助金をもらった']) expect(ask(q).text, q).not.toMatch(/^返す必要があるか/);
+    // 審査・採択：割合などは載せていないと言い、動きの中に採択の発表があれば、並べる
+    const seen = model.visibleUpdates.filter(u => u.type === 'grant' && u.title.includes('採択'));
+    const a = ask('補助金の採択結果は？');
+    expect(a.text).toMatch(/^審査のしかたや、採択される割合は、このサイトには載せていません。/);
+    expect(a.text.split('\n').filter(l => l.startsWith('・'))).toHaveLength(Math.min(4, seen.length));
+    if (seen.length) expect(a.text).toContain(`\n「政策の動き」には、採択の発表が${seen.length}件あります。\n・`);
+    expect(ask('補助金の審査は厳しい？').text).toBe(a.text.split('\n')[0]);
+  });
+
+  it('制度の名前といっしょに買いたいものを言っていれば、その制度の説明にある、そのもののことを先に', () => {
+    expect(['IT導入補助金でパソコンは買える？', 'IT導入補助金は？', 'パソコン教室の補助金は？'].map(thingIn)).toEqual(['パソコン', '', '']);
+    const own = JSON.stringify(prog('it-dx'));
+    const head = '「パソコン」のことは、次のように書かれています：';
+    const line = ask('IT導入補助金でパソコンは買える？').text.split('\n').find(l => l.startsWith(head));
+    expect(!!line).toBe(own.includes('パソコン'));
+    if (line) expect(own).toContain(line.slice(head.length).replace(/。$/, ''));
+    // 書いていないもののことは、書いてあるように言わない
+    expect(ask('児童手当でカメラは買える？').text).not.toContain('のことは、次のように書かれています');
   });
 });
 
@@ -191,6 +239,14 @@ describe('買いたいもの', () => {
   it('長い語の一部は数えない。かっこの中の文は、その文だけ', () => {
     expect(saysThing('クレジットカードの利用', 'レジ')).toBeNull();
     expect(saysThing('買いたいものがソフトか（レジやパソコンは入っていません。機器は別の枠です）', 'レジ')).toBe('レジやパソコンは入っていません。機器は別の枠です。');
+  });
+  it('ものの名前と「買える？」「対象？」だけの質問か。制度を開いていれば、その制度のこと', () => {
+    const ON = ['パソコンは買える？', 'レジは対象？', 'この補助金でレジは買える？', 'パソコンの購入は対象になる？'];
+    for (const q of ON) {
+      expect(bareThing(q), q).toBe(true);
+      expect(ask(q, open('find/it-dx')).text, q).toMatch(/のことは、次のように書かれています：/);
+    }
+    for (const q of ['補助金でパソコンは買える？', '児童手当は対象？', 'だれが対象？', 'いつから使える？']) expect(bareThing(q), q).toBe(false);
   });
   it('制度の説明にあれば、その文を先に。なければ、無いと言う。どちらも、いま受付中の制度と締切', () => {
     const reg = ask('レジを買いたい。補助金はある？');
@@ -283,6 +339,89 @@ describe('聞かれたことに答える：近いことばの、ほかのこと�
     }
     // 話題のない「情報」は、これまでどおり
     expect(ask('補助金の情報は？').text).toMatch(/^制度の一覧で/);
+  });
+
+  it('公庫で借りる：公庫が窓口の制度。教育ローンのように、ほかのもののことなら、ちがう', () => {
+    const at = model.programs.filter(p => /（[^（）]*公庫）$/.test(p.name));
+    expect(at.length).toBeGreaterThan(0);
+    for (const q of ['日本政策金融公庫で借りられる？', '公庫の融資は？', '政策金融公庫でお金を借りたい', '公庫の新規開業の融資は？']) for (const p of at) expect(ask(q).text, q).toContain(p.name);
+    for (const q of ['公庫の教育ローンは？', '公庫の返済が苦しい', '公庫の予算は？']) for (const p of at) expect(ask(q).text, q).not.toContain(p.name);
+  });
+
+  it('自分の借金・銀行への返済は、国の借金（国債費）のことではない。「返済不要」「融資の返済」も', () => {
+    const debt = ask('国債の返済は？').text;
+    expect(debt).toMatch(/^国債費は/);
+    for (const q of ['国の借金の返済は？', '返済は？', '利払費は？', '国債の償還は？']) expect(ask(q).text, q).toMatch(/国債/);
+    for (const q of ['銀行への返済は？', '融資の返済は？', 'カードの返済が苦しい', '住宅ローンの返済は？', '奨学金の返済は？', '返済不要のお金は？', '補助金の返済は？', 'サラ金の借金が返せない']) expect(ask(q).text, q).not.toMatch(/国債|兆円/);
+  });
+
+  it('ことばの一部が同じだけのものに、その制度や額を答えない', () => {
+    for (const [q, not] of [
+      ['輸出産業の支援は？', prog('shussan').name],
+      ['健康保険証をなくした', prog('shoubyou').name],
+      ['健康保険は？', prog('shoubyou').name],
+      ['雇用保険料は？', prog('kihon').name],
+      ['雇用保険に入るには？', prog('kihon').name],
+      ['支援金はいくら？', prog('shugaku').name],
+      ['持続化給付金はまだもらえる？', '持続化補助金'],
+      ['税務調査が入った', '兆円'],
+      ['税理士の費用は？', '兆円'],
+      ['年金給付金はいくら？', '兆円'],
+      ['レシートで申請できる？', prog('it-dx').name]
+    ] as const) {
+      expect(ask(q).text, q).not.toContain(not);
+    }
+    // その制度の名前なら、答える
+    for (const [q, id] of [['傷病手当金は？', 'shoubyou'], ['健康保険の傷病手当金は？', 'shoubyou'], ['雇用保険は？', 'kihon'], ['雇用保険の基本手当は？', 'kihon'], ['就学支援金はいくら？', 'shugaku'], ['業務改善給付金は？', 'gyomu'], ['年金給付金はいくら？', 'nenkin-shien']] as const) expect(ask(q).text, q).toContain(prog(id).name);
+    // 質問の切り出しがあっても、名前そのものなら「名前が近い」とは言わない
+    expect(ask('質問があります。傷病手当金はいくら？').text).toMatch(/^傷病手当金（健康保険）は、/);
+  });
+
+  it('「私は児童手当もらえる？」は、その制度。設定の案内だけで答えない', () => {
+    for (const q of ['私は児童手当もらえる？', 'うちは児童手当をもらえる？', '自分は児童手当の対象？']) for (const store of [open(), open('home', 'person')]) expect(ask(q, store).text, q).toContain(`${prog('jidou').name}は、${prog('jidou').who}`);
+  });
+
+  it('自分の場合を言って聞かれたら（年収・期間・「〜でももらえる？」）、条件もいっしょに', () => {
+    const first = (id: string): string => prog(id).criteria![0]!;
+    for (const [q, id] of [['年収600万でも児童手当はもらえる？', 'jidou'], ['3か月しか働いていないけど失業保険は出る？', 'kihon'], ['貯金があっても生活保護は受けられる？', 'seiho']] as const) expect(ask(q).text, q).toContain(first(id));
+    // 制度を開いていれば、名前を言わなくても
+    const store = open('find/seiho');
+    for (const q of ['車を持っていたらだめ？', '年収いくらまで？', '貯金があってももらえる？', '所得制限は？', '何歳まで？', 'この制度は年収いくらまで？', 'この手当は貯金があってももらえる？']) expect(ask(q, store).text, q).toContain(first('seiho'));
+    // ほかの話題のことばがあれば、開いている制度のことではない
+    for (const q of ['補助金は何歳まで？', '税金はいくらまで？', '103万円の壁はいくらまで？']) expect(ask(q, store).text, q).not.toContain(first('seiho'));
+  });
+
+  it('制度を開いたまま「いつもらえる？」「次の公募が始まったら教えて」：その制度のこと', () => {
+    const store = open('find/jidou');
+    for (const q of ['いつもらえる？', '毎月もらえる？', 'もらえる金額は？', 'お金はいつ入る？']) expect(ask(q, store).text, q).toContain(prog('jidou').name);
+    // 開いていなければ、制度を決めて答えない
+    expect(ask('いつもらえる？').text).not.toContain(prog('jidou').name);
+    for (const q of ['次の公募が始まったら教えて', 'また出たら教えて', 'この補助金の次の募集が始まったら教えて', '次の公募をウォッチして']) expect(ask(q, open('find/it-dx')).text, q).toMatch(/^待ち受けに足しました：「デジタル化・AI導入」/);
+    // 「この補助金を」「これを」「締切を」とだけ頼まれても、その制度の締切。開いていなければ、どれのことか分からないと言う
+    for (const q of ['この補助金をウォッチして', 'これをウォッチして', 'この制度に動きがあったら教えて', '何かあったら教えて', '締切をウォッチして', '締切が近づいたら教えて']) {
+      expect(ask(q, open('find/it-dx')).text, q).toContain(`ウォッチに足しました：「${prog('it-dx').name}」の締切`);
+      expect(ask(q).effects, q).toBeUndefined();
+    }
+    // 締切の無い制度は、足していないと言う
+    expect(ask('この手当をウォッチして', store).text).toMatch(/^「児童手当」には、決まった締切がありません。/);
+  });
+
+  it('任意団体が使える制度を聞かれたら、法人格のない団体では対象外になる制度の名前を言う', () => {
+    const line = (q: string): string | undefined => ask(q).text.split('\n').find(l => l.endsWith('は、法人格のない任意団体は対象外です。'));
+    const named = line('任意団体が使える助成金は？');
+    expect(named).toMatch(/^このうち、/);
+    expect(line('NPOが使える助成金は？')).toBeUndefined();
+    for (const p of programsFor(model.programs, 'npo', today).filter(p => named!.includes(p.name))) expect(JSON.stringify(p), p.id).toMatch(/法人|任意団体/);
+  });
+
+  it('動きを開いたまま「支援金はいくら？」：その説明に書いてある支援金のこと', () => {
+    const u = model.visibleUpdates.find(x => x.summary.includes('支援金'));
+    if (!u) return;
+    const store = open('updates');
+    store.openUpdate(u.id);
+    expect(ask('支援金はいくら？', store).text).toBe(ask('この動きは？', store).text);
+    // 開いていなければ、どの動きの説明にあることかを、先に言う
+    if (model.updates.filter(x => x.summary.includes('支援金')).length === 1) expect(ask('支援金はいくら？').text).toBe(`「支援金」のことは、次の動きの説明にあります。\n${ask('この動きは？', store).text}`);
   });
 });
 

@@ -36,6 +36,7 @@ import {
   readCond,
   readsNothing,
   STANDS_MAX,
+  saysNothing,
   standPhrase,
   stoppedNote,
   stoppedRecord,
@@ -71,17 +72,20 @@ const WHEN_SET = /決まったら|きまったら|分かったら|わかった�
 /** いま見ているもののことだけを言った頼み（「この法案」「いま見てる案件」「こっち」）。何も開いていなければ、題のことば（「こ」）の待ち受けにはしない */
 const POINTING =
   /^(?:(?:こ|そ|あ)れ(?:と同じ(?:もの|の|法律?案?|案件))?|[こそ]っち|[こそ]ちら|もう(?:片方|一方|[1一]つ)(?:の(?:ほう|方|もの|法律?案|案件))?|(?:[こそあ]の|[こそ]っちの|[こそ]ちらの|表示中の|(?:いま|今)?(?:開いて|見て|表示して)い?る)(?:もの|の|やつ|法律?案?|議?案件?|件|補助金|制度|動き|項目|予算|ほう|方|ページ|画面)?)$/;
+/** 名前のかわりの、制度や回の言い方（「次の公募」「この補助金」「この制度の次の募集」）。何も開いていなければ、何のことか分からない */
+const TURN =
+  /^(?:(?:(?:この|その|こちらの?)(?:制度|補助金|助成金|支援金|給付金?|手当)|これ|それ)(?:の(?:次回?|今度)の(?:公募|募集|受付|回))?|(?:次回?|今度)(?:の(?:公募|募集|受付|回|もの|やつ))?)$/;
 /** 「この件」「それ」「いま見てる法案」など、名前のかわりの言い方 */
 const vague = (s: string): boolean => !s || /^(これ|この|それ|その|あれ)/.test(s) || (!s.startsWith('もう') && POINTING.test(s));
 /** 決まっていない点の短い名前。段階の線の札と同じ名前（s）を使い、無ければ問いのかっこの前（「規模（総額）」→「規模」） */
 export const ptName = (o: Pick<OpenPoint, 'q' | 's'>): string => o.s?.trim() || (o.q.split(/[（(]/)[0] ?? o.q);
 
-/** 問いの中の、意味のある語（「介護報酬・障害福祉報酬の改定」→「介護報酬」「障害福祉報酬」）。3文字以上で、ありふれたことばは除く */
+/** 問いの中の、意味のある語（「介護報酬・障害福祉報酬の改定」→「介護報酬」「障害福祉報酬」）。3文字以上で、ありふれたことばと、たずねることばの終わり（「どこまでの規模にするか」の「するか」）は除く */
 const pointWords = (q: string): string[] =>
   q
     .normalize('NFKC')
     .split(/[（）()「」、・のをはがにとやへでなど\s]+/)
-    .filter(w => w.length >= 3 && !GENERIC.test(w));
+    .filter(w => w.length >= 3 && !w.endsWith('か') && !GENERIC.test(w));
 
 /**
  * 質問が、その決まっていない点の名前を言っているか。
@@ -91,8 +95,14 @@ export function mentionsPoint(question: string, o: Pick<OpenPoint, 'q' | 's'>): 
   // 「小規模事業者」の「規模」は、点の名前（「規模（総額）」）ではない
   const q = question.normalize('NFKC').replace(/[大中小]規模/g, '');
   const names = [o.s?.trim() ?? '', o.q.split(/[（(]/)[0]?.trim() ?? '', ...pointWords(o.q)].map(x => x.normalize('NFKC'));
+  const point = o.q.normalize('NFKC');
+  // 2文字の名前（「日程」「規模」「中身」「総額」）は、何のものかを別に言っていれば（「選挙の日程」「給付金の中身」）、この点のことではない
+  const other = (n: string): boolean => {
+    const whose = n.length > 2 ? '' : (/([\p{Script=Han}\p{Script=Katakana}ー\w]+)の?$/u.exec(q.slice(0, Math.max(0, q.indexOf(n))))?.[1] ?? '');
+    return !!whose && !/予算|年度|補正/.test(whose) && !(whose.length >= 3 && point.includes(whose)) && !point.includes(`${whose}の${n}`);
+  };
   // 種類のことばだけの名前（「支援金」）は、語のはじめにあるときだけ（「就学支援金」は、ちがう名前）
-  return names.some(n => n.length >= 2 && (n.replace(PROG_KIND, '') ? q.includes(n) : new RegExp(`(?<![\\p{L}\\p{N}])${n}|[のはがをに]${n}`, 'u').test(q)));
+  return names.some(n => n.length >= 2 && !other(n) && (n.replace(PROG_KIND, '') ? q.includes(n) : new RegExp(`(?<![\\p{L}\\p{N}])${n}|[のはがをに]${n}`, 'u').test(q)));
 }
 
 /**
@@ -994,7 +1004,7 @@ const PROG_KIND = /(?:補助金|助成金|給付金?|手当金?|支援金|一時
 /** 締切や受付のことば（「…の締切」「…の次の回」「…の受付」） */
 const PROG_DUE = /次の回|次回|次(?=の?$|の?(?:受付|受け付け|募集|公募|申請|申し?込))|締め?切り?日?|〆切り?|しめきり|受付|受け付け|申し?込み?|申請|募集|公募|期限|期間|開始/;
 /** 制度の名前のあとに付く、締切や受付のことばと、「動き」「金額」など（「児童手当の金額が変わったら教えて」） */
-const PROG_TAIL = new RegExp(`[のはがをにも、]*(?:(?:${PROG_DUE.source}|動き|金額|支給額|上限額|条件|内容)[のはがをにも、]*)+$`);
+const PROG_TAIL = new RegExp(`[のはがをにも、]*(?:(?:${PROG_DUE.source}|動き|(?:金|支給|補助|助成|給付|上限)?額|条件|内容|中身)[のはがをにも、]*)+$`);
 /** 締切が近づいたら知らせてほしい頼み（「…の締切が近づいたら教えて」） */
 const NEAR_ASK = /[のはがをにも、]*(?:近づいたら|近付いたら|近くなったら|迫ったら|せまったら|(?:に|が)?(?:なる|来る|くる|過ぎる|すぎる)?(?:[0-9一二三数]+(?:日|週間|か月|ヶ月|カ月)|少し)?前に).*$/;
 /** 締切を知らせてほしい頼み（「…の締切を知らせて」「…の締切を通知してほしい」）。「締切を教えて」は、いつまでかを聞いているので、入れない */
@@ -1352,10 +1362,32 @@ function openMatter(m: Matter, ctx: ChatContext): ReplyAction {
   return up ? { label: 'この動きを開く', run: { kind: 'update', id: up } } : { label: 'ウォッチを開く', run: { kind: 'watch' } };
 }
 
+/**
+ * 「〜たら」のあとで、別のことを聞いている（「補助金が出たら税金はどうなるか教えて」「就職が決まったらもらえる手当を教えて」）：待つ頼みではない。
+ * 「決まったら、いつか教えて」「出たら、いつまでか教えて」「成立したら、どうなったか教えて」は、待つものそのもののこと
+ */
+const ASKED_AFTER =
+  /たら(?!、?(?:どこでも|いつでも|何でも|なんでも|(?:それが)?(?:いつ|何|なに|どう|いくら)(?:まで|から)?[にが]?(?:なの|(?:決ま|な)ったの?)?か、?(?:を)?(?:教え|知らせ|しらせ)))[^。]*?(?:どう|何|なに|いくら|どこ|どの|だれ|誰|いつ|使え(?:る|ます)|もらえ(?:る|ます)|受けられ|必要な)[^。]*(?:教え|知らせ|しらせ)/;
+/** 補助金や制度が出たら、自分が使えるかを知らせてほしい頼み（「新しい補助金が出たら、うちが使えるか教えて」）。使えるかは、待ち受けの札が言うので、待つ頼みとして読む */
+const OUT_FOR_ME = /(?:補助金|助成金|給付金|支援金|手当|制度|公募|募集)[がはも]?(?:新しく|また)?(?:出|で|始ま|はじま)っ?たら、?(?:(?!いくら|いつ|どう|どこ|どの|どれ|何|なに)[^。])*(?:使え|もらえ|受けられ|申請でき|対象に)(?:る|ます|なる)?(?:もの|か)/;
+/** どの案件のことか分からないときの、はじめの文 */
+const WHICH = 'どの案件のことか、分かりませんでした。';
+/** 何のことかを言わずに、変わったことを知らせてほしいという頼み（「何かあったら教えて」） */
+export const ANYTHING = /^(?:もし|また)?、?(?:何か|なにか)が?(?:あっ|起き|おき|変わっ|かわっ)たら、?(?:教えて|おしえて|知らせて|しらせて|通知して)/;
+/** どの案件のことか分からないと言い、頼み方を添える */
+const whichOne = (also: readonly string[] = []): ChatReply => ({ text: [`${WHICH}案件の名前を入れるか、「政策の動き」で項目を開いてから、もう一度聞いてください。`, ...also].join('\n') });
+/** 待ち受けの使い方の答え */
+const howToWait = (ctx: ChatContext): ChatReply => ({ text: standHelp(ctx), action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } } });
+
 export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
   const { model, state, today } = ctx;
   const q = askedPart(usualWords(typed, ctx));
-  const tell = /教えて|知らせて|しらせて|通知/.test(q);
+  // 開いている案件があれば、そのこと。なければ、頼み方を答える
+  if (ANYTHING.test(q)) {
+    const shown = watchAnswer('これに動きがあったら教えて', ctx);
+    return shown && !shown.text.startsWith(WHICH) ? shown : howToWait(ctx);
+  }
+  const tell = /教えて|知らせて|しらせて|通知/.test(q) && (!ASKED_AFTER.test(q) || OUT_FOR_ME.test(q));
   const add = /(足し|追加し|入れ)(て|たい)/.test(q);
   const set = WHEN_SET.test(q) && tell;
   const follow = /ウォッチ(して(?![いる]|ま[すせ])|したい)/.test(q) || (/ウォッチ(に|へ)/.test(q) && add);
@@ -1392,6 +1424,12 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
       : /^(.*?[^のはがをにも、])[のはがをにも、]*(?:締め?切り?日?|〆切り?|しめきり|期限)$/.exec(standPhrase(q).replace(NEAR_ASK, ''))?.[1];
   const topic = dueOf && readCond(dueOf, state.pf).words.length ? dueOf : null;
 
+  // 「次の公募が始まったら教えて」「この補助金をウォッチして」を、何も開かずに言われたとき（制度を開いていれば、chat/local.ts がその制度の名前にする）
+  const about = standPhrase(q);
+  const turn = !next && !topic && TURN.test(about);
+  if (turn && stand && !follow) return howToWait(ctx);
+  if (turn && follow && !/^(?:これ|それ)$/.test(about) && !ctxMatter(ctx)) return whichOne();
+
   const wish = set || follow || stand ? budgetWish(typed, stand && !set && !follow, ctx) : null;
   if ((set || follow || wish) && !next && !topic) {
     // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件を、動き1件だけの代わりとして足し直さない（中身がまだ無いと言う）
@@ -1417,15 +1455,16 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
     // 似た名前の案件が、審議の止まったもの・受付の終わった公募しか無ければ、足さずに、あることだけを言う
     const dead = (set || follow) && !next ? stoppedLike(q, ctx) : null;
     const also = dead ? [similarLine(dead, ctx)] : [];
-    const unread = (set || follow || topic) && !next && !proc && (!c || readsNothing(c, p) || POINTING.test(p));
+    const unread = (set || follow || topic) && !next && !proc && (!c || readsNothing(c, p) || POINTING.test(p) || turn);
     // 略した名前で言った制度（「休眠預金をウォッチして」）
     const like = unread && follow ? progLike(p, ctx) : [];
     if (like.length) return isOver(like[0]!, today) ? watchAnswer(`${like[0]!.name}をウォッチして`, ctx) : programAnswer(like, ctx, q);
     // 制度の名前に何かを付けた頼み（「高額療養費の見直しが決まったら教えて」）は、案件の名前ではないので、そのことばで待ち受ける
     if (unread && !progStart(p, ctx)) {
-      return { text: ['どの案件のことか、分かりませんでした。案件の名前を入れるか、「政策の動き」で項目を開いてから、もう一度聞いてください。', ...also].join('\n') };
+      return whichOne(also);
     }
-    if (!c) return { text: standHelp(ctx), action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } } };
+    // 「何か出たら教えて」「新しい情報が出たら教えて」：何を待つかを言っていない
+    if (!c || (!next && !topic && !proc && saysNothing(p))) return howToWait(ctx);
     // 地域だけを言ったとき（「東京都」）は、どれにも合ってしまうので足さない（ウォッチの欄で入れたときと同じ）
     if (!isSavable(c)) {
       return {
@@ -1505,7 +1544,7 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
     };
   }
   if (/待ち受け(って|とは)/.test(q)) {
-    return { text: standHelp(ctx), action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } } };
+    return howToWait(ctx);
   }
   const sum = summaryOf(ctx);
   if (/ウォッチ|待ち受け/.test(q) && /何を|なにを|どれ|一覧|てい?(?:る|ます)|中の|いくつ|何件/.test(q)) {

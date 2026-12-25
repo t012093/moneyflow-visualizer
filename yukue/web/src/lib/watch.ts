@@ -438,6 +438,7 @@ export const baseLabel = (s: string): string => s.replace(/（.*$/, '');
 /**
  * 頼みごとの文から、待ち受けることばだけを取り出す
  * （「AIの補助金が出たら教えて」→「AIの補助金」、「待ち受けに、「省エネ」」→「省エネ」）。
+ * 「次の給付金」の「次の」と、「給付金の中身」の「の中身」は、題でさがすことばではないので、はずす。
  * 全体をくくったかぎかっこは、はずしても同じ条件に読めるときだけはずす。読み方が変わるとき（「「建築 DX」」は2つのことばに、
  * 「「子育て」」は対象にもなる）は、そのまま1つのことばにするため、かっこを残す
  */
@@ -445,16 +446,19 @@ export function standPhrase(q: string): string {
   const said = String(q)
     .normalize('NFKC')
     .trim()
+    .replace(/^もし(?!も)、?/, '')
+    .replace(/^(?:次回?|今度)の(?=[^。、]{0,20}(?:(?:補助|助成|給付|支援|奨励|交付)金|手当))/, '')
     .replace(/[。.！!？?\s]+$/, '');
   const bare = said.replace(/^(待ち受け|ウォッチ)(に|へ)、?/, '');
   // 「ウォッチに、…を入れて」の「入れて」は、頼みのことば
   const p = (bare === said ? bare : bare.replace(/[をも、]*(入れて|入れたい|足したい|追加したい).*$/, ''))
     .replace(
-      /(について|が|を|は|に|も|、)*(新しく)?(出たら|でたら|始まったら|発表されたら|公表されたら|発表になったら|公開されたら|決まったら|きまったら|分かったら|わかったら|進んだら|動いたら|動きがあったら|成立したら|施行されたら|変わったら|変更されたら|改正されたら|再開したら|再開されたら|待ち受け|ウォッチして|追って|追いかけて|足して|追加して).*$/,
+      /(について|が|を|は|に|も|、)*(?:(?:新しく|新たに|また|再び|ふたたび|もう(?:一度|一回|1度|1回)|もし|今度|次に|いつか)、?)*(出たら|でたら|始まったら|発表されたら|公表されたら|発表になったら|公開されたら|決まったら|きまったら|分かったら|わかったら|進んだら|動いたら|動きがあったら|成立したら|施行されたら|変わったら|変更されたら|改正されたら|再開したら|再開されたら|待ち受け|ウォッチして|追って|追いかけて|足して|追加して).*$/,
       ''
     )
     // 「…をウォッチしたい」「…をウォッチに入れて」（「…をウォッチしたいのではなく、…」は、ちがう）
     .replace(/[をも]、?ウォッチ((したい|[にへ])[^、。]*)?$/, '')
+    .replace(/((?:補助|助成|給付|支援|奨励|交付)金|手当)の(?:中身|内容|詳細|日程|規模|総額|金額|額)$/, '$1')
     .trim()
     .slice(0, 60);
   const inner = /^「([^「」『』]+)」$/.exec(p)?.[1]?.trim();
@@ -620,10 +624,11 @@ const PARTICLE = 'のにをがはでへとや';
 const TAIL_FILLER = /(?:の(?:新しい|新たな|最新|情報|お知らせ|ニュース|動き|こと|もの|全般)|関連|全般|など|(?<![平均高初中同対上劣特優一])等)$/;
 /**
  * それだけなら何も言っていない部分（「新しい」「情報」「こと」）。待ち受けは、これから出るものを待つので、
- * 受付中か・新しく出たか（「受付中の」「公募」「新しく出た」）と、国のものであること（「国の」「政府の」。どれも国のデータ）も、何も言っていない
+ * 受付中か・新しく出たか（「受付中の」「公募」「新しく出た」）と、国のものであること（「国の」「政府の」。どれも国のデータ）も、
+ * だれが使うか（「私が」「うちの会社が」）も、何も言っていない（題には出てこない）
  */
 const EMPTY_PIECE =
-  /^(?:(?:新しい|新しく|新たな?|最新|新着|新規)?(?:もの|こと|情報|お知らせ|ニュース|動き|一覧|まとめ)?|関連|関係|全般|すべて|全部|など|等|いろいろ|色々|対象|(?:新しく)?(?:出た|でた|出る|出ている)|最近|受付中|募集中|公募中|(?:公募|募集)(?:情報|中)?|国|政府|省庁|各省庁)$/;
+  /^(?:(?:新しい|新しく|新たな?|最新|新着|新規)?(?:もの|こと|情報|お知らせ|ニュース|動き|一覧|まとめ)?|関連|関係|全般|すべて|全部|など|等|いろいろ|色々|対象|(?:新しく)?(?:出た|でた|出る|出ている)|最近|受付中|募集中|公募中|(?:公募|募集)(?:情報|中)?|国|政府|省庁|各省庁|(?:私|わたし|僕|ぼく|俺|自分|うち|[我わ]が家)(?:たち|達)?(?:の(?:店|お店|会社|家|業種|県|町|市|地域))?(?:に(?:合う|あう))?|(?:(?:条件|設定)に)?(?:合う|あう)|県|(?:何か)?(?:いい|良い|よい|お?得な|使えそうな|もらえそうな)|何か?|なる)$/;
 /**
  * かなで終わる、話題のほかに知っていることば（このあとの「の」「と」「や」「か」は、つなぎのことば：「ものづくりのDX」「こどもと若者」）。
  * 集めた題にあるもの（「こども家庭審議会」「子ども・子育て支援」「製造たばこ」「さいたま市」）
@@ -785,8 +790,8 @@ export function readCond(q: string, pf?: { kind: keyof typeof KIND | ''; pref: s
   return reading(q, pf).c;
 }
 
-/** readCond と同じ読み方。対象と並べたことば（beside：「中小企業や農家向けの」の「農家」）も返す */
-function reading(q: string, pf?: Parameters<typeof readCond>[1]): { c: Condition; beside: string[] } {
+/** readCond と同じ読み方。対象と並べたことば（beside：「中小企業や農家向けの」の「農家」）と、何も読み取れなかったか（none）も返す */
+function reading(q: string, pf?: Parameters<typeof readCond>[1]): { c: Condition; beside: string[]; none: boolean } {
   const t = q.normalize('NFKC').trim().slice(0, 60);
   const quoted: string[] = [];
   const quotedOut = t.replace(QUOTED, (_: string, w: string) => `${quoted.push(w) - 1}`);
@@ -806,9 +811,10 @@ function reading(q: string, pf?: Parameters<typeof readCond>[1]): { c: Condition
   const area = prefs.length ? prefs : any ? [] : nation ? ['全国'] : pf?.pref ? [pf.pref + FROM_PROFILE] : ['全国'];
   const beside: string[] = [];
   const sets = restWords(marked, prefs, quoted, beside);
-  if (!kind.length && !sets.length && !aud.length && !prefs.length && !any && !nation) sets.push([t]);
+  const none = !kind.length && !sets.length && !aud.length && !prefs.length && !any && !nation;
+  if (none) sets.push([t]);
   if (!aud.length && pf?.kind) aud.push(KIND[pf.kind] + FROM_PROFILE);
-  return { c: { id: condIdOf(t), q: t, kind, words: sets.flat(), group: sets.flatMap((g, i) => g.map(() => i)), aud, theme: [], area }, beside };
+  return { c: { id: condIdOf(t), q: t, kind, words: sets.flat(), group: sets.flatMap((g, i) => g.map(() => i)), aud, theme: [], area }, beside, none };
 }
 
 /**
@@ -827,6 +833,9 @@ export function readsNothing(c: Condition, p: string): boolean {
   for (const w of c.words) rest = rest.replace(fold(w), '');
   return /^[のとやか、・\s]*$/.test(rest);
 }
+
+/** 何を待つかを、何も言っていないか（「何か」「新しい情報」「いいもの」）。題には出てこないことばなので、待ち受けにしても、何にも当たらない。「公募」「募集」は、題にある */
+export const saysNothing = (q: string): boolean => reading(q).none && !/公募|募集/.test(q);
 
 /** 保存してよい条件か（地域のほかに、何か1つは条件がある） */
 export const isSavable = (c: Condition): boolean => COND_FIELDS.some(k => k !== 'area' && c[k].length > 0);

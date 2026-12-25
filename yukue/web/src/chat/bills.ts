@@ -2,7 +2,7 @@
  * かんたん応答（chat/local.ts）の、国会の法案を段階で聞かれたときの答え。
  *   ・「審議中の法案は？」「いま国会で審議中の法案は？」：審議中のものだけを、どちらの院かといっしょに
  *   ・「否決された法案は？」「成立しなかった法案は？」：審議が止まったものだけを、止まったわけと日といっしょに
- *   ・「可決された法案は？」「成立した法案は？」：成立した法律の並び（local.ts の ansUpdates）と、一方の院だけで可決された法案
+ *   ・「可決された法案は？」「成立した法案は？」：成立した法律の数（enactedLine）と新しいものの並び（local.ts の ansUpdates）、一方の院だけで可決された法案
  *     （「衆議院で可決された法案は？」のように院を言っていれば、その院だけで可決されたものを先に）
  *   ・「法案は？」「今国会の法案は？」：審議中のものと、ほかの法案の数
  *   ・「国籍法の改正は？」「選挙の法案は？」「公選法の改正は？」：題にそのことば（略した名前も）がある法案と法律。1件なら「その後どうなった？」と
@@ -65,7 +65,7 @@ export function billAsk(typed: string): BillAsk | null {
 
 /** 1つの法案の進み具合を聞くことば（「は審議中？」「はどこまで進んだ？」「はいつ成立する？」） */
 const WHEN = 'いつ(?:ごろ|頃)?(?:から)?(?:成立|可決|公布|施行)?(?:する|される|します|されます)?';
-const HOW = `(?:どこまで進(?:んだ|んで(?:い)?る)|どう(?:な(?:って(?:い)?る|る))?|行方|ゆくえ|について|${WHEN})`;
+const HOW = `(?:どこまで進(?:んだ|んで(?:い)?る)|どう(?:な(?:って(?:い)?る|る))?|行方|ゆくえ|について|(?:最新|新しい|最近)?の?(?:動き|うごき|ニュース|続報|情報)|${WHEN})`;
 const PROGRESS = [NOW, PASSED, STOPPED, STATE, HOW];
 /** 話題ではないことば：どの法律の題にもあることば（「制度」「特別措置法」）と、出し手（「議員の法案」） */
 const FORM = '(?:法律?|法令|税|[こそあ]の|制度|措置|特別|特例|臨時|規制|規則|関係|利用|支給|推進|確保|整備|創設|実施|見直し|一部|状況|等|国|議員|議会|政府|内閣|[与野]党|立法)';
@@ -74,9 +74,16 @@ const LAW_NAME = /(?<![方手技療作製司立違合適])(?<=[\p{Script=Han}\p{
 /** 話題の前の、段階や院のことば（「参議院で審議中の選挙の法案は？」） */
 const LEAD = new RegExp(`^(?:${[WHERE, HOUSE, ...PROGRESS].join('|')}|[にでの])+`);
 
+/**
+ * 法律の名前と、変わるかを聞くことば（「道路交通法は変わる？」「道交法改正で自転車はどうなる？」）。「…の改正は？」と同じ質問。
+ * 税の法律（「消費税法は変わった？」）は、税の答え（chat/taxes.ts）
+ */
+const CHANGED =
+  /^([^はがをにで]{1,20}(?<![方手技療作製司立違合適税])法)(?:(?:は|が|って|も)(?:いつ|何が|なにが|どこが|どう|もう|本当に)*変わ(?:る|った|ります|りました)|の?改正(?:で|によって)[^、。]{1,16}(?:は|が)?(?:どう(?:なる|変わる)|変わる))(?:って)?(?:本当|ほんとう?)?(?:なの|ですか|んですか|の|か)*$/;
+
 /** 話題や名前を言った法案・法律の質問（「国籍法の改正は？」「選挙の法案は？」）の、そのことば。段階だけの質問・ウォッチの頼み・ほかのことなら null */
 export function billTopic(typed: string): string | null {
-  const q = plain(typed).replace(/[「」]/g, '');
+  const q = plain(typed).replace(/[「」]/g, '').replace(CHANGED, '$1の改正は');
   const m = /^(.{2,40}?)(の|に関する|をめぐる)?(法|一部)?(?:改正(?:法?案)?|法律?案|法律)(.*)$/.exec(q);
   if (!m || /どうなった|その後/.test(q) || !only(m[4]!, ...PROGRESS)) return null;
   // 「公職選挙法改正」の「法」は名前の終わり、「豪雪地帯の法改正」の「法」は「法改正」
@@ -195,6 +202,13 @@ function asOf({ model, today }: ChatContext): { old: string[]; day: string; till
   return { old: old ? [old] : [], day, till: old || !day ? 'この記録で、' : `${day}までの記録で、` };
 }
 
+const enactedOf = (all: readonly Bill[]): number => all.filter(b => !b.l.stop && b.l.gate >= 2).length;
+/** 成立した法律が、記録に何件あるか（「成立した法律は何件？」と、新しいものだけを並べる一覧の前）。案件のデータが無いときは '' */
+export function enactedLine(ctx: ChatContext): string {
+  const n = enactedOf(billsOf(ctx));
+  return n ? `${asOf(ctx).till}成立した法律は${n}件です。` : '';
+}
+
 const searchFor = (query: string): ReplyAction => ({ label: searchLabel(query), run: { kind: 'search', query } });
 const LAWS: ReplyAction = { label: '政策の動きを表示', run: { kind: 'updates', type: 'law', theme: 'all' } };
 
@@ -218,7 +232,7 @@ export function billAnswer(typed: string, ctx: ChatContext, laws: () => ChatRepl
   const open = all.filter(b => isOpen(b) && of(matterStageWord(b.m, model.upById)));
   const stopped = all.filter(b => b.l.stop);
   const rows = (bs: readonly Bill[], row: (b: Bill, c: ChatContext) => string): string[] => [...bs.slice(0, ROWS).map(b => row(b, ctx)), ...(bs.length > ROWS ? [`ほかに${bs.length - ROWS}件あります。`] : [])];
-  const enacted = all.filter(b => !b.l.stop && b.l.gate >= 2).length;
+  const enacted = enactedOf(all);
   const { old: lines, till } = asOf(ctx);
   if (ask.want === 'passed') {
     const one = ask.oneHouse && ask.house ? all.filter(b => b.l.gate === 1 && b.l.first === ask.house) : [];
