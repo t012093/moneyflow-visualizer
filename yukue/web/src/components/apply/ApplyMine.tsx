@@ -9,6 +9,7 @@ import { routeHref, textArg } from '../../state/route.ts';
 import type { Program } from '../../types.ts';
 import { Band, dueRow, Local, P, Prog, Row, Rows, Section, When, type LocalItem } from '../Kit.tsx';
 import { ProgramAct } from '../ProgramAct.tsx';
+import { StaleLine } from '../StaleLine.tsx';
 import { notHereSaid } from '../States.tsx';
 import { say } from '../viewFocus.ts';
 
@@ -95,7 +96,12 @@ export function ApplyNone({ asked }: { asked: string }) {
             <P className="ap-none-t">{missing?.title ?? '準備する制度を、えらんでください'}</P>
           </h2>
         }
-        support={<P className="k-sup">{missing?.text ?? how}</P>}
+        support={
+          <>
+            <P className="k-sup">{missing?.text ?? how}</P>
+            <StaleLine />
+          </>
+        }
         action={
           <a className="btn" href={routeHref('find', known ? textArg(known.id) : '')}>
             制度をさがす

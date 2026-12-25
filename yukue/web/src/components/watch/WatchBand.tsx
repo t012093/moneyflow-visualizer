@@ -11,6 +11,7 @@ import { useApp, useUi } from '../../state/context.ts';
 import { FileNote, fileWaits } from '../FileNote.tsx';
 import { KeepDates } from '../KeepDates.tsx';
 import { Band, jumpTo, Local, Num, P } from '../Kit.tsx';
+import { StaleLine } from '../StaleLine.tsx';
 
 interface Props {
   sum: WatchSummary;
@@ -140,7 +141,12 @@ export function WatchBand(props: Props) {
           BAND_ANSWER[state]
         )
       }
-      support={<Support {...props} />}
+      support={
+        <>
+          <Support {...props} />
+          <StaleLine />
+        </>
+      }
       action={action}
       {...(state === 'empty' ? {} : { block: { id: 'w-digest', tabIndex: -1, role: 'region', 'aria-live': 'polite' as const, 'aria-label': '前回からの変化' } })}
     />

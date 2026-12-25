@@ -111,7 +111,7 @@ export function UpdatesView() {
   // アドレスが指している動き（#updates/動き。条件の形なら、開いている動き open=）が、いまの一覧に無いとき：一覧の上に1行（一覧は、いつもどおり下に）
   const arg = st.view === 'updates' ? st.arg : '';
   const inArg = arg ? updatesCondsOf(arg) : null;
-  const target = updatesTarget(model, inArg ? (inArg.open ? textArg(inArg.open) : '') : arg);
+  const target = updatesTarget(model, inArg ? (inArg.open ? textArg(inArg.open) : '') : arg, today);
 
   // 絞り込みの欄は、ボタンで開く（電話の最初の画面に、動きの題が見えるように）。
   // 開いたかどうかは、この画面にいるあいだ覚えておく（条件を変えても、「戻る」「進む」でも閉じない）

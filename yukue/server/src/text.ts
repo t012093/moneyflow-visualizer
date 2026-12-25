@@ -190,6 +190,18 @@ export function dayText(ymd: string, today: string): string {
 }
 
 /**
+ * 載せている情報が古いことの1文（集めてから7日を過ぎたら。古くない・日時が読めないなら null）。道具の結果の note に入れて、
+ * 「いま」のことばが、集めた日までのことだと AI に分かるようにする。画面（web/src/lib/stale.ts の staleText）と同じ文（そろっていることは画面のテストで確かめる）
+ */
+export function staleNote(iso: string | null | undefined, today: string): string | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t) || !YMD_RE.test(today)) return null;
+  const day = todayJst(new Date(t));
+  const age = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000);
+  return age > 7 ? `載せている情報は、${dayText(day, today)}までのものです（${age}日前）。そのあとの動きや補助金は、入っていません。` : null;
+}
+
+/**
  * 予定の日付のことば。when が空か、date と同じ日を指す形（「12.14 月」「12/14」）なら、date から書く（dayText）。
  * 日の決まっていない予定（「12月下旬」）は、データのことばのまま（画面の web/src/lib/dates.ts の calendarWhen と同じ）
  */

@@ -423,7 +423,7 @@ export interface GroupNote {
 const YEN_LINE = '下の線は、いちばん多い行とくらべた長さです。';
 const DAY_LINE = '下の線は、締切までの日数です（右はしで30日）。';
 
-/** 種類ごとのひとこと。budget は「令和8年度の当初予算」。lined は、締切までの日数の線がある行が出ているか。rows は出ている行の数（1行だけなら、「いちばん多い行とくらべた」とは言わない） */
+/** 種類ごとのひとこと。budget は、金額が何の予算か（「令和8年度の一般会計・当初予算」。事業では、シートの年度の「令和8年度の当初予算」）。lined は、締切までの日数の線がある行が出ているか。rows は出ている行の数（1行だけなら、「いちばん多い行とくらべた」とは言わない） */
 export function groupNote(kind: SearchKind, budget: string, lined: boolean, rows = 2): GroupNote | null {
   const yenSay = rows > 1 ? YEN_LINE : '';
   switch (kind) {
@@ -437,7 +437,7 @@ export function groupNote(kind: SearchKind, budget: string, lined: boolean, rows
       };
     case 'projects':
       return {
-        note: '金額は、今年度の当初予算（一般会計と特別会計の合計）です。',
+        note: `金額は、${budget}（一般会計と特別会計の合計）です。`,
         line: yenSay,
         more:
           '当初予算の無い事業（補正予算などで手当てされる事業など）は「当初予算なし」と出します。予算の項目（財務省の資料。一般会計だけ）とは数え方がちがい、事業の金額を足しても、予算の項目の金額と一致するとは限りません。'

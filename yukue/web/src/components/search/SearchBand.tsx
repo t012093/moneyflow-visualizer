@@ -13,6 +13,7 @@ import { bandSay, SO_FAR, tallyMark, totalOf, unsureOf, type KindTally } from '.
 import { useApp } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
 import { Band, Local, Num, P, type LocalItem } from '../Kit.tsx';
+import { StaleLine } from '../StaleLine.tsx';
 import type { SearchData } from './useSearchData.ts';
 import type { SearchWords } from './useSearchWords.ts';
 
@@ -59,7 +60,8 @@ export function SearchBand({ words, data, found, counts, hidden, note, offices, 
         )
       }
       support={
-        say ? (
+        <>
+          {say ? (
           <>
             {say.sup.map(t => (
               <P className={t.startsWith('「') ? 'k-sup sx-quote' : 'k-sup'} key={t}>
@@ -78,7 +80,9 @@ export function SearchBand({ words, data, found, counts, hidden, note, offices, 
           </>
         ) : (
           <Examples data={data} />
-        )
+        )}
+          <StaleLine />
+        </>
       }
       action={
         found && (

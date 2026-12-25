@@ -1,5 +1,6 @@
 /** 1つの種類の結果の節：左に種類の名前・件数・ひとこと、右に行、その下に「もっと見る」と、くわしい数え方・出典 */
 import type { ReactNode } from 'react';
+import { fyLabel } from '../../lib/dates.ts';
 import { KIND_NAMES, type SearchKind } from '../../lib/search/types.ts';
 import { groupNote, groupSources, listHref, onlyNoiseSay, rowsMaxYen, totalOf } from '../../lib/search/view.ts';
 import { useApp } from '../../state/context.ts';
@@ -37,7 +38,8 @@ export function HitGroup(props: Props) {
   const shown = r.hits.length;
   // 線は、画面に出ている行の中のいちばん大きい金額にそろえる（「もっと見る」で行がふえれば、また求める）
   const maxYen = rowsMaxYen(r.hits);
-  const about = groupNote(kind, `${model.fy.label}の${model.fy.kind}`, r.hits.some(h => h.due?.line !== undefined), shown);
+  const sheets = kind === 'projects' ? data.files.index : null;
+  const about = groupNote(kind, sheets ? `${fyLabel(sheets.sheetYear)}の当初予算` : `${model.fy.label}の${model.fy.kind}`, r.hits.some(h => h.due?.line !== undefined), shown);
   const list = kind === 'projects' || kind === 'payees' ? kind : null;
   return (
     <Section {...head} n={part ? `${num(r.total)}+` : r.total} note={about && (about.note || about.line) ? <NoteLines note={about.note} line={about.line} /> : null}>

@@ -24,10 +24,10 @@ function Name({ text, words }: { text: string; words: MarkQuery }) {
 }
 
 /** 事業の1行：名前（2行まで）、府省・主要経費・短いことば、当初予算、並べている数を測る線 */
-export function ProjectItem(props: { row: ProjectRow; max: number; sort: ProjectsSort; ministry: string; words: MarkQuery }) {
-  const { row: r, max, sort, ministry, words } = props;
+export function ProjectItem(props: { row: ProjectRow; max: number; sort: ProjectsSort; sheetYear: number; ministry: string; words: MarkQuery }) {
+  const { row: r, max, sort, sheetYear, ministry, words } = props;
   const { p } = r;
-  const order = orderLine(p, sort);
+  const order = orderLine(p, sort, sheetYear);
   return (
     <Row
       go
@@ -39,7 +39,7 @@ export function ProjectItem(props: { row: ProjectRow; max: number; sort: Project
           </span>
         </Go>
       }
-      sub={[ministry, p.c, ...projectWords(p, sort)].filter(Boolean).join(' ・ ')}
+      sub={[ministry, p.c, ...projectWords(p, sort, sheetYear)].filter(Boolean).join(' ・ ')}
       mid={order && <P className="k-state pj-row-x">{order}</P>}
       amount={p.b > 0 ? <Yen yen={p.b} /> : undefined}
       noAmount="当初予算なし"

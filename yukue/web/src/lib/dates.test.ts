@@ -212,11 +212,14 @@ describe('集めた日時：「12月5日（土）7:05（3日前）」', () => {
     expect(dateTimeText(undefined, '2026-12-05')).toBeNull();
   });
 
-  it('古さ：きょう・きのう・N日前（先の日も「きょう」）', () => {
+  it('古さ：きょう・きのう・N日前。先の日（端末の時計が、集めた日より前）には、古さを言わない', () => {
     expect(ageText('2026-12-05', '2026-12-05')).toBe('きょう');
     expect(ageText('2026-12-04', '2026-12-05')).toBe('きのう');
     expect(ageText('2026-12-02', '2026-12-05')).toBe('3日前');
-    expect(ageText('2026-12-06', '2026-12-05')).toBe('きょう');
+    expect(ageText('2026-12-06', '2026-12-05')).toBeNull();
+    // 集めた日時は、そのまま書く。画面の日より先の日を「きょう」とは言わない
+    expect(collectedText(COLLECTED, '2026-12-04')).toBe('12月5日（土）7:05');
+    expect(collectedParts(COLLECTED, '2026-12-04')).toEqual({ day: '12月5日（土）', time: '7:05', age: null });
     expect(ageText('x', '2026-12-05')).toBeNull();
   });
 

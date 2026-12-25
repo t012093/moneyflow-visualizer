@@ -17,13 +17,13 @@ const late = (data: AppData, key: 'jgrants' | 'matters', state: 'waiting' | 'fai
 describe('アドレスが指す1件が、いまのデータにあるか（「ここには無い」の1行を出すか）', () => {
   it('政策の動き：一覧にあれば found、無ければ、一覧から外れる日数と、一覧・さがすへの行き先', () => {
     const m = makeModel({ updates: { generatedAt: '2026-12-09T00:00:00Z', items: [update({ id: 'u1' })] } });
-    expect(updatesTarget(m, '')).toEqual({ kind: 'none' });
-    expect(updatesTarget(m, 'u1')).toEqual({ kind: 'found' });
-    const t = updatesTarget(m, textArg('no-such'));
+    expect(updatesTarget(m, '', TODAY)).toEqual({ kind: 'none' });
+    expect(updatesTarget(m, 'u1', TODAY)).toEqual({ kind: 'found' });
+    const t = updatesTarget(m, textArg('no-such'), '2026-12-24');
     expect(t.kind).toBe('missing');
     if (t.kind !== 'missing') return;
-    expect(t.text).toContain('7〜60日');
-    expect(t.text).toContain('一覧から外れます');
+    // 日数は、集めた日から数える
+    expect(t.text).toBe('政策の動きの一覧には、集めた日の12月9日（水）までの、7〜60日の動きを並べています（大事な動きほど長く残します）。それより前の動きは、一覧から外れます。');
     expect(t.ways.map(w => w.href)).toEqual(['#updates', '#search']);
   });
 
@@ -106,7 +106,7 @@ describe('アドレスが指す1件が、いまのデータにあるか（「こ
 
   it('ファイルのパスは画面に出さない', () => {
     const m = makeModel();
-    for (const t of [updatesTarget(m, 'x'), findTarget(m, 'x', TODAY), watchTarget(m, 'x'), flowTarget(m, 'x'), unknownViewTarget('x')]) {
+    for (const t of [updatesTarget(m, 'x', TODAY), findTarget(m, 'x', TODAY), watchTarget(m, 'x'), flowTarget(m, 'x'), unknownViewTarget('x')]) {
       if (t.kind === 'missing') expect(`${t.title}${t.text}`).not.toMatch(new RegExp(Object.values(DATA_FILES).map(p => p.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|')));
     }
   });

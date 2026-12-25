@@ -41,15 +41,16 @@ const dayCompact = (ymd, today) => {
   const md = `${String(p.m).padStart(2, '0')}.${String(p.d).padStart(2, '0')}`;
   return String(today).slice(0, 4) === String(p.y) ? md : `${p.y}.${md}`;
 };
-/** 集めた日時の古さ：「きょう」「きのう」「3日前」 */
+/** 集めた日時の古さ：「きょう」「きのう」「3日前」。画面の日より先なら ''（時計がちがう端末） */
 const ageText = (ymd, today) => {
   const n = daysBetween(ymd, today);
-  return n <= 0 ? 'きょう' : n === 1 ? 'きのう' : `${n}日前`;
+  return n < 0 ? '' : n === 0 ? 'きょう' : n === 1 ? 'きのう' : `${n}日前`;
 };
 /** 集めた日時：「12月5日（土）7:05（3日前）」 */
 const collectedText = (iso, today) => {
   const j = jstOf(iso);
-  return `${dayText(j.ymd, today)}${j.time}（${ageText(j.ymd, today)}）`;
+  const age = ageText(j.ymd, today);
+  return `${dayText(j.ymd, today)}${j.time}${age && `（${age}）`}`;
 };
 /** 年度：「令和8年度」「平成29年度」（元年は「元」） */
 const fyLabel = year => {

@@ -10,6 +10,7 @@ import type { UpdateItem } from '../../types.ts';
 import { SrcLinks } from '../Bits.tsx';
 import { FileNote } from '../FileNote.tsx';
 import { Ja } from '../Kit.tsx';
+import { StaleRecord } from '../StaleLine.tsx';
 import { AiHelp, StageLine, TwinLine } from '../UpdateBits.tsx';
 import { DeadlineButton, OpenPoints, WatchActs, WatchButton } from '../WatchBits.tsx';
 import { OpenPart } from './OpenPart.tsx';
@@ -93,6 +94,7 @@ export function UpdateOpen({ id, u, st, twin, borrowed, today }: Props) {
       {u.stage && st && (
         <OpenPart label="段階" className="up-lifew">
           <StageLine steps={u.stage.steps} st={st} />
+          <StaleRecord className="life-asof" />
           {/* 前の段階の日付と、まだ決まっていないことは、案件のファイルから。遅いとき・読めなかったときは、ここで言う */}
           <FileNote keys={['matters']} />
         </OpenPart>

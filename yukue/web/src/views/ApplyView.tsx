@@ -15,6 +15,7 @@ import { useApplyActs } from '../components/apply/record.tsx';
 import { CutChip, CutPast } from '../components/CutLine.tsx';
 import { Band, Fold, Ja, Num, P, Section } from '../components/Kit.tsx';
 import { WaitButton } from '../components/ProgramAct.tsx';
+import { StaleLine } from '../components/StaleLine.tsx';
 import { NotHereLine } from '../components/States.tsx';
 import { SaveNote } from '../components/Unsaved.tsx';
 import { say } from '../components/viewFocus.ts';
@@ -208,7 +209,12 @@ function Prepare({ p, ap, arg }: { p: Program; ap: ProgramApply; arg: string }) 
           </h2>
         }
         answer={'left' in answer ? <>締切まで、あと<Num n={answer.left} after="日。" /></> : answer.text}
-        support={<Support p={p} a={a} todo={todo} />}
+        support={
+          <>
+            <Support p={p} a={a} todo={todo} />
+            <StaleLine />
+          </>
+        }
         action={action}
       />
       {/* 知らない段階の名前のアドレス、保存できていないこと、ほかのタブで記録が変わっていて、しなかった操作（言うことがあるときだけ、場所を取る） */}

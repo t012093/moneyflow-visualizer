@@ -11,6 +11,7 @@ import { fallLayout, fallList, type FallGroup, type FallLayout } from '../../lib
 import { grantCounts } from '../../lib/home.ts';
 import { grantMeta, grantRound, nearGrants, OPEN_MAX } from '../../lib/homeGrants.ts';
 import { isListedGrant, jgrantPhase } from '../../lib/jgrants.ts';
+import { staleGrantsText } from '../../lib/stale.ts';
 import { jgrantKey } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
@@ -36,6 +37,8 @@ export function Grants() {
   const byId = useMemo(() => new Map(listed.map(g => [g.id, g])), [listed]);
   const { later } = useHome();
   const at = collectedText(jgrants.generatedAt, today);
+  /** 集めてから1週間を過ぎたら、数がいつまでの分かを、数のすぐあとで言う（古さは、いちばん上の文が言う） */
+  const old = staleGrantsText(jgrants.generatedAt, today);
   if (state === 'waiting' || state === 'missing')
     return (
       <section className={`hm-due hm-sec${state === 'waiting' ? ' is-wait' : ''}`} aria-labelledby="homeGrantsH" aria-busy={state === 'waiting'}>
@@ -49,7 +52,7 @@ export function Grants() {
     return (
       <section className="hm-due hm-sec" aria-labelledby="homeGrantsH">
         <HomeHead id="homeGrantsH" title="受付中の補助金" className="is-plain">
-          <HomeText>{`Jグランツに出ている補助金を${at ? `、${at}に` : ''}集めました。いま受付中のものは、ありません。`}</HomeText>
+          <HomeText>{`Jグランツに出ている補助金を${at ? `、${at}に` : ''}集めました。いま受付中のものは、ありません。${old ? 'そのあとに始まった補助金は、入っていません。' : ''}`}</HomeText>
           <GrantLinks />
         </HomeHead>
       </section>
@@ -68,11 +71,16 @@ export function Grants() {
           </>
         }
       >
+        {old && (
+          <p className="hm-p hm-old">
+            <KeepDates text={old} />
+          </p>
+        )}
         <HomeText>
           {layout.wide && `${layout.per > 1 ? `線1本は${layout.per}件` : '線1本が1件'}です。締切の日に、その数だけ線が落ちます。`}
           {layout.soon > 0 && `${layout.wide ? '赤い線の' : ''}${layout.soon}件は、2週間以内に締切です。`}
           {soon > 0 && `受付が始まる前のものが、${soon}件入っています。`}
-          {`Jグランツに出ている補助金を${at ? `、${at}に` : ''}集めました。`}
+          {!old && `Jグランツに出ている補助金を${at ? `、${at}に` : ''}集めました。`}
         </HomeText>
         <GrantLinks />
       </HomeHead>

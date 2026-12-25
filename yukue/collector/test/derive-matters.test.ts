@@ -237,8 +237,8 @@ test('data/matters/curated.json：書きまちがいがなく、人が書いた�
       assert.ok([...o.s].length <= 6, `${d.id}: s は6字まで: ${o.s}`);
     }
     if (d.next) assert.ok(/未公表|例年は|日に|月に/.test(d.next.when), `${d.id}: next.when はページの言葉か、例年の時期と分かる書き方: ${d.next.when}`);
-    // 目安の時期（「例年は12月下旬」）には、その時期の終わりの日も書く（過ぎたあとに、これからの予定として出さないため）
-    if (d.next && /例年は|月に|日に/.test(d.next.when)) assert.match(d.next.until ?? '', /^\d{4}-\d{2}-\d{2}$/, `${d.id}: 目安の時期には、その終わりの日（next.until）を書く`);
+    // 次の節目には、いつまでのことかを必ず書く（「例年は12月下旬」なら時期の終わり、「日程は未公表」なら属する年度の終わりなど。過ぎたあとに、これからの予定として出さないため）
+    if (d.next) assert.match(d.next.until ?? '', /^\d{4}-\d{2}-\d{2}$/, `${d.id}: 次の節目には、その終わりの日（next.until）を書く`);
   }
 });
 
@@ -258,6 +258,23 @@ test('人が書いた説明（data/updates/curated.json・data/matters/curated.j
   const ALLOWED: string[] = [];
   const plain = texts.map(([where, t]) => [where, plainSentence(t)] as const).filter(([, s]) => s !== null && !ALLOWED.includes(s));
   assert.deepEqual(plain, []);
+});
+
+test('人が書いた文に、日がたつとちがう年を指すことば（今年度・来年度・昨年度・今年・来年・昨年）が無い。年を書く', () => {
+  const at = (path: string): unknown => JSON.parse(readFileSync(fileURLToPath(new URL(`../../data/${path}`, import.meta.url)), 'utf8'));
+  // 発表の元の言葉（quote）と、公式の名前（links・originalTitle）、題を選ぶきまり（match・stageRules）は、そのまま
+  const ASIS = new Set(['quote', 'links', 'originalTitle', 'match', 'stageRules']);
+  const found: string[] = [];
+  let n = 0;
+  const walk = (v: unknown, where: string): void => {
+    if (typeof v === 'string') {
+      n++;
+      if (/(?:今|来|昨|再来|一昨)年|本年/.test(v)) found.push(`${where}：${v}`);
+    } else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) if (!ASIS.has(k)) walk(x, `${where}/${k}`);
+  };
+  for (const f of ['matters/curated.json', 'updates/curated.json', 'calendar.json', 'budget/fy2026.json']) walk(at(f), f);
+  assert.ok(n > 300, `人が書いた文を読めている（${n}）`);
+  assert.deepEqual(found, []);
 });
 
 test('data/matters/curated.json：「成立を前提に」のような、まだ起きていないことを指す発表では、段階を進めない', () => {

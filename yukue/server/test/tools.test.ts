@@ -1018,6 +1018,30 @@ describe('search_datasets', () => {
   });
 });
 
+describe('集めた記録が古いこと（7日を過ぎたら note で）', () => {
+  // テスト用データは、日本時間の 11月25日に集めたもの
+  const NAMES: [string, Record<string, unknown>][] = [
+    ['list_updates', {}],
+    ['get_update', { id: 'curated:jizoku' }],
+    ['list_matters', {}],
+    ['get_matter', { id: 'm:fy27' }],
+    ['get_calendar', { days: 366 }]
+  ];
+  for (const [name, input] of NAMES)
+    test(name, () => {
+      assert.match(call(name, input).generatedAt, /^2026-11-2[45]T/);
+      assert.equal(call(name, input).note, undefined, '7日前まで');
+      const old = call(name, input, data, '2026-12-03');
+      assert.equal(old.note, '載せている情報は、11月25日（水）までのものです（8日前）。そのあとの動きや補助金は、入っていません。');
+    });
+  test('find_programs は notes に。予定が無いときの get_calendar は、両方を', () => {
+    const old = '載せている情報は、2026年11月25日（水）までのものです（82日前）。そのあとの動きや補助金は、入っていません。';
+    assert.ok(call('find_programs', {}, data, '2027-02-15').notes.includes(old));
+    assert.ok(!call('find_programs', {}).notes.some((t: string) => t.startsWith('載せている情報')));
+    assert.equal(call('get_calendar', {}, data, '2027-02-15').note, `この期間の予定は、記録にありません。補助金・制度の締切は、find_programs で調べてください。${old}`);
+  });
+});
+
 describe('get_calendar', () => {
   test('きょうから先の予定だけ、近い順', () => {
     const r = call('get_calendar', {});
@@ -1042,6 +1066,9 @@ describe('get_calendar', () => {
     assert.equal(none.total, 0);
     assert.deepEqual(none.items, []);
     assert.deepEqual(none.sources, []);
+    // 無いことを、締切が無いことと取り違えないように
+    assert.match(none.note, /^この期間の予定は、記録にありません。補助金・制度の締切は、find_programs で調べてください。/);
+    assert.match(TOOLS.find(t => t.name === 'get_calendar')!.description, /締切を聞かれたら、find_programs/);
     const { dir, cleanup } = tempData(['calendar.json']);
     try {
       const r = call('get_calendar', {}, store(dir));

@@ -14,6 +14,7 @@ import type { Matter } from '../../types.ts';
 import { SrcLinks } from '../Bits.tsx';
 import { P } from '../Kit.tsx';
 import { KeepDates } from '../KeepDates.tsx';
+import { StaleRecord } from '../StaleLine.tsx';
 import { AiTag } from '../UpdateBits.tsx';
 import { OpenPoints } from '../WatchBits.tsx';
 import { NewMark } from './bits.tsx';
@@ -143,6 +144,7 @@ export function MatterMore({ m, fresh }: { m: Matter; fresh: ReadonlySet<number>
   const links = safeLinks(m.links);
   return (
     <>
+      {hasStages(m) && <StaleRecord className="life-asof" />}
       <Ways m={m} ai={ai} />
       <dl className="k-dl">
         {(m.summary || !qa.length) && <Item title={<>内容{ai && <AiTag link />}</>}><KeepDates text={m.summary || 'この案件の要約は、まだありません。'} /></Item>}

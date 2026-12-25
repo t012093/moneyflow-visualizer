@@ -12,7 +12,7 @@
 import { VIEW_NAMES } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
-import { dayText } from '../lib/dates.ts';
+import { dayText, jstDayOf } from '../lib/dates.ts';
 import { parentUseOf, POOL_ID } from '../lib/flowModel.ts';
 import { isListedGrant, jgrantPhase } from '../lib/jgrants.ts';
 import { applyArg, applyArgOf, applyStepText, argText, routeHref } from './route.ts';
@@ -51,14 +51,16 @@ function fileWait(model: Pick<Model, 'data'>, key: OptionalKey): AddressTarget |
 export const UPDATES_KEEP_DAYS = { shortest: 7, longest: 60 } as const;
 
 /** #updates/動き：一覧（updates/latest.json）に無い動き。古くなって一覧から外れたことを言う */
-export function updatesTarget(model: Pick<Model, 'upById'>, arg: string): AddressTarget {
+export function updatesTarget(model: Pick<Model, 'upById' | 'data'>, arg: string, today: string): AddressTarget {
   const id = arg ? argText(arg) : '';
   if (!id) return NONE;
   if (model.upById.has(id)) return FOUND;
+  // 残す日数は、きょうからではなく、集めた日から数える（集めるしくみが止まれば、一覧はその日のまま）
+  const at = jstDayOf(model.data.updates.generatedAt);
   return {
     kind: 'missing',
     title: 'この動きは、いまの一覧にありません。',
-    text: `政策の動きの一覧には、発表の日から${UPDATES_KEEP_DAYS.shortest}〜${UPDATES_KEEP_DAYS.longest}日の動きを並べています（大事な動きほど長く残します）。古くなった動きは、一覧から外れます。`,
+    text: `政策の動きの一覧には、集めた日${at ? `の${dayText(at, today)}` : ''}までの、${UPDATES_KEEP_DAYS.shortest}〜${UPDATES_KEEP_DAYS.longest}日の動きを並べています（大事な動きほど長く残します）。それより前の動きは、一覧から外れます。`,
     ways: [{ href: routeHref('updates'), label: '政策の動きの一覧へ' }, SEARCH_WAY]
   };
 }

@@ -15,10 +15,12 @@ interface ProjectHeadProps {
   figures: readonly KeyFigure[];
   /** ここに出す数のほかに、シートに金額があるか（支出先の金額、前の年度の予算など） */
   other: boolean;
+  /** シートの年度（「令和8年度」） */
+  year: string;
   sheet: string | null;
 }
 
-export function ProjectHead({ project: p, name, ministry, figures, other, sheet }: ProjectHeadProps) {
+export function ProjectHead({ project: p, name, ministry, figures, other, year, sheet }: ProjectHeadProps) {
   return (
     <SubjectBand
       crumbs={ministry.id ? [...CRUMBS, { href: routeHref('projects', projectsArg({ m: ministry.id })), label: ministry.name }] : CRUMBS}
@@ -45,18 +47,18 @@ export function ProjectHead({ project: p, name, ministry, figures, other, sheet 
       }
     >
       <FoldTitle name={name} />
-      <Figures figures={figures} other={other} />
+      <Figures figures={figures} other={other} year={year} />
     </SubjectBand>
   );
 }
 
 /** いちばん大事な数を大きく、のこりを下にそろえて。1つも無ければ、記載が無いことを言う（下に出す金額があるときは、無いものの名前だけを言う） */
-function Figures({ figures, other }: { figures: readonly KeyFigure[]; other: boolean }) {
+function Figures({ figures, other, year }: { figures: readonly KeyFigure[]; other: boolean; year: string }) {
   const [main, ...rest] = figures;
   if (!main)
     return (
       <p className="k-top pj-none">
-        <Ja text={other ? 'このシートには、今年度の予算と、使ったお金の記載がありません。' : 'このシートには、金額の記載がありません。'} />
+        <Ja text={other ? `このシートには、${year}の予算と、使ったお金の記載がありません。` : 'このシートには、金額の記載がありません。'} />
       </p>
     );
   return (
