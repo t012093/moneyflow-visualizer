@@ -103,10 +103,13 @@ export function WatchView() {
 
   const previewId = preview?.id;
   const moving = useMemo(() => movingMatters(model.matters, id => watchedIds.has(id) || id === previewId), [model.matters, watchedIds, previewId]);
-  /** はじめに出す候補：top の付いた案件（無ければ、いま動いている案件から） */
+  /**
+   * はじめに出す候補：top の付いた案件から。足りなければ、中身が決まっていく途中の案件も（法案がつぎつぎに公布された週は、
+   * top の付いた案件が1つか2つになる）。どちらも無ければ、いま動いている案件から
+   */
   const suggested = useMemo(() => {
-    const top = moving.filter(m => m.top);
-    return (top.length ? top : moving).slice(0, START_LIMIT);
+    const first = moving.filter(m => m.top || isDeciding(m));
+    return (first.length ? first : moving).slice(0, START_LIMIT);
   }, [moving]);
   const examples = useMemo(() => exampleConditions(model.watchIndex, today, model.themeName, st.pf, w.conds), [model, today, st.pf, w.conds]);
 

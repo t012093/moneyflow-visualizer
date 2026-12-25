@@ -428,10 +428,10 @@ module.exports = ctx => {
     check(where, '支出先の並びと、支払われた金額（同じ支出先への契約は足す。金額が無ければ「0円」とは言わない）', names && groups.every((g, i) => (g.amount > 0 ? got.payees[i].yen === yenText(g.amount) : got.payees[i].yen === null) && (g.amount > 0 || !paid || got.payees[i].none === '金額の記載なし')), { got: got.payees.map(x => [x.name, x.yen, x.none]).slice(0, 4), want: groups.slice(0, 4) });
     const pr = ys.find(r => r.year === y0 - 1);
     const spent = pr && pr.spent != null && !doubt(pr) ? pr.spent : null;
-    const top = Math.max(0, ...p.payees.map(x => x.amount));
+    const top = Math.max(0, ...groups.map(g => g.amount));
     const max = Math.max(spent ?? 0, top);
     const offBars = got.payees.filter((x, i) => groups[i] && groups[i].amount > 0 && !(Math.abs(x.bar - Math.min(1, groups[i].amount / max) * x.box) <= 1));
-    check(where, '支出先の下の線の長さは、金額 ÷ 使ったお金（記載が無い・合わないときは、いちばん大きい支払い）（1px まで）', offBars.length === 0, { max, bad: offBars.slice(0, 3) });
+    check(where, '支出先の下の線の長さは、金額 ÷ 使ったお金（記載が無い・合わないときは、いちばん大きい行の金額）（1px まで）', offBars.length === 0, { max, bad: offBars.slice(0, 3) });
     const base = spent > 0 && listed <= spent * 1.01 ? Math.max(spent, listed) : null;
     const offShare = got.payees.filter((x, i) => {
       const g = groups[i];

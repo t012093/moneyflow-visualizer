@@ -923,8 +923,12 @@ async function run() {
 
     // 1. キーボードで押す：フォーカスは足した行の最初（見える所）、次の Tab は足した行の続き、読み上げは1回
     await open('#search/' + encodeURIComponent(WORD));
-    const grp = page.locator('#v-search .sx-g:has(.sx-more)').first();
-    const id1 = await grp.locator('.sx-gh').getAttribute('id');
+    // 足す行が2つ以上ある組で（足した行が1つだけなら、その次の Tab は一覧の外へ出る）
+    const id1 = await page.evaluate(() => {
+      const more = b => Number((/あと([\d,]+)件/.exec(b.textContent) || [0, '0'])[1].replace(/,/g, ''));
+      return [...document.querySelectorAll('#v-search .sx-g .sx-more')].find(b => more(b) > 1).closest('.sx-g').querySelector('.sx-gh').id;
+    });
+    const grp = page.locator(`#v-search .sx-g:has(#${id1})`);
     const n1 = await rowsIn(id1);
     await grp.locator('.sx-more').focus();
     await spyOn(page);

@@ -97,9 +97,10 @@ function answersOf({ data, today, visible }) {
     // 設定の立場と同じ立場を聞かれたら、設定とくらべた答え（私に合う制度と同じ）
     if (aud && !(place.kind === aud[1] || (aud[1] === 'family' && place.kind === 'person'))) {
       const list = data.programs.filter(p => p.aud.includes(aud[1]));
-      const over = list.filter(isOverP).length;
+      const closed = list.filter(p => p.status === 'closed').length;
+      const past = list.filter(p => p.status !== 'closed' && isOverP(p)).length;
       return {
-        has: [`対象の制度は${list.length}件です`, ...(over ? [`受付終了 ${over}件`] : []), ...(aud[1] === 'family' ? [] : [`受付中の補助金（Jグランツ）は${listedGrants(data, today).length}件`])],
+        has: [`対象の制度は${list.length}件です`, ...(past ? [`締切を過ぎました ${past}件`] : []), ...(closed ? [`受付終了 ${closed}件`] : []), ...(aud[1] === 'family' ? [] : [`受付中の補助金（Jグランツ）は${listedGrants(data, today).length}件`])],
         more: t => {
           const odd = rows(t).find(r => !list.some(p => r.startsWith(p.name)));
           return rows(t).length !== Math.min(5, list.length) ? `行は ${rows(t).length}` : odd ? `その立場の制度でない行：${odd}` : '';

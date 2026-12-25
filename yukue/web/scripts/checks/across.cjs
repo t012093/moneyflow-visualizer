@@ -512,7 +512,10 @@ async function rows(R) {
       };
     });
     await page.locator('#v-find .fd-modes button', { hasText: '合う制度' }).click();
-    await page.locator('#v-find .fd-row .tog[aria-pressed="false"]').first().click();
+    const add = page.locator('#v-find .fd-row .tog[aria-pressed="false"]').first();
+    // 締切のある受付中の制度が1つだけの日は、もうウォッチ中（上の kept）なので、一度外してから押す
+    if (!(await add.count())) await page.locator('#v-find .fd-row .tog[aria-pressed="true"]').first().click();
+    await add.click();
     await page.waitForSelector('#v-find .fd-row .keep-note');
     judge(await shapeOf(page, '#v-find .fd-row', width >= COL.rows), '制度をさがす（保存できていないとき）');
     await done();

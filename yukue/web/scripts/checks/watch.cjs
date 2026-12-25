@@ -23,16 +23,23 @@ const { addDays } = cases;
 const { revealStops } = require('./shared/reveal.cjs');
 const { sureYes } = require('./shared/records.cjs');
 const { STAGE_FRAMES, STOP_FRAMES, stageFacts, ranOnce, openStages, openStopped } = require('./shared/stages.cjs');
-/** matters.json の、はじめの一歩に出す候補（top の付いた、動いている案件。6件まで） */
-function fileTopIds(file) {
-  return file.items.filter(m => m.top && isMovingMatter(m)).slice(0, 6).map(m => m.id);
+/** はじめの一歩に出す候補の並び：動いている案件のうち、top の付いたものを先に、つぎに公布の前のもの。どちらも無ければ、動いているもの。6件まで */
+function startOrder(moving) {
+  const undecided = m => {
+    const pub = m.steps.indexOf('公布');
+    return pub < 0 || m.cur < pub;
+  };
+  const first = [...moving.filter(m => m.top), ...moving.filter(m => !m.top && undecided(m))];
+  return (first.length ? first : moving).slice(0, 6).map(m => m.id);
 }
+/** matters.json の、はじめの一歩に出す候補 */
+const fileStartIds = file => startOrder(file.items.filter(isMovingMatter));
 
 /**
- * matters.json が無いときの候補：段階の付いた議案と、人が書いた動きのうち、
- * 中身が決まっていく途中（公布の前）で、重要度が70以上のもの。新しい順に6件まで
+ * matters.json が無いときの候補：段階の付いた議案と、人が書いた動きを、新しい順に。
+ * top の印は、中身が決まっていく途中（公布の前）で、重要度が70以上のもの
  */
-function derivedTopIds(items) {
+function derivedStartIds(items) {
   const isBill = u => u.sourceId === 'shugiin' || u.id.startsWith('gian:');
   const out = [];
   for (const u of items) {
@@ -47,10 +54,10 @@ function derivedTopIds(items) {
     // 出来事の文から止まったと読むのは、国会の議案だけ（画面の matterFromUpdate と matterStop：人が書いた動きの案件は、止まった印を持たない）
     const moving = cur < steps.length - 1 && !(isBill(u) && STOPPED.test(text));
     const pub = steps.indexOf('公布');
-    if (moving && (pub < 0 || cur < pub) && u.importance >= 70 && !STOPPED.test(label)) out.push(u);
+    if (moving) out.push({ id: u.id, date: u.date, steps, cur, top: (pub < 0 || cur < pub) && u.importance >= 70 && !STOPPED.test(label) });
   }
   out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? -1 : 1));
-  return out.slice(0, 6).map(u => u.id);
+  return startOrder(out);
 }
 
 /** 目に見える文（読み上げだけの文 .sr を除く） */
@@ -199,10 +206,10 @@ async function walk(v) {
     (await count(`${W} .wm`)) + (await count(`${W} .ws`)) + (await count(`${W} .wd`)) === 0 && (await page.evaluate(() => localStorage.getItem('yukue.watch'))) === null,
     undefined
   );
-  // 候補の案件：matters.json の top（無ければ、動きから組み立てた案件の top）
+  // 候補の案件：matters.json の、動いている案件（無ければ、動きから組み立てた案件）
   const suggIds = await page.locator(`${W} #w-start button[id^="wa-"]`).evaluateAll(bs => bs.map(b => b.id.slice(3)));
-  const topWant = data.matters ? fileTopIds(data.matters) : derivedTopIds(data.updates.items);
-  check(where, 'ウォッチ：候補は、top の付いた動いている案件', suggIds.length > 0 && sameSet(suggIds, topWant), { suggIds, topWant });
+  const startWant = data.matters ? fileStartIds(data.matters) : derivedStartIds(data.updates.items);
+  check(where, 'ウォッチ：候補は、動いている案件（top の付いたものが先、足りなければ公布の前のもの。6件まで）', suggIds.length > 0 && suggIds.join() === startWant.join(), { suggIds, startWant });
   // 待ち受けの例：いまのデータで合うものがある2〜3件。合う数の多い順
   const examples = await page.locator(`${W} #w-start .w-ex button`).evaluateAll(bs =>
     bs.map(b => [b.firstChild.textContent, Number((/^いま(\d+)件$/.exec(b.querySelector('small').textContent) || [0, 0])[1])])
@@ -2285,7 +2292,7 @@ async function noFile(R) {
   for (const reply of REPLIES) {
     const { where, label, empty, page, file, done } = await openNoFile(R, reply);
     const sugg = await page.locator('#v-watch #w-start button[id^="wa-"]').evaluateAll(bs => bs.map(b => b.id.slice(3)));
-    const want = derivedTopIds(data.updates.items);
+    const want = derivedStartIds(data.updates.items);
     if (!empty) {
       const note = page.locator('#v-watch #w-start .file-note');
       check(
@@ -2462,7 +2469,7 @@ async function stages(R) {
     await page.goto(BASE + '#watch');
     await page.waitForSelector('section.view[data-view="watch"]');
     await closeDock();
-    // 候補（top の付いた案件のはじめの6つ）に並んでいなければ、その案件を写して候補のいちばん前に置いた、作った場合の文脈で見る。
+    // 候補（動いている案件のはじめの6つ。startOrder）に並んでいなければ、その案件を写して候補のいちばん前に置いた、作った場合の文脈で見る。
     // 進めている段階のある案件がデータに無ければ、動いている案件を写し、次の段階に出来事を1つ足して作る
     {
       const onChip = cases.real(going && (await page.locator(`button[id="wa-${going.id}"]`).count()) ? going : null);
@@ -3711,6 +3718,10 @@ async function laws(R) {
     }
     await fits('人が書いた動きのある法案');
     await done();
+    if (!fileStartIds(data.matters).some(id => withHand.some(m => m.id === id))) {
+      skip('ウォッチ：人が書いた題：足せる案件の行', '名前の下の題', 'はじめに出す候補に、人が書いた動きのある法案が無い');
+      continue;
+    }
     const start = await openPromise(R, '人が書いた題：足せる案件の行', frame, { seen });
     await start.page.waitForSelector('#w-start button[id^="wa-"]');
     const bad = [];

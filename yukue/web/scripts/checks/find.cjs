@@ -751,7 +751,7 @@ async function sizes(R) {
     check('大きさ', `${name}：どの幅でも、15px より小さい字が無い`, small.length === 0, small.slice(0, 4));
   }
   await done();
-  // 電話（390×844、指で操作する）：最初の画面に1行目の名前が入る。指で押すものは、高さ44px
+  // 電話（390×844、指で操作する）：最初の画面に、いちばん上の行の名前が（長い名前なら、そのはじめの行が）入る。指で押すものは、高さ44px
   const ph = await openSaved(R, '大きさ', { width: 390, height: 844, saved, phone: true });
   for (const [name, hash, mode, first] of VIEWS) {
     const { page } = ph;
@@ -760,11 +760,14 @@ async function sizes(R) {
     await page.evaluate(() => scrollTo(0, 0));
     const f = await page.evaluate(sel => {
       const row = document.querySelector(sel);
-      const n = row && (row.querySelector('h3, label') || row).getBoundingClientRect();
+      const named = row && (row.querySelector('h3, label') || row);
+      const range = document.createRange();
+      if (named) range.selectNodeContents(named);
+      const line = named && [...range.getClientRects()].find(r => r.width > 8);
       const tab = document.querySelector('.tabbar').getBoundingClientRect();
-      return { bottom: n && Math.round(n.bottom), fold: Math.round(tab.top) };
+      return { bottom: line && Math.round(line.bottom), whole: named && Math.round(named.getBoundingClientRect().bottom), fold: Math.round(tab.top) };
     }, first);
-    check('大きさ', `${name}：電話の最初の画面に、1行目の名前が見えている`, !!f.bottom && f.bottom <= f.fold, f);
+    check('大きさ', `${name}：電話の最初の画面に、いちばん上の行の名前が（長ければ、はじめの行が）見えている`, !!f.bottom && f.bottom <= f.fold, f);
     await page.evaluate(() => document.querySelectorAll('main .k-more-b[aria-expanded="false"]').forEach((b, i) => i < 3 && b.click()));
     const low = await page.evaluate(() =>
       [...document.querySelectorAll('main .view :is(button, a[href], select, input:not([type="checkbox"], [type="file"]))')]

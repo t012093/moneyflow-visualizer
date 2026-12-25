@@ -213,8 +213,25 @@ const readingAt = () => {
   const [r] = range.getClientRects();
   // 1行の高さ：書体が替わると、上の文が1行ふえたり減ったりする。その行の高さは、この画面の文と行の名前（20px まで）の、いちばん高い行まで
   const line = Math.max(...[...document.querySelectorAll('main :is(p,h3)')].filter(e => e.getClientRects().length && !e.closest('.sr')).map(e => getComputedStyle(e)).filter(cs => parseFloat(cs.fontSize) <= 20).map(cs => parseFloat(cs.lineHeight) || 0));
+  // 帯の答えの行の数と、1行の高さ（大きな数字の入る行は、書体で高さがすこし変わるので、その分も）。答えが1行ふえるかへったときだけ、その1行まで動いてよい
+  const ans = document.querySelector('main .k-ans');
+  const answer = { rows: 0, line: 0 };
+  if (ans && ans.getClientRects().length) {
+    const high = parseFloat(getComputedStyle(ans).lineHeight);
+    const tops = [];
+    const words = document.createTreeWalker(ans, NodeFilter.SHOW_TEXT);
+    for (let t = words.nextNode(); t; t = words.nextNode()) {
+      if (t.parentElement.closest('.n, .sr')) continue;
+      const part = document.createRange();
+      part.selectNodeContents(t);
+      tops.push(...[...part.getClientRects()].filter(b => b.width > 1).map(b => b.top));
+    }
+    tops.sort((a, b) => a - b);
+    answer.rows = tops.filter((y, i) => !i || y - tops[i - 1] > high / 2).length;
+    answer.line = high * 1.1;
+  }
   // 字の四角の高さは書体ごとにちがうので、まん中でくらべる
-  return { top: (r.top + r.bottom) / 2, line, text: window.__reading.nodeValue.trim().slice(0, 24), h: document.documentElement.scrollHeight };
+  return { answer, top: (r.top + r.bottom) / 2, line, text: window.__reading.nodeValue.trim().slice(0, 24), h: document.documentElement.scrollHeight };
 };
 
 async function firstVisit(R) {
@@ -270,7 +287,8 @@ async function firstVisit(R) {
         }));
         const after = await page.evaluate(readingAt);
         const moved = Math.abs(after.top - before.top);
-        check(at, `書体がおくれて届いても、読んでいる所は1行より動かない（${spot}）`, found && moved <= before.line + 1, { text: before.text, moved: Math.round(moved * 10) / 10, line: before.line, page: [before.h, after.h] });
+        const line = Math.abs(after.answer.rows - before.answer.rows) === 1 ? Math.max(before.line, before.answer.line) : before.line;
+        check(at, `書体がおくれて届いても、読んでいる所は1行より動かない（${spot}）`, found && moved <= line + 1, { text: before.text, moved: Math.round(moved * 10) / 10, line: Math.round(line * 10) / 10, answer: [before.answer.rows, after.answer.rows], page: [before.h, after.h] });
         if (spot === '上') {
           const got = await Promise.all(bodies);
           const size = got.reduce((a, b) => a + (b ? b.n : NaN), 0);
