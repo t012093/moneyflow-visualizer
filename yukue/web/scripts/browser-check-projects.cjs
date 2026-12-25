@@ -340,14 +340,20 @@ const lowTargets = page =>
     return low;
   });
 
-/** 題の行の数と、「名前をすべて見る」のボタン */
+/**
+ * 題の行の数と、「名前をすべて見る」のボタン。cut は、3行でたたんで、見えない字があるか。
+ * 列より長いことばは、箱（<ja-b>）の中で2行になり、たたむときは1行と数える（boxed。4行になっても、切れずに全部が見えている）
+ */
 const titleState = (page, sel) =>
   page.evaluate(sel => {
     const h = document.querySelector(`${sel} .pj-title`);
     const lh = parseFloat(getComputedStyle(h).lineHeight);
     const b = document.querySelector(`${sel} .pj-title-more`);
-    return { lines: Math.round(h.scrollHeight / lh), btn: !!b, label: b ? b.textContent : null, text: h.textContent };
+    const boxed = [...h.querySelectorAll('ja-b')].some(e => e.offsetHeight > lh * 1.5);
+    return { lines: Math.round(h.scrollHeight / lh), cut: h.scrollHeight - h.clientHeight > lh / 2, boxed, btn: !!b, label: b ? b.textContent : null, text: h.textContent };
   }, sel);
+/** ボタンは、名前が切れているときだけ。箱の中で2行になったことばが無ければ、4行以上のときと同じ */
+const moreOnlyWhenCut = t => t.btn === t.cut && (t.boxed || t.cut === t.lines > 3) && (!t.btn || t.label === '名前をすべて見る');
 
 /** ページが止まるまで待つ（続けて8コマ、位置も長さも変わらない）。決まった時間は待たない */
 const still = page =>
@@ -2191,8 +2197,8 @@ async function longNames() {
         // 前の事業の名前ではなく、この事業の名前が出るまで待つ
         await page.waitForFunction(n => { const h = document.querySelector('#v-project .pj-title'); return !!h && h.textContent === n; }, name);
         const t = await titleState(page, '#v-project');
-        seen.add(Math.min(t.lines, 4));
-        check(where, `事業 ${id}（${name.length}字・${t.lines}行）：「名前をすべて見る」は4行以上のときだけ`, t.btn === t.lines > 3 && (!t.btn || t.label === '名前をすべて見る'), t);
+        seen.add(t.btn ? 4 : Math.min(t.lines, 3));
+        check(where, `事業 ${id}（${name.length}字・${t.lines}行）：「名前をすべて見る」は、3行でたたんで切れているときだけ`, moreOnlyWhenCut(t), t);
       }
       check(where, '1行・2行・4行以上の名前を見た', seen.has(1) && seen.has(2) && seen.has(4), [...seen]);
       for (const id of payeeIds) {
@@ -2200,7 +2206,7 @@ async function longNames() {
         await page.evaluate(h => (location.hash = h), 'payee/' + id);
         await page.waitForFunction(n => { const h = document.querySelector('#v-payee .pj-title'); return !!h && h.textContent === n; }, tidy(c.n));
         const t = await titleState(page, '#v-payee');
-        check(where, `支出先 ${id}（${t.lines}行）：「名前をすべて見る」は4行以上のときだけ`, t.btn === t.lines > 3, t);
+        check(where, `支出先 ${id}（${t.lines}行）：「名前をすべて見る」は、3行でたたんで切れているときだけ`, moreOnlyWhenCut(t), t);
         // 事業ごとの「公式のシート」のボタンは、ことばの途中で折り返さない（ボタンの中の文字が1行）
         const sheetLines = await page.evaluate(() =>
           [...document.querySelectorAll('#v-payee a.pj-pp-s')].map(a => {
@@ -2273,7 +2279,9 @@ async function lateFaces() {
           if (site != null && fb != null && site !== fb) {
             // 2つの書体で4行目が出る幅のあいだ（片方は3行、片方は4行）
             const w = Math.min(site, fb);
-            out = { id, face: first.replace(/"/g, ''), w, viewport: Math.round(w + gutter), siteLines: lines(w, ''), fbLines: lines(w, fallback), fallback };
+            // 箱の中で2行になることば（titleState の boxed）のある名前は、行の数とたたみ方が合わないので、えらばない
+            const boxed = family => lines(w, family) > 0 && [...c.querySelectorAll('ja-b')].some(e => e.offsetHeight > lh * 1.5);
+            if (!boxed('') && !boxed(fallback)) out = { id, face: first.replace(/"/g, ''), w, viewport: Math.round(w + gutter), siteLines: lines(w, ''), fbLines: lines(w, fallback), fallback };
           }
           c.remove();
           return out;
