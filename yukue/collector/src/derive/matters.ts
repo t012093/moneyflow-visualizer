@@ -242,8 +242,12 @@ function curatedMatter(def: CuratedMatterDef, items: UpdateItem[], prevOpen: Ope
   const now = budgetUnderway({ type: def.type, steps: def.steps, cur, events: all, ...(def.next ? { next: def.next } : {}) }, enactedOn, def.next);
   cur = now.cur;
   const events = now.events;
-  const next = now.next;
-  const curatedOpen: OpenPoint[] = (def.open ?? []).map(o => ({ ...o, by: 'curated' as const }));
+  // 人が書いた「まだ決まっていないこと」・次の節目・「規模は未公表」は、書いたときの段階（def.cur）でのこと。
+  // 集めた動きで先の段階に進んだら、着いた段階までのものは、もう決まったか起きたことなので、出さない（書き直す合図は mattersAhead）
+  const still = cur === def.cur;
+  const next = now.next && (still || now.next.at > cur) ? now.next : undefined;
+  const amount = def.amount && (still || !/未公表|未定/.test(def.amount)) ? def.amount : undefined;
+  const curatedOpen: OpenPoint[] = (def.open ?? []).filter(o => still || o.at > cur).map(o => ({ ...o, by: 'curated' as const }));
   const open = [...curatedOpen, ...prevOpen.filter(o => o.by === 'ai')];
   const updateIds = [...new Set([...matched].sort(byNewestItem).map(u => u.id).concat(hand.map(e => e.updateId).filter((id): id is string => !!id)))];
   return {
@@ -253,7 +257,7 @@ function curatedMatter(def: CuratedMatterDef, items: UpdateItem[], prevOpen: Ope
     theme: def.theme,
     steps: def.steps,
     cur,
-    ...(def.amount ? { amount: def.amount } : {}),
+    ...(amount ? { amount } : {}),
     ...(def.summary ? { summary: def.summary } : {}),
     ...(def.qa ? { qa: def.qa } : {}),
     events,
@@ -265,6 +269,19 @@ function curatedMatter(def: CuratedMatterDef, items: UpdateItem[], prevOpen: Ope
     ...(def.top ? { top: true } : {}),
     updatedAt: events.reduce((d, e) => (e.date > d ? e.date : d), '')
   };
+}
+
+/**
+ * 人が定義した案件のうち、集めた動きで、定義に書いた段階（cur）より先に進んだもの。説明・まだ決まっていないこと・次の節目は、書いたときの段階でのことなので、
+ * 人が matters/curated.json を書き直す合図にする。成立と書いた予算が、成立した日から執行の段階になるのは、決まりどおり（budgetUnderway）なので挙げない
+ */
+export function mattersAhead(defs: readonly CuratedMatterDef[], items: readonly Matter[]): { id: string; title: string; own: string; live: string }[] {
+  const live = new Map(items.map(m => [m.id, m] as const));
+  return defs.flatMap(def => {
+    const cur = live.get(def.id)?.cur ?? def.cur;
+    const [own, now] = [def.steps[def.cur]!, def.steps[cur] ?? ''];
+    return cur <= def.cur || !now || (own === '成立' && now === '執行') ? [] : [{ id: def.id, title: def.title, own, live: now }];
+  });
 }
 
 /**

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Matter, MattersFile, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { MEMBER_STAGES, STAGES, stageOf } from '../src/classify.ts';
-import { BUDGET_SETTLEMENT, BUDGET_UNDERWAY, buildMatters, loadCuratedMatters, matterChanges, rewordMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
+import { BUDGET_SETTLEMENT, BUDGET_UNDERWAY, buildMatters, loadCuratedMatters, matterChanges, mattersAhead, rewordMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
 import type { BillState } from '../src/sources/types.ts';
 import { kakugiToItems } from '../src/sources/kakugi.ts';
 import { CABINET_BILL, CABINET_PROMULGATION, cabinetEvents } from '../src/sources/shugiin.ts';
@@ -201,9 +201,30 @@ test('案件：人が定義した案件に、決まりに合う動きを出来�
   ], '人が書いた出来事と同じ動きは重ねない。同じ日の同じ題は1つに。定型の発表と「補助金」は入れない');
   assert.deepEqual(m.events[1].links, [{ name: '財務省', url: 'https://www.mof.go.jp/mof:frame.html' }]);
   assert.deepEqual(m.updateIds, ['kantei:speech', 'mof:dup', 'mof:dup2', 'mof:frame', 'curated:hosei2'], '新しい順、同じ日はIDの順');
-  assert.deepEqual(m.open, [{ q: '規模', s: '規模', at: 1, basis: 'silent', by: 'curated' }, prevAi], '人が書いた点は by: curated。AIが書いた点は前回から引き継ぐ');
+  assert.deepEqual(m.open, [prevAi], '人が書いた点は、着いた段階までのもの（at が1）は出さない。AIが書いた点は前回から引き継ぐ');
   assert.deepEqual([m.updatedAt, m.top, m.origin], ['2026-12-12', true, 'curated']);
   assert.deepEqual(fresh.get('m:hosei2')?.map(e => e.updateId), ['mof:frame', 'kantei:speech', 'mof:dup'], '前回なかった出来事');
+});
+
+test('案件：集めた動きで先の段階に進んだら、着いた段階までの「まだ決まっていないこと」・次の節目・「規模は未公表」を出さない。書いたときの段階のあいだは、そのまま', () => {
+  const def: CuratedMatterDef = {
+    ...hosei, amount: '規模は未公表', open: [{ q: '規模', s: '規模', at: 1, basis: 'silent' }, { q: '国会での修正', s: '修正', at: 3, basis: 'silent' }],
+    next: { at: 1, when: '日程は未公表', until: '2027-03-31', what: '政府案の閣議決定' }, stageRules: [{ when: '補正予算案を閣議決定', at: 1, advance: true }, ...hosei.stageRules!]
+  };
+  const built = (over: Partial<CuratedMatterDef>, ...items: UpdateItem[]) => buildMatters({ items, hidden: [], defs: [{ ...def, ...over }], gian: {}, prev: [] }).matters[0]!;
+  const see = (m: Matter) => [m.cur, m.amount, (m.open ?? []).map(o => o.q), m.next?.at];
+  assert.deepEqual(see(built({})), [0, '規模は未公表', ['規模', '国会での修正'], 1]);
+  const decided = item({ id: 'mof:frame', title: '令和8年度補正予算（第2号）の概要', summary: '補正予算案を閣議決定しました。', date: '2026-12-10' });
+  const moved = built({}, decided);
+  assert.deepEqual(see(moved), [1, undefined, ['国会での修正'], undefined]);
+  assert.deepEqual(see(built({ amount: '概算要求 143.1兆円', next: { at: 2, when: '例年は1月', what: '国会に提出' } }, decided)), [1, '概算要求 143.1兆円', ['国会での修正'], 2], '額の書いてある金額と、先の段階の節目は残す');
+  assert.deepEqual(see(built({ cur: 1, open: [{ q: '規模', s: '規模', at: 1, basis: 'silent' }] }, decided)), [1, '規模は未公表', ['規模'], 1], '人が、いまの段階で書いたものは、人が書いたまま');
+  // 書き直す合図：定義より先に進んだ案件だけを挙げる（成立と書いた予算が執行の段階になるのは、決まりどおり）
+  assert.deepEqual(mattersAhead([def], [moved]), [{ id: def.id, title: def.title, own: '編成を指示', live: '政府案を決定' }]);
+  assert.deepEqual(mattersAhead([def], [built({})]), []);
+  assert.deepEqual(mattersAhead([def], []), [], '案件の一覧に無ければ、挙げない');
+  const enacted: CuratedMatterDef = { ...def, cur: 3, events: [{ date: '2026-12-20', at: 3, text: '成立' }] };
+  assert.deepEqual([see(built(enacted))[0], mattersAhead([enacted], [built(enacted)])], [4, []]);
 });
 
 test('案件：出来事のない案件は出さず、並びは新しい順・IDの順', () => {
@@ -258,6 +279,14 @@ test('人が書いた説明（data/updates/curated.json・data/matters/curated.j
   const ALLOWED: string[] = [];
   const plain = texts.map(([where, t]) => [where, plainSentence(t)] as const).filter(([, s]) => s !== null && !ALLOWED.includes(s));
   assert.deepEqual(plain, []);
+});
+
+test('人が書いた説明で、まだ決まっていない・公表されていないと言う文には、いつの時点のことかを書く（あとから決まっても、まちがいにならないように）', () => {
+  const updates = JSON.parse(readFileSync(UPDATES_CURATED, 'utf8')) as UpdatesFile;
+  const texts = [...updates.items, ...loadCuratedMatters(CURATED).defs].flatMap(x => [x.summary ?? '', ...Object.values(x.qa ?? {})].map(t => [x.id, t] as const));
+  const unknown = texts.flatMap(([id, t]) => t.split(/(?<=。)/).filter(s => /未公表|未定|(?:公表されて|決まって|分かり)(?:いません|おらず|いない|ません)|まだ/.test(s)).map(s => `${id}：${s}`));
+  assert.ok(unknown.length >= 4, `決まっていないと言う文を読めている（${unknown.length}）`);
+  assert.deepEqual(unknown.filter(s => !s.includes('時点')), []);
 });
 
 test('人が書いた文に、日がたつとちがう年を指すことば（今年度・来年度・昨年度・今年・来年・昨年）が無い。年を書く', () => {

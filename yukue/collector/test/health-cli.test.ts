@@ -735,6 +735,27 @@ test('人が書いた動きの写し：法案を指す動きの段階が、法�
   assert.deepEqual(handsBehind([hand({ id: 'curated:boshi', stage: stageOf('system', 1) })], [bill]), []);
 });
 
+test('reclassify --check と health：集めた動きで、定義より先の段階に進んだ、人が定義した案件を挙げる（終了コードは変えない）', () => {
+  const ok: SourceStatus = { id: 'soumu', name: '総務省', kind: 'rss', url: 'https://www.soumu.go.jp/', ok: true, fetched: 1, added: 0, ms: 1, failures: 0 };
+  const setup = runCli(['reclassify'], report([ok]), {}, { generatedAt: '2026-12-26T00:00:00.000Z', items: [] });
+  const def = { id: 'm:r9', title: '令和9年度予算', type: 'budget', theme: 'whole', steps: ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'], cur: 0, links: [], match: { any: ['令和9年度予算'] } };
+  const at = (cur: number) => ({ generatedAt: '2026-12-26T00:00:00.000Z', items: [{ ...def, match: undefined, cur, events: [{ date: '2026-12-25', at: cur, text: '令和9年度予算政府案' }], updateIds: [], origin: 'curated', updatedAt: '2026-12-25' }] });
+  mkdirSync(join(setup.dir, 'matters'), { recursive: true });
+  writeFileSync(join(setup.dir, 'matters/curated.json'), JSON.stringify({ items: [def] }));
+  const run = (args: string[], cur: number, env: Record<string, string> = {}) => {
+    writeFileSync(join(setup.dir, 'matters.json'), JSON.stringify(at(cur)));
+    return spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8', env: { ...process.env, GITHUB_ACTIONS: '', YUKUE_DATA_DIR: setup.dir, ...env } });
+  };
+  const LINE = /△ 人が定義した案件 m:r9「令和9年度予算」は、集めた動きで「政府案」の段階に進みました（定義は「概算要求」のまま）。.*matters\/curated\.json/;
+  for (const args of [['health'], ['reclassify', '--check']]) {
+    const ahead = run(args, 1, { GITHUB_ACTIONS: 'true' });
+    assert.equal(ahead.status, 0, ahead.stdout + ahead.stderr);
+    assert.match(ahead.stdout, LINE);
+    assert.match(ahead.stdout, /::warning title=人が定義した案件が先の段階に進みました::m:r9 は「政府案」の段階です/);
+    assert.doesNotMatch(run(args, 0).stdout, /人が定義した案件/);
+  }
+});
+
 test('reclassify --check と health：自分の段階が法案の実際の経過より前のままの、人が書いた動きを挙げる（終了コードは変えない）', () => {
   const keika = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE342E.htm';
   const law = hand({ id: 'curated:vat', date: '2026-11-06', type: 'tax', title: '消費税率を下げる法案、参議院で審議中', summary: '衆議院で可決されました。', stage: stageOf('tax', 3), links: [{ name: '衆議院 議案経過', url: keika }] });

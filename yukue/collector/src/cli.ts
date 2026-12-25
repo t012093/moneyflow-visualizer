@@ -1,14 +1,14 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { Briefing, JGrant, JGrantsFile, MattersFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
+import type { Briefing, JGrant, JGrantsFile, Matter, MattersFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { DATASET_HELP, runDatasetCommand, type DatasetFlags } from './commands/datasets.ts';
 import { DERIVE_HELP, runDeriveCommand } from './commands/derive.ts';
 import { politeClient, type CommandFlags } from './commands/shared.ts';
 import { ATTACH_LIMIT, DATA_DIR, ENRICH_LIMIT, MIN_INTERVAL_MS, POINTS_LIMIT, TIMEOUT_MS, USER_AGENT, env } from './config.ts';
 import { compareModels, pickSamples, renderReport } from './compare.ts';
 import { attachDocs } from './derive/attachments.ts';
-import { loadCuratedMatters, matterChanges, rewordMatters } from './derive/matters.ts';
+import { loadCuratedMatters, matterChanges, mattersAhead, rewordMatters } from './derive/matters.ts';
 import { createClaudeOpenPointWriter } from './derive/openPoints.ts';
 import { PageCache, forgetPages } from './derive/pages.ts';
 import { createPointsClient, writePoints } from './derive/points.ts';
@@ -274,6 +274,7 @@ function checkHealth(maxFailures: number): number {
   const curated = readJson<UpdatesFile | null>(join(DATA_DIR, 'updates/curated.json'), null);
   const latest = readJson<UpdatesFile | null>(join(DATA_DIR, 'updates/latest.json'), null);
   if (curated) warnHandsBehind(curated.items, billItems(latest?.items ?? []));
+  warnMattersAhead(readJson<MattersFile | null>(join(DATA_DIR, 'matters.json'), null)?.items ?? []);
   for (const { status: s, known, expired } of v.failing) {
     console.log(`  × ${s.name}: ${s.failures ?? 1}回続けて失敗（${s.error ?? '理由不明'}）${s.lastOk ? `／最後に成功したのは ${jstDate(new Date(s.lastOk))}` : ''}`);
     if (known && expired) console.log(`    理由の分かっている失敗の印（${known.since} から）は、期限（${known.until}）を過ぎました。いまも同じ理由かを確かめて、印の期限を延ばすか、印を外してください：${known.reason}`);
@@ -366,6 +367,16 @@ function warnHandsBehind(curated: readonly UpdateItem[], bills: readonly UpdateI
     if (env('GITHUB_ACTIONS')) console.log(`::warning title=人が書いた動きが法案の経過より前のままです::${h.id} の段階（${h.own}）が、${h.bill} の実際の経過（${h.live}）より前です。yukue/data/updates/curated.json を書き直してください。`);
   }
   return behind.length;
+}
+
+/** 人が定義した案件のうち、集めた動きで、定義に書いた段階より先に進んだものを挙げる（derive/matters.ts の mattersAhead）。終了コードは変えない */
+function warnMattersAhead(items: readonly Matter[]): void {
+  const file = join(DATA_DIR, 'matters/curated.json');
+  if (!existsSync(file)) return;
+  for (const m of mattersAhead(loadCuratedMatters(file).defs, items)) {
+    console.log(`  △ 人が定義した案件 ${m.id}「${m.title}」は、集めた動きで「${m.live}」の段階に進みました（定義は「${m.own}」のまま）。その段階までの、まだ決まっていないことと次の節目は出していません。matters/curated.json の段階・説明・まだ決まっていないこと・次の節目を書き直してください。`);
+    if (env('GITHUB_ACTIONS')) console.log(`::warning title=人が定義した案件が先の段階に進みました::${m.id} は「${m.live}」の段階です（定義は「${m.own}」のまま）。yukue/data/matters/curated.json を書き直してください。`);
+  }
 }
 
 /**
@@ -466,6 +477,7 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
       return 1;
     }
     if (curated) warnHandsBehind(curated.items, bills);
+    warnMattersAhead(matters?.items ?? []);
     if (differs) console.error('  上に挙げたもの（保存した一覧とその並び・保管用ファイル・議案の記録・案件の一覧・補助金の一覧の「新しく申し込めない窓口」の印・きょうの3件のどれか）が、いまの分類の規則か、人が書いた動き（updates/curated.json）と合っていません（案件の説明は、人が定義した案件 matters/curated.json とも、案件の止まった印は、議案の記録 state/gian.json の審議状況とも比べます）。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
     else console.log(`  保存した一覧と保管用ファイルは、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}${matters ? '案件の一覧も、いまの書き方と決まりのとおりです。' : ''}${grants ? '補助金の一覧の「新しく申し込めない窓口」の印も、いまの決まりのとおりです。' : ''}`);
     return differs ? 1 : 0;
