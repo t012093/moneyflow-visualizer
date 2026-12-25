@@ -14,6 +14,17 @@ import { heldPhrases, tie } from '../lib/phrase.ts';
 const WHOLE =
   /（[^（）]{1,10}）|(?:\d{4}年)?\d{1,2}月\d{1,2}日(?:（[日月火水木金土]）)?(?:\d{1,2}(?::\d{2}|時(?:\d{1,2}分)?))?|(?:令和|平成)(?:\d+|元)年度?(?:（\d{4}年度?）)?|あと\d+日/g;
 
+/** 1つのまとまり：ブラウザーが自分で折る記号の所（lib/phrase.ts の tie）と、tail の前の2字は、離さない（<ja-t>）。Kit.tsx の Ja も使う */
+export function Piece({ text, tail }: { text: string; tail?: ReactNode }) {
+  const at = tail ? Math.min(tie(text), Math.max(0, text.length - 2)) : tie(text);
+  return (
+    <>
+      {at > 0 && text.slice(0, at)}
+      {(at < text.length || tail) && createElement('ja-t', null, text.slice(at), tail)}
+    </>
+  );
+}
+
 /**
  * 文節で折る文（Kit.tsx の Ja と同じ切れ目）。whole に合うことばは、className の囲みに入れて途中で折らず、うしろの助詞も離さない
  * （「（7日前）に」。離すと、行が「に」で始まる）。文の字はそのまま（読み上げ・コピーも同じ）
@@ -32,13 +43,7 @@ export function HeldText({ text, whole, className, tail }: { text: string; whole
               const word = <span className={className}>{b.text.slice(0, b.word)}</span>;
               return b.word < b.text.length || end ? createElement('ja-t', { key: k }, word, b.text.slice(b.word), end) : <Fragment key={k}>{word}</Fragment>;
             }
-            const at = end ? Math.min(tie(b.text), Math.max(0, b.text.length - 2)) : tie(b.text);
-            return (
-              <Fragment key={k}>
-                {at > 0 && b.text.slice(0, at)}
-                {(at < b.text.length || end) && createElement('ja-t', null, b.text.slice(at), end)}
-              </Fragment>
-            );
+            return <Piece key={k} text={b.text} tail={end} />;
           })}
         </Fragment>
       ))}

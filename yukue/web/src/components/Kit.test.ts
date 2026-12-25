@@ -34,6 +34,8 @@ describe('文（Ja）と数（Num）', () => {
     expect(out).toMatch(/助成金<wbr\/><ja-b>（出生時両立支援<wbr\/>.*<\/ja-b>$/);
     expect(text(out)).toBe('両立支援等助成金（出生時両立支援コースほか）');
     expect(html(createElement(Ja, { text: '一般コース（大企業）', title: true }))).not.toContain('<ja-b>');
+    // 分けたものがまだ長いときは、箱の中の箱に（「（パブリック・コメント）」が入る列では、その中では折らない）
+    expect(html(createElement(Ja, { text: '意見の募集（パブリック・コメント）について' }))).toMatch(/<ja-b><ja-b>.*（パブリック・.*<wbr\/>.*コメント）.*<\/ja-b><wbr\/>について<\/ja-b>$/);
   });
 
   it('外のサイトの矢印（tail）は、終わりの字と離さない', () => {

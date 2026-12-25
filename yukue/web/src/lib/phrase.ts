@@ -232,20 +232,35 @@ function split(text: string, title: boolean, paren = PAREN): string[] {
   return [...cuts, text.length].flatMap((p, i) => fit(text.slice(cuts[i - 1] ?? 0, p), paren));
 }
 
+/** 記号のとなりで、ブラウザーが自分で折る所（「パブリック・｜コメント」「（b-2：｜人材育成）」「（1980年～｜1993年）」と、副題をひらく「～」のあと） */
+const SIGN = /(?<=[・･：％%～〜）)])(?=[^\s、。，．」』）】〕］》＞・ー〜～％%)])|(?<=[^\s（【「『〔［《＜(])(?=[（(])/g;
+
+/** 切ってはいけない所（held・joined）なのに、ブラウザーが記号で折ってしまう所で分ける。割合（「3.5%以上」）は、数の前で。tie が離さない所は、数えない */
+function atSign(p: string): string[] {
+  const [no, end] = [held(p), tie(p)];
+  const at = [...p.matchAll(SIGN)].map(m => m.index).find(i => i > 0 && i < end && (no.has(i) || joined(p.slice(0, i), p.slice(i))));
+  const i = at && (/(?<=.)[0-9０-９.．]+[%％]$/.exec(p.slice(0, at))?.index ?? at);
+  return i ? [p.slice(0, i), p.slice(i)] : [p];
+}
+
 /**
  * かっこ書きのまとまり（「（出生時両立支援コースほか）」）が、置いた列（ホームの補助金の列など）より長いときにだけ、折ってよい所で分けた並び。
- * 10字以上のまとまり（「GX戦略地域制度における」）も。ほかは、分けずに1つのまま。つなげると、もとのまとまりにもどる
+ * 10字以上のまとまり（「GX戦略地域制度における」）と、途中に記号のあることば（「（パブリック・コメント）の」）も。ほかは、分けずに1つのまま。
+ * つなげると、もとのまとまりにもどる。分けたものが、まだ長いときは、もう一度分けられる（画面では、箱の中の箱）
  */
 export function folds(p: string): string[] {
-  for (const m of p.matchAll(PAREN)) if (m[0].length > 8) return split(p, true, PAREN_SHORT).flatMap(afterClose);
+  for (const m of p.matchAll(PAREN)) {
+    const parts = m[0].length > 8 ? split(p, true, PAREN_SHORT).flatMap(afterClose) : [];
+    if (parts.length > 1) return parts;
+  }
   // 「このサイトについて」：大きな字の見出しで、「このサイト」だけなら入るとき
   const about = /^(.{5,})(について.{0,2})$/.exec(p);
-  if (wide(p) < LONG_NARROW) return about?.[1] && about[2] ? [about[1], about[2]] : [p];
+  if (wide(p) < LONG_NARROW) return about?.[1] && about[2] ? [about[1], about[2]] : atSign(p);
   const closed = afterClose(p);
   if (closed.length > 1) return closed;
   // 長めのまとまりは、よい切れ目で。「に」と離さないことばがうしろにあるものは、どの切れ目でも
   const i = weakest(p, PAREN_SHORT, wide(p) <= LONG && !TAIL.test(p) ? 4 : undefined);
-  return i ? [p.slice(0, i), p.slice(i)] : [p];
+  return i ? [p.slice(0, i), p.slice(i)] : atSign(p);
 }
 
 /** 「（パブリックコメント）について」：とじるかっこのあとで折れないと、列に入らないとき、ことばの途中で折れる */
@@ -269,13 +284,16 @@ const DAY_ROOM = 13;
  *   ・長いまとまりは、終わりの、とじるかっこ・「～」と、その前後の字だけ（「）」「の」や「に関する」だけの行を作らない）
  *   ・ならべたことばの区切り（「厚生労働省 ・ 」）は、前のことばから（行が「・」で始まらない）
  *   ・日付は、曜日まで（「2027年1月13日（水）です。」）
+ *   ・長い英語をつなぐ「-」（「ASIA-EUROPE」）のあとでは、折ってよい
  */
 export function tie(p: string): number {
+  if (/^[A-Za-z]{4,}-[A-Za-z]{4,}\s*$/.test(p)) return p.length;
   if (!/[^ぁ-んァ-ヶー一-龥々0-9０-９A-Za-z、。]/.test(p.replace(/^[「『（【〔［《＜(]+/, ''))) return p.length;
   if (wide(p) <= SHORT) return 0;
   const end = /.{1,2}(?:[）」』】〕］》＞)～〜][ぁ-ん、。）」』】]*(?:(?<=に)[関対係伴基向][ぁ-ん]*)?|\s[・／]\s*)$/.exec(p)?.index ?? p.length;
   const day = DAY.exec(p)?.index ?? end;
-  if (day < end && wide(p.slice(day)) <= DAY_ROOM) return day;
+  // 副題をひらく「～」のすぐあとの日付は、「～」から
+  if (day < end && wide(p.slice(day)) <= DAY_ROOM) return /^[～〜]$/.test(p.slice(0, day)) ? 0 : day;
   // 「政令(案)」に関する」：ひらくかっこの前でも折れるので、その前の2字から
   return /[（「『【〔［(]/.test(p.charAt(end)) ? Math.max(0, end - 2) : end;
 }
