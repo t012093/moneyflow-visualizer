@@ -687,6 +687,7 @@ function Shell() {
 
   // 1件の動き・1つの制度・ウォッチの1件を指して開いたときは、画面を描いたあとで、それが見える位置まで動かす。
   // ウォッチの1件にはフォーカスも移し、しばらく枠を付けて、どれのことか分かるようにする
+  // （「AIに聞く」の欄で押した・打っているときは、枠だけ。フォーカスは欄に残し、続けて聞けるように）
   // 「戻る」「進む」・読み直しで離れたときの位置へ戻したときは、そのアドレスの1件には動かさない（読んでいた所を見せる）。
   // そのあとに画面の中で押したもの（「前回からの動き」の行など。reveal.arrived が付かない）には、動かす。
   // 動かしはじめたあとも、ページが落ち着くまで、その1件の位置を追う（足した行の書体があとから届いて、上の行の高さが変わるなど：
@@ -699,7 +700,8 @@ function Shell() {
       const el = document.getElementById(revealTarget(reveal));
       if (!el) return;
       const smooth = reveal.kind !== 'prog' && !prefersReducedMotion();
-      stop = revealElement(el, { smooth, focus: reveal.kind === 'watch', mark: reveal.kind === 'watch' || reveal.kind === 'jg' });
+      const asking = !!document.activeElement?.closest('.dock');
+      stop = revealElement(el, { smooth, focus: reveal.kind === 'watch' && !asking, mark: reveal.kind === 'watch' || reveal.kind === 'jg' });
     });
     return () => {
       cancelAnimationFrame(frame);
