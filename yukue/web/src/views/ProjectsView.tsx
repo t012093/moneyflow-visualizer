@@ -23,7 +23,6 @@ import { RS_SOURCE_ID, heldCount, loadDatasetsRun } from '../data/runs.ts';
 import { dayText, fyFull, fyLabel, parseYmd } from '../lib/dates.ts';
 import { rateOver } from '../lib/project.ts';
 import {
-  SORTS,
   barMax,
   count,
   filterCorps,
@@ -34,6 +33,7 @@ import {
   partOfCorpNumber,
   projectsArg,
   sortProjects,
+  sortSay,
   sumProjects,
   type MoneySum,
   type ProjectsQuery,
@@ -209,17 +209,17 @@ function SheetVersion({ index }: { index: RsIndexFile | null }) {
 /* ---------- 事業の一覧 ---------- */
 
 /** 一覧の左の列：略した名前を正式な名前でもさがしていること、並べ方、合計、線の意味 */
-function ListNote({ offices, sort, sum, max, over }: { offices: string; sort: ProjectsSort; sum: MoneySum; max: number; over: boolean }) {
+function ListNote({ sheetYear, offices, sort, sum, max, over }: { sheetYear: number; offices: string; sort: ProjectsSort; sum: MoneySum; max: number; over: boolean }) {
   return (
     <div className="pj-note-b">
       {offices && <P className="k-note">{offices}</P>}
-      {sum.count > 1 && <P className="k-note">{`${SORTS.find(([k]) => k === sort)?.[1] ?? ''}に並べています。`}</P>}
+      {sum.count > 1 && <P className="k-note">{sortSay(sort, sheetYear)}</P>}
       {sum.general + sum.special > 0 && (
         <P className="k-note pj-sum">
-          {`今年度の当初予算は、計 ${fmtYen(sum.general + sum.special)}${sum.general > 0 && sum.special > 0 ? `（一般会計 ${fmtYen(sum.general)}・特別会計 ${fmtYen(sum.special)}）` : ''}。`}
+          {`${fyLabel(sheetYear)}の当初予算は、計 ${fmtYen(sum.general + sum.special)}${sum.general > 0 && sum.special > 0 ? `（一般会計 ${fmtYen(sum.general)}・特別会計 ${fmtYen(sum.special)}）` : ''}。`}
         </P>
       )}
-      {sort === 'rate' ? <RateKey over={over} /> : max > 0 && <BudgetKey max={max} />}
+      {sort === 'rate' ? <RateKey year={fyLabel(sheetYear - 1)} over={over} /> : max > 0 && <BudgetKey max={max} />}
     </div>
   );
 }
@@ -246,11 +246,11 @@ function BudgetKey({ max }: { max: number }) {
 }
 
 /** 執行率の順の線の意味 */
-function RateKey({ over }: { over: boolean }) {
+function RateKey({ year, over }: { year: string; over: boolean }) {
   return (
     <ul className="pj-legend pj-rate-key">
       <li>
-        線は前年度の執行率
+        {`線は、${year}の執行率`}
         <wbr />
         （使えたお金のうち、
         <wbr />
@@ -295,12 +295,12 @@ function ProjectsList({ index, names, query, set }: { index: RsIndexFile; names:
       headId={LIST_HEAD_ID}
       title={hasConditions(query) ? 'あてはまる事業' : 'すべての事業'}
       n={sum.count || undefined}
-      side={sum.count > 0 && <ListNote offices={officeSay(q)} sort={query.sort} sum={sum} max={max} over={anyOver} />}
+      side={sum.count > 0 && <ListNote sheetYear={index.sheetYear} offices={officeSay(q)} sort={query.sort} sum={sum} max={max} over={anyOver} />}
     >
       {sorted.length ? (
         <PagedRows paging={paging} total={sorted.length}>
           {sorted.slice(paging.from, paging.to).map(r => (
-            <ProjectItem key={r.p.id} row={r} max={max} sort={query.sort} ministry={names.get(r.p.m) ?? ''} words={q} />
+            <ProjectItem key={r.p.id} row={r} max={max} sort={query.sort} sheetYear={index.sheetYear} ministry={names.get(r.p.m) ?? ''} words={q} />
           ))}
         </PagedRows>
       ) : (

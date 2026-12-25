@@ -33,11 +33,18 @@ export interface ProjectsQuery {
   sort: ProjectsSort;
 }
 
+/** 並べ方の札。年度は、札では言わず（「来年度」と書くと、日がたって、ちがう年を指す）、一覧のそばの文（sortSay）で言う */
 export const SORTS: readonly (readonly [ProjectsSort, string])[] = [
   ['budget', '予算の大きい順'],
-  ['rate', '前年度の執行率が低い順'],
-  ['request', '来年度の要求が多く増えた順']
+  ['rate', '執行率が低い順'],
+  ['request', '要求が多く増えた順']
 ];
+
+/** 並べ方を言う1文。執行率はシートの前の年度のもの、要求は次の年度のもの */
+export const sortSay = (sort: ProjectsSort, sheetYear: number): string => {
+  const name = SORTS.find(([k]) => k === sort)?.[1] ?? '';
+  return `${sort === 'rate' ? `${fyLabel(sheetYear - 1)}の` : sort === 'request' ? `${fyLabel(sheetYear + 1)}の` : ''}${name}に並べています。`;
+};
 
 const isSort = (v: string): v is ProjectsSort => SORTS.some(([k]) => k === v);
 
@@ -196,14 +203,14 @@ export function projectMarks(p: RsProjectLite): ProjectMarks {
   };
 }
 
-/** 行の名前の下に並べる、短いことば。いま並べている数（執行率・要求）は、別の1行（orderLine）で言うので、ここでは言わない */
-export function projectWords(p: RsProjectLite, sort: ProjectsSort): string[] {
+/** 行の名前の下に並べる、短いことば。いま並べている数（執行率・要求）は、別の1行（orderLine）で言うので、ここでは言わない。要求は、シートの次の年度のもの */
+export function projectWords(p: RsProjectLite, sort: ProjectsSort, sheetYear: number): string[] {
   const m = projectMarks(p);
   const out: string[] = [];
   if (m.specialOnly) out.push('特別会計のみ');
   if (sort !== 'rate' && m.lowRate != null) out.push(`執行率 ${fmtRate(m.lowRate)}`);
-  if (sort !== 'request' && m.growth != null) out.push(`来年度の要求 ${fmtChange(m.growth)}`);
-  if (sort !== 'request' && m.requestOnly) out.push('来年度に要求あり');
+  if (sort !== 'request' && m.growth != null) out.push(`${fyLabel(sheetYear + 1)}の要求 ${fmtChange(m.growth)}`);
+  if (sort !== 'request' && m.requestOnly) out.push(`${fyLabel(sheetYear + 1)}に要求あり`);
   return out;
 }
 
@@ -211,12 +218,13 @@ export function projectWords(p: RsProjectLite, sort: ProjectsSort): string[] {
  * 執行率・要求の順のときに、行に出す、並べている数の1行。予算の順では null（金額の列にある）。
  * 100%を超える執行率は、使えたお金より多く使ったと書かれていて合わないので、数として出さない
  */
-export function orderLine(p: RsProjectLite, sort: ProjectsSort): string | null {
-  if (sort === 'rate') return p.r == null ? '執行率の記載なし' : rateOver(p.r) ? '前年度のシートの数字が合いません' : `前年度の執行率 ${fmtRate(p.r)}`;
+export function orderLine(p: RsProjectLite, sort: ProjectsSort, sheetYear: number): string | null {
+  if (sort === 'rate') return p.r == null ? '執行率の記載なし' : rateOver(p.r) ? `シートの、${fyLabel(sheetYear - 1)}の数字が合いません` : `${fyLabel(sheetYear - 1)}の執行率 ${fmtRate(p.r)}`;
   if (sort !== 'request') return null;
   const ch = requestChange(p);
-  if (!ch) return '来年度の要求の記載なし';
-  return `今年度より ${fmtYenChange(ch.diff)}（${ch.pct != null ? fmtChange(ch.pct) : '今年度は当初予算なし'}）`;
+  if (!ch) return `${fyLabel(sheetYear + 1)}の要求の記載なし`;
+  const now = fyLabel(sheetYear);
+  return `${now}より ${fmtYenChange(ch.diff)}（${ch.pct != null ? fmtChange(ch.pct) : `${now}は当初予算なし`}）`;
 }
 
 /* ---------- 府省・主要経費の順位 ---------- */

@@ -36,7 +36,7 @@
  *     執行率の順は、予算の横棒ではなく執行率の横棒（0〜100%の決まった目盛りで端まで。使わなかったお金はしま。100%超は合わない印のしまだけ）と、
  *     その見方を一覧の見出しの横（電話では上）に。額の順（予算・要求・支出先）は額の横棒のまま
  *   ・支出先の合計が執行額を超える事業（割合を出さない）、少し（1%以内）超える事業（割合を足しても100%以下）、特別会計だけの事業、
- *     執行の記録がない事業（「まだ」と言うのは、今年度からの事業だけ）、支出先の金額がどれも0の事業（年度も0円も出さない）、区分が2つ以上の事業、とても長い名前（3行でたたむ）
+ *     執行の記録がない事業（「まだ」と言うのは、シートの年度からの事業だけ）、支出先の金額がどれも0の事業（年度も0円も出さない）、区分が2つ以上の事業、とても長い名前（3行でたたむ）
  *   ・支出先の画面の事業は、出している金額の大きい順。それぞれに公式のシートへのリンク
  *   ・金額が0の記載は、支出先の画面でも事業の画面と同じく「金額の記載なし」（0円・横棒を出さない）。合計が0の法人は合計に年度を付けず、
  *     支出先がどれも0の事業で「上位10件に入っていない」と言わない。執行額の記録がない年度の事業に記載のある法人も、合計に年度を付けない
@@ -68,6 +68,7 @@ const path = require('path');
 const faces = require('./lib/faces.cjs');
 const { BASE, SHOTS, SIZES, SCHEMES, LIVE, check, inPart, tally, failures, skipped, spyLive, liveLog, useFaces, fontsSettled, getJson } = require('./lib/kit.cjs');
 const { STEP, MORE_WIDTHS } = require('./lib/steps.cjs');
+const { fyLabel } = require('./date-forms.cjs');
 
 const DEV = process.env.YUKUE_DEV_URL || '';
 const ABSENT = process.env.YUKUE_ABSENT_URL || '';
@@ -722,7 +723,7 @@ async function sorting(v) {
     const overRow = page.locator(`.pj-list > li:has(a.pj-row[href="#project/${overLite.id}"])`);
     await overRow.waitFor();
     const overX = await overRow.locator('.pj-row-x').innerText();
-    check(where, '執行率の低い順：100%を超える執行率は出さず「シートの数字が合いません」', overX.includes('シートの数字が合いません') && !overX.includes('%') && !(await overRow.innerText()).includes(fmtRate(overLite.r)), { id: overLite.id, overX });
+    check(where, '執行率の低い順：100%を超える執行率は出さず「シートの、（年度）の数字が合いません」', overX.replace(/[\s\u200b]+/g, '') === `シートの、${fyLabel(index.sheetYear - 1)}の数字が合いません` && !overX.includes('%') && !(await overRow.innerText()).includes(fmtRate(overLite.r)), { id: overLite.id, overX });
     check(where, '執行率の低い順：その行の「合いません」は、太い字（色だけで伝えない）', Number(await overRow.locator('.pj-row-x').evaluate(e => getComputedStyle(e).fontWeight)) >= 700);
     // 横棒も、事業の画面と同じく、割合としては描かない（合わない印のしまを端まで。使った・使わなかったの分け方はしない）
     const overBar = await overRow.locator('.pj-bar').evaluateAll(bs => bs.map(b => ({ cls: b.className, parts: [...b.children].map(i => i.className) })));
@@ -737,9 +738,9 @@ async function sorting(v) {
     .filter(p => p.m === m0.id && p.q != null)
     .sort((a, b) => b.q - b.b - (a.q - a.b) || (a.id < b.id ? -1 : 1));
   check(where, '要求の増える額が大きい順', (await page.locator('.pj-list a.pj-row').first().getAttribute('href')) === '#project/' + req[0].id);
-  check(where, '並べ方の名前は「来年度の要求が多く増えた順」', (await flat(page.locator('#pjList .pj-note-b .k-note').first())).includes('来年度の要求が多く増えた順'));
+  check(where, '並べ方の1文は、要求の年度の名前で言う（札は「要求が多く増えた順」）', (await flat(page.locator('#pjList .pj-note-b .k-note').first())) === `${fyLabel(index.sheetYear + 1)}の要求が多く増えた順に並べています。`);
   const reqX = await page.locator('.pj-list .pj-row-x').first().innerText();
-  check(where, '行には、今年度からの増える額（と割合）', /^今年度より [+−±]/.test(reqX) && /（.+）$/.test(reqX), reqX);
+  check(where, '行には、シートの年度からの増える額（と割合）', new RegExp(`^${fyLabel(index.sheetYear)}より [+−±]`).test(reqX) && /（.+）$/.test(reqX), reqX);
   const shown0 = await page.locator('.pj-list > li').count();
   await page.locator('#pjList .feed-more .btn').click();
   check(where, '「もっと見る」で60件ふえる', (await page.locator('.pj-list > li').count()) === Math.min(shown0 + 60, lite.filter(p => p.m === m0.id).length));
@@ -1888,10 +1889,10 @@ async function bars() {
         const rows = await page.evaluate(() =>
           [...document.querySelectorAll('#v-projects .pj-list > li')].map(a => {
             const bar = a.querySelector('.pj-bar');
-            const m = /前年度の執行率 ([\d.,]+)%/.exec(a.innerText);
+            const m = /令和.+年度の執行率 ([\d.,]+)%/.exec(a.innerText);
             const said = m ? Number(m[1].replace(/,/g, '')) : null;
             // シートの数字が合わない行（執行率100%超）：執行率は書かず、合わない印
-            const over = /シートの数字が合いません/.test(a.querySelector('.pj-row-x')?.textContent || '');
+            const over = /年度の数字が合いません/.test(a.querySelector('.pj-row-x')?.textContent || '');
             if (!bar) return { bar: false, said, over };
             const parts = [...bar.children].map(i => ({ w: i.getBoundingClientRect().width, cls: i.className }));
             return {
@@ -1921,7 +1922,7 @@ async function bars() {
           check(where, `${name}：執行率の横棒は端まで描き、使った部分の長さは執行率のとおり`, bars.length > 0 && off.length === 0, off);
           check(where, `${name}：執行率の横棒は、予算の横棒と見分けられる（使わなかったお金のしま）`, bars.filter(b => !b.over && b.said < 100).every(b => /pj-unspent/.test(b.cls)), bars.slice(0, 2));
           const keyText = (await key.count()) ? (await key.innerText()).replace(/[\s\u200b]+/g, '') : '';
-          check(where, `${name}：横棒の見方を一覧の上に（横棒の名前と、使った・使わなかったお金）`, /線は前年度の執行率（使えたお金のうち、使った割合。0〜100%）/.test(keyText) && keyText.includes('使ったお金') && keyText.includes('使わなかったお金'), keyText);
+          check(where, `${name}：横棒の見方を一覧の上に（横棒の名前と、使った・使わなかったお金）`, keyText.includes(`線は、${fyLabel(index.sheetYear - 1)}の執行率（使えたお金のうち、使った割合。0〜100%）`) && keyText.includes('使ったお金') && keyText.includes('使わなかったお金'), keyText);
           // 執行率で絞ると、長さはいろいろ（どれも同じ長さではない）
           if (arg.includes('q=')) check(where, `${name}：使った部分の長さは、行によってちがう`, new Set(bars.map(b => Math.round(b.used))).size >= 5, [...new Set(bars.map(b => Math.round(b.used)))].slice(0, 8));
         } else {

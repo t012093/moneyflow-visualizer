@@ -156,12 +156,12 @@ module.exports = ctx => {
       }
       const g = sumOf(want, p => p.g);
       const s = sumOf(want, p => p.b - p.g);
-      const wantSum = g + s > 0 ? [tight(`今年度の当初予算は、計 ${yenText(g + s)}${g > 0 && s > 0 ? `（一般会計 ${yenText(g)}・特別会計 ${yenText(s)}）` : ''}。`)] : [];
+      const wantSum = g + s > 0 ? [tight(`${fy(index.sheetYear)}の当初予算は、計 ${yenText(g + s)}${g > 0 && s > 0 ? `（一般会計 ${yenText(g)}・特別会計 ${yenText(s)}）` : ''}。`)] : [];
       check(where, '当初予算の合計は、あてはまる事業を足したもの', JSON.stringify(sum) === JSON.stringify(wantSum), { sum, wantSum });
       const shown = want.slice(0, 60);
       const seen = await lines(page, '#pjList .pj-list > li');
       const wrong = seen.filter((g, i) => g.yen !== (shown[i].b > 0 ? yenText(shown[i].b) : '当初予算なし'));
-      check(where, '行の金額は、その事業の今年度の当初予算', seen.length === shown.length && wrong.length === 0, wrong.slice(0, 3));
+      check(where, '行の金額は、その事業のシートの年度の当初予算', seen.length === shown.length && wrong.length === 0, wrong.slice(0, 3));
       if (o.sort !== 'rate') {
         const bad = badLines(seen, shown.map(p => [p.g, p.b - p.g]), Math.max(...want.map(p => p.b)));
         check(where, '行の下の線の長さは、その行の予算 ÷ いちばん大きい予算（1px まで）', bad.length === 0, bad.slice(0, 3));
@@ -313,9 +313,9 @@ module.exports = ctx => {
       '当初予算が0で、補正などがある': find(p => { const r = yearsOf(p).find(x => x.year === y0); return r && !(r.initial > 0) && r.available > 0; }),
       '終わった年度に、使ったお金の記載が無い': find(p => spentIn(p) && yearsOf(p).some(r => r.year < y0 && r.available > 0 && r.spent == null)),
       '前からの事業で、使ったお金の記載が1つも無い': find(p => !spentIn(p) && p.start != null && p.start < y0 && yearsOf(p).some(r => r.available > 0)),
-      '今年度からの事業': find(p => !spentIn(p) && p.start === y0 && yearsOf(p).some(r => r.available > 0)),
-      '今年度の数も使ったお金も無いが、支出先の金額はある': find(p => bare(p) && paid(p)),
-      '今年度の数も使ったお金も無いが、前の年度の金額はある': find(p => bare(p) && !paid(p) && yearsOf(p).some(r => r.available > 0 || r.request > 0)),
+      'シートの年度からの事業': find(p => !spentIn(p) && p.start === y0 && yearsOf(p).some(r => r.available > 0)),
+      'シートの年度の数も使ったお金も無いが、支出先の金額はある': find(p => bare(p) && paid(p)),
+      'シートの年度の数も使ったお金も無いが、前の年度の金額はある': find(p => bare(p) && !paid(p) && yearsOf(p).some(r => r.available > 0 || r.request > 0)),
       '金額が1つも無い': find(p => bare(p) && !paid(p) && !yearsOf(p).some(r => r.available > 0 || r.request > 0)),
       '年度の行が1つも無い': find(p => p.years.length === 0),
       '支出先が1つも無い': find(p => p.payees.length === 0 && spentIn(p)),
@@ -392,10 +392,10 @@ module.exports = ctx => {
     const ys = yearsOf(p);
     const figs = figuresOf(p, lite, y0);
     check(where, '名前と、局と、予算事業ID', got.title === tidy(p.name) && got.meta.some(m => m.includes(p.id)) && (!p.bureau || got.meta.includes(tight(p.bureau))), { title: got.title, meta: got.meta });
-    check(where, '帯の数は、シートのとおり（今年度の予算・使ったお金・来年度の要求）', got.figs.length === figs.length && figs.every((f, i) => f[0] === got.figs[i][0] && f[1] === got.figs[i][1] && (f[2] == null || f[2] === got.figs[i][2])), { got: got.figs, want: figs });
+    check(where, '帯の数は、シートのとおり（シートの年度の予算・使ったお金・次の年度の要求）', got.figs.length === figs.length && figs.every((f, i) => f[0] === got.figs[i][0] && f[1] === got.figs[i][1] && (f[2] == null || f[2] === got.figs[i][2])), { got: got.figs, want: figs });
     const paid = p.payees.some(x => x.amount > 0);
     const elsewhere = paid || ys.some(r => r.available > 0 || r.spent > 0 || r.request > 0);
-    check(where, '帯に数が無いときだけ、無いことを言う（ほかの金額があるシートでは「金額の記載がない」とは言わない）', figs.length ? got.none === null : got.none === (elsewhere ? 'このシートには、今年度の予算と、使ったお金の記載がありません。' : 'このシートには、金額の記載がありません。'), { none: got.none, elsewhere });
+    check(where, '帯に数が無いときだけ、無いことを言う（ほかの金額があるシートでは「金額の記載がない」とは言わない）', figs.length ? got.none === null : got.none === (elsewhere ? `このシートには、${fy(y0)}の予算と、使ったお金の記載がありません。` : 'このシートには、金額の記載がありません。'), { none: got.none, elsewhere });
 
     // お金のゆくえ：使ったお金のある、いちばん新しい年度
     const last = [...ys].reverse().find(r => r.spent != null);
@@ -412,7 +412,7 @@ module.exports = ctx => {
       check(where, 'お金のゆくえ：線の長さは、同じ目盛りで金額のとおり（1px まで）', got.flow.length === want.length && got.flow.every((f, i) => Math.abs(f.w - (scale > 0 ? (want[i][2] / scale) * f.box : 0)) <= 1), { got: got.flow, want, scale });
     } else {
       const fresh = p.start != null && p.start >= y0 && !ys.some(r => r.year < y0 && r.available > 0);
-      check(where, 'お金のゆくえ：使ったお金の記載が無いことを言う（「まだ」と言うのは、今年度からの事業だけ）', got.flow.length === 0 && !!got.flowText && got.flowText.includes('使ったお金（執行額）の記録がありません。') && got.flowText.includes('まだ') === fresh, { text: got.flowText, start: p.start });
+      check(where, 'お金のゆくえ：使ったお金の記載が無いことを言う（「まだ」と言うのは、シートの年度からの事業だけ）', got.flow.length === 0 && !!got.flowText && got.flowText.includes('使ったお金（執行額）の記録がありません。') && got.flowText.includes('まだ') === fresh, { text: got.flowText, start: p.start });
     }
 
     // 支出先
@@ -447,7 +447,7 @@ module.exports = ctx => {
     const cap = Math.max(0, ...live.map(r => Math.max(r.available ?? 0, doubt(r) ? 0 : (r.spent ?? 0)))) || Math.max(0, ...live.map(r => r.spent ?? 0));
     const px = (v, box) => (v > 0 && cap > 0 ? Math.max(1, Math.min(1, v / cap) * box) : 0);
     const word = r => (r.year >= y0 ? 'まだなし' : '記録なし');
-    check(where, '年度ごとの、使えたお金と使ったお金（書かれていない年度は、終わっていれば「記録なし」、今年度なら「まだなし」）', JSON.stringify(got.years.map(y => [y.year, y.avail, y.spent])) === JSON.stringify(live.map(r => [fy(r.year), money(r.available), r.spent != null ? yenText(r.spent) : word(r)])), got.years);
+    check(where, '年度ごとの、使えたお金と使ったお金（書かれていない年度は、終わっていれば「記録なし」、シートの年度なら「まだなし」）', JSON.stringify(got.years.map(y => [y.year, y.avail, y.spent])) === JSON.stringify(live.map(r => [fy(r.year), money(r.available), r.spent != null ? yenText(r.spent) : word(r)])), got.years);
     check(where, '年度ごとの線の長さは、同じ目盛りで金額のとおり（1px まで）', got.years.every((y, i) => live[i] && Math.abs(y.wa - px(live[i].available, y.box)) <= 1 && Math.abs(y.ws - px(live[i].spent, y.box)) <= 1), { cap, got: got.years });
     check(where, '年度ごとの内訳の表は、シートの行のとおり', !live.length ? got.table.length === 0 : JSON.stringify(got.table) === JSON.stringify(ys.map(r => [fy(r.year), money(r.available), money(r.spent), doubt(r) ? '合わない' : r.rate != null ? fmtRate(r.rate) : '—', money(r.initial), money(r.extra), money(r.carried), money(r.reserve), money(r.request)])), got.table.slice(-2));
     const mayYet = live.some(r => r.year >= y0 && r.spent == null) || (!last && p.start >= y0);

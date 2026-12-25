@@ -12,7 +12,7 @@ describe('事業の画面の、いちばん上の数字', () => {
     expect(f.map(x => x.key)).toEqual(['budget', 'spent', 'request']);
     expect(f.map(x => x.label)).toEqual(['令和8年度の当初予算', '令和7年度に使ったお金', '令和9年度の要求']);
     expect(f[1]?.notes).toEqual(['使えたお金の92.3%（執行率）']);
-    expect(f[2]?.notes).toEqual(['今年度より +10.0%']);
+    expect(f[2]?.notes).toEqual(['令和8年度より +10.0%']);
     expect(f.some(x => x.doubt)).toBe(false);
   });
 

@@ -14,7 +14,7 @@ export interface KeyFigure {
   /** 数字の名前（「令和8年度の当初予算」） */
   label: string;
   yen: number;
-  /** 数字に添えることば（「使えたお金の92.3%（執行率）」「今年度より +5.6%」） */
+  /** 数字に添えることば（「使えたお金の92.3%（執行率）」「令和8年度より +5.6%」） */
   notes: string[];
   /** シートの数字が合わない（執行率は数で出さず、notes でそう言う） */
   doubt: boolean;
@@ -50,7 +50,7 @@ export function keyFigures(rows: readonly YearRow[], sheetYear: number, lite: Pi
   }
   const request = requestFigure(rows, sheetYear);
   if (request) {
-    const note = request.pct != null ? `今年度より ${fmtChange(request.pct)}` : request.value > 0 ? '今年度の当初予算はなし' : '要求なし';
+    const note = request.pct != null ? `${fyLabel(sheetYear)}より ${fmtChange(request.pct)}` : request.value > 0 ? `${fyLabel(sheetYear)}の当初予算はなし` : '要求なし';
     out.push({ key: 'request', label: `${fyLabel(request.year)}の要求`, yen: request.value, notes: [note], doubt: false });
   }
   return out;

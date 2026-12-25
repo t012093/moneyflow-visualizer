@@ -9,6 +9,7 @@
  */
 import type { CSSProperties, ReactNode } from 'react';
 import { loadRsIndex, useLazy } from '../data/lazy.ts';
+import { fyLabel } from '../lib/dates.ts';
 import { accountKind, barPct, catsLine, catsNote, count, ministryNames, projectsArg, projectsOfCats, specialNote, type ProjectRow } from '../lib/projects.ts';
 import { splitAmount } from '../lib/money/amounts.ts';
 import { fmtYen } from '../lib/yen.ts';
@@ -163,7 +164,7 @@ export function ProjectsOfCats({ cats, limit = 5, amount }: ProjectsOfCatsProps)
             </p>
           </>
         ) : (
-          sum.count > 0 && <P className="cats-none">ここに入る事業には、今年度の当初予算がありません。</P>
+          sum.count > 0 && <P className="cats-none">{`ここに入る事業には、${fyLabel(index.sheetYear)}の当初予算がありません。`}</P>
         )}
       </div>
       {sum.top.length > 0 && (

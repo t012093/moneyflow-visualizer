@@ -17,13 +17,13 @@ export function AboutData({ index }: { index: RsIndexFile }) {
           <summary>このデータについて</summary>
           <ul>
             <li>
-              <Ja text="国の事業ごとの予算と、前年度に使ったお金・支出先を、府省が公表する「行政事業レビューシート」から並べます。" />
+              <Ja text="国の事業ごとの予算と、その前の年度に使ったお金・支出先を、府省が公表する「行政事業レビューシート」から並べます。" />
             </li>
             <li>
               <Ja text="行政事業レビューの対象になっている国の事業だけです。国の予算のすべてではありません。" />
             </li>
             <li>
-              <Ja text={`予算は今年度（${fyLabel(index.sheetYear)}）の当初予算です。使ったお金（執行額）と支出先は、前年度（${fyLabel(index.sheetYear - 1)}）のものです。`} />
+              <Ja text={`予算は、${fyLabel(index.sheetYear)}の当初予算です。使ったお金（執行額）と支出先は、その前の${fyLabel(index.sheetYear - 1)}のものです。`} />
             </li>
             <li>
               <Ja text="事業が2つ以上の主要経費にまたがるときは、先頭の区分で数えています。" />

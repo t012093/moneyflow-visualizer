@@ -629,6 +629,8 @@ describe('種類の切りかえの数・まとまりのひとこと・題の折�
 
   it('ひとこと：金額の種類は、何の額か・線が何の長さか。締切の線のことは、線のある行が出ているときだけ', () => {
     expect(groupNote('budget', '令和8年度の当初予算', false)).toMatchObject({ note: '令和8年度の当初予算の金額です。', line: '下の線は、いちばん多い行とくらべた長さです。' });
+    // 事業の金額は、シートの年度で言う（「今年度」とは書かない：日がたって、ちがう年を指す）
+    expect(groupNote('projects', '令和8年度の当初予算', false)?.note).toBe('金額は、令和8年度の当初予算（一般会計と特別会計の合計）です。');
     expect(groupNote('programs', '', true)?.line).toBe('下の線は、締切までの日数です（右はしで30日）。');
     expect(groupNote('programs', '', false)).toMatchObject({ note: '', line: '' });
     // 出ている行が1つだけなら、くらべる相手が無いので、線のことは言わない

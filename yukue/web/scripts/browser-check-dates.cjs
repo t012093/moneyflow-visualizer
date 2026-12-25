@@ -23,6 +23,9 @@
  *   ・AIに聞くの、締切の答えにも、決まりの外の形が無い
  *   ・時計を3日・15日・40日進めたホームで、最初の画面（スクロールしない高さ。下のメニューに隠れる所は除く）に、集めた日時とその古さ（「3日前」）が出る
  *     （年が変われば、集めた日は年から書く）
+ *   ・時計を8日・60日進めたとき（集めるしくみが止まったとき。src/lib/stale.ts）：制度をさがす・ウォッチ・マイページ・申請の準備・政策の動き・さがすの帯と、
+ *     ホームの受付中の補助金と、ページの終わりに、いつまでの情報かが、切れずに出る。広い窓では、はじめに押すものが最初の画面に残る。集めた日には出ない
+ *   ・予算の年度が終わった次の日の、お金の流れの段階の線：執行は済み、いまの段階は無く、年度が終わった日を言う
  * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。
  */
 const { chromium } = require('playwright');
@@ -270,6 +273,80 @@ async function places(R, width, at) {
   await context.close();
 }
 
+const STALE_BANDS = ['制度をさがす', 'すべての制度', '受付中の補助金', 'ウォッチ', 'マイページ', '申請の準備', '政策の動き', 'さがす（結果）', '制度をさがす（はじめて）', 'ウォッチ（はじめて）', 'マイページ（はじめて）'];
+
+/** 集めた日から days 日あとに、いつまでの情報かを言う所（days が 0 なら、どこにも出ない） */
+async function stale(R, width, pin, days) {
+  const { data } = R;
+  const at = pin + days * DAY_MS;
+  const day = jstDay(at);
+  const where = `${width} 集めてから${days}日`;
+  const height = width <= 600 ? 844 : 900;
+  const got = data.updates.generatedAt;
+  const until = forms.dayText(forms.jstOf(got).ymd, day);
+  const line = `載せている情報は、${until}までのものです（${forms.daysBetween(forms.jstOf(got).ymd, day)}日前）。そのあとの動きや補助金は、入っていません。`;
+  const grants = `${forms.dayText(forms.jstOf((data.jgrants || data.updates).generatedAt).ymd, day)}までに集めた分です。そのあとに始まった補助金は、入っていません。`;
+  /** sel の要素：見える文字、切れているか、最初の画面に入るか */
+  const read = (page, sel) =>
+    page.evaluate(
+      ({ sel, height }) => {
+        const main = document.querySelector('#main');
+        const first = [...main.querySelectorAll('button, input, select, a.btn')].find(e => e.getClientRects().length && !e.closest('.sr'));
+        return {
+          lines: [...document.querySelectorAll(sel)].filter(e => e.getClientRects().length).map(e => {
+            const box = e.getBoundingClientRect();
+            const inside = [e, ...e.querySelectorAll('*')].every(x => x.scrollWidth <= x.clientWidth + 1 || getComputedStyle(x).display === 'inline');
+            return { t: e.innerText.replace(/[\s\u200b]+/g, ''), whole: inside && box.left >= 0 && box.right <= innerWidth + 0.5 };
+          }),
+          over: document.documentElement.scrollWidth - innerWidth,
+          button: first ? { t: (first.innerText || first.getAttribute('placeholder') || '').slice(0, 40), bottom: Math.round(first.getBoundingClientRect().bottom), ok: first.getBoundingClientRect().bottom <= height } : null
+        };
+      },
+      { sel, height }
+    );
+  for (const who of ['used', 'new']) {
+    const { context, page } = await visit(R, who, at, { viewport: { width, height } });
+    for (const p of pagesOf(R).filter(x => x.who === who && STALE_BANDS.includes(x.name))) {
+      await toPage(page, p);
+      const s = await read(page, '#main .k-stale');
+      if (!days) check(`${where} ${p.name}`, '古い情報：集めた日には、何も言わない', s.lines.length === 0, s.lines);
+      else {
+        check(`${where} ${p.name}`, '古い情報：いつまでの情報かを、帯で1回だけ言い、どこも切れない', s.lines.length === 1 && s.lines[0].t === line && s.lines[0].whole && s.over <= 0, { got: s, want: line });
+        if (width >= STEP.dock) check(`${where} ${p.name}`, '古い情報：はじめに押すものは、最初の画面に残る', !!s.button && s.button.ok, s.button);
+      }
+    }
+    if (who === 'new') {
+      await toPage(page, { hash: 'home', view: 'home' });
+      const s = await read(page, '#main .hm-old');
+      if (data.jgrants) check(`${where} ホーム`, days ? '古い情報：受付中の補助金の数のそばに、いつまでに集めた分か' : '古い情報：集めた日には、何も言わない', days ? s.lines.length === 1 && s.lines[0].t === grants && s.lines[0].whole && s.over <= 0 : s.lines.length === 0, { got: s, want: grants });
+      // ホームとお金の流れの終わりには、情報源の波がある。集めた日時の1行は、ほかの画面の終わり
+      await toPage(page, { hash: 'about', view: 'about' });
+      const foot = await read(page, '.foot-p .sn');
+      const want = `動きと補助金は、${days ? forms.collectedText(got, day) : `${forms.dayText(forms.jstOf(got).ymd, day)}${forms.jstOf(got).time}`}に集めたものです。`;
+      check(where, 'ページの終わり：集めた日時（古ければ、何日前かも）が、切れずに出る', foot.lines.some(l => l.t === want && l.whole), { got: foot.lines, want });
+    }
+    await context.close();
+  }
+}
+
+/** 予算の年度が終わった次の日の、段階の線（src/lib/money/life.ts） */
+async function yearEnd(R, width) {
+  const { life, fy } = R.data.budget;
+  const year = Number(fy.west.slice(0, 4)) + 1;
+  const where = `${width} 年度が終わった次の日`;
+  if (!life.some(s => s.k === '執行' && s.s === 'now')) return skip(where, '段階の線', 'データの、いまの段階が執行でない');
+  const { context, page } = await visit(R, 'new', Date.parse(`${year}-04-01T09:00:00+09:00`), { viewport: { width, height: width <= 600 ? 844 : 900 } });
+  await toPage(page, { hash: 'flow', view: 'flow', ready: '#v-flow .fl-river' });
+  const got = await page.locator('#v-flow').evaluate(v => ({
+    run: [...v.querySelectorAll('ol.life li')].filter(li => li.textContent.includes('執行')).map(li => li.textContent.replace(/\s+/g, '')),
+    now: v.querySelectorAll('ol.life li[aria-current]').length,
+    said: v.textContent.replace(/[\s\u200b]+/g, '')
+  }));
+  const said = `${fy.label}は、3月31日（${forms.dowOf(`${year}-03-31`)}）に終わりました。`;
+  check(where, 'お金の流れの段階の線：執行は済み（〜年.03）で、「いまここ」は無く、年度が終わったことを言う', got.run.length === 1 && got.run[0].includes(`〜${year}.03`) && got.now === 0 && !got.said.includes('いまここ') && got.said.includes(said), { run: got.run, now: got.now, want: said });
+  return context.close();
+}
+
 async function run() {
   const t0 = Date.now();
   const data = {
@@ -323,6 +400,12 @@ async function run() {
     check(`1440 ロサンゼルス ${name}`, '日付：外国の時刻の端末でも、日本の端末と、どの字も同じ', here.length === there.length && differ.length === 0, { n: [here.length, there.length], differ: differ.slice(0, 3) });
   }
   for (const width of WIDTHS) await places(R, width, pin);
+
+  // 集めるしくみが止まって8日・60日。集めた日には、どこも言わない
+  for (const width of WIDTHS) {
+    for (const days of [0, 8, 60]) await stale(R, width, pin, days);
+    await yearEnd(R, width);
+  }
 
   // 時計を3日・15日・40日進めたホーム：最初の画面に、集めた日時の古さ
   const at = data.updates.generatedAt;

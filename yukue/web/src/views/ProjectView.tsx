@@ -88,7 +88,7 @@ function ProjectPage({ data, project: p }: { data: PageData; project: RsProject 
   const sheet = isHttps(p.sheet) ? p.sheet : null;
   return (
     <>
-      <ProjectHead project={p} name={name} ministry={ministry} figures={keyFigures(rows, index.sheetYear, lite, p.accounts)} other={hasAnyAmount(rows, p.payees)} sheet={sheet} />
+      <ProjectHead project={p} name={name} ministry={ministry} figures={keyFigures(rows, index.sheetYear, lite, p.accounts)} year={fyLabel(index.sheetYear)} other={hasAnyAmount(rows, p.payees)} sheet={sheet} />
 
       <Section id="pjFlow" headId="pjFlowH" title="お金のゆくえ" note={bars && `${fyLabel(bars.year)}（使ったお金の記録がある、いちばん新しい年度）`}>
         {bars ? (
