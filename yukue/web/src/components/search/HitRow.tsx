@@ -42,9 +42,10 @@ export function HitRow({ hit, query, today, maxYen }: { hit: SearchHit; query: M
       }
       amount={
         yen ? (
-          <span className="nb">
-            {yen.num}
-            {yen.unit}
+          // 「事業と支出先」の行と同じ形：数は細く、けたがそろうように右よせ
+          <span className="sx-yen">
+            <span className="n">{yen.num}</span>
+            <small>{yen.unit}</small>
           </span>
         ) : (
           hit.amt || undefined
