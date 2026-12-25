@@ -6,10 +6,9 @@
  * どの制度がどの組に入るか・どの順に並ぶかは lib/find.ts、締切の言い方は lib/due.ts、ボタンの決まりは lib/prep.ts が決める。
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { LV } from '../content.ts';
 import { programDue, rowAmt, rowWho } from '../lib/due.ts';
 import { isOver } from '../lib/find.ts';
-import type { Match } from '../lib/match.ts';
+import { levelText, misfitOf, type Match } from '../lib/match.ts';
 import type { ProfileField } from '../lib/profile.ts';
 import { programKey } from '../lib/watch.ts';
 import { useUi } from '../state/context.ts';
@@ -68,13 +67,14 @@ function useDetail(id: string): [boolean, () => void] {
 
 /**
  * 制度の行。m は設定とくらべた結果（設定がまだなら null。段階のことばと、くわしくの中の理由が無い）。
- * why は、対象外の見込みの制度の、いちばんの理由（名前の下に出す）
+ * why は、対象外の見込みの制度の、いちばんの理由（名前の下に出す）。いまの設定では合わない見込みの制度には、いつもその理由を出す
  */
 export function ProgramRow({ p, m, today, why, onSetting }: { p: Program; m: Match | null; today: string; why?: string; onSetting: (f: ProfileField) => void }) {
   const [open, toggle] = useDetail(p.id);
   const uid = useId();
   const nameId = `${uid}-n`;
   const more = `${uid}-m`;
+  const reason = why ?? (m && misfitOf(p, m));
   return (
     <Row
       {...dueRow(programDue(p, today))}
@@ -87,8 +87,8 @@ export function ProgramRow({ p, m, today, why, onSetting }: { p: Program; m: Mat
       amount={rowAmt(p)}
       mid={
         <>
-          {m && <P className="k-state fd-lv">{LV[m.lv].n}</P>}
-          {why && <P className="fd-why">{why}</P>}
+          {m && <P className="k-state fd-lv">{levelText(p, m)}</P>}
+          {reason && <P className="fd-why">{reason}</P>}
           <CutChip p={p} today={today} />
           <CutPast p={p} today={today} />
           <MoreButton open={open} controls={more} of={p.name} onClick={toggle} />

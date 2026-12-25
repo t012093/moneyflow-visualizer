@@ -99,7 +99,7 @@ function answersOf({ data, today, visible }) {
     }
     if (aud || q === '私に合う制度は？') {
       if (!place.kind) return { has: ['まだ設定がありません', 'マイページ'], to: '#me' };
-      return { has: ['いまの設定', '合いそうな制度は'], fit: true, to: '#find' };
+      return { has: ['いまの設定', 'とくらべた結果は、'], fit: true, to: '#find' };
     }
     if (q === '入れた情報は何に使われるの？') return { has: ['このブラウザーの中にだけ保存', '合う制度の判定', 'そろえる書類の一覧', '補助金の地域の絞り込み', 'ウォッチの待ち受け'], to: place.about ? '#about' : '#me' };
     if ((m = /^「(.+)」は、その後どうなった？$/.exec(q)) || q === 'この件は、その後どうなった？') {

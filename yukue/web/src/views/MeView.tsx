@@ -11,7 +11,7 @@ import { DoneApps, LiveApps } from '../components/me/MyApps.tsx';
 import { goKind, MySettings } from '../components/me/MySettings.tsx';
 import { SaveSection } from '../components/me/SaveSection.tsx';
 import { unsavedNames, useSaveFile } from '../components/Unsaved.tsx';
-import { fitList, groupPrograms } from '../lib/find.ts';
+import { fitAnswer, fitList, groupPrograms } from '../lib/find.ts';
 import { shortName } from '../lib/due.ts';
 import { matchPrograms } from '../lib/match.ts';
 import { aheadOf, meHead, myApps, type HeadAct, type Line } from '../lib/me.ts';
@@ -74,7 +74,7 @@ export function MeView() {
   const apps = useMemo(() => myApps(model.programs, st.apps, today), [model.programs, st.apps, today]);
   const groups = useMemo(() => groupPrograms(matchPrograms(model.programs, pf), today), [model.programs, pf, today]);
   const tiles = useMemo(() => deadlineTiles(st.watch, model.watchIndex, today), [st.watch, model.watchIndex, today]);
-  const head = meHead({ apps, tiles, kind: pf.kind, now: groups.now.length, fit: fitList(groups).length, programs: model.programs.length, today });
+  const head = meHead({ apps, tiles, kind: pf.kind, fit: fitAnswer(groups), listed: fitList(groups).length > 0, programs: model.programs.length, today });
   // 並びは、開いたときに決める（立場をえらんだとたんに、節が入れかわらないように）
   const [settingsFirst] = useState(!pf.kind && !apps.live.length && !apps.done.length);
 

@@ -6,10 +6,10 @@ import { cleanJGrants, cleanPrograms } from '../data/load.ts';
 import files from '../data/files.json';
 import type { JGrant, Program, ProgramRule } from '../types.ts';
 import { grantProgram } from './callProgram.ts';
-import { cutoffOf, deadlineTime, isOver, programsFor, statusWord } from './find.ts';
+import { cutoffOf, deadlineTime, fitAnswer, groupPrograms, isOver, programsFor, statusWord } from './find.ts';
 import { filterJGrants, jgrantPhase } from './jgrants.ts';
 import { buildWatchIndex } from './watch.ts';
-import { confirmFor, matchProgram } from './match.ts';
+import { confirmFor, levelText, matchProgram, matchPrograms, misfitOf } from './match.ts';
 import { applyLead, applySteps, submitLink } from './apply.ts';
 import { PF0, PROFILE_FIELDS, type KindId, type Profile } from './profile.ts';
 
@@ -521,6 +521,40 @@ describe('実際の制度データ（programs/curated.json）', () => {
       expect(p, id).toBeDefined();
       if (p) expect(matchProgram(p, profile)?.ask, `${id}（${profile.kind}）`).not.toContain(ask);
     }
+  });
+});
+
+describe('実際のデータで、設定とくらべた組（lib/find.ts の groupPrograms）', () => {
+  const DAY = '2026-12-17';
+  const groups = (p: Profile) => groupPrograms(matchPrograms(programs, p), DAY);
+  const inGroup = (p: Profile, g: 'now' | 'cond' | 'when' | 'over') => groups(p)[g].map(x => x.p.id);
+
+  it('子育て中の会社員：求職者支援制度・住居確保給付金・修学支援新制度は、「条件を確かめれば使える」に入らない', () => {
+    expect(inGroup(PERSON_PRESET, 'now')).toEqual(['jidou']);
+    expect(inGroup(PERSON_PRESET, 'cond')).toEqual(['kunren', 'jifu']);
+    // 必要になったときに使う制度 → これから対象になる制度 → いまの設定では合わない見込みの制度
+    expect(inGroup(PERSON_PRESET, 'when')).toEqual(['kougaku', 'shussan', 'ikukyu', 'shoubyou', 'jukyo', 'kihon', 'seiho', 'shugaku', 'koutou-shugaku', 'kyushokusha', 'nenkin-shien']);
+    const said = groups(PERSON_PRESET).when.filter(x => misfitOf(x.p, x.m)).map(x => [x.p.id, levelText(x.p, x.m), misfitOf(x.p, x.m)]);
+    expect(said).toEqual([
+      ['koutou-shugaku', 'いまの設定では、合わない見込み', '大学・専門学校などに通う学生が対象'],
+      ['kyushokusha', 'いまの設定では、合わない見込み', '仕事を探している人や、収入の少ない働き方の人が対象'],
+      ['nenkin-shien', 'いまの設定では、合わない見込み', '老齢基礎年金を受けている65歳以上の人が対象']
+    ]);
+  });
+
+  it('答えていない項目がある人には、合わない見込みと言わない（求職中の人の求職者支援制度は、条件を確かめれば使える）', () => {
+    expect(groups(pf({ kind: 'person' })).when.some(x => misfitOf(x.p, x.m))).toBe(false);
+    expect(inGroup(pf({ kind: 'person', work: 'seek', koyo: 'yes' }), 'cond')).toContain('kyushokusha');
+  });
+
+  it('いつ使うかの書かれた制度は、対象外でなければ、いつも「必要なとき・これから」', () => {
+    for (const p of [PERSON_PRESET, PART_TIMER, BIZ_PRESET, NPO, ASSOC, VOL, NPO_EMPTY, pf({ kind: 'person' }), pf({ kind: 'biz' })])
+      expect((['now', 'cond'] as const).flatMap(g => groups(p)[g]).filter(x => x.p.whenNote).map(x => x.p.id)).toEqual([]);
+  });
+
+  it('NPO法人：受付が終わった制度を、帯の数に入れない', () => {
+    expect(inGroup(NPO, 'over')).toEqual(['jizoku-p', 'gyomu', 'jizoku-tsujo']);
+    expect(fitAnswer(groups(NPO))).toMatchObject({ text: '条件を確かめれば使える制度は、', n: 6, rest: '必要なときに使える制度は、ほかに1件です。' });
   });
 });
 

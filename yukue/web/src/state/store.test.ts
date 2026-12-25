@@ -289,14 +289,15 @@ describe('制度をさがす・申請の準備', () => {
     store.setFindMode('jgrants');
     store.setJgQuery('省エネ');
     store.setJgArea('東京都');
+    store.setJgSize(true);
     store.moreJGrants();
     store.go('home');
     store.setFindMode('jgrants');
-    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '省エネ', jgArea: '東京都' });
+    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '省エネ', jgArea: '東京都', jgSize: true });
     store.go('home');
     store.showJGrantList();
     expect(env.hash).toBe('find');
-    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '', jgArea: '', jgLimit: PAGE_SIZE });
+    expect(store.getState()).toMatchObject({ view: 'find', findMode: 'jgrants', jgQuery: '', jgArea: '', jgSize: false, jgLimit: PAGE_SIZE });
   });
 
   it('申請の準備：記録を作り、段階と入力を残す', () => {
@@ -320,6 +321,30 @@ describe('制度をさがす・申請の準備', () => {
     expect(store.getState().apps.jidou?.done).toBe('');
     // 下書きの質問がない制度では、下書きは作らない
     expect(store.makeDraft('jidou')).toBe('none');
+  });
+
+  it('申請の準備を開いただけ（条件を確かめる）・段階を見ただけでは、記録を作らない。はじめの印か答えで作る', () => {
+    const { store, env } = setup();
+    store.openApply('jidou');
+    expect(store.getState()).toMatchObject({ view: 'apply', applyId: 'jidou', apps: {}, unsaved: [] });
+    expect(env.hash).toBe('apply/jidou');
+    // 段階を見るのは、しなかったことにしない（true）。記録が無いので、何も書かない
+    expect(store.setStep('jidou', 1)).toBe(true);
+    expect(store.getState().apps).toEqual({});
+    store.setCheck('jidou', 'id', true);
+    store.setStep('jidou', 1);
+    expect(store.getState().apps.jidou).toMatchObject({ step: 1, checks: { id: true } });
+    store.openApply('it-dx');
+    store.setAnswer('it-dx', 'q1', '答');
+    expect(store.getState().apps['it-dx']?.q1).toBe('答');
+    // 段階を先へ進めてから書きはじめたら、その段階を覚える
+    store.takeOut('app', 'it-dx');
+    store.go('apply', { applyId: 'it-dx', arg: 'it-dx/draft' });
+    store.setAnswer('it-dx', 'q1', '答');
+    expect(store.getState().apps['it-dx']).toMatchObject({ step: 2, q1: '答' });
+    // もう記録のある制度は、そのまま
+    store.openApply('jidou');
+    expect(store.getState().apps.jidou).toMatchObject({ step: 1, checks: { id: true } });
   });
 
   it('申請の準備をやめる・もどす：答えも印も下書きも、やめる前のまま。やめたあとで新しく始めていたら、新しいほうを残す', () => {

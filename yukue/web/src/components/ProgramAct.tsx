@@ -31,7 +31,7 @@ export function ProgramAct({ p, lv, chosen }: { p: Program; lv?: MatchLevel | nu
       </a>
     ) : null;
   return (
-    <button className={act.fill ? 'btn' : 'btn btn-ghost'} type="button" data-act={p.id} onClick={() => store.startApply(p.id)}>
+    <button className={act.fill ? 'btn' : 'btn btn-ghost'} type="button" data-act={p.id} onClick={() => (act.do === 'look' ? store.openApply(p.id) : store.startApply(p.id))}>
       {act.label}
       {of}
     </button>

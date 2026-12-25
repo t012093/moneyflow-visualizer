@@ -5,6 +5,7 @@
  */
 import type { ReactNode } from 'react';
 import { AUD, GROUPS, type AudId } from '../content.ts';
+import { ASK_CITY } from '../lib/about.ts';
 import { shortName } from '../lib/due.ts';
 import { ALL_GROUPS, askFields, groupAll, type AllGroupId, type GroupId, type ProgramGroups } from '../lib/find.ts';
 import { pieces } from '../lib/format.ts';
@@ -20,6 +21,8 @@ import { NoResults } from './States.tsx';
 /** 目安であることと、だれが決めるか（設定とくらべた一覧の終わりに、1回だけ） */
 const MATCH_NOTE = '公式の条件のうち、設定で分かることだけをくらべた、目安です。対象かどうかは、担当の窓口が決めます。';
 const ALL_NOTE = '金額と条件は、公式ページで確かめた日の内容です。申請の前に、公式ページで最新の条件を確かめてください。';
+/** 個人と子育て世帯の一覧の終わりに：市区町村だけの制度は、載せていないこと */
+const CITY_NOTE = `この一覧に、市区町村が独自に行う手当や助成は入っていません。${ASK_CITY}`;
 /** 締切の線の読み方（右はしは lib/due.ts の LINE_DAYS） */
 export const LINE_NOTE = <Either long="締切が近い順。下の線は、残りの日数です（右はしで30日）。" short="近い順。線は残りの日数（右はしで30日）。" />;
 const OVER_NOTE = '「次の回を待つ」を押すと、次の回が出たときに、ウォッチに出します。';
@@ -40,7 +43,13 @@ interface ListProps {
 export function FitList({ groups, matches, today, onSetting }: ListProps & { groups: ProgramGroups; matches: readonly ProgramMatch[] }) {
   const fits = (['now', 'cond', 'when', 'over'] as const).filter(k => groups[k].length);
   const last = fits.at(-1);
-  const end = <P className="fd-end">{MATCH_NOTE}</P>;
+  const { pf } = useUi();
+  const end = (
+    <>
+      <P className="fd-end">{MATCH_NOTE}</P>
+      {pf.kind === 'person' && <P className="fd-end">{CITY_NOTE}</P>}
+    </>
+  );
   return (
     <>
       {fits.map(k => (
@@ -175,7 +184,12 @@ export function AllList({ byId, today, onSetting }: ListProps & { byId: Readonly
       {shown.map((g, i) => (
         <Section key={g.id} id={`fd-all-${g.id}`} title={g.name} n={groups[g.id].length} note={ALL_NOTES[g.id]}>
           <PagedRows id={`${g.id}:${st.aud}`} list={groups[g.id]} limit={FIRST_ALL} keyOf={p => p.id} row={row} {...(must ? { must } : {})} />
-          {i === shown.length - 1 && <P className="fd-end">{byId.size ? MATCH_NOTE : ALL_NOTE}</P>}
+          {i === shown.length - 1 && (
+            <>
+              <P className="fd-end">{byId.size ? MATCH_NOTE : ALL_NOTE}</P>
+              {(st.aud === 'person' || st.aud === 'family') && <P className="fd-end">{CITY_NOTE}</P>}
+            </>
+          )}
         </Section>
       ))}
     </>

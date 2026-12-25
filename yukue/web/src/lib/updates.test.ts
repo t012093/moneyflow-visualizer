@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { matter, program, update } from '../test/fixtures.ts';
 import type { JGrant, Matter, Program, UpdateItem } from '../types.ts';
 import { callProgram, grantProgram } from './callProgram.ts';
-import { areaLabel, areaParts, filterJGrants, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount } from './jgrants.ts';
+import { areaLabel, areaParts, filterJGrants, isListedGrant, jgrantPhase, jgrantProcedureCount } from './jgrants.ts';
 import {
   AI_MARK_TEXT,
   aiTitle,
@@ -278,11 +278,6 @@ describe('Jグランツの受付中の補助金', () => {
     expect(areaLabel('関東・甲信越地方')).toBe('関東・甲信越地方');
     expect(areaLabel('')).toBe('');
     expect(areaLabel(null)).toBe('');
-  });
-
-  it('地域の選択肢：「全国」、都道府県（北から）、それ以外の順', () => {
-    expect(jgrantAreas(list)).toEqual(['全国', '北海道', '青森県', '東京都', '大阪府', 'その他の地域']);
-    expect(jgrantAreas([])).toEqual([]);
   });
 
   it('受付が終わったものは外し、締切の近い順に並べる（締切のないものは最後）', () => {

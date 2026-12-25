@@ -60,7 +60,7 @@ async function walk(v) {
     check(where, '申請の準備：画面の名前と、制度の名前（読みはじめは、制度の名前）', (await text('#v-apply h1')) === '申請の準備' && (await text('#ap-name')) === target.name && (await focusIs(page, '#ap-name')), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 100)));
     const heads = await page.locator('#v-apply .k-steps > section h2').evaluateAll(hs => hs.map(h => h.textContent));
     check(where, '申請の準備：4つの段階が、はじめからみな1枚に並ぶ', JSON.stringify(heads) === JSON.stringify(['1対象を確かめる', '2書類をそろえる', '3下書きをつくる', '4提出する']) && (await stepNow()) === '対象を確かめる', heads);
-    check(where, '制度の行の「申請の準備をする」を押すと、記録ができる（マイページの「準備している申請」に出る）', !!(await page.evaluate(id => (JSON.parse(localStorage.getItem('yukue.apps') || '{}') || {})[id], target.id)), undefined);
+    check(where, '制度の行の「申請の準備をする」を押すと、記録ができる（マイページの「準備している申請」に出る）。「条件を確かめる」では、まだできない', !!(await page.evaluate(id => (JSON.parse(localStorage.getItem('yukue.apps') || '{}') || {})[id], target.id)) === rowWord.startsWith('申請の準備をする'), rowWord);
     // 1 対象を確かめる
     const why = page.locator('#ap-check .ap-why > button');
     const lv = await text('#ap-check .k-state');

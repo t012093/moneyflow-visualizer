@@ -159,7 +159,7 @@ describe('制度の行の、いちばん右のボタン（progAct）', () => {
     expect(progAct(open, undefined, TODAY, { lv: 'high' })).toEqual({ do: 'open', label: '申請の準備をする', fill: true });
     expect(progAct(open, undefined, TODAY, { chosen: true, lv: 'maybe' })).toEqual({ do: 'open', label: '申請の準備をする', fill: true });
     expect(progAct(open, rec(), TODAY, { lv: 'maybe' })).toEqual({ do: 'open', label: '準備を続ける', fill: true });
-    for (const lv of ['maybe', 'when', 'later', 'no'] as const) expect(progAct(open, undefined, TODAY, { lv })).toEqual({ do: 'open', label: '条件を確かめる', fill: false });
+    for (const lv of ['maybe', 'when', 'later', 'no'] as const) expect(progAct(open, undefined, TODAY, { lv })).toEqual({ do: 'look', label: '条件を確かめる', fill: false });
     // 設定がまだ：合うかどうかは言わない
     expect(progAct(open, undefined, TODAY)).toEqual({ do: 'open', label: '申請の準備をする', fill: false });
   });

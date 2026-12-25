@@ -80,7 +80,7 @@ async function walk(v) {
     check(where, `${who}：節の中の並べ方（段階 → 締切の近い順 → データの順）`, inOrder(list, data.programs), list.map(r => `${r.group}/${r.lv}:${r.id}`));
     // 帯の答え：いちばん上の節の数（受付中のものが無いときは、次の節の数。大きな0は言わない）
     const lead = ['now', 'cond', 'when'].find(g => counts[g]);
-    const LEAD = { now: /^いま申請できそうな制度は、/, cond: /^条件を確かめれば使える制度は、/, when: /使える制度は、|対象になる制度は、/ };
+    const LEAD = { now: /^いま申請できそうな制度は、/, cond: /^条件を確かめれば使える制度は、/, when: /使える制度は、|対象になる制度は、|の制度は、/ };
     check(where, `${who}：帯の答えの数は、いちばん上の節の行の数`, lead ? LEAD[lead].test(said) && numIn(said) === list.filter(r => r.group === lead).length && Object.keys(counts)[0] === lead : !/\d+件/.test(said), { said, counts });
     const others = [...support.matchAll(/ほかに(\d+)件/g)].map(m => Number(m[1]));
     const next = lead === 'now' ? counts.cond || counts.when : lead === 'cond' ? counts.when : undefined;
@@ -88,10 +88,27 @@ async function walk(v) {
     check(where, `${who}：帯の「Nの制度とくらべました」は、くらべた制度の数`, support.replace(/\s/g, '').includes(`この設定で、${total}の制度とくらべました。`), support);
     return list;
   };
+  /** 設定で見られる条件が1つも合わず、答えていない項目も無い制度（確かめの側で、データの条件から別に決める） */
+  const misfits = (list, ps) =>
+    list
+      .filter(r => r.lv !== 'no' && !isOverP(progOf(r.id)) && !progOf(r.id).whenNote)
+      .filter(r => {
+        const mine = (progOf(r.id).rules || []).filter(x => x.anyOf && x.anyOf.length && x.field in ps);
+        return mine.length > 0 && mine.every(x => ![].concat(ps[x.field]).some(v => x.anyOf.includes(v)) && x.otherwise === 'maybe');
+      })
+      .map(r => r.id);
   const audOf = r => progOf(r.id).aud;
   const highOf = list => list.filter(r => r.lv === 'high');
   const noSec = await page.evaluate(() => ({ t: document.querySelector('#fd-no button').textContent, open: document.querySelector('#fd-no button').getAttribute('aria-expanded'), rows: document.querySelectorAll('#fd-no .fd-row').length, n: document.querySelector('#fd-no .k-cnt').textContent }));
   const person = await fits('例（会社員）');
+  const off = misfits(person, { kids: ['school'], work: 'emp', koyo: 'yes', income: 'b' });
+  const offRows = person.filter(r => r.lv === 'misfit');
+  check(where, '例（会社員）：設定で見られる条件が1つも合わない制度は、「いまの設定では、合わない見込み」と理由を行に出し、「条件を確かめれば使える」に入れない', off.includes('kyushokusha') && JSON.stringify(offRows.map(r => r.id).sort()) === JSON.stringify([...off].sort()) && offRows.every(r => r.group === 'when'), { off, offRows });
+  const offWhy = await page.locator('#v-find #fd-when .fd-row:has(.fd-why)').evaluateAll(ls => ls.map(li => ({ id: li.id.slice(5), why: li.querySelector('.fd-why').textContent })));
+  check(where, '例（会社員）：その理由は、データの条件の文', offWhy.length === off.length && offWhy.every(x => progOf(x.id).rules.some(r => r.no === x.why)), offWhy);
+  const CITY = 'この一覧に、市区町村が独自に行う手当や助成は入っていません。お住まいの市区町村のページで確かめてください。';
+  const cityText = async () => (await page.locator('#v-find .fd-end').allTextContents()).filter(t => t === CITY).length;
+  check(where, '例（会社員）：一覧の終わりに、市区町村だけの制度は載せていないことを書く', (await cityText()) === 1, await page.locator('#v-find .fd-end').allTextContents());
   const personNo = person.filter(r => r.group === 'no').length;
   check(where, '例（会社員）：対象外は折りたたむ', personNo >= 1 && noSec.open === 'false' && noSec.rows === 0 && noSec.t.startsWith(`${personNo}件を見る`) && noSec.n === `${personNo}件`, noSec);
   check(where, '例（会社員）：あなたに合う制度が上に並ぶ', person[0].group === 'now' && person[0].lv === 'high', person.slice(0, 4));
@@ -218,6 +235,7 @@ async function walk(v) {
       x
     );
   }
+  check(where, '事業者の一覧には、市区町村の手当や助成のことを書かない', (await cityText()) === 0, undefined);
   await noOverflow('find（事業者）');
   await shot('find-biz');
   // 項目を変えると、判定が変わる（従業員の数に上限のある制度が、対象外に回る）
@@ -272,25 +290,41 @@ async function walk(v) {
       return !g || x.name !== g.title || (!jgHeldProgOf(g) && x.when !== grantOf(g).when) || !grantOf(g).amt.test(x.amt);
     });
     check(where, 'Jグランツ：題・いつまで・上限額が、集めたデータのとおり（締切の近い順）', odd.length === 0 && seen.every((x, k) => !k || (open.find(g => g.id === seen[k - 1].id).end || '9') <= (open.find(g => g.id === x.id).end || '9')), odd.slice(0, 3));
-    // 地域：札（すべて・全国と設定の都道府県・全国だけ）と、ほかの地域をえらぶ欄
+    // 地域：札（すべて・全国と設定の都道府県・その都道府県だけ・全国だけ）と、都道府県をえらぶ欄
     const pref = SAVED.biz.pref;
-    const pills = await page.locator('#v-find .fd-area .chips button').evaluateAll(bs => bs.map(b => ({ v: b.dataset.v, name: b.textContent, on: b.getAttribute('aria-pressed') })));
-    check(where, 'Jグランツ：地域の札（設定の都道府県と全国を、いっしょに見る札がある）', JSON.stringify(pills.map(b => b.name)) === JSON.stringify(['すべての地域', `全国と${pref}`, '全国だけ']) && pills.filter(b => b.on === 'true').length === 1 && pills[0].on === 'true', pills);
-    const parts = g => (g.area || '').split(/[/／、,，]/).map(s => s.trim());
-    for (const [name, want] of [[`全国と${pref}`, [pref, '全国']], ['全国だけ', ['全国']]]) {
+    const pills = await page.locator('#v-find .fd-area [aria-label="地域"] button').evaluateAll(bs => bs.map(b => ({ v: b.dataset.v, name: b.textContent, on: b.getAttribute('aria-pressed') })));
+    check(where, 'Jグランツ：地域の札（設定の都道府県と全国を、いっしょに見る札と、その都道府県だけの札がある）', JSON.stringify(pills.map(b => b.name)) === JSON.stringify(['すべての地域', `全国と${pref}`, `${pref}だけ`, '全国だけ']) && pills.filter(b => b.on === 'true').length === 1 && pills[0].on === 'true', pills);
+    const parts = g => (g.area || '').split(/[/／、,，]/).flatMap(s => s.trim().split('・')).map(s => s.replace(/など.*$/, ''));
+    const inAreas = want => open.filter(g => parts(g).some(a => want.includes(a))).length;
+    for (const [name, want] of [[`全国と${pref}`, [pref, '全国']], [`${pref}だけ`, [pref]], ['全国だけ', ['全国']]]) {
       await page.click(`#v-find .fd-area .chips button:has-text("${name}")`);
-      const n = open.filter(g => parts(g).some(a => want.includes(a))).length;
+      const n = inAreas(want);
       check(where, `Jグランツ：地域の札「${name}」で絞る（見出しの数も、行の数も）`, (await count(LISTED)) === Math.min(60, n) && (await counted()) === `${n.toLocaleString('ja-JP')}件` && (await answer()) === band, { got: await count(LISTED), n, counted: await counted() });
     }
     await page.click('#v-find .fd-area .chips button:has-text("すべての地域")');
     const areas = await page.locator('#jgArea option').allInnerTexts();
-    const dataAreas = new Set(data.jgrants.items.flatMap(parts).filter(Boolean));
-    check(where, 'Jグランツ：地域の選択肢はデータから作る（「全国」は札にある）', areas.length >= 2 && areas[0] === 'えらぶ' && areas.slice(1).every(a => dataAreas.has(a) && a !== '全国'), areas.slice(0, 5));
-    const area = areas[1];
-    await page.selectOption('#jgArea', area);
-    const inArea = open.filter(g => parts(g).includes(area)).length;
-    check(where, `Jグランツ：地域「${area}」で絞る`, (await count(LISTED)) === Math.min(60, inArea) && (await page.locator('#v-find .fd-area .chips button[aria-pressed="true"]').count()) === 0, { got: await count(LISTED), inArea });
+    check(where, 'Jグランツ：都道府県の欄は、47の都道府県のすべて（補助金の無い県も）', areas.length === 48 && areas[0] === 'えらばない' && areas[1] === '北海道' && areas[47] === '沖縄県' && (await page.locator('label[for="jgArea"]').textContent()) === '都道府県', areas.slice(0, 5));
+    // えらぶと、全国の補助金も出る（どの県でも使えるので）。「〈県〉だけ」と、行き来できる
+    const pressedArea = () => page.locator('#v-find .fd-area [aria-label="地域"] button[aria-pressed="true"]').allInnerTexts();
+    for (const area of ['福岡県', '佐賀県']) {
+      await page.selectOption('#jgArea', area);
+      const both = [await pressedArea(), await count(LISTED), await counted()];
+      await page.click(`#v-find .fd-area .chips button:has-text("${area}だけ")`);
+      const only = [await pressedArea(), await count(LISTED), await counted(), await page.inputValue('#jgArea')];
+      const [b, o] = [inAreas([area, '全国']), inAreas([area])];
+      check(where, `Jグランツ：都道府県の欄で「${area}」をえらぶと「全国と${area}」（${b}件）、「${area}だけ」は${o}件`, JSON.stringify([both, only]) === JSON.stringify([[[`全国と${area}`], Math.min(60, b), `${b}件`], [[`${area}だけ`], Math.min(60, o), `${o}件`, area]]), { both, only, b, o });
+    }
     await page.selectOption('#jgArea', '');
+    // 規模：設定の従業員の数で、申し込めないものを外す。はじめは絞らない
+    const staff = Number(SAVED.biz.staff);
+    const sizeOk = g => [...(g.employees || '').matchAll(/([\d,]+)名(以下|以上)/g)].every(([, k, w]) => (w === '以下' ? staff <= Number(k.replace(/,/g, '')) : staff >= Number(k.replace(/,/g, ''))));
+    const sizeChip = page.locator('#v-find .fd-area button[data-v="size"]');
+    const fitN = open.filter(sizeOk).length;
+    const sized = [await sizeChip.textContent(), await sizeChip.getAttribute('aria-pressed')];
+    await sizeChip.click();
+    sized.push(await sizeChip.getAttribute('aria-pressed'), await counted());
+    check(where, `Jグランツ：規模の札は、設定の従業員の数で申し込めるもの（${fitN}件）だけにする`, JSON.stringify(sized) === JSON.stringify([`従業員${staff}人で申し込めるもの`, 'false', 'true', `${fitN}件`]) && fitN < open.length === open.some(g => !sizeOk(g)), { sized, fitN, all: open.length });
+    await sizeChip.click();
     const word = open[0].title.replace(/[【】「」（）()\[\]［］]/g, ' ').split(/\s+/).filter(w => w.length >= 3)[0] || open[0].title.slice(0, 3);
     await page.fill('#jgQ', word);
     const hit = open.filter(g => norm(`${g.title}\n${g.area}`).includes(norm(word))).length;
@@ -404,8 +438,9 @@ async function made(R) {
     const jHrefs = await page.locator(`${ROWS} a`).evaluateAll(as => as.map(a => a.getAttribute('href')));
     check(where, 'Jグランツ：https でないリンクは出さない', JSON.stringify(jHrefs) === JSON.stringify(['https://www.jgrants-portal.go.jp/subsidy/j1', 'https://www.jgrants-portal.go.jp/subsidy/j5']), jHrefs);
     const opts = await page.locator('#jgArea option').allInnerTexts();
-    check(where, 'Jグランツ：地域の選択肢', opts[0] === 'えらぶ' && opts.includes('東京都') && opts.includes('宮城県') && !opts.includes('全国') && opts.length === 15 && (await page.locator('#v-find .fd-area button[data-v="全国"]').count()) === 1, opts);
+    check(where, 'Jグランツ：地域の選択肢', opts[0] === 'えらばない' && opts.includes('宮城県') && !opts.includes('全国') && opts.length === 48 && (await page.locator('#v-find .fd-area button[data-v="全国"]').count()) === 1, opts);
     await page.selectOption('#jgArea', '宮城県');
+    await page.click('#v-find .fd-area .chips button:has-text("宮城県だけ")');
     check(where, 'Jグランツ：並んだ地域の1つでも絞れる', (await page.locator(ROWS).count()) === 1, undefined);
     await page.selectOption('#jgArea', '');
     await noOverflow('find（Jグランツ、長い文字列）');

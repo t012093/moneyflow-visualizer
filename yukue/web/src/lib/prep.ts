@@ -137,10 +137,11 @@ export function prepNextText(next: PrepNext): string {
 
 export interface ProgAct {
   /**
-   * open：申請の準備を開く／site：公式ページを開く（準備の中身がデータに無い制度）／
+   * open：申請の準備を始める・続ける（記録ができる）／look：申請の準備を開くだけ（確かめるために見る人に、準備しているとは言わない。記録は、
+   * はじめの印か答えでできる）／site：公式ページを開く（準備の中身がデータに無い制度）／
    * wait：次の回を待つ（受付が終わった制度。ウォッチの待ち受けに入れる）
    */
-  do: 'open' | 'site' | 'wait';
+  do: 'open' | 'look' | 'site' | 'wait';
   label: string;
   /** 塗りのボタンか。塗りは、申請へ進むときだけ（どの行も塗りだと、どれを押すとよいか分からない） */
   fill: boolean;
@@ -158,7 +159,7 @@ export function progAct(p: Dated & Pick<Program, 'apply'>, rec: AppRecord | unde
   if (rec) return { do: 'open', label: '準備を続ける', fill: true };
   // 先に済ませる手順の期限を過ぎた（依頼を済ませた人だけが申請できる）
   if (isCutPast(p, today)) return { do: 'open', label: '申請の準備をする（依頼済みの人）', fill: false };
-  if (!opt.chosen && opt.lv && opt.lv !== 'high') return { do: 'open', label: '条件を確かめる', fill: false };
+  if (!opt.chosen && opt.lv && opt.lv !== 'high') return { do: 'look', label: '条件を確かめる', fill: false };
   return { do: 'open', label: '申請の準備をする', fill: !!opt.chosen || opt.lv === 'high' };
 }
 

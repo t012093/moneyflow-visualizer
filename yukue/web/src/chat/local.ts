@@ -18,7 +18,7 @@ import { POOL_ID } from '../lib/flowModel.ts';
 import { amountText, choOf, fmtCho, pieces, sharePct, totalOf } from '../lib/format.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { changeWords } from '../lib/money/words.ts';
-import { confirmFor, matchPrograms, type ProgramMatch } from '../lib/match.ts';
+import { confirmFor, levelText, matchPrograms, type ProgramMatch } from '../lib/match.ts';
 import { profileSummary, type KindId } from '../lib/profile.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../lib/search/corpora.ts';
 import { anyMatch, hasQuery, parseQuery } from '../lib/search/engine.ts';
@@ -1341,7 +1341,7 @@ const amtState = (p: Program, ctx: ChatContext): string => (p.amt ? `${p.amt}（
 /** 設定で照合した制度の行：段階と、そのはじめの理由、金額の目安ときょうの状態 */
 const matchLine = (x: ProgramMatch, ctx: ChatContext): string => {
   const why = x.m.why[0]?.replace(/。$/, '');
-  return `・${x.p.name}：${LV[x.m.lv].n}${why ? `（${why}）` : ''}。${amtState(x.p, ctx)}`;
+  return `・${x.p.name}：${levelText(x.p, x.m)}${why ? `（${why}）` : ''}。${amtState(x.p, ctx)}`;
 };
 
 /** 制度を「制度をさがす」の「すべての制度」と同じ決まり（lib/find.ts の programsFor）で、締切の近い順に（受付が終わったもの・締切を過ぎたものは後ろ） */
@@ -1585,7 +1585,7 @@ function ansMatched(ctx: ChatContext, aud: AudId = 'all'): ChatReply {
   const jg = jgrantsFor(aud, ctx);
   return {
     text: [
-      `いまの設定（${summary}）に合いそうな制度は${ms.length}件です（${groupCounts(groups)}）。`,
+      `いまの設定（${summary}）とくらべた結果は、${groupCounts(groups)}です。`,
       ...shown.map(x => matchLine(x, ctx)),
       '判定は目安です。正式な条件は、それぞれの公式ページで確かめてください。',
       ...(jg ? [jg.line] : [])
