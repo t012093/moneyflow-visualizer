@@ -14,7 +14,7 @@
  *   ・コンソールのエラーがない（外へのリクエストはすべて止める）。ページが横にはみ出さず、文字が本文の外に出ない・枠の中で切れない・
  *     ほかの文字と重ならない（図の数字どうしも）
  *   ・全体・使いみち・内訳・財源のページ。390px と 1440px では、どの使いみちも、そのいちばん大きい内訳と終わりの小さい内訳も、どの財源も。
- *     どのページも、着いたときに、名前と大きな金額が最初の画面に見える
+ *     どのページも、着いたときに、名前と大きな金額が最初の画面に見える。名前は、いまいる場所の行のすぐ下（同じ名前だけの行を、あいだに作らない）
  *   ・どのリンクとボタンも、真ん中を押すとそれに当たる（図の線や、となりの項目の押すところがかぶらない）
  *   ・表：1行に1項目、どの行にも出典の番号と、大きさの線。狭い幅では1行を名前と数字の組にして（横スクロールなし）、数字のそばに
  *     見出しのことば（「前年度から」。当初予算どうしでくらべていることは、表の上の文）が見える。見出しのある幅では、見出しが途中で折れない
@@ -252,17 +252,27 @@ const tableShapes = () => {
 };
 /** 金額の見かたの切りかえが、何行に並んでいるか */
 const unitRows = page => page.evaluate(() => new Set([...document.querySelectorAll('#v-flow .mn-units button')].map(b => Math.round(b.getBoundingClientRect().top))).size);
-/** いまいる場所の行の下から、名前までのあき。いまの項目の名前と波が見えているか */
+/** 金額の見かたの切りかえの、見えている字と、その字そのままの名前で見つかるボタンの数 */
+const unitNames = async page => {
+  const seen = await page.evaluate(() =>
+    [...document.querySelectorAll('#v-flow .mn-units button')].map(b => [...b.childNodes].filter(n => n.nodeType === 3 || n.getBoundingClientRect().width > 1).map(n => n.textContent).join(''))
+  );
+  const found = await Promise.all(seen.map(name => page.locator('#v-flow .mn-units').getByRole('button', { name, exact: true }).count()));
+  return { seen, found };
+};
+/** いまいる場所の行の下から、名前までのあき。いまの項目の名前と波が見えているか、その名前だけが次の行に落ちていないか */
 const headGap = page =>
   page.evaluate(() => {
     const nav = document.querySelector('#v-flow .mn-crumbs');
     const now = nav.querySelector('[aria-current="page"]');
     const wave = now.previousElementSibling;
+    const midOf = e => (e.getBoundingClientRect().top + e.getBoundingClientRect().bottom) / 2;
     return {
       gap: Math.round(document.querySelector('#v-flow h1').getBoundingClientRect().top - nav.getBoundingClientRect().bottom),
       crumb: now.textContent,
       shown: now.getBoundingClientRect().width > 2,
-      wave: wave.getBoundingClientRect().width > 0
+      wave: wave.getBoundingClientRect().width > 0,
+      alone: Math.abs(midOf(now) - midOf([...nav.querySelectorAll('a')].pop())) > 14
     };
   });
 
@@ -354,6 +364,8 @@ async function run() {
       check(where, '表：金額は列の中に収まり、右はしがそろう。前年度からの増減は、狭い幅では1行（率だけが次の行に落ちない）', shapes.out.length === 0 && (wide || shapes.tall === 0), shapes);
       check(where, '表：番号の付いた見出し（1人あたり）も、ほかの見出しと同じ高さで、列の右はしにそろう', !wide || (Math.abs(shapes.headRight) <= 1 && shapes.headLow <= 1), shapes);
       if (width >= STEP.words) check(where, '金額の見かたの3つは、1行に並ぶ', (await unitRows(page)) === 1, await unitRows(page));
+      const units = await unitNames(page);
+      check(where, '金額の見かたの3つの、読み上げの名前は、見えている字のとおり（声で操作する人は、見えている字で呼ぶ）', units.found.join() === '1,1,1', units);
 
       /* 項目のページ：FULL の幅では全部、ほかの幅では1つずつ */
       const full = FULL.includes(width);
@@ -370,7 +382,7 @@ async function run() {
         // 名前は、いまいる場所のすぐ下（右の説明の長さで、下へ動かない）
         const head = await headGap(page);
         check(w2, '名前は、いまいる場所の行のすぐ下から（60px まで）', head.gap >= 0 && head.gap <= 60, head);
-        check(w2, '狭い幅では、いまいる項目の名前を、見出しの上でくり返さない（読み上げには残す）', head.crumb.endsWith(x.name) && (width >= 600 ? head.shown : !head.shown && !head.wave), head);
+        check(w2, 'いまいる項目の名前だけの行を、見出しのすぐ上に作らない（狭い幅では見せず、読み上げには残す）', head.crumb.endsWith(x.name) && (head.shown ? width >= 600 && head.wave && !head.alone : width < 1024 && !head.wave), head);
         if (width >= STEP.words) check(w2, '金額の見かたの3つは、1行に並ぶ', (await unitRows(page)) === 1, await unitRows(page));
         if (partsOf(x).length) {
           const part = await page.evaluate(tableShapes);

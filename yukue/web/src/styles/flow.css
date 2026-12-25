@@ -13,6 +13,8 @@
 .mn-shift{padding-top:22px;padding-left:max(var(--m),calc((100% - 1440px)/2 + var(--m)))}
 .mn-shift>*{margin-left:41.2%;max-width:46em}
 .mn-acts{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 16px}
+/* 待ち受けている、の1行は、となりのボタンの字と同じ高さに */
+.mn-acts .w-stand{align-self:center}
 .mn-acts+.mn-srcs{margin-top:30px}
 .mn-shift>.btn{margin-top:18px}
 .mn-foot{padding-top:34px}
@@ -174,9 +176,9 @@
   .mn-rows li{padding-right:20px}
   .mn-day .n{font-size:32px}
 }
-/* 600〜1439px：3つで1つの切りかえなので、1行に収まるように、「国民」「予算」は見せない（読み上げの名前には残す） */
+/* 600〜1439px：3つで1つの切りかえなので、1行に収まるように、「国民」「予算」は出さない。読み上げの名前も、見えている字のとおり（声で操作する人は、見えている字で呼ぶ） */
 @container main (min-width:599.99px) and (max-width:1439.98px){
-  .mn-units button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .mn-units button span{display:none}
 }
 /* ---------- 1023px まで：1列に ---------- */
 @container main (max-width:1023.98px){
@@ -187,6 +189,9 @@
   .mn-shift>*{margin-left:0}
   .mn-shift{padding-top:14px}
   .mn-head{--us:28px;--cw:100cqw;display:block}
+  /* 使いみちの中の項目は、道すじが3つになり、いまの項目の名前だけが次の行に落ちる。すぐ下の見出しと同じ名前なので、読み上げにだけ残す */
+  .mn-crumbs a~a~[aria-current]{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .mn-crumbs a~a~svg:has(+[aria-current]){display:none}
   .mn-head h1{margin-top:8px;font-size:clamp(34px,calc(57cqw/min(var(--len),9)),48px)}
   .mn-big{--fs:min(168px,calc((57.4cqw - var(--uw)*var(--us) - 12px)/var(--fw)));margin-top:4px}
   .mn-lead{margin-top:10px;font-size:16px}
@@ -263,7 +268,7 @@
   .mn-bh h2{font-size:30px}
   .mn-note,.mn-text,.mn-shift{font-size:16px}
   .mn-crumbs{gap:0 10px}
-  /* いまいる項目の名前は、すぐ下の見出しと同じ。線の横のせまい列では、いつもそれだけが次の行に落ちるので、読み上げにだけ残す */
+  /* 線の横のせまい列では、道すじが2つでも、いまの項目の名前だけが次の行に落ちる */
   .mn-crumbs [aria-current]{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
   .mn-crumbs svg:has(+[aria-current]){display:none}
   .mn-head{--us:20px}

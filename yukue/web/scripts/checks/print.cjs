@@ -110,6 +110,14 @@ function closedOnPaper() {
   return { all: folds.length + details.length, closed: closed.map(say) };
 }
 
+/** 紙の形にした画面で（page.evaluate に渡す）：行の数を決めて「…」で切った文と、つづきを開くボタンのことば（紙では押せない） */
+function cutOnPaper() {
+  const all = [...document.querySelectorAll('main *')].filter(e => e.checkVisibility());
+  const cut = all.filter(e => getComputedStyle(e).webkitLineClamp !== 'none' && e.scrollHeight > e.clientHeight + 2);
+  const more = all.filter(e => e.matches('button') && /^(?:続きを読む|名前をすべて見る)/.test(e.textContent));
+  return [...cut, ...more].map(e => e.textContent.trim().slice(0, 30));
+}
+
 /** 字の1行の、字のある所だけの四角（行のあきを除く）が、2px より多く重なる組。前後に足した字（番地）は、場所を1行ずつ読めないので見ない */
 function piled(words) {
   const boxes = words.filter(w => !/::(?:before|after|placeholder)$/.test(w.el)).map(w => {
@@ -211,7 +219,12 @@ async function onForm(page, at, size) {
     const m = await page.evaluate(onPaper);
     check(at, '印刷：メニュー・AIに聞く・下のメニュー・保存の知らせ・入力の欄は刷らない', m.extra.length === 0, m.extra);
     check(at, '印刷：サイトの中のボタンは刷らない', m.buttons.length === 0, m.buttons.slice(0, 6));
-    if (/^(?:about|connect|apply)$/.test(await page.evaluate(() => document.querySelector('section.view').dataset.view))) {
+    const view = await page.evaluate(() => document.querySelector('section.view').dataset.view);
+    if (/^(?:projects?|payee)$/.test(view)) {
+      const cut = await page.evaluate(cutOnPaper);
+      check(at, '印刷：長い名前・目的・概要は、途中で切らずに、終わりまで刷る', cut.length === 0, cut);
+    }
+    if (/^(?:about|connect|apply)$/.test(view)) {
       const shut = await page.evaluate(closedOnPaper);
       check(at, '印刷：申請の準備・このサイトについて・AIとつなぐの、たたんだ説明は、開いて刷る', shut.all > 0 && shut.closed.length === 0, shut);
     }
