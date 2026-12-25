@@ -438,12 +438,12 @@
   .k-row .k-more-b{order:5;grid-column:2;align-self:center;justify-self:end;min-width:44px;margin:-4px 0 -8px 18px;text-align:right}
   .k-row .btn{order:6;grid-column:1;width:100%;max-width:420px;margin-top:10px}
   .k-row .k-act:not(:has(>:is(.lnk,.tog)))>.btn{grid-column:1/-1}
-  .k-row .k-act>.lnk,.k-row .btn~.tog{order:7;grid-column:2;align-self:center;justify-self:end;min-width:44px;margin:10px 0 0 18px;text-align:right}
+  .k-row .k-act>.lnk,.k-row .k-act>.btn~.tog{order:7;grid-column:2;align-self:center;justify-self:end;min-width:44px;margin:10px 0 0 18px;text-align:right}
   /* 「ウォッチする」と「ウォッチ中」で、となりのボタンの幅が変わらないように */
-  .k-row .btn~.tog{min-width:7.4em;justify-content:flex-end}
+  .k-row .k-act>.btn~.tog{min-width:7.4em;justify-content:flex-end}
   /* 「ウォッチ中（このタブだけ）」は、となりに入らないので、ボタンの下に */
   .k-row .k-act:has(>.tog .nb)>.btn{grid-column:1/-1}
-  .k-row .btn~.tog:has(.nb){grid-column:1/-1;justify-self:center;margin:4px 0 -8px}
+  .k-row .k-act>.btn~.tog:has(.nb){grid-column:1/-1;justify-self:center;margin:4px 0 0}
   /* ボタンを押したあとの知らせ（保存できていない・ほかのタブで変わった）は、ボタンの下に */
   .k-row .k-act .keep-in{order:7;grid-column:1/-1;margin-top:12px}
   .k-row .k-more{order:8}
@@ -484,15 +484,15 @@
 /* ごくせまい幅：「ウォッチする」も、となりに入らない */
 @container main (max-width:359.98px){
   .k-row .k-act:has(>.tog)>.btn{grid-column:1/-1}
-  .k-row .btn~.tog{grid-column:1/-1;justify-self:center;margin:4px 0 -8px}
+  .k-row .k-act>.btn~.tog{grid-column:1/-1;justify-self:center;margin:4px 0 0}
 }
 
 /* ---------- 指で押すもの ----------
    せまい画面と、指で操作する端末では、押せる範囲を 44px に（ことばのボタンは styles.css） */
 @media (max-width:1023.98px),(pointer:coarse){
   .k-fold-t,.k-det>summary{padding:10px 0}
-  /* 名前だけが押せる行（ほかにボタンのある行）。押せる範囲だけを、上下に広げる */
-  .k-row:not(.is-go) :is(h3,h4) .k-go{display:inline-block;margin:-8px 0;padding:8px 0}
+  /* 名前だけが押せる行（ほかにボタンのある行）。押せる範囲だけを、上下に広げる（下の文より前に出して、かぶさらないように） */
+  .k-row:not(.is-go) :is(h3,h4) .k-go{display:inline-block;position:relative;margin:-8px 0;padding:8px 0}
   .k-act .lnk{min-width:44px;text-align:center}
 }
 
