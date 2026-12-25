@@ -4,7 +4,7 @@ import { filterJGrants } from '../lib/jgrants.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
-import { cityIn, doItForMeAsk, howAsk, notifyAsk, ownDataAsk, saysThing, sentAsk, stateAsk, thingToBuy, townIn, watchHelpAsk } from './asks.ts';
+import { cityIn, doItForMeAsk, howAsk, needAsk, notifyAsk, ownDataAsk, saysThing, sentAsk, stateAsk, thingToBuy, townIn, watchHelpAsk, whoAsk } from './asks.ts';
 import { ansSelf, nounWords } from './local.ts';
 
 // 聞き方の見分け（chat/asks.ts）と、その答え。答えは実際のデータ（yukue/data）で確かめ、件数・額・題はデータから読む
@@ -267,6 +267,11 @@ describe('制度の受付と、申請のしかたを聞かれたら、そのこ�
     for (const q of HOW) expect([stateAsk(q), howAsk(q)], q).toEqual([false, true]);
     for (const q of ['まだ申請できる補助金は？', 'まだ間に合うものはある？', '受付が終わったものは？', '児童手当はまだ申請できる？', '次の補助金は？', '次の締切は？', 'あと何日で選挙？', 'いつから消費税は下がる？', '申請できる？', 'お金はどこに行く？', '国会の手続きは？', '政策の流れは？', '一番近い窓口は？', '担当はどこ？'])
       expect([stateAsk(q), howAsk(q)], q).toEqual([false, false]);
+  });
+  it('同じことばをくり返した長い文でも、すぐに読み終わる', () => {
+    const start = performance.now();
+    for (const head of ['申請できる', 'まだ申請できる', '次の回', '手順', '何がいる']) for (const f of [whoAsk, needAsk, stateAsk, howAsk]) expect(f(`${head}${'のです'.repeat(60)}x`)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(500);
   });
   it('制度を開いているとき：その制度の、受付の状態。提出先とそろえるもの（ほかの制度の一覧で答えない）', () => {
     for (const hash of ['find/gyomu', 'find/it-dx', 'find/jidou', 'apply/it-dx', 'apply/gyomu']) {
