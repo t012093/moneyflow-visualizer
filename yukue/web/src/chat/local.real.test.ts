@@ -162,6 +162,23 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
     }
   });
 
+  it('一覧の行の金額は、画面の行と同じ短い言い方（「上限 最大9,000万円」と、同じことを2度言わない）。その言い方が何の額かを、「だれのため」の文で言うものは、もとの文', () => {
+    const rows = (['person', 'family', 'biz', 'npo', 'local'] as const).flatMap(aud => {
+      const store = new AppStore(model, env);
+      const a = ask({ person: '個人が使える給付は？', family: '子育て世帯が使える制度は？', biz: '中小企業が申請できる補助金は？', npo: 'NPOが使える助成は？', local: '自治体が使える制度は？' }[aud], store);
+      return a.text.split('\n').filter(l => l.startsWith('・'));
+    });
+    expect(rows.length).toBeGreaterThan(5);
+    for (const l of rows) {
+      const p = byName(l.slice(1, l.indexOf('：')))!;
+      // 「年45万7,200円まで」は、私立の高校の上限。「だれのため」を並べない行では、公立の額も言うもとの文
+      const amt = /金額は/.test(p.short?.who ?? '') ? p.amt : (p.short?.amt ?? p.amt);
+      expect(l, p.id).toMatch(/、(?:受付中。|通年$|これから$|受付終了$|締切を過ぎました$|依頼済みの人だけ$)/);
+      expect(l, p.id).toContain(`：${amt}、${statusWord(p, today)}`);
+      expect(l, p.id).not.toMatch(/上限 ?最大|（[^（）]*（[^（）]*（/);
+    }
+  });
+
   it('名前で「まだ申し込める？」と聞くと、その制度（同じ名前の型があれば、それも）の受付の文。受付中と言うのは、受付中の制度だけ', () => {
     const a = ask('持続化補助金はまだ申し込める？');
     const names = listed(a.text);

@@ -13,7 +13,7 @@ import { APPLY_HELPS, applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { dayText, daysBetween, fyLabel, jstDayOf, parseYmd } from '../lib/dates.ts';
-import { rowWho } from '../lib/due.ts';
+import { rowAmt, rowWho } from '../lib/due.ts';
 import { cutNextText, cutoffOf, fitList, groupPrograms, isOpenNow, isOver, namesDate, programsFor, statusLine, statusWord, type ProgramGroups } from '../lib/find.ts';
 import { changeOf, changeSentence, changeText, type Change } from '../lib/flowDetail.ts';
 import { POOL_ID } from '../lib/flowModel.ts';
@@ -1496,11 +1496,18 @@ function stateCounts(ps: readonly Program[], today: string): string {
 function programState(p: Program, ctx: ChatContext): string {
   const word = statusWord(p, ctx.today);
   if (!p.deadline || !isOpenNow(p, ctx.today)) return word;
-  return `${word}・${deadlinePhrase(deadlineTile(ctx.model.watchIndex, { key: programKey(p.id), title: p.name, date: p.deadline }, ctx.today), ctx.today)}`;
+  return `${word}。${deadlinePhrase(deadlineTile(ctx.model.watchIndex, { key: programKey(p.id), title: p.name, date: p.deadline }, ctx.today), ctx.today)}`;
 }
 
-/** 金額の目安と、きょうの状態（「上限 200万円（受付中・12月25日まで（あと20日））」）。金額が無ければ状態だけ */
-const amtState = (p: Program, ctx: ChatContext): string => (p.amt ? `${p.amt}（${programState(p, ctx)}）` : programState(p, ctx));
+/**
+ * 金額の目安と、きょうの状態（「最大9,000万円、受付中。12月25日（金）15時まで（きょうまで）」）。金額が無ければ状態だけ。
+ * 金額は、ほかの画面の行と同じ短い言い方（lib/due.ts の rowAmt）。それが何の額かを、行の「だれのため」の文が言う制度（「金額は、私立の場合の上限」）は、
+ * その文を並べない行（who が false）では、もとの文
+ */
+function amtState(p: Program, ctx: ChatContext, who = false): string {
+  const amt = !who && /金額は/.test(p.short?.who ?? '') ? p.amt : rowAmt(p);
+  return `${amt ? `${amt}、` : ''}${programState(p, ctx)}`;
+}
 
 /** 設定で照合した制度の行：段階と、そのはじめの理由、金額の目安ときょうの状態 */
 const matchLine = (x: ProgramMatch, ctx: ChatContext): string => {
@@ -1608,7 +1615,7 @@ function ansCalls(ctx: ChatContext): ChatReply {
   return {
     text: [
       `制度の一覧で、期間を決めて受け付けている制度は${rounds.length}件で、いま受付中は${open.length}件です${open.length ? '（締切の近い順）' : ''}。`,
-      ...open.map(p => `・${p.name}：${programState(p, ctx).replace(/^受付中・/, '')}`),
+      ...open.map(p => `・${p.name}：${programState(p, ctx).replace(/^受付中。/, '')}`),
       ...rest,
       ...(always ? [`このほか、通年で受け付ける制度が${always}件あります。`] : []),
       ...(jg ? [jg.line] : [])
@@ -1668,7 +1675,7 @@ function ansNeed(q: string, ctx: ChatContext, hits: SiteHits): ChatReply | null 
     text: [
       ...first,
       lead,
-      ...list.flatMap(p => [`・${p.name}：${amtState(p, ctx)}`, `　使える人：${rowWho(p)}`]),
+      ...list.flatMap(p => [`・${p.name}：${amtState(p, ctx, true)}`, `　使える人：${rowWho(p)}`]),
       'くわしい条件は、下のボタンで開く制度の中で見られます。申請の前に、公式ページで最新の条件を確かめてください。',
       ...end
     ].join('\n'),
