@@ -260,7 +260,8 @@ function SheetVersion({ index }: { index: RsIndexFile | null }) {
 /** 年度と版。あいだは、あきだけ（政策の動きの帯の、集めた日時の行と同じ）。せまい幅では、版が次の行に */
 function Version({ sheet, version }: { sheet: string; version: string | null }) {
   return (
-    <>
+    // 1つの要素に包む（リンクが横並びの箱（inline-flex）になる幅で、あいだの空きが消えないように）
+    <span>
       <KeepDates text={sheet} />
       {version && (
         <>
@@ -268,7 +269,7 @@ function Version({ sheet, version }: { sheet: string; version: string | null }) 
           <KeepDates text={version} />
         </>
       )}
-    </>
+    </span>
   );
 }
 

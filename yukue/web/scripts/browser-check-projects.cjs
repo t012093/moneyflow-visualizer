@@ -521,6 +521,18 @@ async function overview(v) {
   await noOverflow('#projects');
   await shot('projects');
   check(where, '数字の近くに出典（新しいタブ）', (await page.locator('.k-band .k-sup:not(.pj-ver) a.srcl[target="_blank"]').count()) === 1 && (await page.locator('.pj-ver a[target="_blank"]').count()) === 1);
+  // シートの年度と版：あいだは、同じ行なら1字ほどあく（くっついて「シート11月27日」と読めない）
+  const verGap = await page.locator('.pj-ver .pj-ver-s').evaluate(e => {
+    const r = document.createRange();
+    r.setStartAfter(e);
+    r.setEndAfter(e.parentElement.lastChild);
+    const next = [...r.getClientRects()].find(q => q.width > 1);
+    r.setStart(e.parentElement, 0);
+    r.setEndBefore(e);
+    const prev = [...r.getClientRects()].filter(q => q.width > 1).pop();
+    return Math.abs(next.top - prev.top) > 12 ? null : Math.round(next.left - prev.right);
+  });
+  check(where, 'シートの年度と版のあいだは、1字ほどあく（次の行に折れたときは見ない）', verGap === null || (verGap >= 10 && verGap <= 24), verGap);
   // 並べて見る2つの順位は、同じ目盛り：1円あたりの長さがそろう
   const scale = await page.evaluate(() =>
     ['#pjRankM', '#pjRankC'].map(id => {
