@@ -30,15 +30,17 @@ export function pondDeadlines(shown: readonly DeadlineTile[], whole: readonly De
 
 export function homeWatch(sum: Pick<WatchSummary, 'changes' | 'upcoming' | 'deadlines'>): HomeWatch {
   const live = sum.deadlines.filter(isAhead);
-  // 締切の定めがないものとして扱うもの（遠い仮の締切）は、来る日ではないので、池の行にも見出しの数にもしない。ウォッチの画面にはある（more）
-  const open = sum.deadlines.filter(d => d.far);
   const next = sum.upcoming.filter(u => !isDeadline(u.kind) && !u.date);
   const deadlines = live.slice(0, POND_DEADLINES);
   // 締切が近づいたという知らせは、下の締切の行がそのまま言うので、行を分けない
   const shown = new Set(deadlines.map(d => 'wd-' + d.key));
   const news = sum.changes.filter(c => !(c.kind === 'deadline' && shown.has(c.target)));
+  // 遠い仮の締切（締切の定めがないものとして扱う）と、新しい申請を受け付けていない窓口は、来る日ではないので、池の行にも見出しの数にもしない。
+  // ウォッチの画面にはある（more。知らせの行に出ていれば、重ねて数えない）
+  const told = new Set(news.map(c => c.target));
+  const other = sum.deadlines.filter(d => d.left >= 0 && !isAhead(d) && !told.has('wd-' + d.key));
   const out = { changes: news.slice(0, POND_CHANGES), deadlines, next: next.slice(0, POND_NEXT) };
-  const more = news.length - out.changes.length + (live.length - out.deadlines.length) + open.length + (next.length - out.next.length);
+  const more = news.length - out.changes.length + (live.length - out.deadlines.length) + other.length + (next.length - out.next.length);
   const count = sum.changes.length ? ({ kind: 'changes', n: sum.changes.length } as const) : live.length ? ({ kind: 'deadlines', n: live.length } as const) : null;
   return { count, ...out, more };
 }

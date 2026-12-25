@@ -27,6 +27,7 @@ import {
   cleanCondition,
   COND_FIELDS,
   freshHits,
+  isAhead,
   isFreshEvent,
   isSavable,
   namedCondition,
@@ -35,6 +36,7 @@ import {
   readCond,
   readsNothing,
   resolveMatterIds,
+  seenDeadline,
   standPhrase,
   stoppedNote,
   stoppedRecord,
@@ -785,6 +787,79 @@ describe('締切', () => {
     expect(tiles[4]).toMatchObject({ title: 'もう載っていない補助金', c: null });
     // 時計を進めると、日数も変わる
     expect(deadlineTiles(w, index, '2026-12-10')[0]).toMatchObject({ key: 'jg:shoene', left: 0 });
+  });
+
+  describe('前に置いたJグランツの窓口が、新しい申請を受け付けていない窓口（procedure）と分かったとき', () => {
+    // 11月に受付中として並んでいたときに置いた。いまのデータでは、公募が終わった補助金の窓口（日付は残っている）
+    const shut = jgrant({ id: 'shut', title: '終わった補助金（20次締切）', start: '2026-06-01', end: '2026-12-10', maxAmount: 5000000, area: '全国', procedure: true });
+    const w: WatchState = {
+      ...emptyWatch(new Date('2026-11-20T00:00:00.000Z')),
+      deadlines: [
+        { key: 'jg:shut', title: '前の名前', date: '2026-12-11' },
+        { key: 'jg:shoene', title: '', date: '2026-12-10' }
+      ]
+    };
+    const at = (state: WatchState, items = [...grants, shut], today = TODAY) => {
+      const ix = buildWatchIndex({ updates, updatesAt: '', jgrants: items, jgrantsAt: '', programs: progs });
+      return { ix, sum: summarizeWatch(state, ix, { matterOf: () => null, themeName }, today) };
+    };
+
+    it('行は残し、名前と日付はJグランツの記録から。まだ申し込める締切のあとに並べ、これからの締切に数えず、近づいたとも知らせない', () => {
+      const { sum } = at(w);
+      expect(sum.deadlines.map(d => [d.key, isAhead(d), deadlineRank(d)])).toEqual([['jg:shoene', true, 0], ['jg:shut', false, 2]]);
+      const d = sum.deadlines[1]!;
+      expect(d).toMatchObject({ title: '終わった補助金（20次締切）', end: '2026-12-10', c: null, shut: { area: '全国', amount: '上限 500万円', urlName: 'Jグランツ' } });
+      expect(deadlinePhrase(d, TODAY)).toBe('新しい申請を受け付けていない窓口です（Jグランツの記載は12月10日（木）まで）');
+      expect(sum.upcoming.map(u => u.target)).toEqual(['wd-jg:shoene']);
+      expect(sum.changes.filter(c => c.target === 'wd-jg:shut').map(c => c.text)).toEqual(['新しい申請を受け付けていない窓口です']);
+      expect(sum.changes.some(c => c.of === d.title && /締切/.test(c.text))).toBe(false);
+      // 日付の無い知らせは、もう起きたことのほうに並べる（これから来る締切の前）
+      const past = { key: 'ev:1', kind: 'matter' as const, date: '2026-12-01', text: '成立', of: '法案', target: 'wm-1' };
+      const told = sum.changes.find(c => c.target === 'wd-jg:shut')!;
+      const near = { ...told, key: 'jg:near', undated: undefined, text: '締切が近づいています（あと3日）', date: '2026-12-05', target: 'wd-jg:near' };
+      expect(orderChanges([near, past, told], TODAY).map(c => c.key)).toEqual(['jg:shut', 'ev:1', 'jg:near']);
+    });
+
+    it('そうと分かったことを、日付は言わずに1回だけ知らせる。「確認ずみにする」のあとは知らせず、また受け付けて、もう一度そうなれば、また知らせる', () => {
+      const first = at(w);
+      expect(first.sum.changes.find(c => c.target === 'wd-jg:shut')).toMatchObject({ kind: 'deadline', undated: true, of: '終わった補助金（20次締切）' });
+      const seen: WatchState = { ...w, deadlines: w.deadlines.map(d => seenDeadline(first.ix, d)) };
+      expect(seen.deadlines).toEqual([{ ...w.deadlines[0], shut: true }, w.deadlines[1]]);
+      // 保存して読み直しても残る
+      expect(cleanWatch(JSON.parse(JSON.stringify(seen)), new Date(SEEN)).deadlines).toEqual(seen.deadlines);
+      expect(at(seen).sum.changes.some(c => c.target === 'wd-jg:shut')).toBe(false);
+      // また受け付けはじめた（印が無くなった）ら、ふつうの締切にもどり、控えの印も消える
+      const { procedure: _, ...open } = shut;
+      const again = at(seen, [...grants, open]);
+      expect(again.sum.deadlines.find(d => d.key === 'jg:shut')).toMatchObject({ shut: null, left: 8, c: { id: 'shut' } });
+      expect(seenDeadline(again.ix, seen.deadlines[0]!)).toEqual(w.deadlines[0]);
+    });
+
+    it('並び：まだ申し込める締切、受け付けていない窓口（載っている日の近い順）、過ぎた締切（新しく過ぎた順）', () => {
+      const practice = jgrant({ id: 'practice', title: '練習用の窓口', end: '2027-03-31', procedure: true });
+      const many: WatchState = {
+        ...w,
+        deadlines: ['practice', 'old', 'shut', 'recent', 'shoene'].map(id => ({ key: 'jg:' + id, title: id, date: id === 'old' ? '2026-11-01' : '2026-12-01' }))
+      };
+      expect(at(many, [...grants, shut, practice]).sum.deadlines.map(d => d.key)).toEqual(['jg:shoene', 'jg:shut', 'jg:practice', 'jg:recent', 'jg:old']);
+    });
+
+    it('遠い仮の日付（きょうから10年より先）の窓口も、「締切の定めなし」ではなく、受け付けていないと言う', () => {
+      const long = { ...shut, end: '2040-12-31' };
+      const d = at(w, [...grants, long]).sum.deadlines.find(x => x.key === 'jg:shut')!;
+      expect(d).toMatchObject({ far: false, shut: { id: 'shut' } });
+      expect(deadlinePhrase(d, TODAY)).toBe('新しい申請を受け付けていない窓口です（Jグランツの記載は2040年12月31日（月）まで）');
+    });
+
+    it('Jグランツに載っている日を過ぎたら、ほかの過ぎた締切と同じに言う。人が確かめた制度が同じ窓口を指していれば、その制度の受付の状態で言う', () => {
+      const { sum } = at(w, [...grants, shut], '2026-12-12');
+      const d = sum.deadlines.find(x => x.key === 'jg:shut')!;
+      expect(deadlinePhrase(d, '2026-12-12')).toBe('12月10日（木）まで（締切を過ぎました）');
+      expect(sum.changes.some(c => c.target === 'wd-jg:shut')).toBe(false);
+      const p = program({ id: 'same', name: '同じ補助金の制度', deadline: '2026-12-20', link: { name: 'Jグランツ', url: 'https://www.jgrants-portal.go.jp/subsidy/shut' } });
+      const ix = buildWatchIndex({ updates: [], updatesAt: '', jgrants: [shut], jgrantsAt: '', programs: [p] });
+      expect(deadlineTiles(w, ix, TODAY).find(x => x.key === 'jg:shut')).toMatchObject({ title: '同じ補助金の制度', end: '2026-12-20', shut: null, c: { src: 'program' } });
+    });
   });
 
   it('前に置いた、Jグランツの遠い仮の締切（きょうから10年より先）：あと何日かを言わず「定めなし」と記載の日付。これからの締切には数えない', () => {

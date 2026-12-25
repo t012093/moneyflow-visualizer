@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { matter, program, update } from '../test/fixtures.ts';
 import type { JGrant, Matter, Program, UpdateItem } from '../types.ts';
 import { callProgram, grantProgram } from './callProgram.ts';
-import { areaLabel, areaNames, areaParts, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, toldText } from './jgrants.ts';
+import { areaLabel, areaNames, areaParts, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, listedAreas, toldText } from './jgrants.ts';
 import {
   AI_MARK_TEXT,
   aiTitle,
@@ -328,6 +328,15 @@ describe('Jグランツの受付中の補助金', () => {
     expect(procs.map(x => jgrantPhase(x, '2026-11-24'))).toEqual(['procedure', 'procedure', 'procedure']);
     expect(jgrantProcedureCount(all, '2026-11-24')).toBe(2);
     expect(jgrantProcedureCount(list, '2026-11-24')).toBe(0);
+  });
+
+  it('「ほかの地域」に出すのは、一覧に並ぶ補助金の地域だけ（除いた窓口・締切を過ぎた補助金だけの地域は、えらんでも0件になるので出さない）', () => {
+    const all = [...list, g({ id: 'p-area', area: '岡山県', end: '2027-03-31', procedure: true }), g({ id: 'past-area', area: '徳島県', end: '2026-11-23' })];
+    expect(jgrantAreas(all)).toEqual(expect.arrayContaining(['岡山県', '徳島県']));
+    const offered = listedAreas(all, '2026-11-24');
+    expect(offered).not.toContain('岡山県');
+    expect(offered).not.toContain('徳島県');
+    for (const area of offered) expect(filterJGrants(all, { query: '', area }, '2026-11-24').length, area).toBeGreaterThan(0);
   });
 
   it('締切の書き方（grantUntil）：日付と残りの日数。きょうから10年より先の仮の締切は「定めなし」と記載の日付で、あと何日かを数えない', () => {

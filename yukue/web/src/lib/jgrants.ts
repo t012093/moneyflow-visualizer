@@ -91,6 +91,9 @@ export const isListedGrant = (g: Pick<JGrant, 'start' | 'end' | 'procedure'>, to
   return phase === 'open' || phase === 'soon';
 };
 
+/** 一覧の「ほかの地域」に出す地域：一覧に並ぶ補助金のものだけ（除いた窓口や、締切を過ぎた補助金だけの地域を出すと、えらんでも0件になる） */
+export const listedAreas = (items: readonly JGrant[], today: string): string[] => jgrantAreas(items.filter(g => isListedGrant(g, today)));
+
 /** 締切を過ぎていない、新しい申請を受け付けていない窓口の数（一覧の下で、このほかに載っていて、除いたことを言う） */
 export function jgrantProcedureCount(items: readonly Pick<JGrant, 'end' | 'procedure'>[], today: string): number {
   return items.filter(g => g.procedure && !(g.end && g.end < today)).length;
@@ -107,6 +110,12 @@ export const farNote = (end: string, today: string): string => `Jグランツの
 export function grantUntil(end: string | null | undefined, today: string): string | null {
   return end && farDeadline(end, today) ? `定めなし（${farNote(end, today)}）` : untilLabel(end, today);
 }
+
+/** 新しい申請を受け付けていない窓口（JGrant.procedure）を、前に締切をウォッチした人に言うときのことば（行のいちばん左の大きなことばと、文） */
+export const SHUT_WORD = '新規の受付なし';
+export const SHUT_TEXT = '新しい申請を受け付けていない窓口です';
+/** その窓口の、Jグランツに載っている受付の終わり。新しく申し込む人の締切ではないので、もとを名指して言う：「Jグランツの記載は12月28日（月）まで」 */
+export const listedUntil = (end: string, today: string): string => `${farNote(end, today)}まで`;
 
 export interface JGrantFilter {
   query: string;

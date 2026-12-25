@@ -15,7 +15,7 @@
 .fd-part{display:inline-block;margin-right:1em}
 .fd-same{display:inline-block;margin-top:6px}
 /* 締切を公式の説明の日にした補助金の、もとの文（たたんである） */
-.fd-told .k-fold-t{font-weight:400}
+.fd-told .k-fold-t{font-weight:500}
 
 /* 立場の札は、その下の一覧と、ひとつながりに */
 .fd-pick{align-items:center;padding-top:50px}

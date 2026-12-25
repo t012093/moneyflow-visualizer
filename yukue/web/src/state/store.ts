@@ -48,6 +48,7 @@ import {
   emptyWatch,
   nearCondition,
   resolveMatterIds,
+  seenDeadline,
   shownHits,
   STANDS_MAX,
   summarizeWatch,
@@ -1120,7 +1121,10 @@ export class AppStore {
     return true;
   };
 
-  /** 「確認ずみにする」：前回見た日時をいまにし、案件（段階と出来事）と待ち受け（合っているもの）の、見せたものの控えも、いまにそろえる */
+  /**
+   * 「確認ずみにする」：前回見た日時をいまにし、案件（段階と出来事）・待ち受け（合っているもの）・締切（新しい申請を受け付けていない窓口になったこと）の、
+   * 見せたものの控えも、いまにそろえる
+   */
   markSeen = (): void => {
     if (this.fresh('watch')) {
       this.refuse();
@@ -1132,7 +1136,7 @@ export class AppStore {
       const m = this.model.matterOf(x.id);
       return m ? watchedMatter(x.id, m, this.model.watchIndex, at) : x;
     });
-    this.saveWatch({ ...w, matters, conds: w.conds.map(c => this.standNow(c, at)), seen: at });
+    this.saveWatch({ ...w, matters, conds: w.conds.map(c => this.standNow(c, at)), deadlines: w.deadlines.map(d => seenDeadline(this.model.watchIndex, d)), seen: at });
   };
 
   /** 「ウォッチをすべて消す」 */

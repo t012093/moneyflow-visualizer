@@ -546,6 +546,21 @@ describe('ウォッチ', () => {
     expect(store.getState().watch.deadlines.map(d => d.key)).toEqual(['up:mof:1']);
   });
 
+  it('締切：置いたあとで、新しい申請を受け付けていない窓口と分かったものは、1回だけ知らせる（「確認ずみにする」で控え、開き直しても知らせない）', () => {
+    make().store.toggleDeadline('jg:j1');
+    const now = { jgrants: { generatedAt: '', items: [jgrant({ id: 'j1', title: '省エネ補助金', end: '2026-12-10', procedure: true })] } };
+    const store = make(now).store;
+    expect(store.watchSummary().changes.map(c => c.text)).toEqual(['新しい申請を受け付けていない窓口です']);
+    store.markSeen();
+    expect(store.getState().watch.deadlines).toMatchObject([{ key: 'jg:j1', shut: true }]);
+    expect(make(now).store.watchSummary()).toMatchObject({ changes: [], deadlines: [{ key: 'jg:j1', shut: { id: 'j1' } }] });
+    // 新しくは置けない。外すことと、もどすことはできる
+    const gone = store.takeOut('deadline', 'jg:j1')!;
+    expect(store.toggleDeadline('jg:j1')).toBe(false);
+    expect(store.putBack(gone)).toBe(true);
+    expect(store.watchSummary().changes).toEqual([]);
+  });
+
   it('締切：同じ補助金は、Jグランツ・制度・動きのどの入口から押しても1つ。どこでも「ウォッチ中」になる', () => {
     const JG = 'https://www.jgrants-portal.go.jp/subsidy/j1';
     const { store } = make({

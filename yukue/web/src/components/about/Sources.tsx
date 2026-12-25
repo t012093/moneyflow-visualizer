@@ -23,7 +23,7 @@ import {
 } from '../../lib/about.ts';
 import { collectedText, dayText, jstDayOf } from '../../lib/dates.ts';
 import { pieces } from '../../lib/format.ts';
-import { filterJGrants } from '../../lib/jgrants.ts';
+import { filterJGrants, jgrantProcedureCount } from '../../lib/jgrants.ts';
 import { useApp } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
 import type { SourceStatus } from '../../types.ts';
@@ -108,6 +108,8 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
 
   /** 「制度をさがす」に出している、受付中の補助金の数。補助金のファイルは、起動のあとに届くことがある */
   const openGrants = filterJGrants(data.jgrants.items, { query: '', area: '' }, today).length;
+  /** その数に入れていない、新しい申請を受け付けていない窓口の数（くわしいわけは、制度をさがすの一覧の下に） */
+  const shutGrants = jgrantProcedureCount(data.jgrants.items, today);
   const jgFile = fileStatus(data, 'jgrants');
   const jgFig: Figure =
     jgFile.state === 'waiting'
@@ -234,7 +236,7 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
           fig={jgFig}
           unit="件"
           what="Jグランツに出ている補助金の、名前・受付の期間・対象の地域・上限額"
-          meta={[jg ? FETCH_KIND[jg.kind] : null, lastOkOf(jg, today)]}
+          meta={[jg ? FETCH_KIND[jg.kind] : null, lastOkOf(jg, today), shutGrants > 0 && `ほかに${count(shutGrants)}件の、新しい申請を受け付けていない窓口（採択されたあとの手続きなど）は、除いています`]}
           link={{ name: 'Jグランツ', url: JGRANTS_PORTAL }}
           failed={!!jg && !jg.ok && '直近の収集は失敗しました。'}
         />

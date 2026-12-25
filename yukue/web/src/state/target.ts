@@ -14,7 +14,7 @@ import { fileStatus, type OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
 import { dayText } from '../lib/dates.ts';
 import { parentUseOf, POOL_ID } from '../lib/flowModel.ts';
-import { isListedGrant, jgrantPhase } from '../lib/jgrants.ts';
+import { isListedGrant } from '../lib/jgrants.ts';
 import { applyArg, applyArgOf, applyStepText, argText, routeHref } from './route.ts';
 
 /** 行き先（アドレスと、そのことば） */
@@ -65,7 +65,8 @@ export function updatesTarget(model: Pick<Model, 'upById'>, arg: string): Addres
 
 /**
  * #find/制度か補助金：確かめた制度にも、受付中として並べる補助金にも無いもの。受付中の補助金のファイルが届いていない・読めなかったときは、
- * まだ言い切らない。集めた記録に、その補助金の締切が過ぎたことが書いてあるときだけ、受付を終えた日を言う
+ * まだ言い切らない。集めた記録に、その補助金の締切が過ぎたことが書いてあるときだけ、受付を終えた日を言う。
+ * 新しい申請を受け付けていない窓口（JGrant.procedure）は、一覧に並べないわけを言う（前に受付中として並んでいたものを開いた人に）
  */
 export function findTarget(model: Pick<Model, 'programs' | 'data'>, arg: string, today: string): AddressTarget {
   const id = arg ? argText(arg) : '';
@@ -76,8 +77,16 @@ export function findTarget(model: Pick<Model, 'programs' | 'data'>, arg: string,
   const g = model.data.jgrants.items.find(x => x.id === id);
   if (g && isListedGrant(g, today)) return FOUND;
   const ways = [{ href: routeHref('find'), label: '制度をさがすへ' }, SEARCH_WAY];
-  if (g && jgrantPhase(g, today) === 'closed' && g.end) {
+  if (g?.end && g.end < today) {
     return { kind: 'missing', title: 'この補助金は、もう一覧に並べていません。', text: `受付は${dayText(g.end, today)}で終わりました。`, ways };
+  }
+  if (g?.procedure) {
+    return {
+      kind: 'missing',
+      title: 'この補助金は、受付中の一覧に並べていません。',
+      text: 'Jグランツには載っていますが、新しい申請を受け付けていない窓口です（採択されたあとの手続き・公募が終わった補助金・練習用など）。',
+      ways
+    };
   }
   return { kind: 'missing', title: 'この制度・補助金は、いまの一覧にありません。', text: '受付中の補助金の一覧は、集めるたびに入れかわります。', ways };
 }

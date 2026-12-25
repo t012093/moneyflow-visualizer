@@ -502,6 +502,10 @@ async function keys(R) {
       const at = await P.box();
       const inMain = await page.evaluate(() => !!document.activeElement.closest('#main') && document.activeElement.id !== 'main');
       check(where, `${what}を Enter で開いて、すぐ ${key}：フォーカスは、新しい画面の見えている所`, inMain && at.inBand, at);
+      await page.keyboard.press('Tab');
+      await P.settled();
+      const next = await P.box();
+      check(where, `${what}を Enter で開いて、すぐ ${key}：次の Tab は、そこから続く（ページは、いちばん上へ跳ばない）`, !!next.el && next.el !== 'BODY' && next.inBand && next.y >= at.y - 1 && next.y - at.y < f.height, { at, next });
     }
     await P.done();
   }
@@ -514,6 +518,10 @@ async function undoLine(R) {
   if (watch.matters.length < 3) return skip('場所とフォーカス：「もどす」の行', '見えている所', '案件が3つ無い');
   if (!watch.deadlines.length) return skip('場所とフォーカス：「もどす」の行', '見えている所', '受付中の補助金の締切が無い');
   const row = { route: 'watch', rowSel: `[id="wm-${watch.matters[1].id}"]`, name: `matter:${watch.matters[1].id}`, gone: '#w-m li.w-gone' };
+  const stand = { id: 'yk-say', q: '研究の補助金', kind: ['補助金・助成金'], words: ['研究'], aud: [], theme: [], area: [] };
+  watch.conds = [stand];
+  const due = { route: 'watch', rowSel: `[id="wd-${watch.deadlines[0].key}"]`, name: `deadline:${watch.deadlines[0].key}`, gone: '#w-dl li.w-gone' };
+  const cond = { route: 'watch', rowSel: `[id="ws-${stand.id}"]`, name: `cond:${stand.id}`, gone: '#w-stand li.w-gone' };
   const pond = { route: 'home', rowSel: `#v-home li:has([data-drop="deadline:${watch.deadlines[0].key}"])`, name: `deadline:${watch.deadlines[0].key}`, gone: '#v-home li:has(.k-undo)' };
   for (const f of FRAMES) for (const plain of f.byKey ? [false] : [false, true]) {
     const P = await openPlace(R, '「もどす」の行', f, { saved: { 'yukue.watch': watch }, plain });
@@ -521,6 +529,8 @@ async function undoLine(R) {
     for (const [what, { route, rowSel, name, gone }, frac, opened] of [
       ['開いた案件の、上のほう', row, 0.02, true],
       ['閉じた案件の、中ほど', row, 0.6, false],
+      ['ウォッチの締切の、中ほど', due, 0.5, false],
+      ['待ち受けの、中ほど', cond, 0.5, false],
       ['ホームの締切の、上のほう', pond, 0.02, false]
     ]) {
       const drop = `[data-drop="${name}"]`;
@@ -550,7 +560,9 @@ async function undoLine(R) {
       await P.settled();
       const b = await P.box();
       const row1 = await P.box(rowSel);
-      check(where, `${what}で「もどす」：フォーカスは、もどった行の「外す」で、見えている所。行の上の端も見えている`, b.inBand && row1.top >= row1.band.top && row1.top <= line.top + 1 && (await page.evaluate(() => document.activeElement.getAttribute('data-drop'))) === name, { line, row1, b });
+      // 見えている高さに入りきらない行（320px の、題の長い案件）では、行の上の端より、フォーカスのあるボタンを見せる
+      const tall = b.bottom - row1.top > row1.band.bottom - row1.band.top;
+      check(where, `${what}で「もどす」：フォーカスは、もどった行の「外す」で、見えている所。行の上の端も見えている（入りきらない行では、フォーカスを見せる）`, b.inBand && (tall || row1.top >= row1.band.top) && row1.top <= line.top + 1 && (await page.evaluate(() => document.activeElement.getAttribute('data-drop'))) === name, { line, row1, b, tall });
     }
     await P.done();
   }

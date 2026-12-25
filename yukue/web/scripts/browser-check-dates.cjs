@@ -389,6 +389,12 @@ async function dues(R, width, at) {
   await toPage(page, { hash: 'find', view: 'find', mode: '受付中の補助金' });
   const listSplit = await splitDates(page, '#v-find .fd-jg .k-when, #v-find .fd-jg .k-sub, #v-find p');
   check(where, '制度をさがす：受付中の補助金の、行の日付と集めた日時が、途中で折れない', listSplit.length === 0, listSplit.slice(0, 4));
+  await toPage(page, { hash: 'find', view: 'find', mode: 'すべての制度' });
+  await openFolds(page);
+  await fontsSettled(page);
+  const progRows = await page.locator('#v-find .fd-row .k-when').count();
+  const progSplit = await splitDates(page, '#v-find .fd-row .k-when, #v-find .fd-row .fd-cut, #v-find .fd-row .fd-cutpast');
+  check(where, `制度をさがす：制度の行の締切と、手順の期限の日付が、途中で折れない（${progRows}行）`, progRows > 0 && progSplit.length === 0, progSplit.slice(0, 4));
 
   // ウォッチ：前に置いた遠い仮の締切（いまは新しく置けないが、この端末に残っていることがある）と、待ち受けに合ったもの
   await toPage(page, { hash: 'watch', view: 'watch', ready: `[id="wd-jg:${near.id}"]` });

@@ -23,6 +23,17 @@ describe('行を取り除いたあと、残った所の要素を置く高さ（k
   it('見えている高さより高い要素は、上の帯の 16px 下', () => {
     expect(keptTop(700, 900, PHONE)).toBe(PHONE.top + KEEP_GAP);
   });
+
+  it('見えている高さより高い行の、下のほうのボタンへ移すとき（tail）は、上の端より、ボタンを見せる（下の端の 16px 上まで）', () => {
+    expect(keptTop(300, 900, PHONE, true)).toBe(PHONE.bottom - KEEP_GAP - 900);
+    expect(keptTop(-50, 900, PHONE, true)).toBe(PHONE.bottom - KEEP_GAP - 900);
+  });
+
+  it('入る高さの行なら、下のほうのボタンへ移すときも、ほかと同じ', () => {
+    expect(keptTop(300, 400, PHONE, true)).toBe(300);
+    expect(keptTop(-50, 400, PHONE, true)).toBe(PHONE.top + KEEP_GAP);
+    expect(keptTop(600, 400, PHONE, true)).toBe(PHONE.bottom - 400);
+  });
 });
 
 const HERE = 'https://example.jp/yukue/#projects/sort=rate';

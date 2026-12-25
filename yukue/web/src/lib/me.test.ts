@@ -14,7 +14,7 @@ const always = prog('always', { status: 'open', statusText: '通年（審査あ�
 const closed = prog('closed', { status: 'closed', statusText: '受付終了' });
 const programs = [closed, always, near, prog('sent')];
 const rec = (done = '') => ({ ...newAppRecord(), done });
-const tile = (left: number, date: string, over: Partial<DeadlineTile> = {}): DeadlineTile => ({ key: `k${date}`, title: '題', date, left, end: date, time: '', far: false, step: null, stepPast: null, c: null, ai: false, ...over });
+const tile = (left: number, date: string, over: Partial<DeadlineTile> = {}): DeadlineTile => ({ key: `k${date}`, title: '題', date, left, end: date, time: '', far: false, step: null, stepPast: null, c: null, shut: null, ai: false, ...over });
 const said = (l: Line | null | undefined): string => (l ? `${l.before}${l.strong ?? ''}${l.after ?? ''}` : '');
 const head = (apps: AppRecords, x: Partial<Parameters<typeof meHead>[0]> = {}) => meHead({ apps: myApps(programs, apps, TODAY), tiles: [], kind: '', now: 0, fit: 0, programs: 27, today: TODAY, ...x });
 const answer = (h: ReturnType<typeof meHead>): string => `${h.answer.before}${h.answer.n ?? ''}${h.answer.after ?? ''}`;
@@ -74,6 +74,10 @@ describe('ウォッチ中の締切の1文', () => {
     expect(aheadOf([tile(0, TODAY), tile(-1, '2026-12-23')])).toHaveLength(1);
     // 遠い仮の締切（締切の定めなし）は、これからの締切に数えない
     expect(watchLine([tile(35526, '2124-03-31', { far: true })], TODAY)).toBeNull();
+    // 新しい申請を受け付けていない窓口も、これから申し込む締切ではない
+    const shut = tile(4, '2026-12-28', { shut: {} as DeadlineTile['shut'] });
+    expect(watchLine([shut], TODAY)).toBeNull();
+    expect(answer(head({}, { tiles: [shut, tile(9, '2027-01-02')] }))).toBe('ウォッチ中の締切は、1件。');
     expect(said(watchLine([tile(0, TODAY), tile(-1, '2026-12-23')], TODAY))).toBe('ウォッチ中の締切は1件で、きょうです。');
     expect(said(watchLine([tile(2, '2026-12-26'), tile(9, '2027-01-02')], TODAY))).toBe('ウォッチ中の締切は2件で、いちばん近いのはあと2日です。');
     expect(said(watchLine([tile(400, '2028-01-28')], TODAY))).toBe('ウォッチ中の締切は1件で、2028年1月28日（金）です。');

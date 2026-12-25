@@ -65,6 +65,16 @@ describe('締切の行', () => {
     expect(due.n).toBeUndefined();
     expect(due.soon).toBe(false);
   });
+  it('新しい申請を受け付けていない窓口は、残りの日数を言わず、朱にも線にもしない。日付は、Jグランツの記載として', () => {
+    const shut = tile({ shut: cand({ amount: '上限 500万円' }), date: '2026-12-28', end: '2026-12-28', left: 4 });
+    const due = tileDue(shut, TODAY);
+    expect(due).toEqual({ word: '新規の受付なし', rest: 'Jグランツの記載は12月28日（月）まで', soon: false, over: true });
+    // 地域と上限額は、Jグランツの記録のまま
+    expect(tileText(shut)).toEqual({ name: '補助金A', who: '対象の地域：全国', amount: '上限 500万円', noAmount: '' });
+    expect(orderTiles([shut, tile({ key: 'jg:b' })], TODAY).map(d => d.key)).toEqual(['jg:b', 'jg:a']);
+    // 載っている日を過ぎたら、ほかの過ぎた締切と同じ
+    expect(tileDue({ ...shut, left: -1 }, '2026-12-29')).toMatchObject({ word: '締切を過ぎました', over: true });
+  });
   it('並び：終わったもの（受付終了・過ぎた締切）は、まだ動けるもののあと', () => {
     const closed = tile({ key: 'prog:p1', c: cand({ src: 'program', prog: program({ id: 'p1', status: 'closed' }) }), date: '2026-12-30', end: '2026-12-30', left: 6 });
     const past = tile({ key: 'jg:past', date: '2026-12-20', end: '2026-12-20', left: -4 });

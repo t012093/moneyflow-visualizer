@@ -2073,7 +2073,7 @@ async function runOne(browser, c, size, scheme, where) {
           q: await page.inputValue('#jgQ').catch(() => null),
           area: await page.inputValue('#jgArea').catch(() => null),
           n: await jgCount(),
-          names: await page.$$eval('#v-find .progs > article .prog-name', es => es.map(e => e.textContent.trim()))
+          names: await page.$$eval('#fd-grants .k-rows > .fd-jg h3', es => es.map(e => e.textContent.trim()))
         });
         const byArea = {};
         for (const g of (dataJson('programs/jgrants.json') || { items: [] }).items) if (/^(?:北海道|東京都|京都府|大阪府|.{2,3}県)$/.test(g.area) && !g.procedure) byArea[g.area] = (byArea[g.area] || 0) + 1;
@@ -2086,7 +2086,7 @@ async function runOne(browser, c, size, scheme, where) {
           // 1件も無いとき・答えの数えたものだけが並ぶ絞り方が無いときは、一覧を開かない
           if (!area && a.hash !== '#find') continue;
           if (!area) topics++;
-          await page.waitForSelector('#v-find .progs > article', { timeout: 5000 }).catch(() => undefined);
+          await page.waitForSelector('#fd-grants .k-rows > .fd-jg', { timeout: 5000 }).catch(() => undefined);
           const l = await jgList();
           const said = Number(((/(?:は|が)([\d,]+)件です（/.exec(a.t.split('\n')[0]) || [])[1] || '').replace(/,/g, '')) || 0;
           const rows = rowsIn(a.t);
@@ -2097,7 +2097,7 @@ async function runOne(browser, c, size, scheme, where) {
           check(
             where,
             `かんたん応答「${w}の補助金は？」：数と行は、開いた「受付中の補助金（Jグランツ）」の一覧（${area ? '同じ地域' : '同じことば'}で絞ったもの）と同じ数・同じ並び。ほかの一覧を答えにしない`,
-            a.hash === '#find' && l.mode === '受付中の補助金（Jグランツ）' && l.q === (area ? '' : w) && l.area === area && said > 0 && (inList ? Number(inList.replace(/,/g, '')) : said) === l.n && said === l.n + Number(ownN) && rows.length === Math.min(5, said) && rows.length - k <= Number(ownN) && !a.t.includes('制度の一覧で'),
+            a.hash === '#find' && l.mode === '受付中の補助金' && l.q === (area ? '' : w) && l.area === area && said > 0 && (inList ? Number(inList.replace(/,/g, '')) : said) === l.n && said === l.n + Number(ownN) && rows.length === Math.min(5, said) && rows.length - k <= Number(ownN) && !a.t.includes('制度の一覧で'),
             { t: a.t.slice(0, 400), hash: a.hash, said, inList, ownN, k, mode: l.mode, q: l.q, area: l.area, n: l.n, names: l.names.slice(0, 5) }
           );
           await noOverflow(`話題の答え（${w}）`);
@@ -2123,9 +2123,9 @@ async function runOne(browser, c, size, scheme, where) {
           await inLast('.ch-acts .act').first().click();
           await page.waitForSelector('section.view[data-view="search"]', { timeout: 5000 }).catch(() => undefined);
           await page
-            .waitForFunction(w => ((document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || '').startsWith(w + '：') && !document.querySelector('#v-search .sx-chip.is-loading, #v-search .sx-chip.is-part-loading'), w, { timeout: 15000 })
+            .waitForFunction(w => (document.querySelector('#sxQ') || {}).value === w && /^[\d,]+件$/.test((document.querySelector('#sx-k-all .n') || {}).textContent || ''), w, { timeout: 15000 })
             .catch(() => undefined);
-          const hits = await page.evaluate(() => Number(((document.querySelector('#v-search .sx-chip .sx-cn') || {}).textContent || '').replace(/[^\d]/g, '')) || 0);
+          const hits = await page.evaluate(() => Number(((document.querySelector('#sx-k-all .n') || {}).textContent || '').replace(/[^\d]/g, '')) || 0);
           check(where, `「「${w}」で探す」を押すと、さがすの画面（#search/${w}）で、当たりがある`, (await hash()) === `#search/${w}` && hits > 0, { hash: await hash(), hits });
         }
         if (!none) skip(where, 'かんたん応答：1件も無い話題で補助金を聞いたとき', '「買い物弱者」「半導体」「宇宙」のどれも、題や対象に入った補助金がある');

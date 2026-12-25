@@ -276,7 +276,10 @@ async function walk(v) {
     const pref = SAVED.biz.pref;
     const pills = await page.locator('#v-find .fd-area .chips button').evaluateAll(bs => bs.map(b => ({ v: b.dataset.v, name: b.textContent, on: b.getAttribute('aria-pressed') })));
     check(where, 'Jグランツ：地域の札（設定の都道府県と全国を、いっしょに見る札がある）', JSON.stringify(pills.map(b => b.name)) === JSON.stringify(['すべての地域', `全国と${pref}`, '全国だけ']) && pills.filter(b => b.on === 'true').length === 1 && pills[0].on === 'true', pills);
-    const parts = g => (g.area || '').split(/[/／、,，]/).map(s => s.trim());
+    // 「北海道・宮城県・茨城県など15地域」は、名前の出ている都道府県に分ける（ひとまとまりの名前「関東・甲信越地方」は、そのまま）
+    const isPref = s => /^(?:北海道|東京都|京都府|大阪府|[^\s・]{2,3}県)$/.test(s);
+    const split = s => (names => (names.every(isPref) ? names : [s]))(s.replace(/など\d+地域$/, '').split('・'));
+    const parts = g => (g.area || '').split(/[/／、,，]/).map(s => s.trim()).flatMap(split);
     for (const [name, want] of [[`全国と${pref}`, [pref, '全国']], ['全国だけ', ['全国']]]) {
       await page.click(`#v-find .fd-area .chips button:has-text("${name}")`);
       const n = open.filter(g => parts(g).some(a => want.includes(a))).length;
@@ -284,8 +287,9 @@ async function walk(v) {
     }
     await page.click('#v-find .fd-area .chips button:has-text("すべての地域")');
     const areas = await page.locator('#jgArea option').allInnerTexts();
-    const dataAreas = new Set(data.jgrants.items.flatMap(parts).filter(Boolean));
-    check(where, 'Jグランツ：地域の選択肢はデータから作る（「全国」は札にある）', areas.length >= 2 && areas[0] === 'えらぶ' && areas.slice(1).every(a => dataAreas.has(a) && a !== '全国'), areas.slice(0, 5));
+    // 除いた窓口や、締切を過ぎた補助金だけの地域を出すと、えらんでも0件になる
+    const listedIn = new Set(open.flatMap(parts).filter(a => a && a !== '全国'));
+    check(where, 'Jグランツ：地域の選択肢は、一覧に並ぶ補助金の地域と同じ（「全国」は札にある）', areas.length >= 2 && areas[0] === 'えらぶ' && areas.length === listedIn.size + 1 && areas.slice(1).every(a => listedIn.has(a)), { empty: areas.slice(1).filter(a => !listedIn.has(a)), missing: [...listedIn].filter(a => !areas.includes(a)) });
     const area = areas[1];
     await page.selectOption('#jgArea', area);
     const inArea = open.filter(g => parts(g).includes(area)).length;

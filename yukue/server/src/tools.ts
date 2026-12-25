@@ -1054,7 +1054,7 @@ const search = tool({
     }
     const jg = data.jgrants();
     if (jg) {
-      // 締切を過ぎた補助金と、公募でないもの（採択のあとの手続きなど）は出さない
+      // 締切を過ぎた補助金と、新しい申請を受け付けていない窓口は出さない
       const hits = rank(jg.list, ts, () => 0, g => jgrantIsCall(g) && jgrantNotClosed(g, today));
       programTotal += hits.length;
       programs.push(...hits.slice(0, Math.max(0, n - programs.length)).map(g => ({ from: 'Jグランツ', ...jgrantLite(g, today) })));

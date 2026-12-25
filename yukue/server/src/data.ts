@@ -208,7 +208,7 @@ const JGrantS = z.object({
   url: z.string().refine(isHttps),
   // 締切を、公式の説明に書いてある、もっと早い日にした補助金の、もとの文とJグランツに載っている日（収集システムが付ける）
   told: z.object({ quote: z.string().min(1), read: Ymd, listed: Ymd }).optional().catch(undefined),
-  // 採択のあとの手続きや練習用の窓口に、収集システムが付ける印（公募として数えない・並べない）
+  // 新しい申請を受け付けていない窓口に、収集システムが付ける印（公募として数えない・並べない）
   procedure: z.boolean().optional().catch(undefined)
 });
 

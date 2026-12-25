@@ -3,7 +3,7 @@ import type { DeadlineTile, UpcomingRow, WatchChange } from './watch.ts';
 import { homeWatch, POND_CHANGES, POND_DEADLINES, POND_NEXT, pondDeadlines } from './homeWatch.ts';
 
 const change = (i: number, over: Partial<WatchChange> = {}): WatchChange => ({ key: `ev:${i}`, kind: 'matter', date: '2026-12-15', text: `変化${i}`, of: '案件', target: `wm-${i}`, ...over });
-const tile = (i: number, left: number): DeadlineTile => ({ key: `prog:${i}`, title: `締切${i}`, date: '2026-12-25', left, end: '2026-12-25', time: '', far: false, step: null, stepPast: null, c: null, ai: false });
+const tile = (i: number, left: number): DeadlineTile => ({ key: `prog:${i}`, title: `締切${i}`, date: '2026-12-25', left, end: '2026-12-25', time: '', far: false, step: null, stepPast: null, c: null, shut: null, ai: false });
 const next = (i: number, over: Partial<UpcomingRow> = {}): UpcomingRow => ({ date: null, text: `次${i}`, of: '案件', kind: 'matter', target: `wm-${i}`, ...over });
 const many = <T>(n: number, f: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => f(i));
 
@@ -24,6 +24,15 @@ describe('homeWatch（ホームの池）', () => {
     const w = homeWatch({ changes: [], upcoming: [], deadlines: [tile(1, 1), far] });
     expect([w.count, w.deadlines.map(d => d.key), w.more]).toEqual([{ kind: 'deadlines', n: 1 }, ['prog:1'], 1]);
     expect(homeWatch({ changes: [], upcoming: [], deadlines: [far] })).toMatchObject({ count: null, deadlines: [], more: 1 });
+  });
+
+  it('新しい申請を受け付けていない窓口は、締切の行にも見出しの数にもせず、ウォッチで見る数に入れる（知らせの行に出ていれば、重ねて数えない）', () => {
+    const shut = { ...tile(2, 4), shut: { key: 'prog:2' } as DeadlineTile['shut'] };
+    const quiet = homeWatch({ changes: [], upcoming: [], deadlines: [tile(1, 1), shut] });
+    expect([quiet.count, quiet.deadlines.map(d => d.key), quiet.more]).toEqual([{ kind: 'deadlines', n: 1 }, ['prog:1'], 1]);
+    expect(homeWatch({ changes: [], upcoming: [], deadlines: [shut] })).toMatchObject({ count: null, deadlines: [], more: 1 });
+    const told = homeWatch({ changes: [change(2, { kind: 'deadline', key: 'prog:2', target: 'wd-prog:2' })], upcoming: [], deadlines: [shut] });
+    expect([told.count, told.changes.length, told.more]).toEqual([{ kind: 'changes', n: 1 }, 1, 0]);
   });
 
   it('それぞれ決めた数まで出し、出さなかった数を数える。日の決まった節目は、締切の行と重なるので出さない', () => {

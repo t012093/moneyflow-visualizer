@@ -3859,6 +3859,66 @@ async function news(R) {
 }
 
 /**
+ * 前に置いた締切が、いまは、新しい申請を受け付けていない窓口（Jグランツの補助金の procedure）と分かったとき（受付中と数えていた窓口を、あとから除くことがある）：
+ * 行は残し、残りの日数も線も朱も出さず、わけと、Jグランツに載っている日と、公式のページを出す。前回からの動きとして1回だけ知らせ、「確認ずみにする」で消える。
+ * ホームの池は、締切と数えない。その補助金を指す番地（#find/補助金）は、一覧に並べないわけを言う
+ */
+async function leftOut(R) {
+  const { data, today, NOW_MS } = R;
+  const shut = { ...cases.procedureGrant(data, today).item, id: 'ykleftshut', end: addDays(today, 6) };
+  const open = { ...cases.openGrant(data, today, 1).item, id: 'ykleftopen', end: addDays(today, 40) };
+  const files = { 'programs/jgrants.json': { ...data.jgrants, items: [...data.jgrants.items, shut, open] } };
+  const note = g => ({ key: `jg:${g.id}`, title: g.title, date: g.end });
+  const seen = new Date(NOW_MS - 30 * DAY_MS).toISOString();
+  const TEXT = '新しい申請を受け付けていない窓口です';
+  const flat = async l => (await l.innerText()).replace(/\s+/g, '');
+  for (const frame of PROMISE_FRAMES) {
+    const { where, page, fits, done } = await openPromise(R, '受け付けていない窓口', frame, { deadlines: [note(shut), note(open)], seen }, files);
+    const row = page.locator(`[id="wd-jg:${shut.id}"]`);
+    const said = await flat(row);
+    check(
+      where,
+      '行：残りの日数・線・朱は出さず、「新規の受付なし」と、Jグランツに載っている日と、受付中の一覧から除いたわけを出す',
+      said.startsWith(`新規の受付なしJグランツの記載は${forms.dayText(shut.end, today)}まで`.replace(/\s+/g, '')) && said.includes(`${TEXT}。受付中の補助金の一覧からは、除いています。`) && !/あと\d+日|きょう|あした/.test(said) && !(await row.locator('.k-line').count()) && !(await row.evaluate(el => el.classList.contains('is-soon'))),
+      said
+    );
+    const acts = await row.locator('a, button').evaluateAll(els => els.map(el => el.getAttribute('href') || el.textContent.replace(/\s+/g, '').slice(0, 12)));
+    check(where, '行：公式のページへ行けて、外せる。一覧に無いので、画面の中へは開かない', acts.length === 2 && acts[0] === shut.url && acts[1].startsWith('外す'), acts);
+    check(where, '並び：まだ申し込める締切のあと', JSON.stringify(await page.locator('#w-dl .wd').evaluateAll(els => els.map(el => el.id))) === JSON.stringify([`wd-jg:${open.id}`, `wd-jg:${shut.id}`]), undefined);
+    const moved = await movedRows(page);
+    check(where, '前回からの動き：そうと分かったことを1件だけ、日付は言わずに知らせる（締切が近づいたとは言わない）', moved.length === 1 && moved[0].text === TEXT && moved[0].kind === '締切' && moved[0].date === '' && (await sameCount(page)).ok, moved);
+    await fits('受け付けていない窓口をウォッチしているとき');
+
+    // ホームの池：知らせの行だけ。近い締切としては出さない
+    await page.evaluate(() => (location.hash = 'home'));
+    await page.waitForSelector('#homeWatchRows');
+    const pond = await flat(page.locator('.hm-pond'));
+    check(where, 'ホームの池：その知らせを出し、締切の行にはしない', pond.includes(TEXT) && (await page.locator(`.hm-pond [data-drop="deadline:jg:${shut.id}"]`).count()) === 0 && (await page.locator(`.hm-pond [data-drop="deadline:jg:${open.id}"]`).count()) === 1, pond);
+
+    // 確認ずみにすると、消える（読み込み直しても）。行は残る
+    await page.evaluate(() => (location.hash = 'watch'));
+    await page.locator('#v-watch .k-band button', { hasText: '確認ずみにする' }).click();
+    await page.waitForFunction(() => !document.querySelector('#w-moved'));
+    await page.reload();
+    await page.waitForSelector(`[id="wd-jg:${shut.id}"]`);
+    await page.waitForLoadState('networkidle');
+    const after = await sameCount(page);
+    check(where, '確認ずみにすると、読み込み直しても、もう知らせない。行は、わけを出したまま残る', after.ok && after.band === 0 && (await flat(row)).startsWith('新規の受付なし'), after);
+    await page.evaluate(() => (location.hash = 'home'));
+    await page.waitForSelector('.hm-pond');
+    const calm = await flat(page.locator('.hm-pond'));
+    check(where, 'ホームの池：確認ずみのあとの見出しの数は、まだ申し込める締切だけ', /ウォッチ中の締切は1件/.test(calm) && !calm.includes(TEXT), calm);
+
+    // 前に受付中として並んでいたときのリンク・しおりから来た人に、わけを言う
+    await page.evaluate(id => (location.hash = 'find/' + id), shut.id);
+    await page.waitForFunction(() => /一覧に並べていません/.test(document.querySelector('#v-find')?.textContent || ''), undefined, { timeout: 8000 }).catch(() => undefined);
+    const gone = await flat(page.locator('#v-find'));
+    check(where, '制度をさがす：その補助金を指す番地は、一覧に並べないわけを言う', gone.includes(`この補助金は、受付中の一覧に並べていません。Jグランツには載っていますが、${TEXT}（`), gone.slice(0, 400));
+    await done();
+  }
+}
+
+/**
  * 制度の「次の回を待つ」：押すと、制度の名前で待ち受ける（マイページの立場は入れない）。前に、ちがう設定で足したものも、同じ待ち受け。
  * このブラウザーに保存できないときは、ボタンが「このタブだけ」と言い、行の終わりに、わけと「ファイルに保存」を出す
  */
@@ -3920,4 +3980,4 @@ async function wait(R) {
   }
 }
 
-module.exports = { walk, sizes, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, midnightNews, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, news, wait };
+module.exports = { walk, sizes, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, midnightNews, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, news, leftOut, wait };

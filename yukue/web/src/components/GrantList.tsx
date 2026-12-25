@@ -9,7 +9,7 @@ import { dataName } from '../lib/about.ts';
 import { grantProgram } from '../lib/callProgram.ts';
 import { collectedText, farDeadline } from '../lib/dates.ts';
 import { grantAmt, grantSub, grantWhen } from '../lib/grantRow.ts';
-import { areaName, areaNow, filterJGrants, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, nearArea, toldText } from '../lib/jgrants.ts';
+import { areaName, areaNow, filterJGrants, isListedGrant, jgrantPhase, jgrantProcedureCount, listedAreas, nearArea, toldText } from '../lib/jgrants.ts';
 import { jgrantsState, type JGrantsState } from '../lib/jgrantsFile.ts';
 import { isHttps } from '../lib/updates.ts';
 import { jgrantKey } from '../lib/watch.ts';
@@ -226,7 +226,7 @@ function Found({ file }: { file: JGrantsFile }) {
   const st = useUi();
   const { today } = st;
   const area = areaNow(st.jgArea, st.pf.pref);
-  const areas = useMemo(() => jgrantAreas(file.items), [file.items]);
+  const areas = useMemo(() => listedAreas(file.items, today), [file.items, today]);
   const list = useMemo(() => filterJGrants(file.items, { query: st.jgQuery, area }, today), [file.items, st.jgQuery, area, today]);
   const shown = list.slice(0, jgLimitOf(st));
   // アドレスが指している補助金（#find/補助金。一覧に並ぶもの）

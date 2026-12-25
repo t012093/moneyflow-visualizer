@@ -5,6 +5,7 @@
 import { useMemo } from 'react';
 import { AI_MARK_TEXT } from '../../lib/aiMark.ts';
 import { withDeadline } from '../../lib/find.ts';
+import { SHUT_TEXT } from '../../lib/jgrants.ts';
 import { endLabel, type DeadlineTile } from '../../lib/watch.ts';
 import { progAct } from '../../lib/prep.ts';
 import { isHttps } from '../../lib/updates.ts';
@@ -36,15 +37,15 @@ function DeadlineRow({ d, undo }: { d: DeadlineTile; undo: Undo }) {
   const { store, model } = useApp();
   const st = useUi();
   const { today } = st;
-  const c = d.c;
+  const c = d.c ?? d.shut;
   const p = c?.prog ?? null;
   // 手順の期限は、この行の締切で読む
   const facts = p && withDeadline(p, d.end);
   const t = tileText(d, c?.src === 'update' ? model.upById.get(c.id)?.ministry : undefined);
   const due = tileDue(d, today);
   // 人が整えた制度があれば、その行（手順の期限の説明がある）を開く。
-  // 受付の終わったJグランツの補助金は「制度をさがす」の一覧に出ないので、画面の中へは開かない（公式のページだけ）
-  const open = p ? () => store.showProgram(p.id) : c && !(c.src === 'jgrant' && d.left < 0) ? () => openCandidate(store, c) : null;
+  // 受付の終わったJグランツの補助金と、新しい申請を受け付けていない窓口は「制度をさがす」の一覧に出ないので、画面の中へは開かない（公式のページだけ）
+  const open = p ? () => store.showProgram(p.id) : c && !d.shut && !(c.src === 'jgrant' && d.left < 0) ? () => openCandidate(store, c) : null;
   const official = c && isHttps(c.url) ? { url: c.url, name: c.urlName || '公式のページ' } : null;
   // 制度のボタンが公式のページでなければ、公式のページへは、名前の下の小さなリンクで
   const small = p && official && progAct(p, st.apps[p.id], today, { chosen: true }).do !== 'site' ? official : null;
@@ -76,6 +77,8 @@ function DeadlineRow({ d, undo }: { d: DeadlineTile; undo: Undo }) {
       noAmount={t.noAmount}
       mid={
         <div className="w-mid">
+          {/* ウォッチしたときは受付中として並んでいたので、いまの一覧に無いわけを言う */}
+          {d.shut && d.left >= 0 && <P className="k-state">{`${SHUT_TEXT}。受付中の補助金の一覧からは、除いています。`}</P>}
           {/* 過ぎた手順の期限を先に、まだの手順の期限はそのあとに（制度の受付の文、チャットのことばと同じ順） */}
           {d.stepPast && facts && <CutPast p={facts} today={today} />}
           {d.step && facts && (

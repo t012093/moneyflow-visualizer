@@ -83,7 +83,7 @@ function useFocusOnArg(arg: string): void {
 /**
  * アドレスが補助金を指している（#find/…）のに、受付中の補助金の一覧が、まだ届いていない・読めなかったとき（waits）。
  * 届いたときに、読む人がもう何かしていて、その補助金を開かなかったら（store の pendingArg）、開くボタンを出す（landed）。
- * 届いた補助金が、受付中として並ぶものでなければ（締切を過ぎた・手続き用）、ボタンではなく「ここには無い」の1行（findTarget）
+ * 届いた補助金が、受付中として並ぶものでなければ（締切を過ぎた・新しい申請を受け付けていない窓口）、ボタンではなく「ここには無い」の1行（findTarget）
  */
 function useAskedGrant(mode: FindMode): { waits: boolean; landed: JGrant | undefined } {
   const { model } = useApp();

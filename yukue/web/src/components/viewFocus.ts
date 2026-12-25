@@ -118,24 +118,27 @@ export const KEEP_GAP = 16;
 /**
  * 行を取り除いたあと、残った所の入れ物（見せたい所までの高さ height）の上の端を置く高さ（画面の上から）：取り除く前に読む人が見ていた高さ was。
  * そこでは見えている高さ（band）からはみ出すなら、中に入るいちばん近い所（上へ外れるなら、上のメニューの 16px 下。下へ外れるなら、
- * 見せたい所の下の端が見えている高さの下に来る所。それでも入らない高い要素は、上のメニューの 16px 下）
+ * 見せたい所の下の端が見えている高さの下に来る所。それでも入らない高い要素は、上のメニューの 16px 下）。
+ * tail は、見せたい所が、要素の下のほうのボタンのとき（320px の窓の、題の長い案件の「外す」など）：入らない高い要素では、上の端より、
+ * フォーカスを移すボタンを見せる（ボタンの下の端が、見えている高さの下の 16px 上。フォーカスの枠まで見える）
  */
-export function keptTop(was: number, height: number, band: { top: number; bottom: number }): number {
+export function keptTop(was: number, height: number, band: { top: number; bottom: number }, tail = false): number {
   if (was >= band.top && was + height <= band.bottom) return was;
   const lo = band.top + KEEP_GAP;
-  if (was < band.top) return lo;
-  return Math.max(lo, band.bottom - height);
+  // 入りきらない高い要素：上の端を見せる。その下のほうのボタンへフォーカスを移すとき（tail）は、ボタンを見せる
+  if (lo + height > band.bottom) return tail ? band.bottom - KEEP_GAP - height : lo;
+  return was < band.top ? lo : band.bottom - height;
 }
 
 /**
  * 行を取り除いたあと（描き終えてから呼ぶ）：box（残った所の入れ物）の上の端が、取り除く前に見ていた高さ was に来るように置き、
- * to（box の中の見出し）にフォーカスを移す。box の上の端から to の下の端までが、見えている高さに入る所に置く（keptTop：box の上の端が
- * 上のメニューに隠れて、カードが途中から始まって見えることはない）。ページは一度に動かす（なめらかにはしない：読む人の見ている所をずらさない）。
+ * to（box の中のもの。ふつうは行のボタン）にフォーカスを移す。box の上の端から to の下の端までが、見えている高さに入る所に置く（keptTop：box の上の端が
+ * 上のメニューに隠れて、カードが途中から始まって見えることはない。入りきらない高い行だけは、上の端より、フォーカスを移す to を見せる）。ページは一度に動かす（なめらかにはしない：読む人の見ている所をずらさない）。
  * ページの端では、端で止まる
  */
 export function focusKept(box: HTMLElement, was: number, to: HTMLElement = box): void {
   const top = box.getBoundingClientRect().top;
-  const d = top - keptTop(was, to.getBoundingClientRect().bottom - top, readingBand());
+  const d = top - keptTop(was, to.getBoundingClientRect().bottom - top, readingBand(), to !== box);
   if (Math.abs(d) >= 1) window.scrollBy({ top: d, behavior: 'instant' });
   focusQuietly(to);
 }

@@ -51,11 +51,18 @@ describe('アドレスが指す1件が、いまのデータにあるか（「こ
     const m = makeModel({
       jgrants: {
         generatedAt: '2026-12-09T00:00:00Z',
-        items: [jgrant({ id: 'closed1', end: '2026-12-08' }), jgrant({ id: 'proc1', procedure: true }), jgrant({ id: 'noend', end: null, start: null, procedure: true })]
+        items: [
+          jgrant({ id: 'closed1', end: '2026-12-08' }),
+          jgrant({ id: 'proc1', procedure: true }),
+          jgrant({ id: 'noend', end: null, start: null, procedure: true }),
+          jgrant({ id: 'proc-past', end: '2026-12-08', procedure: true })
+        ]
       }
     });
-    const closed = findTarget(m, 'closed1', TODAY);
-    expect(closed).toMatchObject({ kind: 'missing', text: '受付は12月8日（火）で終わりました。' });
+    for (const id of ['closed1', 'proc-past']) expect(findTarget(m, id, TODAY), id).toMatchObject({ kind: 'missing', text: '受付は12月8日（火）で終わりました。' });
+    // 新しい申請を受け付けていない窓口は、一覧に並べないわけを言う（前に受付中として並んでいたものを、しおりやリンクから開いた人に）
+    for (const id of ['proc1', 'noend']) expect(findTarget(m, id, TODAY), id).toMatchObject({ title: 'この補助金は、受付中の一覧に並べていません。', text: expect.stringContaining('新しい申請を受け付けていない窓口です') });
+    expect(findTarget(m, 'nowhere', TODAY)).toMatchObject({ title: 'この制度・補助金は、いまの一覧にありません。' });
     for (const id of ['proc1', 'noend', 'nowhere']) {
       const t = findTarget(m, id, TODAY);
       expect(t.kind, id).toBe('missing');

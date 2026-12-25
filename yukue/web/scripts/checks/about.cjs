@@ -584,6 +584,38 @@ async function credits(R) {
     check(where, '動きを集める回数と時刻は、収集を動かす設定のとおり', times.length > 0 && limits.includes(`毎日${times.length}回（${times.join('と')}）`), { times });
   } else skip(where, '動きを集める回数と時刻は、収集を動かす設定のとおり', '収集を動かす設定のファイルが、この場所に無い');
   await context.close();
+
+  // 見えている文は、どの項目も短い（使う条件や加工などのくわしいことは、たたんである）：項目ごとに合わせて、390px で3行まで、320px で4行まで
+  for (const [width, most] of [[390, 3], [320, 4]]) {
+    const phone = await browser.newContext({ viewport: { width, height: 844 }, locale: 'ja-JP' });
+    await phone.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
+    const at = await phone.newPage();
+    await at.goto(BASE + '#about');
+    await at.waitForSelector('#about-credits dl > div');
+    await fontsSettled(at);
+    // 項目の見えている文（名前・リンク・たたんだ所の見出しのほか）の行の数：文字の四角の高さが重ならないものを数える
+    const items = await at.locator('#about-credits dl > div').evaluateAll(ds =>
+      ds.map(d => {
+        const rects = [];
+        const walker = document.createTreeWalker(d, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (!n.data.trim() || n.parentElement.closest('dt, a, summary, .sr, details:not([open])')) continue;
+          const r = document.createRange();
+          r.selectNodeContents(n);
+          rects.push(...[...r.getClientRects()].filter(x => x.width > 1 && x.height > 1));
+        }
+        let lines = 0;
+        let end = -Infinity;
+        for (const r of rects.sort((a, b) => a.top - b.top)) {
+          if (r.top >= end - r.height / 2) lines++;
+          end = Math.max(end, r.bottom);
+        }
+        return { name: d.querySelector('dt').textContent.trim(), lines };
+      })
+    );
+    check(where, `どの項目も、見えている文は${most}行まで（くわしいことは、たたんである。幅 ${width}px）`, items.length >= 5 && items.every(i => i.lines > 0 && i.lines <= most), items);
+    await phone.close();
+  }
 }
 
 /*
