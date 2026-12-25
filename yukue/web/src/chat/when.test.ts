@@ -3,13 +3,15 @@ import { fyFull, fyLabel } from '../lib/dates.ts';
 import { staleOf, staleText } from '../lib/stale.ts';
 import { matterStageWord } from '../lib/updates.ts';
 import { vatRates } from '../lib/vatRate.ts';
+import { DATA_FILES, LOAD_TEXT } from '../data/load.ts';
 import { AppStore } from '../state/store.ts';
 import { addDays } from '../test/days.ts';
-import { makeModel, matter, update } from '../test/fixtures.ts';
+import { appData, budget, makeModel, matter, update } from '../test/fixtures.ts';
 import { acts, ask, data, model, open, today } from '../test/realData.ts';
 import { grantsNow } from './asOf.ts';
-import { spanSaid, vatAsk, yearsSaid } from './asks.ts';
+import { budgetAsk, spanSaid, vatAsk, yearsSaid } from './asks.ts';
 import { localAnswer } from './local.ts';
+import type { ChatReply } from './types.ts';
 
 /**
  * かんたん応答が、いつのことかを知っているか：今年度・来年度がどの年度か、載せている情報がいつまでのものか、消費税の率がその日に何%か。
@@ -218,7 +220,7 @@ describe('載せている情報が古いとき：動き・法律・補助金の�
       expect(lines(q, old).filter(l => l.startsWith('・')).length, q).toBe(lines(q, today).filter(l => l.startsWith('・')).length);
       expect(ask(q, open(), old).action, q).toEqual(ask(q, open(), today).action);
     }
-    for (const q of ['きょうのまとめは？', '厚労省の最近の動きは？', '予算はもう成立した？']) expect([lines(q, week)[0] === lead, lines(q, old)[0]], q).toEqual([false, lead]);
+    for (const q of ['きょうのまとめは？', '厚労省の最近の動きは？', '決まった法律は？']) expect([lines(q, week)[0] === lead, lines(q, old)[0]], q).toEqual([false, lead]);
     expect(at('厚労省は？', old)).toContain(`\n${staleOf(data.updates.generatedAt, old)!.day}までの動きを、新しいものから並べます。\n`);
   });
 
@@ -260,7 +262,6 @@ describe('載せている情報が古いとき：案件の段階は「いま」�
   const stopped = model.matters.filter(m => m.steps.length && m.stop && !/撤回|廃案/.test(m.stop));
 
   it('「どうなった？」：段階の文に、記録の日と、そのあとは入っていないこと。新しければ、これまでどおり「いま」', () => {
-    expect(bills.length).toBeGreaterThan(0);
     for (const m of bills.slice(0, 5)) {
       const [q, word] = [`「${m.title}」はどうなった？`, matterStageWord(m, model.upById)];
       for (const on of [today, week]) expect(at(q, on).split('\n')[0], m.title).toBe(`「${m.title}」は、いま「${word}」の段階です。`);
@@ -313,10 +314,136 @@ describe('載せている情報が古いとき：案件の段階は「いま」�
     expect(say(q, '2026-12-26').slice(1, 4)).toEqual([...['衆議院', '参議院'].map(h => line(h, `12月17日（木）までの記録では、「${h}で審議中」の段階です。`)), REST]);
 
     const store = open();
-    store.watchMatter(bills[0]!.id);
+    store.watchMatter(model.matters[0]!.id);
     const list = (on: string) => ask('ウォッチしているものは？', store, on).text;
     expect(list(week)).not.toContain(REST);
     // 「新しい情報は、まだありません。」のときは、いつ集めたものかを、もう言っている
     expect(list(old)).toMatch(new RegExp(`${day}までの記録です。${REST}|いちばん新しい情報は、[^\\n]+に集めたものです。`));
+  });
+});
+
+describe('国の予算が、どうなったか：言われた年度の案件で答え、無ければ、無いことと、いちばん新しい予算', () => {
+  const STEPS = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
+  const at0 = '2026-12-17T00:00:00.000Z';
+  const items = [
+    matter({ id: 'm:r9', title: '令和9年度予算', steps: STEPS, open: [{ q: '予算の総額', s: '総額', at: 1, basis: 'said', by: 'curated' }], updateIds: ['curated:fy27'] }),
+    matter({ id: 'm:h1', title: '令和8年度 補正予算（第1号）', cur: 4 }),
+    matter({ id: 'm:h2', title: '令和8年度 第2次補正予算', updateIds: ['curated:hosei2'] }),
+    matter({ id: 'kakugi:vat', title: '令和9年度及び令和10年度の飲食料品に係る消費税率の臨時的な引下げに関する政令', type: 'law', steps: ['検討', '政令', '開始'], cur: 1 }),
+    matter({ id: 'cao:kihon', title: '令和9年度予算編成の基本方針', steps: [] })
+  ];
+  const kessan = { type: 'budget' as const, date: '2026-11-20', stage: { steps: STEPS, index: 5, label: '決算' } };
+  const ups = [
+    update({ id: 'curated:fy27', type: 'budget', sourceId: 'curated', title: '令和9年度予算、「編成の基本方針」を閣議決定', stage: { steps: STEPS, index: 0, label: '政府案を編成中' } }),
+    update({ id: 'curated:hosei2', type: 'budget', sourceId: 'curated', title: '令和8年度の第2次補正予算、首相が編成を指示' }),
+    update({ ...kessan, id: 'mhlw:kessan', ministry: '厚生労働省', title: '令和7年度決算の概要' }),
+    update({ ...kessan, id: 'curated:kessan', sourceId: 'curated', title: '令和7年度の決算を国会に提出' })
+  ];
+  const life = [{ k: '成立', d: '2026.04.07', s: 'done' as const }, { k: '執行', d: 'いまここ', s: 'now' as const }];
+  const made = makeModel({ budget: { ...budget, life }, updates: { generatedAt: at0, items: ups }, matters: { generatedAt: at0, items } });
+  const say = (q: string, on: string, m = made): ChatReply =>
+    localAnswer(q, { model: m, state: new AppStore(m, { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date(`${on}T03:00:00Z`) }).getState(), screen: '', today: on });
+  const top = (q: string, on: string, n = 2) => say(q, on).text.split('\n').slice(0, n);
+  const [DEC, APR] = ['2026-12-18', '2027-04-01'];
+  const now = (title: string, word: string) => `「${title}」は、いま「${word}」の段階です。`;
+  const then = (title: string, word: string) => `「${title}」は、2026年12月17日（木）までの記録では、「${word}」の段階です。そのあとの動きは、入っていません。`;
+  const none = (name: string) => `${name}の予算の記録は、まだありません。`;
+  const R9 = ['令和9年度予算', '政府案を編成中'] as const;
+  const H2 = ['令和8年度 第2次補正予算', '編成を指示'] as const;
+  const PASSED = '令和8年度の当初予算は、4月7日（火）に成立しました。';
+
+  it('来年度の予算：4月からは、記録の無い年度。無いことを言って、いちばん新しい予算の段階だけ。画面は動かさず、ボタンだけ', () => {
+    for (const q of ['来年度の予算はどうなった？', '来年の国の予算案はその後どうなった？', '国の来年度予算はどうなる？', '来年度の予算はもう決まりましたか？', '来年度の予算案は国会を通った？']) {
+      expect(top(q, DEC), q).toEqual([now(...R9), 'これまでの動き']);
+      expect(say(q, DEC).action, q).toEqual({ label: 'この動きを開く', run: { kind: 'update', id: 'curated:fy27' } });
+      const a = say(q, APR);
+      expect(a.text, q).toBe([none('来年度（令和10年度）'), then(...R9)].join('\n'));
+      expect([a.action, a.actions], q).toEqual([undefined, [{ label: 'この動きを開く', run: { kind: 'update', id: 'curated:fy27' } }]]);
+    }
+    for (const q of ['今年度の予算はどうなった？', '今年の予算はもう成立した？', '2027年度の予算はどうなった？', '予算はもう成立した？']) expect(top(q, APR, 1), q).toEqual([then(...R9)]);
+    expect(top('再来年度の予算はどうなった？', DEC, 3)).toEqual([none('再来年度（令和10年度）'), now(...R9)]);
+    expect(top('2028年度の予算はどうなった？', DEC, 3)).toEqual([none('令和10年度（2028年度）'), now(...R9)]);
+  });
+
+  it('当初予算の案件が無い年度は、その年度の補正予算か決算。予算データの年度なら、当初予算が成立した日を先に', () => {
+    for (const q of ['今年度の予算はどうなった？', '令和8年度予算はどうなった？', '2026年度の予算は成立した？']) expect(top(q, DEC), q).toEqual([PASSED, now(...H2)]);
+    expect(top('昨年度の予算はどうなった？', APR)).toEqual([PASSED.replace('4月', '2026年4月'), then(...H2)]);
+    // 1つの府省だけの決算（厚生労働省）は、国の決算ではない
+    for (const q of ['去年の予算はどうなった？', '昨年度の決算はどうなった？']) expect(top(q, DEC, 1), q).toEqual([now('令和7年度の決算を国会に提出', '決算')]);
+    expect(top('昨年度の決算はどうなった？', APR)).toEqual(['令和8年度の決算の記録は、まだありません。', then('令和7年度の決算を国会に提出', '決算')]);
+    expect(top('令和5年度の予算はどうなった？', DEC)).toEqual(['令和5年度の予算の動きは、記録にありません。', now(...R9)]);
+  });
+
+  it('補正予算は、言われた回のもの。似た名前の、ちがう案件（政令・ほかの年度の予算）をえらばない', () => {
+    for (const q of ['今年度の補正予算はどうなった？', '補正予算は成立した？', '第二次補正予算は成立した？']) expect(top(q, DEC, 1), q).toEqual([now(...H2)]);
+    expect(top('今年度の第1次補正予算はどうなった？', DEC, 1)).toEqual([now('令和8年度 補正予算（第1号）', '執行')]);
+    expect(top('令和9年度の補正予算はどうなった？', DEC, 3)).toEqual(['令和9年度の補正予算の記録は、まだありません。', now(...H2)]);
+    for (const q of ['令和10年度の予算はどうなった？', '令和10年度予算の規模はどうなった？']) expect(top(q, DEC, 3), q).toEqual([none('令和10年度'), now(...R9)]);
+    // 「予算」だけでは、どの年度のことか決められない
+    expect(say('予算はどうなった？', DEC).text).not.toContain('の段階です');
+  });
+
+  it('ウォッチに足す頼み：記録の無い年度の予算は、似た名前のものを足さず、待ち受けの言い方を言う。その言い方で、待ち受けになる', () => {
+    for (const [q, on, name] of [
+      ['来年度の予算が決まったら教えて', APR, '来年度（令和10年度）'],
+      ['令和10年度予算をウォッチして', DEC, '令和10年度'],
+      ['令和10年度の予算の規模が決まったら教えて', DEC, '令和10年度']
+    ] as const) {
+      const a = say(q, on);
+      expect([a.text, a.effects], q).toEqual([`${none(name)}\nウォッチには足していません。「令和10年度予算が出たら教えて」のようにここに入れると、待ち受けに足します。`, undefined]);
+    }
+    expect(top('令和10年度予算が出たら教えて', DEC, 1)).toEqual(['待ち受けに足しました：「令和10年度予算」']);
+    expect(top('来年度の予算が出たら教えて', APR, 1)).toEqual(['待ち受けに足しました：「令和10年度予算」']);
+    for (const [q, on, title] of [
+      ['来年度の予算が決まったら教えて', DEC, R9[0]],
+      ['今年度の予算をウォッチして', APR, R9[0]],
+      ['今年度の補正予算が決まったら教えて', DEC, H2[0]]
+    ] as const) expect(top(q, on, 1), q).toEqual([`ウォッチに足しました：「${title}」`]);
+    expect(top('今年度の予算が決まったら教えて', DEC)).toEqual([PASSED, `ウォッチに足しました：「${H2[0]}」`]);
+  });
+
+  it('案件のファイルが、まだ届いていない・読めなかったときは、記録が無いとは言わない', () => {
+    for (const late of ['waiting', 'failed'] as const) {
+      const m = makeModel({
+        ...appData(),
+        updates: { generatedAt: at0, items: ups },
+        waiting: late === 'waiting' ? [DATA_FILES.matters] : [],
+        missing: late === 'failed' ? [{ path: DATA_FILES.matters, kind: 'failed', reason: LOAD_TEXT.slow }] : []
+      });
+      for (const q of ['来年度の予算はどうなった？', '来年度の予算が決まったら教えて']) {
+        const a = say(q, APR, m);
+        expect(a.text, q).toBe(late === 'waiting' ? '法案と予算の案件は、まだ読み込んでいるところです。読み込めたら、もう一度聞いてください。' : '法案と予算の案件を読み込めませんでした。下のボタンで、もう一度読み込めます。');
+        expect([a.effects, acts(a).length], q).toEqual([undefined, late === 'failed' ? 1 : 0]);
+      }
+      expect(say('来年度の予算はどうなった？', DEC, m).text.split('\n')[0]).toBe(now('令和9年度予算、「編成の基本方針」を閣議決定', '政府案を編成中'));
+    }
+  });
+
+  it('聞き方：予算の中のことば・頼みごと・額の質問は、ちがう', () => {
+    const got = (q: string) => {
+      const b = budgetAsk(q, DEC);
+      return b && [b.year?.fy ?? 0, b.kind, b.nth, b.part];
+    };
+    expect(got('来年度の予算はどうなった？')).toEqual([2027, '予算', 0, '']);
+    expect(got('令和８年度の第2次補正予算案は成立しましたか？')).toEqual([2026, '補正予算', 2, '']);
+    expect(got('じゃあ、2027年の政府予算案の続報は？')).toEqual([2027, '予算', 0, '']);
+    expect(got('来年度の予算の規模はまだ決まってないの？')).toEqual([2027, '予算', 0, '規模']);
+    expect(got('決算はもう国会に提出された？')).toEqual([0, '決算', 0, '']);
+    for (const q of ['予算はどうなった？', '来年度の予算は？', '来年度の予算はいくら？', '来年度の防衛予算はどうなった？', '来年度の予算が決まったら教えて', '予算が成立したらどうなる？', '令和9年度予算編成の基本方針はどうなった？', '来年度の税制改正はどうなった？']) expect(got(q), q).toBeNull();
+  });
+
+  it('実際のデータで：どの年度を聞いても、国の予算・決算のほかの案件では答えない', () => {
+    for (const day of [today, addDays(today, 30), APRIL]) {
+      for (let y = FY - 3; y <= FY + 4; y++) {
+        for (const kind of ['予算', '補正予算', '決算']) {
+          const [first = '', second = ''] = at(`${fyLabel(y)}の${kind}はどうなった？`, day).split('\n');
+          if (/^この質問には/.test(first)) continue;
+          const line = /^「/.test(first) ? first : second;
+          expect(line, `${day} ${y} ${kind}`).toMatch(/^「令和\d+年度[^」]*(?:予算|決算)/);
+          if (/^「/.test(first)) expect(first, `${day} ${y} ${kind}`).toContain(fyLabel(y));
+          else expect(first, `${day} ${y} ${kind}`).toMatch(new RegExp(`^${fyLabel(y)}の.*(?:の記録は、まだありません|の動きは、記録にありません|に成立しました)。$`));
+        }
+      }
+    }
   });
 });

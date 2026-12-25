@@ -2,7 +2,7 @@
  * かんたん応答（chat/local.ts）の、質問の聞き方の見分け。ここは「何を聞いているか」だけを決め、答えは local.ts が作る。
  * どれも、ほかのことを聞いた質問（「個人情報保護法の改正は？」「代理人が申請できる？」）に当たらないように、せまく読む
  */
-import { fyLabel, fyOf } from '../lib/dates.ts';
+import { fyFull, fyLabel, fyOf } from '../lib/dates.ts';
 
 /** まとめを聞くことば（「きょう」「まとめ」） */
 const DAY_RE = /きょう|今日|けさ|今朝|まとめ/;
@@ -195,6 +195,9 @@ export function yearsSaid(q: string, today: string): YearSaid[] {
   return out.sort((a, b) => a.at - b.at).map(({ at: _, ...y }) => y);
 }
 
+/** 言われた年度の名前（「来年度（令和9年度）」「令和9年度（2027年度）」「令和9年度」） */
+export const yearName = (y: YearSaid): string => (y.word ? `${y.word}（${fyLabel(y.fy)}）` : y.west ? fyFull(y.fy) : fyLabel(y.fy));
+
 /** 質問の中の時期（「2027年」「来年度」「2029年4月から」） */
 export interface SpanSaid {
   /** はじめの日と終わりの日（YYYY-MM-DD）。「4月から」のような始まりだけのもの（on）は、その日だけ */
@@ -280,4 +283,47 @@ export function vatAsk(question: string, today: string): VatAsk | null {
   if (!sure && !when) return null;
   const pct = /(?<!\d)(\d{1,2})(?:%|パーセント)/.exec(q)?.[1];
   return { sure, food, change: VAT_CHANGE_RE.test(q), goods, pct: pct === undefined ? null : Number(pct), when };
+}
+
+/* ---------- いつのことか：国の予算・決算が、どうなったか ---------- */
+
+/** 「来年度の予算」「令和8年度の第2次補正予算案」「昨年度の決算」 */
+export interface BudgetSaid {
+  /** 言っていなければ null（「補正予算」） */
+  year: YearSaid | null;
+  kind: '予算' | '補正予算' | '決算';
+  /** 補正予算の回（「第2次」の2）。言っていなければ 0 */
+  nth: number;
+  /** その中のこと（「来年度の予算の規模」の「規模」）。無ければ '' */
+  part: string;
+}
+
+const OF_STATE = '(?:(?:国|政府|日本)の?)?';
+const BUDGET_RE = new RegExp(
+  `^${OF_STATE}(?:((?:令和|平成|昭和)(?:元|\\d{1,2})年度?|\\d{4}年度?|(?:再来|来|今|本|昨|去|前|一昨)年度?|おととし)の?)?${OF_STATE}(?:一般会計の?)?(?:当初|(?:第([1-9一二三四])[次号])?(補正))?(予算|決算)(?:の?(?:政府)?案)?(?:の(.+))?$`
+);
+
+/** 名前が、国の予算・補正予算・決算か。ほかのことば（「来年度の防衛予算」「令和9年度予算編成の基本方針」）があれば null */
+export function budgetSaid(name: string, today: string): BudgetSaid | null {
+  const m = BUDGET_RE.exec(name.normalize('NFKC').replace(/[\s「」]/g, ''));
+  if (!m) return null;
+  const year = m[1] ? yearsSaid(`${m[1]}の`, today)[0] : null;
+  if (year === undefined) return null;
+  return { year, kind: m[3] ? '補正予算' : m[4] === '決算' ? '決算' : '予算', nth: m[2] ? '一二三四'.indexOf(m[2]) + 1 || Number(m[2]) : 0, part: m[5] ?? '' };
+}
+
+const HOW_GOING = 'どうな(?:った|って(?:い)?る|る)';
+/** 進み具合を聞くことば（「どうなった」）と、済んだかを聞くことば（「もう成立した」「まだ決まっていない」：2つめのかっこ）。「決まったら」「成立したら」は、頼みごと */
+const BUDGET_STEP_RE = new RegExp(
+  `^(.+?)(?:の|は|って|が|も|を|、|もう|すでに|既に|まだ|結局|無事に?|国会[でにを]|閣議で|いま|今)*(?:その後(?:は|の)?(?:${HOW_GOING})?|続報|${HOW_GOING}|状況|段階|進み具合|((?:決|き|固)ま(?:った|って(?:い)?(?:る|ない)|りました)|(?:成立|可決|通過|閣議決定|提出)(?:済み|した|して(?:い)?(?:る|ない)|しました|され(?:た|て(?:い)?(?:る|ない)|ました))|通(?:った|って(?:い)?(?:る|ない)|りました)|でき(?:た|て(?:い)?る|ました)))(?:の|ん|か|です|かな|は|って|を?教えて|ください|を?知りたい)*$`
+);
+
+/**
+ * 国の予算・決算がどうなったか（決まったか・成立したか）を聞いているか。「予算はどうなった？」は、どの年度のことか決められないので null
+ * （「予算はもう成立した？」は、いちばん新しい予算のこと）
+ */
+export function budgetAsk(question: string, today: string): BudgetSaid | null {
+  const m = BUDGET_STEP_RE.exec(question.normalize('NFKC').replace(/[\s?!。]/g, '').replace(/^(?:じゃあ|では|それで|ところで|あと)、?/, ''));
+  const said = m && budgetSaid(m[1]!, today);
+  return said && (said.year || m[2]) ? said : null;
 }

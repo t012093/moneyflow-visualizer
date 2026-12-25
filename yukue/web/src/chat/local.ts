@@ -12,7 +12,7 @@ import { apiBase } from '../lib/api.ts';
 import { APPLY_HELPS, applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { dayText, daysBetween, fyFull, fyLabel, fyOf, jstDayOf, parseYmd } from '../lib/dates.ts';
+import { dayText, daysBetween, fyLabel, fyOf, jstDayOf, parseYmd } from '../lib/dates.ts';
 import { rowWho } from '../lib/due.ts';
 import { cutNextText, cutoffOf, fitList, groupPrograms, isOpenNow, isOver, namesDate, programsFor, statusLine, statusWord, type ProgramGroups } from '../lib/find.ts';
 import { changeOf, changeSentence, changeText, type Change } from '../lib/flowDetail.ts';
@@ -34,7 +34,7 @@ import { argText, textArg } from '../state/route.ts';
 import { applyProgramOf, currentFlow } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
-import { aboutMe, briefAsk, CHANNEL_RE, DAY_WORD, dayAsk, doItForMeAsk, isNounLike, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, plainNews, saysThing, sentAsk, thingToBuy, toolLike, townIn, USE_RE, watchHelpAsk, vatAsk, whoAsk, yearsSaid, type VatAsk } from './asks.ts';
+import { aboutMe, briefAsk, CHANNEL_RE, DAY_WORD, dayAsk, doItForMeAsk, isNounLike, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, plainNews, saysThing, sentAsk, thingToBuy, toolLike, townIn, USE_RE, watchHelpAsk, vatAsk, whoAsk, yearName, yearsSaid, type VatAsk } from './asks.ts';
 import { absentIn, needsIn, whichAsk, withoutNeeds, type Absent } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
@@ -331,10 +331,7 @@ function otherYear(q: string, ctx: ChatContext): string {
   const years = yearsSaid(q, ctx.today);
   const here = `下の額は、${fy.label}の当初予算です。`;
   const later = years.find(y => y.fy > now);
-  if (later) {
-    const name = later.word ? `${later.word}（${fyLabel(later.fy)}）` : later.west ? fyFull(later.fy) : fyLabel(later.fy);
-    return `${name}の予算は、まだこのサイトに入っていません。${here}`;
-  }
+  if (later) return `${yearName(later)}の予算は、まだこのサイトに入っていません。${here}`;
   if (/補正|概算要求/.test(q) || years.some(y => y.fy !== now && !y.loose)) return `${here}聞かれた年度や、補正予算の額ではありません。`;
   return years.some(y => y.fy !== now) ? here : '';
 }

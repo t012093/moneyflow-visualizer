@@ -1,6 +1,7 @@
 /**
  * 「AIに聞く」のうち、ウォッチに関わる聞き方。ほかの聞き方より先に、手元の規則で答える（デザインのファイル design/yukue-sample/index.html の watchAnswer にあたる）。
- *   ・「〜は、その後どうなった？」……案件の進み具合と、まだ決まっていないこと（「この件」なら、政策の動きで開いている項目）
+ *   ・「〜は、その後どうなった？」……案件の進み具合と、まだ決まっていないこと（「この件」なら、政策の動きで開いている項目）。
+ *     国の予算は「予算はもう成立した？」も。言われた年度の案件で答え、その年度の記録が無ければ、そう言う（budgetMatter）
  *   ・「〜が決まったら教えて」……その案件をウォッチに足す（決まっていない点の名前が入っていれば、その点を答える）
  *   ・「（制度の名前）をウォッチして」「…の締切が近づいたら教えて」……その制度の締切をウォッチに足す（受付が終わっていれば、次の回を待ち受ける）
  *   ・「〜が出たら教えて」「〜を待ち受けたい」……条件にして待ち受ける（近い条件がすでにあれば、それを使う）
@@ -9,7 +10,7 @@
  */
 import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { eventDateLabel } from '../lib/dates.ts';
+import { eventDateLabel, fyLabel, fyOf } from '../lib/dates.ts';
 import { shortName } from '../lib/due.ts';
 import { isOver, statusLine } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
@@ -63,7 +64,8 @@ import { eventAi, matterAiTitle, matterCall, matterStageWord, matterStop, noStag
 import { argText } from '../state/route.ts';
 import { retryAct } from './actions.ts';
 import { oldLead, oldOf, oldRecord, REST, stageNow, statusNow } from './asOf.ts';
-import type { ChatContext, ChatReply } from './types.ts';
+import { budgetAsk, budgetSaid, yearName, yearsSaid, type BudgetSaid } from './asks.ts';
+import type { ChatContext, ChatReply, ReplyAction } from './types.ts';
 
 const WHEN_NEW = /出たら|でたら|始まったら/;
 const WHEN_SET = /決まったら|きまったら|分かったら|わかったら|進んだら|動いたら|動きがあったら|成立したら|施行されたら|変わったら|変更されたら|改正されたら|再開したら|再開されたら/;
@@ -1140,12 +1142,90 @@ function programAnswer(ps: readonly Program[], ctx: ChatContext, q: string): Cha
   };
 }
 
-/** 打ちまちがい（「法安」）と、年度の言い方（「来年度の予算案」→「令和9年度予算」。その名前の案件があるときだけ）を、データのことばに */
-function usualWords(q: string, { model, today }: ChatContext): string {
-  const [y = 0, m = 0] = today.split('-').map(Number);
-  const next = `令和${(m >= 4 ? y : y - 1) + 1 - 2018}年度予算`;
-  const s = q.replace(/(法律?)安(?=[はがをのも、]|$)/g, '$1案');
-  return model.matters.some(x => x.title === next) ? s.replace(/来年度?の?予算案?(?=[はがをのも、]|$)/g, next) : s;
+/** 打ちまちがい（「法安」）と、年度の言い方（「来年度の予算案」→「令和9年度予算」。画面の日の年度から数える：asks.ts の yearsSaid）を、データのことばに */
+const usualWords = (q: string, { today }: ChatContext): string =>
+  q
+    .replace(/(法律?)安(?=[はがをのも、]|$)/g, '$1案')
+    .replace(/((?:再来|来|今|本)年度?)の?((?:第[\d一二三四]次)?(?:補正)?予算)案?(?=[はがをのも、]|$)/g, (all, y: string, b: string) => {
+      const [said] = yearsSaid(y, today);
+      return said ? `${fyLabel(said.fy)}${b}` : all;
+    });
+
+/* ---------- 国の予算・決算（「来年度の予算はどうなった？」「予算はもう成立した？」：asks.ts の budgetAsk） ---------- */
+
+/** 題が、国の予算・補正予算・決算（「令和9年度予算」「令和8年度 補正予算（第1号）」「令和7年度の決算を国会に提出、…」）。「…予算編成の基本方針」「…予算使用の状況」は、ちがう */
+const BUDGET_TITLE = /^令和(元|\d+)年度[の\s]*(?:第(\d)次\s*)?(補正)?(予算|決算)(?!編成|使用)(?:\(第(\d)号\))?/;
+
+/** 国の予算・決算の案件。新しい年度・新しい回から */
+function budgetRows(ctx: ChatContext): (Pick<BudgetSaid, 'kind' | 'nth'> & { m: Matter; fy: number })[] {
+  return matterPool(ctx)
+    .flatMap(m => {
+      const t = m.type === 'budget' ? BUDGET_TITLE.exec(m.title.normalize('NFKC')) : null;
+      // 府省が出した、その府省だけの決算（厚生労働省の「令和7年度決算の概要」）は、国の決算ではない
+      if (!t || !/^(?:財務省|内閣.*|首相官邸)?$/.test(ctx.model.upById.get(m.id)?.ministry ?? '')) return [];
+      return [{ m, fy: 2018 + (t[1] === '元' ? 1 : Number(t[1])), kind: t[3] ? ('補正予算' as const) : (t[4] as '予算' | '決算'), nth: Number(t[2] ?? t[5] ?? 0) }];
+    })
+    .sort((a, b) => b.fy - a.fy || b.nth - a.nth);
+}
+
+/** 予算データの年度の当初予算が成立した日（データの「予算のいま」の「成立」）。日が無ければ '' */
+function passedLine({ model: { fy, budget }, today }: ChatContext): string {
+  const d = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(budget.life.find(s => s.k === '成立' && s.s === 'done')?.d ?? '');
+  return d ? `${fy.label}の当初予算は、${eventDateLabel(d.slice(1).join('-'), today)}に成立しました。` : '';
+}
+
+/**
+ * 聞かれた予算の案件（m）と、その前に言う1文（lead）。年度を言っていなければ、いちばん新しいもの。
+ * 当初予算の案件が無い年度は、補正予算か決算の案件で答える（予算データの年度なら、当初予算が成立した日を先に）。
+ * その年度の記録が無ければ（none）、無いことを言って、いちばん新しい予算の案件。似た名前（「令和9年度及び令和10年度の飲食料品に…」）から、ちがうものをえらばない。
+ * 答えられる案件が無ければ null
+ */
+function budgetMatter({ year, kind, nth }: BudgetSaid, ctx: ChatContext): { m: Matter; lead: string; none: boolean } | null {
+  const rows = budgetRows(ctx);
+  const own = rows.find(r => (!year || r.fy === year.fy) && r.kind === kind && (!nth || r.nth === nth));
+  if (own) return { m: own.m, lead: '', none: false };
+  if (!year) return null;
+  const passed = kind === '予算' && year.fy === ctx.model.fy.years.at(-1) ? passedLine(ctx) : '';
+  const near = kind === '予算' ? rows.find(r => r.fy === year.fy) : undefined;
+  if (near) return { m: near.m, lead: passed, none: false };
+  const last = rows.find(r => r.kind === kind) ?? rows[0];
+  if (!last) return null;
+  const name = `${yearName(year)}の${nth ? `第${nth}次` : ''}${kind}`;
+  // 決算は、その年度が終わってから
+  const yet = year.fy >= (fyOf(ctx.today) ?? 0) - (kind === '決算' ? 1 : 0);
+  return { m: last.m, lead: passed || (yet ? `${name}の記録は、まだありません。` : `${name}の動きは、記録にありません。`), none: true };
+}
+
+/** ウォッチに足す頼みで、その年度の予算の記録が無いとき：足していないことと、まだ出ていないものを待つ言い方（待ち受け）。過ぎた年度なら、足していないことだけ */
+function noBudgetYet(fy: number, { kind, nth }: BudgetSaid, { today }: ChatContext): string {
+  const name = `${fyLabel(fy)}${nth ? `の第${nth}次` : ''}${kind}`;
+  return `ウォッチには足していません。${fy >= (fyOf(today) ?? 0) ? `「${name}が出たら教えて」のようにここに入れると、待ち受けに足します。` : ''}`;
+}
+
+/** 案件のファイルを待っている・読めなかったとき。無いとは言わない */
+const budgetLater = (late: 'waiting' | 'failed'): ChatReply =>
+  late === 'waiting'
+    ? { text: '法案と予算の案件は、まだ読み込んでいるところです。読み込めたら、もう一度聞いてください。' }
+    : { text: `法案と予算の案件を読み込めませんでした。${RETRY_LINE}`, actions: [retryAct('matters')] };
+
+/** 案件がいまどうなっているか（「どうなった？」の答えのはじめ）。載せている情報が古ければ、いつまでの記録かもいっしょに */
+function nowLines(m: Matter, ctx: ChatContext): string[] {
+  // 公募・意見募集は「「題」の意見募集は12月18日で締め切られました。」のように、きょうの状態と日付（同じ公募の制度の手順の期限も：callOf）
+  const call = callOf(m, ctx);
+  if (call) return [`${titleOf(m, ctx)}の${call.sentence}`, ...oldRecord(ctx)];
+  // 審議が止まった案件（撤回・廃案でないもの）は、ウォッチの案件の「審議の状況」の欄と同じく、記録だけを言う
+  // （「…は、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。」。この先のことも、次の段階も言わない：lib/watch.ts の stoppedRecord）
+  const stop = hasStages(m) ? stoppedRecord(m, ctx.today) : null;
+  if (stop && !('end' in stop)) return [`${titleOf(m, ctx)}${stop.told ? `は、${stop.told}。` : 'の、'}${statusNow(stop.label, ctx)}`];
+  const word = hasStages(m) ? matterStageWord(m, ctx.model.upById) : null;
+  return word ? [`${titleOf(m, ctx)}は、${stageNow(word, `いま「${word}」の段階です。`, ctx)}`] : [`${titleOf(m, ctx)}は、${noStageSentence(m, ctx)}`, ...oldRecord(ctx)];
+}
+
+/** 案件を開くボタン：ウォッチしていれば、ウォッチのその案件。していなければ、もとになった動き */
+function openMatter(m: Matter, ctx: ChatContext): ReplyAction {
+  if (isWatched(ctx, m.id)) return { label: 'ウォッチでこの案件を見る', run: { kind: 'watch', id: m.id } };
+  const up = m.updateIds.find(id => ctx.model.upById.has(id));
+  return up ? { label: 'この動きを開く', run: { kind: 'update', id: up } } : { label: 'ウォッチを開く', run: { kind: 'watch' } };
 }
 
 export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
@@ -1193,8 +1273,15 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
     const late = mattersLate(ctx);
     const saved = late ? laterWatched(q, ctx) : null;
     if (saved && late) return laterAnswer(saved, late);
-    const a = matterAnswer(q, ctx);
-    if (a) return a;
+    // 「来年度の予算が決まったら教えて」：その年度の予算の案件。記録が無ければ、似た名前のものを足さず、そう言う
+    const said = /「/.test(typed) ? null : budgetSaid(standPhrase(typed), today);
+    const year = said?.year ? budgetMatter(said, ctx) : null;
+    if (said?.year && (!year || year.none)) {
+      if (late) return budgetLater(late);
+      if (year) return { text: [year.lead, noBudgetYet(said.year.fy, said, ctx)].join('\n') };
+    }
+    const a = matterAnswer(year && !said?.part ? q.replace(standPhrase(q), `「${year.m.title}」`) : q, ctx);
+    if (a) return year?.lead ? { ...a, text: `${year.lead}\n${a.text}`, ...(a.unstored ? { unstored: `${year.lead}\n${a.unstored}` } : {}) } : a;
   }
   if (set || follow || stand || next || topic) {
     const p = next ? next.q : (topic ?? standPhrase(q));
@@ -1387,7 +1474,15 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
   const late = mattersLate(ctx);
   const later = asked && late ? laterWatched(q, ctx) : null;
   if (later && late) return laterAnswer(later, late);
-  const named = asked ? namedMatter(q, ctx, sum) : null;
+  // 国の予算（「来年度の予算はどうなった？」「予算はもう成立した？」）。言われた年度の記録が無ければ、いちばん新しい予算の、いまの段階だけ（画面は動かさない）
+  const said = budgetAsk(typed, today);
+  const year = said && budgetMatter(said, ctx);
+  if (said && late && (!year || year.none)) return budgetLater(late);
+  if (year?.none) return { text: [year.lead, ...nowLines(year.m, ctx)].join('\n'), actions: [openMatter(year.m, ctx)], source: sourceOf(year.m), sources: linksOf(year.m) };
+  // 「来年度の予算の規模はどうなった？」は、予算の中のことの名前からも（規模を持つ案件）
+  const byPart = asked && !!said?.part;
+  const budget = byPart ? null : year;
+  const named = budget?.m ?? (asked && (!said || byPart) ? namedMatter(q, ctx, sum) : null);
   if (!named) return null;
   // 題が同じ案件が2つ以上あり、どれのことか決まらなければ、どれも出し手といまの状態で並べる（ちがう法案のことを答えない）
   if (Array.isArray(named)) {
@@ -1400,26 +1495,11 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
   const { body } = askedName(q);
   // 次の節目・次の段階の言い方は、ウォッチの案件の「次の節目」の欄と同じ（lib/matters.ts の nextWord）
   const nw = nextWord(m, today, model.upById);
-  // 公募・意見募集は「「題」の意見募集は12月18日で締め切られました。」のように、きょうの状態と日付（同じ公募の制度の手順の期限も：callOf）
-  const call = callOf(m, ctx);
-  // 審議が止まった案件（撤回・廃案でないもの）は、ウォッチの案件の「審議の状況」の欄と同じく、記録だけを言う
-  // （「…は、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。」。この先のことも、次の段階も言わない：lib/watch.ts の stoppedRecord）
   const stop = hasStages(m) ? stoppedRecord(m, today) : null;
-  const record = stop && !('end' in stop) ? stop : null;
-  const staged = hasStages(m) ? matterStageWord(m, model.upById) : null;
   const lines = [
-    call
-      ? `${titleOf(m, ctx)}の${call.sentence}`
-      : record
-        ? record.told
-          ? `${titleOf(m, ctx)}は、${record.told}。${statusNow(record.label, ctx)}`
-          : `${titleOf(m, ctx)}の、${statusNow(record.label, ctx)}`
-        : staged
-          ? `${titleOf(m, ctx)}は、${stageNow(staged, `いま「${staged}」の段階です。`, ctx)}`
-          : `${titleOf(m, ctx)}は、${noStageSentence(m, ctx)}`,
-    // 段階・状況の文（stageNow・statusNow）のほかは、いつまでの記録かを、次の行で
-    ...(call || !(record || staged) ? oldRecord(ctx) : []),
-    ...(vague(body) ? [] : alsoLike(m, body.replace(BEFORE_NAME, ''), ctx)),
+    ...(budget?.lead ? [budget.lead] : []),
+    ...nowLines(m, ctx),
+    ...(budget || vague(body) ? [] : alsoLike(m, body.replace(BEFORE_NAME, ''), ctx)),
     'これまでの動き',
     ...[...m.events]
       .reverse()
@@ -1449,14 +1529,9 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
   const watched = isWatched(ctx, m.id);
   // 案件のファイルを待っている・読めなかったときは、ウォッチしている案件と同じものかを確かめられないので、「まだウォッチしていません」とは言わない
   if (!watched && !late) lines.push('この案件は、まだウォッチしていません。ウォッチすると、動きがあったときに、ウォッチとホームに出します。');
-  const up = m.updateIds.find(id => model.upById.has(id));
   return {
     text: lines.join('\n'),
-    action: watched
-      ? { label: 'ウォッチでこの案件を見る', run: { kind: 'watch', id: m.id } }
-      : up
-        ? { label: 'この動きを開く', run: { kind: 'update', id: up } }
-        : { label: 'ウォッチを開く', run: { kind: 'watch' } },
+    action: openMatter(m, ctx),
     actions: late === 'failed' ? [retryAct('matters')] : undefined,
     source: sourceOf(m),
     sources: linksOf(m)
