@@ -525,6 +525,60 @@ describe('find_programs', () => {
     assert.equal(call('find_programs', { source: 'jgrants', area: '京都', includeClosed: true }).jgrants.total, 2, '「東京都」の「京都」は数えない');
   });
 
+  test('地域は、都道府県か地方の名前で（いくつでも）。その地域のものを先に並べ、「全国」のものとの内訳と、どう読んだかを言う', () => {
+    const { dir, cleanup } = tempData();
+    try {
+      const file = join(dir, 'programs/jgrants.json');
+      const f = JSON.parse(readFileSync(file, 'utf8')) as { items: Record<string, unknown>[] };
+      const base = { maxAmount: null, start: '2026-10-01', employees: null, url: 'https://www.jgrants-portal.go.jp/subsidy/x' };
+      const rows = [
+        ['jp', '全国', '2026-12-10'],
+        ['osaka', '大阪府', '2027-02-01'],
+        ['nara', '奈良県', '2027-01-15'],
+        ['tokyo', '東京都', '2026-12-20'],
+        ['many', '北海道・宮城県・茨城県など15地域', '2027-03-31']
+      ] as const;
+      writeFileSync(file, JSON.stringify({ ...f, items: rows.map(([id, area, end]) => ({ ...base, id, title: `${id}の補助金`, area, end })) }));
+      const d = store(dir);
+      const ask = (area: string) => call('find_programs', { source: 'jgrants', area }, d);
+      const ids = (area: string): string => ask(area).jgrants.items.map((g: { id: string }) => g.id).join(' ');
+      const read = (area: string): string[] => (ask(area).notes ?? []).filter((n: string) => !/^Jグランツ(?:の補助金は、締切|には、この)/.test(n));
+      for (const [area, want] of [
+        ['大阪府', 'osaka jp'],
+        ['大阪', 'osaka jp'],
+        ['京都', 'jp'],
+        ['関西', 'nara osaka jp'],
+        ['近畿地方', 'nara osaka jp'],
+        ['東北', 'many jp'],
+        ['大阪と東京', 'tokyo osaka jp'],
+        ['大阪府、奈良県', 'nara osaka jp'],
+        ['東京都 四国', 'tokyo jp'],
+        ['全国', 'jp'],
+        ['関西と全国', 'nara osaka jp'],
+        ['大阪府堺市', 'osaka jp'],
+        ['堺市', 'jp'],
+        ['堺市と大阪府', 'osaka jp'],
+        // 「と」「や」の入った市区町村の名前を、分けて読まない
+        ['福岡県みやま市', 'jp'],
+        [' ', 'jp tokyo nara osaka many']
+      ] as const)
+        assert.equal(ids(area), want, area);
+      assert.deepEqual(read('大阪'), ['Jグランツの2件のうち、大阪府が対象のものは1件で、ほかの1件は「全国」が対象です。大阪府のものを先に並べています。']);
+      assert.deepEqual(read('関西'), ['「関西」は、滋賀県・京都府・大阪府・兵庫県・奈良県・和歌山県として見ました。', 'Jグランツの3件のうち、関西が対象のものは2件で、ほかの1件は「全国」が対象です。関西のものを先に並べています。']);
+      assert.deepEqual(read('京都'), ['京都府が対象と記録された補助金はありません。Jグランツの1件は、どれも「全国」が対象です。']);
+      assert.deepEqual(read('大阪府堺市')[0], '市区町村では絞り込めないので、「大阪府堺市」は大阪府として見ました。市区町村の補助金は、query にその名前（「堺市」）を入れると、題からさがせます。');
+      assert.deepEqual(read('みやま市'), ['「みやま市」は、都道府県や地方の名前として読めないので、対象が「全国」の補助金だけに絞り込みました。市区町村の補助金は、area ではなく query にその名前を入れると、題からさがせます。']);
+      assert.match(read('堺市と大阪府')[0]!, /^「堺市」は、都道府県や地方の名前として読めないので、地域の絞り込みには使っていません。/);
+      for (const area of ['全国', ' ']) assert.deepEqual(read(area), [], area);
+      // どれもその地域のもの・0件のとき
+      const osaka = call('find_programs', { source: 'jgrants', area: '大阪', query: 'osaka' }, d);
+      assert.ok(osaka.notes.includes('Jグランツの1件は、どれも大阪府が対象のものです。'));
+      assert.ok(!call('find_programs', { source: 'jgrants', area: '大阪', query: 'tokyo' }, d).notes.some((n: string) => n.includes('が対象')));
+    } finally {
+      cleanup();
+    }
+  });
+
   test('ことば（かなのちがいを吸収）', () => {
     assert.equal(call('find_programs', { source: 'jgrants', query: 'ぜろえみっしょん' }).jgrants.total, 2);
     assert.equal(call('find_programs', { source: 'jgrants', query: 'ｾﾞﾛｴﾐｯｼｮﾝ 東京都' }).jgrants.total, 1);

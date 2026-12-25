@@ -6,7 +6,7 @@
  * 締切より前に済ませる手順の期限（持続化補助金の「事業支援計画書（様式4）の発行依頼」など）も、制度の行と同じ決まり（lib/find.ts）で読む。
  * 並べて数えるもの（isListedGrant）は、制度を見ずに、Jグランツの受付の日付だけで決める（AIのサーバーと、どの画面の数もそろう）。
  */
-import { PREFS } from '../content.ts';
+import { areaNames, areaParts, inArea, NATION, PREFS, prefsOf, REGION_CHOICES } from '../../../shared/regions.ts';
 import type { JGrant, Program } from '../types.ts';
 import { dayText, farDeadline, untilLabel } from './dates.ts';
 import { isCutPast, isOver, type Dated } from './find.ts';
@@ -15,25 +15,8 @@ import { hasAllTerms, queryTerms, searchText } from './text.ts';
 /** 補助金と同じ公募の、人が確かめた制度のうち、きょうの状態と、締切の時刻を読むところ（無ければ null） */
 export type GrantProgram = Dated & Partial<Pick<Program, 'statusText'>>;
 
-/** 対象地域は「東京都 / 神奈川県」のように並ぶことがあるので、1つずつに分ける */
-export function areaParts(area: string | null | undefined): string[] {
-  return (area ?? '')
-    .split(/[/／、,，]/)
-    .map(s => s.trim())
-    .filter(Boolean);
-}
-
-/**
- * 対象地域の記録に出てくる、地域の名前。収集システムは、いくつもの地域を「東京都・神奈川県」「北海道・宮城県・茨城県など15地域」と書く
- * （5つ以上は、はじめの3つの名前だけが残る）ので、都道府県が並んだものは1つずつに分ける。「関東・甲信越地方」のような1つの名前は、そのまま。
- * 地域で絞るとき（filterJGrants・jgrantAreas）と、地域で聞かれたときの答え（chat/grantTopic.ts）が使う
- */
-export function areaNames(area: string | null | undefined): string[] {
-  return areaParts(area).flatMap(part => {
-    const names = part.replace(/など\d+地域$/, '').split('・');
-    return names.every(n => PREFS.includes(n)) ? names : [part];
-  });
-}
+/** 対象地域の記録の読み方は、AIのサーバーの道具と同じ（shared/regions.ts） */
+export { areaNames, areaParts };
 
 /**
  * 対象地域を短く書く。地域がたくさん並ぶ補助金があるので（47都道府県を並べたものもある）、
@@ -42,7 +25,7 @@ export function areaNames(area: string | null | undefined): string[] {
 export function areaLabel(area: string | null | undefined, max = 2): string {
   const parts = areaParts(area);
   if (!parts.length) return '';
-  if (parts.includes('全国')) return '全国';
+  if (parts.includes(NATION)) return NATION;
   if (parts.length <= max) return parts.join('、');
   return `${parts.slice(0, max).join('、')}、ほか${parts.length - max}地域`;
 }
@@ -52,7 +35,7 @@ export function jgrantAreas(items: readonly JGrant[]): string[] {
   const set = new Set<string>();
   for (const g of items) for (const a of areaNames(g.area)) set.add(a);
   const rank = (a: string): number => {
-    if (a === '全国') return -1;
+    if (a === NATION) return -1;
     const i = PREFS.indexOf(a);
     return i >= 0 ? i : PREFS.length;
   };
@@ -94,6 +77,13 @@ export const isListedGrant = (g: Pick<JGrant, 'start' | 'end' | 'procedure'>, to
 /** 一覧の「ほかの地域」に出す地域：一覧に並ぶ補助金のものだけ（除いた窓口や、締切を過ぎた補助金だけの地域を出すと、えらんでも0件になる） */
 export const listedAreas = (items: readonly JGrant[], today: string): string[] => jgrantAreas(items.filter(g => isListedGrant(g, today)));
 
+/** 「ほかの地域」に出す地方：一覧に並ぶ補助金のあるものだけ。「AIに聞く」の答えから、ほかの言い方の地方（「首都圏」）で絞って開いたときは、それ（area）も */
+export function listedRegions(items: readonly JGrant[], today: string, area = ''): string[] {
+  const listed = items.filter(g => isListedGrant(g, today));
+  const regions = REGION_CHOICES.filter(r => listed.some(g => inArea(g.area, r)));
+  return prefsOf(area).length > 1 && !regions.includes(area) ? [...regions, area] : regions;
+}
+
 /** 締切を過ぎていない、新しい申請を受け付けていない窓口の数（一覧の下で、このほかに載っていて、除いたことを言う） */
 export function jgrantProcedureCount(items: readonly Pick<JGrant, 'end' | 'procedure'>[], today: string): number {
   return items.filter(g => g.procedure && !(g.end && g.end < today)).length;
@@ -119,7 +109,7 @@ export const listedUntil = (end: string, today: string): string => `${farNote(en
 
 export interface JGrantFilter {
   query: string;
-  /** '' はすべての地域。地域の名前なら、そこを対象に書いているもの。nearArea の値なら、全国のものと、その都道府県のもの */
+  /** '' はすべての地域。都道府県・地方の名前（「大阪府」「関西」）なら、そこを対象に書いているもの。nearArea の値なら、全国のものと、その都道府県のもの */
   area: string;
 }
 
@@ -136,11 +126,9 @@ export const areaNow = (area: string, pref: string): string => (area.startsWith(
 /** 絞りこんだ地域の、画面に出す名前（すべての地域なら ''） */
 export const areaName = (area: string): string => (area.startsWith(NEAR) ? `全国と${area.slice(NEAR.length)}` : area);
 
-/** 地域で絞る：記録に出てくる地域の名前（areaNames。「北海道・宮城県など15地域」の中の県も）で見る */
-function inArea(g: Pick<JGrant, 'area'>, area: string): boolean {
-  const names = areaNames(g.area);
-  return area.startsWith(NEAR) ? names.includes('全国') || names.includes(area.slice(NEAR.length)) : names.includes(area);
-}
+/** 地域で絞る：記録に出てくる地域の名前（areaNames。「北海道・宮城県など15地域」の中の県も）で見る。地方の名前は、その中のどれかの都道府県のもの */
+const fitsArea = (g: Pick<JGrant, 'area'>, area: string): boolean =>
+  area.startsWith(NEAR) ? inArea(g.area, NATION) || inArea(g.area, area.slice(NEAR.length)) : inArea(g.area, area);
 
 /** 受付中と受付前の公募だけを残し（締切を過ぎたもの、新しい申請を受け付けていない窓口は外す）、キーワード（題・地域）と地域で絞る。締切の近い順 */
 export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: string): JGrant[] {
@@ -148,7 +136,7 @@ export function filterJGrants(items: readonly JGrant[], f: JGrantFilter, today: 
   return items
     .filter(g => {
       if (!isListedGrant(g, today)) return false;
-      if (f.area && !inArea(g, f.area)) return false;
+      if (f.area && !fitsArea(g, f.area)) return false;
       return !terms.length || hasAllTerms(searchText(`${g.title}\n${g.area}`), terms);
     })
     .map((g, i) => ({ g, i }))

@@ -7,7 +7,7 @@
 
 ```
 yukue/
-  shared/           データの形（types.ts）、「AIに聞く」のやりとりの形（chat.ts）、サイトの名前（site.ts）、ことばでさがすときの決まり（words.ts）、円の金額の書き方（yen.ts）、遠い仮の締切の決まり（dates.ts）、JSON の書きまちがいの場所を言う部品（jsonTrouble.ts）。収集システム・画面・サーバーが共有する約束ごと
+  shared/           データの形（types.ts）、「AIに聞く」のやりとりの形（chat.ts）、サイトの名前（site.ts）、ことばでさがすときの決まり（words.ts）、都道府県と地方の名前（regions.ts）、円の金額の書き方（yen.ts）、遠い仮の締切の決まり（dates.ts）、JSON の書きまちがいの場所を言う部品（jsonTrouble.ts）。収集システム・画面・サーバーが共有する約束ごと
   data/             画面とサーバーが読むデータ（JSON）。収集システムが毎日書きかえる
   collector/        収集システム（RSS・公開API・ページの巡回、まとまったデータの取り込み）
   web/              画面（React）

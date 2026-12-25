@@ -545,7 +545,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   it('話題か地域で補助金を聞いた質問：書き出したとおりに読み、数えた答え（一覧だけの答えや「答えられません」にしない）。話題を読むのは、書き出した質問だけ', () => {
     const read = (q: string): string => {
       const t = readGrantTopic(q, { isTopic: topicRun, today });
-      return t ? [t.pref, t.topics.map(ws => ws.join(' ')).join('｜')].filter(Boolean).join('＋') : '';
+      return t ? [t.places.join('と'), t.topics.map(ws => ws.join(' ')).join('｜')].filter(Boolean).join('＋') : '';
     };
     // 当たる補助金が無い日に、名前や対象にそのことばのある制度（「IT」のデジタル化・AI導入補助金）があれば、その制度の答えになる
     const byName = (t: string): boolean => model.programs.some(p => t.startsWith(`${p.name}は、`) || t.startsWith(`・${p.name}：`) || p.aka?.some(a => t.startsWith(`「${a.name}」は、いまは`)));

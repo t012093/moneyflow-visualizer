@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import { farDeadline } from '../../shared/dates.ts';
+import { inArea, NATION, PREFS, prefsOf, regionOf } from '../../shared/regions.ts';
 import type { CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import type { Way } from '../../shared/words.ts';
 import { capText } from '../../shared/yen.ts';
@@ -787,6 +788,57 @@ const jgrantNotClosed = (g: JGrant, today: string): boolean => !g.end || g.end >
  */
 const jgrantIsCall = (g: JGrant): boolean => !g.procedure;
 
+/** 地域で絞るときの、聞かれた地域の読み方 */
+interface AreaAsked {
+  /** 対象地域の記録とくらべる名前（都道府県・地方の名前か「全国」。読めなかったことばも、記録にそのままあれば合う） */
+  places: string[];
+  /** 答えで言う地域の名前（「大阪府と奈良県」）。どれも読めなければ '' */
+  name: string;
+  /** どう読んだか（地方に入る都道府県、市区町村では絞れないこと、読めなかったことば） */
+  notes: string[];
+}
+
+const isPlace = (w: string): boolean => w === NATION || prefsOf(w).length > 0;
+/** 「大阪と奈良」を分ける。「と」「や」は市区町村の名前の中にもある（「みやま市」）ので、分けたどれかが地域の名前のときだけ */
+const splitAt = (mark: string, words: readonly string[]): string[] => words.flatMap(w => (w.split(mark).some(isPlace) ? w.split(mark) : [w]));
+
+/**
+ * 聞かれた地域を読む：都道府県（「大阪」「大阪府」）と地方（「関西」「九州・沖縄」）の名前。いくつ並べてもよい（「大阪と奈良」「東京都、神奈川県」）。
+ * 市区町村まで言われたら（「大阪府堺市」）、その都道府県として。画面の一覧・答えと同じ読み方（shared/regions.ts）
+ */
+function readArea(said: string): AreaAsked {
+  const whole = said.normalize('NFKC').trim();
+  const words = isPlace(whole) ? [whole] : splitAt('や', splitAt('と', whole.split(/[、,/・\s]+/))).filter(Boolean);
+  const places = new Set<string>();
+  const notes: string[] = [];
+  const unread: string[] = [];
+  for (const w of words) {
+    const inPref = isPlace(w) ? undefined : PREFS.find(p => w.startsWith(p));
+    if (inPref) {
+      notes.push(`市区町村では絞り込めないので、「${clip(w, 40)}」は${inPref}として見ました。市区町村の補助金は、query にその名前（「${clip(w.slice(inPref.length), 40)}」）を入れると、題からさがせます。`);
+      places.add(inPref);
+    } else if (isPlace(w)) places.add(regionOf(w) || prefsOf(w)[0] || w);
+    else unread.push(w);
+  }
+  // 「全国」のものは、いつもいっしょに返す（「首都圏と全国」は「首都圏」）
+  if (places.size > 1) places.delete(NATION);
+  for (const p of places) if (prefsOf(p).length > 1) notes.push(`「${p}」は、${prefsOf(p).join('・')}として見ました。`);
+  if (unread.length) {
+    const only = places.size ? '地域の絞り込みには使っていません' : '対象が「全国」の補助金だけに絞り込みました';
+    notes.push(`${unread.map(w => `「${clip(w, 40)}」`).join('')}は、都道府県や地方の名前として読めないので、${only}。市区町村の補助金は、area ではなく query にその名前を入れると、題からさがせます。`);
+  }
+  return { places: [...places, ...unread], name: [...places].join('と'), notes };
+}
+
+/** 地域で絞ったときの内訳：地域のもの here 件と、対象が「全国」のもの（どこからでも申し込める）。混ぜた件数を、その地域の件数として言わないように */
+function areaCounts({ name }: AreaAsked, here: number, total: number): string {
+  if (!name || name === NATION || !total) return '';
+  if (!here) return `${name}が対象と記録された補助金はありません。Jグランツの${total}件は、どれも「全国」が対象です。`;
+  return here < total
+    ? `Jグランツの${total}件のうち、${name}が対象のものは${here}件で、ほかの${total - here}件は「全国」が対象です。${name}のものを先に並べています。`
+    : `Jグランツの${total}件は、どれも${name}が対象のものです。`;
+}
+
 function jgrantLite(g: JGrant, today: string) {
   // 遠い仮の締切は、締切の定めがないものとして渡す（画面の「締切の定めなし」と同じ。日付だけを渡すと、締切として読まれる）
   const far = farDeadline(g.end, today);
@@ -1021,7 +1073,7 @@ const findPrograms = tool({
     '主な制度に cutoffs（締切より前に済ませる手順の期限）があるときは、締切までの日数（daysLeft）より先に、その期限と残りの日数を伝えてください。passed が true の期限を過ぎた制度は、その手順を済ませた人だけが申請できます（status のとおりに伝え、「受付中」とは言わないでください）。',
   input: z.object({
     audience: z.enum(AUD_IDS).optional().describe('立場：family 子育て世帯、person 個人、biz 事業者・中小企業、npo NPO・団体、local 自治体'),
-    area: z.string().max(MAX.area).optional().describe('都道府県（例：東京都）。Jグランツの対象地域で絞り込む（「全国」のものは含める）'),
+    area: z.string().max(MAX.area).optional().describe('都道府県か地方の名前（例：東京都、関西、大阪と奈良）。Jグランツの対象地域で絞り込む（「全国」のものも、あとに並べる）'),
     query: wordsArg().optional().describe('ことば（例：省エネ 設備）'),
     openNow: z.boolean().optional().describe('いま受け付けているものだけ'),
     includeClosed: z.boolean().optional().describe('締切を過ぎたJグランツの補助金も含める（既定は含めない）'),
@@ -1063,18 +1115,24 @@ const findPrograms = tool({
       if (!jg) out.jgrants = unavailable('Jグランツ');
       else {
         const calls = jg.list.filter(x => jgrantIsCall(x.item));
-        const { area } = q;
+        const area = q.area?.trim() ? readArea(q.area) : null;
+        // 対象地域の記録に、聞かれた地域があるもの（「全国」のものは、どこからでも申し込めるので、いっしょに返す）
+        const isHere = (g: JGrant): boolean => !!area?.places.some(p => inArea(g.area, p));
         const narrows = narrowsOf<JGrant>(
           !q.includeClosed && { without: '締切を過ぎたものも含めると', own: true, keep: g => jgrantNotClosed(g, today) },
-          !!area && { without: `地域（${clip(area, 40)}）を外すと`, keep: g => looselyIncludes(g.area, area) || g.area.includes('全国') },
+          !!area && { without: `地域（${clip(q.area, 40)}）を外すと`, keep: g => isHere(g) || inArea(g.area, NATION) },
           !!q.openNow && { without: '「いま受付中」を外すと', keep: g => jgrantOpen(g, today) },
           !!until && { without: `締切（${dayText(until, today)}まで）を外すと`, keep: g => !!g.end && g.end >= today && g.end <= until }
         );
         const soonest = soonestGrant(today);
-        const hits = find.any ? find.rank(calls, soonest, allOf(narrows)) : calls.map(x => x.item).filter(allOf(narrows)).sort(soonest);
+        const found = find.any ? find.rank(calls, soonest, allOf(narrows)) : calls.map(x => x.item).filter(allOf(narrows)).sort(soonest);
+        // 地域で聞かれたら、その地域のものが先（はじめの10件が「全国」のもので埋まらないように）
+        const here = found.filter(isHere);
+        const hits = [...here, ...found.filter(g => !isHere(g))];
         const items = hits.slice(0, limit);
         out.jgrants = { generatedAt: jg.generatedAt, total: hits.length, items: items.map(g => jgrantLite(g, today)) };
         if (!hits.length) notes.push(emptyNote('Jグランツの補助金', calls, narrows, q.query));
+        if (area) notes.push(...area.notes, areaCounts(area, here.length, hits.length));
         sources.push(...items.map(g => ({ name: `Jグランツ：${g.title}`, url: g.url })));
         if (q.audience) notes.push('Jグランツの補助金には立場の情報がないため、立場では絞り込んでいません。');
         if (!q.includeClosed) notes.push('Jグランツの補助金は、締切を過ぎたものを除いています。');

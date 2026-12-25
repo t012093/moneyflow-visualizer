@@ -3,13 +3,13 @@
  * 一覧のファイルは起動のあとに届くので、まだ・読めなかった・集めたが受付中のものが無い、を分けて言う（lib/jgrantsFile.ts）
  */
 import { useEffect, useId, useMemo } from 'react';
-import { PAGE_SIZE } from '../content.ts';
+import { PAGE_SIZE, PREFS } from '../content.ts';
 import { DATA_FILES, fileStatus } from '../data/load.ts';
 import { dataName } from '../lib/about.ts';
 import { grantProgram } from '../lib/callProgram.ts';
 import { collectedText, farDeadline } from '../lib/dates.ts';
 import { grantAmt, grantSub, grantWhen } from '../lib/grantRow.ts';
-import { areaName, areaNow, filterJGrants, isListedGrant, jgrantPhase, jgrantProcedureCount, listedAreas, nearArea, toldText } from '../lib/jgrants.ts';
+import { areaName, areaNow, filterJGrants, isListedGrant, jgrantPhase, jgrantProcedureCount, listedAreas, listedRegions, nearArea, toldText } from '../lib/jgrants.ts';
 import { jgrantsState, type JGrantsState } from '../lib/jgrantsFile.ts';
 import { isHttps } from '../lib/updates.ts';
 import { jgrantKey } from '../lib/watch.ts';
@@ -172,13 +172,18 @@ function PointedGrant({ g }: { g: JGrant }) {
   );
 }
 
-/** 地域の札（設定に都道府県があれば「全国と〈県〉」も）と、ほかの地域をえらぶ欄 */
-function AreaFilter({ area, areas }: { area: string; areas: readonly string[] }) {
+/** 地域の札（設定に都道府県があれば「全国と〈県〉」も）と、ほかの地域（地方・都道府県）をえらぶ欄 */
+function AreaFilter({ area, areas, regions }: { area: string; areas: readonly string[]; regions: readonly string[] }) {
   const { store } = useApp();
   const { pf } = useUi();
   const near = pf.pref ? nearArea(pf.pref) : '';
   const pills = [['', 'すべての地域'], ...(near ? [[near, areaName(near)]] : []), ['全国', '全国だけ']] as [string, string][];
   const others = areas.filter(a => a !== '全国');
+  const groups = [
+    ['地方', regions],
+    ['都道府県', others.filter(a => PREFS.includes(a))],
+    ['そのほか', others.filter(a => !PREFS.includes(a))]
+  ] as const;
   return (
     <div className="k-filter fd-area">
       <div className="chips" role="group" aria-label="地域">
@@ -191,13 +196,20 @@ function AreaFilter({ area, areas }: { area: string; areas: readonly string[] })
       {others.length > 0 && (
         <p className="fd-other">
           <label htmlFor="jgArea">ほかの地域</label>
-          <select className="sel" id="jgArea" value={others.includes(area) ? area : ''} onChange={e => store.setJgArea(e.target.value)}>
+          <select className="sel" id="jgArea" value={[...regions, ...others].includes(area) ? area : ''} onChange={e => store.setJgArea(e.target.value)}>
             <option value="">えらぶ</option>
-            {others.map(a => (
-              <option key={a} value={a}>
-                {a}
-              </option>
-            ))}
+            {groups.map(
+              ([label, names]) =>
+                names.length > 0 && (
+                  <optgroup key={label} label={label}>
+                    {names.map(a => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </optgroup>
+                )
+            )}
           </select>
         </p>
       )}
@@ -227,6 +239,7 @@ function Found({ file }: { file: JGrantsFile }) {
   const { today } = st;
   const area = areaNow(st.jgArea, st.pf.pref);
   const areas = useMemo(() => listedAreas(file.items, today), [file.items, today]);
+  const regions = useMemo(() => listedRegions(file.items, today, area), [file.items, today, area]);
   const list = useMemo(() => filterJGrants(file.items, { query: st.jgQuery, area }, today), [file.items, st.jgQuery, area, today]);
   const shown = list.slice(0, jgLimitOf(st));
   // アドレスが指している補助金（#find/補助金。一覧に並ぶもの）
@@ -245,7 +258,7 @@ function Found({ file }: { file: JGrantsFile }) {
     <>
       {pointed && <PointedGrant g={pointed} />}
       <Section id="fd-grants" title={st.jgQuery.trim() || area ? '見つかった補助金' : '受付中の補助金'} n={list.length} live note={LINE_NOTE}>
-        <AreaFilter area={area} areas={areas} />
+        <AreaFilter area={area} areas={areas} regions={regions} />
         {shown.length ? (
           <Rows ordered>
             {shown.map(g => (

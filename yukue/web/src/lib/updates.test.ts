@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { matter, program, update } from '../test/fixtures.ts';
 import type { JGrant, Matter, Program, UpdateItem } from '../types.ts';
 import { callProgram, grantProgram } from './callProgram.ts';
-import { areaLabel, areaNames, areaParts, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, listedAreas, toldText } from './jgrants.ts';
+import { areaLabel, areaNames, areaParts, filterJGrants, grantUntil, isListedGrant, jgrantAreas, jgrantPhase, jgrantProcedureCount, listedAreas, listedRegions, toldText } from './jgrants.ts';
 import {
   AI_MARK_TEXT,
   aiTitle,
@@ -354,6 +354,21 @@ describe('Jグランツの受付中の補助金', () => {
     expect(offered).not.toContain('岡山県');
     expect(offered).not.toContain('徳島県');
     for (const area of offered) expect(filterJGrants(all, { query: '', area }, '2026-11-24').length, area).toBeGreaterThan(0);
+    // 地方も同じ。ほかの言い方の地方（「首都圏」）で絞って開いたときは、それも（欄に、いまえらんでいるものが出るように）
+    expect(listedRegions(all, '2026-11-24')).toEqual(['東北', '関東', '近畿']);
+    for (const area of ['首都圏', '九州']) expect(listedRegions(all, '2026-11-24', area), area).toEqual(['東北', '関東', '近畿', area]);
+    for (const area of ['', '近畿', '大阪府', '全国', 'その他の地域']) expect(listedRegions(all, '2026-11-24', area), area).toEqual(['東北', '関東', '近畿']);
+  });
+
+  it('地方の名前で絞ると、その中のどれかの都道府県が対象のもの。全国が対象のものは入れない（「全国だけ」で見る）', () => {
+    const wide = [...list, g({ id: 'many', title: '15の地域の補助金', area: '北海道・宮城県・茨城県など15地域', end: '2026-12-25' })];
+    const by = (area: string, query = ''): string[] => ids(filterJGrants(wide, { query, area }, '2026-11-24'));
+    expect(by('東北')).toEqual(['many', 'two']);
+    expect(by('関東')).toEqual(expect.arrayContaining(['tokyo', 'many']));
+    expect(by('関西')).toEqual(['today']);
+    expect(by('近畿地方')).toEqual(by('関西'));
+    expect(by('四国')).toEqual([]);
+    expect(by('東北', '15の地域')).toEqual(['many']);
   });
 
   it('締切の書き方（grantUntil）：日付と残りの日数。きょうから10年より先の仮の締切は「定めなし」と記載の日付で、あと何日かを数えない', () => {

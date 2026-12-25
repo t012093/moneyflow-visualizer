@@ -18,6 +18,25 @@ const { focusIs, openSaved, people, shortOf } = require('./shared/records.cjs');
 const { revealStops } = require('./shared/reveal.cjs');
 /** 要素の id（React の useId は「:r1:」の形もある）を、セレクターで使える形に */
 const CSS_ID = id => id.replace(/[^\w-]/g, c => `\\${c}`);
+
+/** 「ほかの地域」でえらべる地方と、入る都道府県。画面のコード（shared/regions.ts）を見ずに、ここに書いてくらべる */
+const REGIONS = {
+  東北: '青森県 岩手県 宮城県 秋田県 山形県 福島県',
+  関東: '茨城県 栃木県 群馬県 埼玉県 千葉県 東京都 神奈川県',
+  甲信越: '新潟県 山梨県 長野県',
+  北陸: '富山県 石川県 福井県',
+  東海: '岐阜県 静岡県 愛知県 三重県',
+  近畿: '滋賀県 京都府 大阪府 兵庫県 奈良県 和歌山県',
+  中国地方: '鳥取県 島根県 岡山県 広島県 山口県',
+  四国: '徳島県 香川県 愛媛県 高知県',
+  '九州・沖縄': '福岡県 佐賀県 長崎県 熊本県 大分県 宮崎県 鹿児島県 沖縄県'
+};
+/** 「ほかの地域」の欄の中身：はじめの選択肢と、組（地方・都道府県・そのほか）ごとの名前 */
+const areaChoices = page =>
+  page.locator('#jgArea').evaluate(el => ({
+    first: el.options[0].textContent,
+    groups: [...el.querySelectorAll('optgroup')].map(g => ({ name: g.label, names: [...g.querySelectorAll('option')].map(o => o.textContent) }))
+  }));
 /**
  * 制度をさがす：設定がないとき → 例（会社員）→ 例（事業主）→ 設定を足すと分かること → 従業員の数を変える → 受付中の補助金
  */
@@ -286,14 +305,18 @@ async function walk(v) {
       check(where, `Jグランツ：地域の札「${name}」で絞る（見出しの数も、行の数も）`, (await count(LISTED)) === Math.min(60, n) && (await counted()) === `${n.toLocaleString('ja-JP')}件` && (await answer()) === band, { got: await count(LISTED), n, counted: await counted() });
     }
     await page.click('#v-find .fd-area .chips button:has-text("すべての地域")');
-    const areas = await page.locator('#jgArea option').allInnerTexts();
+    const { first, groups } = await areaChoices(page);
     // 除いた窓口や、締切を過ぎた補助金だけの地域を出すと、えらんでも0件になる
     const listedIn = new Set(open.flatMap(parts).filter(a => a && a !== '全国'));
-    check(where, 'Jグランツ：地域の選択肢は、一覧に並ぶ補助金の地域と同じ（「全国」は札にある）', areas.length >= 2 && areas[0] === 'えらぶ' && areas.length === listedIn.size + 1 && areas.slice(1).every(a => listedIn.has(a)), { empty: areas.slice(1).filter(a => !listedIn.has(a)), missing: [...listedIn].filter(a => !areas.includes(a)) });
-    const area = areas[1];
-    await page.selectOption('#jgArea', area);
-    const inArea = open.filter(g => parts(g).includes(area)).length;
-    check(where, `Jグランツ：地域「${area}」で絞る`, (await count(LISTED)) === Math.min(60, inArea) && (await page.locator('#v-find .fd-area .chips button[aria-pressed="true"]').count()) === 0, { got: await count(LISTED), inArea });
+    const areas = groups.filter(g => g.name !== '地方').flatMap(g => g.names);
+    check(where, 'Jグランツ：地域の選択肢は、一覧に並ぶ補助金の地域と同じ（「全国」は札にある）', areas.length >= 1 && first === 'えらぶ' && areas.length === listedIn.size && areas.every(a => listedIn.has(a)), { first, empty: areas.filter(a => !listedIn.has(a)), missing: [...listedIn].filter(a => !areas.includes(a)) });
+    const inRegion = name => open.filter(g => parts(g).some(a => (REGIONS[name] || '').split(' ').includes(a))).length;
+    const regions = (groups.find(g => g.name === '地方') || { names: [] }).names;
+    check(where, 'Jグランツ：地方の選択肢は、並ぶ補助金のある地方だけ。都道府県より先に出す', groups[0].name === '地方' && JSON.stringify(regions) === JSON.stringify(Object.keys(REGIONS).filter(r => inRegion(r) > 0)), { regions, groups: groups.map(g => g.name) });
+    for (const [area, n] of [[areas[0], open.filter(g => parts(g).includes(areas[0])).length], ...regions.map(r => [r, inRegion(r)])]) {
+      await page.selectOption('#jgArea', area);
+      check(where, `Jグランツ：地域「${area}」で絞る`, (await count(LISTED)) === Math.min(60, n) && (await counted()) === `${n.toLocaleString('ja-JP')}件` && (await page.locator('#v-find .fd-area .chips button[aria-pressed="true"]').count()) === 0, { got: await count(LISTED), counted: await counted(), n });
+    }
     await page.selectOption('#jgArea', '');
     const word = open[0].title.replace(/[【】「」（）()\[\]［］]/g, ' ').split(/\s+/).filter(w => w.length >= 3)[0] || open[0].title.slice(0, 3);
     await page.fill('#jgQ', word);
@@ -408,10 +431,13 @@ async function made(R) {
     check(where, 'Jグランツ：上限額や締切が分からないとき', cards[3].amt === '上限額の記載なし' && cards[3].when === '受付中締切の記載なし', { when: cards[3].when, amt: cards[3].amt });
     const jHrefs = await page.locator(`${ROWS} a`).evaluateAll(as => as.map(a => a.getAttribute('href')));
     check(where, 'Jグランツ：https でないリンクは出さない', JSON.stringify(jHrefs) === JSON.stringify(['https://www.jgrants-portal.go.jp/subsidy/j1', 'https://www.jgrants-portal.go.jp/subsidy/j5']), jHrefs);
-    const opts = await page.locator('#jgArea option').allInnerTexts();
-    check(where, 'Jグランツ：地域の選択肢', opts[0] === 'えらぶ' && opts.includes('東京都') && opts.includes('宮城県') && !opts.includes('全国') && opts.length === 15 && (await page.locator('#v-find .fd-area button[data-v="全国"]').count()) === 1, opts);
-    await page.selectOption('#jgArea', '宮城県');
-    check(where, 'Jグランツ：並んだ地域の1つでも絞れる', (await page.locator(ROWS).count()) === 1, undefined);
+    const opts = await areaChoices(page);
+    const [regions, prefs, rest] = ['地方', '都道府県', 'そのほか'].map(name => (opts.groups.find(g => g.name === name) || { names: [] }).names);
+    check(where, 'Jグランツ：地域の選択肢（地方・都道府県・そのほか）', opts.first === 'えらぶ' && opts.groups.length === 3 && regions.includes('東北') && prefs.includes('東京都') && prefs.includes('宮城県') && prefs.length === 13 && rest.length === 1 && ![...regions, ...prefs, ...rest].includes('全国') && (await page.locator('#v-find .fd-area button[data-v="全国"]').count()) === 1, { regions, prefs, rest });
+    for (const area of ['宮城県', '東北']) {
+      await page.selectOption('#jgArea', area);
+      check(where, `Jグランツ：並んだ地域の1つでも絞れる（${area}）`, (await page.locator(ROWS).count()) === 1, undefined);
+    }
     await page.selectOption('#jgArea', '');
     await noOverflow('find（Jグランツ、長い文字列）');
     await page.screenshot({ path: SHOTS ? path.join(SHOTS, `synthetic-jgrants-${size.name}.png`) : undefined, fullPage: true });

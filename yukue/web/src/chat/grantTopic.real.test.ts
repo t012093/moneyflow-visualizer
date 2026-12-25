@@ -5,7 +5,7 @@ import files from '../data/files.json';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
 import { grantProgram } from '../lib/callProgram.ts';
-import { areaParts, filterJGrants } from '../lib/jgrants.ts';
+import { areaParts, filterJGrants, listedRegions } from '../lib/jgrants.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import type { JGrant, Program } from '../types.ts';
 import { runViewAction } from './actions.ts';
@@ -160,6 +160,24 @@ describe('話題で補助金を聞かれたときの答え（実際のデータ�
       expect(num(a.text, /全国が対象のものが(\d+)件あ/), place).toBe(wide.length);
       if (wide.length) expect(a.actions?.map(x => x.run), place).toContainEqual({ kind: 'programs', aud: 'jgrants', area: '全国' });
       expect(filterJGrants(model.data.jgrants.items, { query: '', area: '全国' }, today).length, place).toBe(wide.length);
+    }
+  });
+
+  it('地方の名前で聞かれたとき：数は、開く一覧と同じ。どの都道府県として見たかの名前で、データを数え直しても同じ', () => {
+    // 一覧でえらべる地方（1件以上あるもの）と、1件も無いことのある地方・ほかの言い方
+    for (const place of new Set([...listedRegions(data.jgrants.items, today), '関西', '首都圏', '四国', '九州'])) {
+      const a = ask(`${place}の補助金は？`);
+      const [head = ''] = a.text.split('\n');
+      const prefs = /（((?:[^（）・]+[都道府県]・?)+)）/.exec(head)?.[1]?.split('・') ?? [];
+      expect(prefs.length, `${place}：${head}`).toBeGreaterThan(1);
+      const recorded = open.filter(g => prefs.some(p => g.area.includes(p)));
+      if (!recorded.length) {
+        expect(a.action?.run, place).not.toMatchObject({ area: place });
+        continue;
+      }
+      expect(num(head, /は(\d+)件です/), `${place}：${head}`).toBe(recorded.length);
+      expect(a.action?.run, place).toEqual({ kind: 'programs', aud: 'jgrants', area: place });
+      expect(filterJGrants(data.jgrants.items, { query: '', area: place }, today).length, place).toBe(recorded.length);
     }
   });
 
