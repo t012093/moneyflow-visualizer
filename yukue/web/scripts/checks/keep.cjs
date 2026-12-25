@@ -313,7 +313,8 @@ async function saving(R) {
       // 段階を見ただけでは記録が無いので、まだ何も言わない。書類に印を付けると言う
       await page.click('#ap-needs-b');
       check(where, `${at}：申請の準備：見ただけでは、保存のことを言わない`, (await page.locator('#v-apply .keep-note').count()) === 0, undefined);
-      await page.locator('#ap-needs input[type="checkbox"]').first().check({ force: true });
+      // 印は、名前（label）を押して付ける（箱の上には絵がある）。段階のボタンで動いているページが、止まってから
+      await page.locator('#ap-needs .k-ck label').first().click();
       await page.waitForSelector('#v-apply .keep-note');
       check(where, `${at}：申請の準備：この準備の記録は保存できていないと言う`, (await page.locator('#v-apply .keep-note').innerText()).includes('この準備の記録は、このブラウザーに保存できていません。'), undefined);
     }

@@ -66,7 +66,7 @@ async function walk(v) {
   looked.push(await appsNow(), await count('#me-apps [data-app]'));
   check(where, '「条件を確かめる」で見ただけでは、記録を作らず、マイページの「準備している申請」に出さない', looked.slice(0, 3).every(x => !x || x === '{}') && looked[3] === 0, looked);
   await page.evaluate(h => (location.hash = h), at);
-  await page.locator('#ap-check input[type="checkbox"]').first().check({ force: true });
+  await page.locator('#ap-check .k-ck label').first().click();
   await go('me');
   check(where, 'はじめの印を付けると、「準備している申請」に出る', (await count('#me-apps [data-app]')) === 1, await appsNow());
   await page.evaluate(() => localStorage.removeItem('yukue.apps'));
