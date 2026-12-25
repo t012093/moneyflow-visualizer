@@ -358,6 +358,9 @@ async function stale(R, width, pin, days) {
     if (who === 'new') {
       await toPage(page, { hash: 'home', view: 'home' });
       const s = await read(page, '#main .hm-old');
+      const programs = (await page.locator('#main .hm-prg .hm-p').first().textContent()).replace(/[\s\u200b]+/g, '');
+      const checked = /\d{1,2}月\d{1,2}日（.）/.exec(programs);
+      if (checked) check(`${where} ホーム`, '日付：制度を確かめた日は、曜日の前で折れない', (await oneLine(page, '#main .hm-prg .hm-p', checked[0])) === true, programs);
       if (data.jgrants) check(`${where} ホーム`, days ? '古い情報：受付中の補助金の数のそばに、いつまでに集めた分か' : '古い情報：集めた日には、何も言わない', days ? s.lines.length === 1 && s.lines[0].t === grants && s.lines[0].whole && s.over <= 0 : s.lines.length === 0, { got: s, want: grants });
       // ホームとお金の流れの終わりには、情報源の波がある。集めた日時の1行は、ほかの画面の終わり
       await toPage(page, { hash: 'about', view: 'about' });
