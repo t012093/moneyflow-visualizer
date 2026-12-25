@@ -1,50 +1,12 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import files from '../data/files.json';
-import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
-import { buildModel } from '../data/model.ts';
 import { isOver, programsFor, statusWord } from '../lib/find.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
-import { AppStore, type Env } from '../state/store.ts';
+import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
 import { doItForMeAsk, notifyAsk, saysThing, sentAsk, thingToBuy, townIn, watchHelpAsk } from './asks.ts';
-import { ansSelf, localAnswer, nounWords } from './local.ts';
-import { screenLabel } from './screen.ts';
-import type { ChatReply, ReplyAction } from './types.ts';
+import { ansSelf, nounWords } from './local.ts';
 
-/** 聞き方の見分け（chat/asks.ts）と、その答え。答えは実際のデータ（yukue/data）で確かめ、件数・額・題はデータから読む */
-const read = (p: string): unknown => JSON.parse(readFileSync(fileURLToPath(new URL(`../../../data/${p}`, import.meta.url)), 'utf8'));
-const budget = read(files.budget);
-if (!isBudget(budget)) throw new Error('予算のファイルが読めません');
-const data: AppData = {
-  budget,
-  updates: cleanUpdates(read(files.updates)) ?? { generatedAt: '', items: [] },
-  programs: cleanPrograms(read(files.programs)) ?? [],
-  briefing: null,
-  calendar: [],
-  jgrants: cleanJGrants(read(files.jgrants)) ?? { generatedAt: '', items: [] },
-  run: null,
-  matters: cleanMatters(read(files.matters)) ?? { generatedAt: '', items: [] },
-  missing: [],
-  waiting: []
-};
-const model = buildModel(data);
-const now = new Date(Date.parse(data.updates.generatedAt) + 60 * 1000);
-const today = new Date(now.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
-const envAt = (hash: string): Env => ({ readHash: () => hash, writeHash: () => undefined, isOverlay: () => false, now: () => now });
-/** hash の画面を開いた所。preset は、マイページの設定の例 */
-const open = (hash = 'home', preset?: 'person' | 'biz'): AppStore => {
-  const store = new AppStore(model, envAt(hash));
-  if (preset) {
-    store.usePreset(preset);
-    if (hash.startsWith('find/')) store.showProgram(hash.slice(5));
-  }
-  return store;
-};
-const ask = (q: string, store = open()): ChatReply => localAnswer(q, { model, state: store.getState(), screen: screenLabel(model, store.getState()), today });
-const prog = (id: string) => model.programs.find(p => p.id === id)!;
-const acts = (a: ChatReply): ReplyAction[] => [...(a.action ? [a.action] : []), ...(a.actions ?? [])];
+// 聞き方の見分け（chat/asks.ts）と、その答え。答えは実際のデータ（yukue/data）で確かめ、件数・額・題はデータから読む
 const UNKNOWN = 'この質問には、決まった規則では答えられません。';
 
 describe('まとめ：「今日」だけ、または動きのことばといっしょのときだけ', () => {
@@ -228,14 +190,14 @@ describe('買いたいもの', () => {
 
 describe('税・国債の使いみち', () => {
   it('消費税：法律で決まっていること、分けられないこと、額の順。「使いみちを見る」', () => {
-    const rule = budget.src.find(s => s.id === 'consumption')!.rule!;
+    const rule = data.budget.src.find(s => s.id === 'consumption')!.rule!;
     for (const q of ['消費税って何に使われてるの？', '消費税の使いみちは？', '消費税の使い道', '消費税はどこに行くの？']) {
       const a = ask(q);
       expect(a.text.split('\n')[0], q).toBe(`消費税の${rule.text}`);
       expect(a.text.split('\n')[1], q).toBe('消費税のうち、いくらがどの使いみちに回ったかは、このサイトのデータでは分けられません。');
       expect(a.text.split('\n')[2], q).toMatch(/^消費税は.+円で、国の予算（.+）の財源の/);
       expect(a.action, q).toEqual({ label: '使いみちを見る', run: { kind: 'view', view: 'flow' } });
-      expect(a.sources?.[0]?.url, q).toBe(budget.sources?.find(s => s.id === rule.src)?.url);
+      expect(a.sources?.[0]?.url, q).toBe(data.budget.sources?.find(s => s.id === rule.src)?.url);
     }
     expect(ask('消費税は？').text).toContain(rule.text);
   });

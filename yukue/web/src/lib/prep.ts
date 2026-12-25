@@ -163,7 +163,7 @@ export function progAct(p: Dated & Pick<Program, 'apply'>, rec: AppRecord | unde
 }
 
 /** 回・コース・年度を外した名前（「小規模事業者持続化補助金（創業型）第4回」→「小規模事業者持続化補助金」） */
-const bareName = (s: string): string =>
+export const bareName = (s: string): string =>
   s
     .replace(/第\d+回$/, '')
     .replace(/（[^（）]*）$/, '')

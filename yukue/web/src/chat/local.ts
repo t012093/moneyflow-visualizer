@@ -295,9 +295,21 @@ export type SiteHits = (words: string) => boolean | null;
  */
 export type RsReader = () => RsIndexFile | null | undefined;
 
+/**
+ * 同じものの、ほかの言い方。答える前に、名前のほうにそろえる
+ *   ・制度の名前を略した言い方（「もの補助」）
+ *   ・予算の分野の名前に「支援」を付けた言い方で、予算・動き・法律を聞いているとき（「子育て支援の予算は？」）。「子育て支援は？」は、使える制度のこと
+ *   ・「少子化対策」は、予算の書類の「少子化対策費」が子ども・子育てのことなので、予算を聞いているときだけ。「少子化対策の動きは？」は、そのことばのままさがす
+ */
+const SAID_AS: readonly (readonly [RegExp, string])[] = [
+  [/もの補助(?!金)/g, 'ものづくり補助金'],
+  [/子育て支援(?=費|の(?:予算|お金|動き|うごき|ニュース|法律|法案))/g, '子ども・子育て'],
+  [/少子化対策(?=費|の(?:予算|お金))/g, '子ども・子育て'],
+  [/中小企業支援(?=費|の(?:予算|お金|動き|うごき|ニュース|法律|法案))/g, '中小企業']
+];
+
 export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w => heldOrUnsure(w, ctx), rs: RsReader = () => undefined): ChatReply {
-  // 「もの補助」は、「ものづくり補助金」を略した言い方
-  const question = typed.replace(/もの補助(?!金)/g, 'ものづくり補助金');
+  const question = SAID_AS.reduce((q, [re, name]) => q.replace(re, name), typed);
   const a = answerOf(question, ctx, hits, rs);
   // 予算の額の答えは、いつも、いまの年度の当初予算（「防衛費の補正予算は？」「来年度の防衛費は？」「去年の防衛費は？」の答えに見せない）
   const lead = isFlow(a.action) || isFlow(a.actions?.[0]) ? otherYear(question, ctx) : '';

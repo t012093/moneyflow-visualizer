@@ -256,8 +256,9 @@ export function parseQuery(input: string): Query {
     if (w.length <= SHORT_KANA && !short.has(term)) short.set(term, w);
   }
   const spelled = new Map(terms.map(t => [t, otherSpellings(t)] as const).filter(([, other]) => other.length));
-  // 読みかえは、どのことばも同じ番目の書き方に（「子供 医療」→「子ども 医療」「こども 医療」）
-  const readings = [...new Set([0, 1, 2, 3, 4, 5].map(i => terms.map(t => offices.get(t)?.folded ?? spelled.get(t)?.[i] ?? t).join(' ')))];
+  // 読みかえ：打ったままと、どのことばも同じ番目の書き方にしたもの（「子供 医療」→「子ども 医療」「こども 医療」）
+  const forms = Math.max(1, ...[...spelled.values()].map(other => other.length));
+  const readings = Array.from({ length: forms }, (_, i) => terms.map(t => offices.get(t)?.folded ?? spelled.get(t)?.[i] ?? t).join(' '));
   const folded = foldText(text);
   // 全角の数字やハイフンは foldText（NFKC）で半角になる。区切りを取って、数字だけかを見る
   const compact = folded.replace(NUMBER_SEPARATORS, '');

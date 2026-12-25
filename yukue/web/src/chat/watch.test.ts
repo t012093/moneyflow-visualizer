@@ -2248,3 +2248,82 @@ describe('AIに聞く：ウォッチの案件として見た公募も、同じ�
     }
   });
 });
+
+describe('制度の、ほかの呼び方・書き方と、名前の変わった補助金・名前の似た別の補助金', () => {
+  const progs = [
+    program({ id: 'kodomo', name: '児童手当', aka: ['子ども手当', 'こども手当'], status: 'always' }),
+    program({ id: 'dx', name: 'デジタル化・AI導入補助金2026（通常枠）', aka: ['IT導入補助金'], nameNote: '「IT導入補助金」から、名前が変わりました。', status: 'open', deadline: '2026-12-20', kind: '補助金' }),
+    program({ id: 'new', name: '新事業進出・ものづくり商業サービス補助金（第2回）', nameNote: '「ものづくり補助金（ものづくり・商業・サービス生産性向上促進補助金）」「中小企業新事業進出補助金」とは、別の補助金です。', status: 'open', deadline: '2026-12-20', kind: '補助金' })
+  ];
+  const on = (day: string) => {
+    const model = makeModel({ programs: progs });
+    const env: Env = { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date(`${day}T03:00:00Z`) };
+    const store = new AppStore(model, env);
+    const ask = (q: string) => {
+      const a = localAnswer(q, { model, state: store.getState(), screen: screenLabel(model, store.getState()), today: day });
+      if (a.effects) applyChatEffects(store, a.effects);
+      return a;
+    };
+    return { ask, watch: () => store.getState().watch };
+  };
+
+  it('「子供手当」「IT導入の補助金」のような書き方でも、その制度のこと。名前が変わったときは、そのことも言う', () => {
+    const { ask, watch } = on('2026-12-02');
+    for (const q of ['子供手当をウォッチして', 'こどもの手当をウォッチして']) expect(ask(q).text, q).toMatch(/^「児童手当」には、決まった締切がありません。ウォッチには足していません。/);
+    expect(watch().deadlines).toEqual([]);
+    for (const q of ['IT導入補助金の締切をウォッチして', 'IT導入の補助金をウォッチして']) {
+      const s = on('2026-12-02');
+      expect(s.ask(q).text, q).toMatch(/^ウォッチに足しました：「デジタル化・AI導入補助金2026（通常枠）」の締切\n「IT導入補助金」から、名前が変わりました。\n締切：12月20日/);
+      expect(s.watch().deadlines.map(d => d.key), q).toEqual(['prog:dx']);
+    }
+    // いまの名前で頼まれたときは、言わない
+    expect(on('2026-12-02').ask('デジタル化・AI導入補助金をウォッチして').text).not.toContain('名前が変わりました');
+  });
+
+  it('名前の似た、別の補助金の名前で頼まれたら、別のものだと言い、足さない。開くボタンを出す', () => {
+    for (const q of ['ものづくり補助金の締切をウォッチして', 'もの補助をウォッチして', '中小企業新事業進出補助金の締切が近づいたら教えて']) {
+      const { ask, watch } = on('2026-12-02');
+      const a = ask(q);
+      expect(a.text, q).toMatch(/^載せているのは、名前の似た、新事業進出・ものづくり商業サービス補助金（第2回）です。「ものづくり補助金（.+）」「中小企業新事業進出補助金」とは、別の補助金です。\nウォッチには、まだ足していません。/);
+      expect(a.action?.run, q).toEqual({ kind: 'program', id: 'new' });
+      expect([watch().deadlines, watch().conds], q).toEqual([[], []]);
+    }
+    const own = on('2026-12-02');
+    expect(own.ask('新事業進出・ものづくり商業サービス補助金の締切をウォッチして').text).toMatch(/^ウォッチに足しました/);
+    expect(own.watch().deadlines.map(d => d.key)).toEqual(['prog:new']);
+  });
+
+  it('別の補助金の受付が終わっているとき・次の公募を待つ頼みは、載せている補助金の名前で待ち受けて、わけを言う。出るのを待つ頼みは、言われた名前で待ち受ける', () => {
+    const why = '新事業進出・ものづくり商業サービス補助金は、「ものづくり補助金（ものづくり・商業・サービス生産性向上促進補助金）」「中小企業新事業進出補助金」とは、別の補助金です。';
+    for (const [day, q, over, name] of [
+      ['2026-12-21', 'ものづくり補助金の締切をウォッチして', true, '新事業進出・ものづくり商業サービス補助金'],
+      ['2026-12-21', '中小企業新事業進出補助金が出たら教えて', true, '新事業進出・ものづくり商業サービス補助金'],
+      ['2026-12-02', 'ものづくり補助金の次の公募が始まったら教えて', false, '新事業進出・ものづくり商業サービス補助金'],
+      ['2026-12-02', 'もの補助が出たら教えて', false, 'ものづくり補助金'],
+      ['2026-12-02', 'ものづくり補助金に動きがあったら教えて', false, 'ものづくり補助金']
+    ] as const) {
+      const { ask, watch } = on(day);
+      const lines = ask(q).text.split('\n');
+      if (over) expect(lines.shift(), q).toBe('「新事業進出・ものづくり商業サービス補助金（第2回）」の受付は、終わっています。');
+      expect(lines.slice(0, 2), q).toEqual([`待ち受けに足しました：「${name}」`, why]);
+      expect(watch().conds.map(c => c.q), q).toEqual([name]);
+      expect(watch().deadlines, q).toEqual([]);
+    }
+  });
+
+  it('ほかの呼び方・前の名前だけで「出たら・決まったら教えて」と頼まれたら、その名前か、いまの名前が題にあるものを待ち受けて、わけを言う', () => {
+    for (const [q, name, words, why] of [
+      ['子ども手当に動きがあったら教えて', '子ども手当や児童手当', ['子ども手当', '児童手当'], '「子ども手当」にあたる国の制度は、児童手当です。'],
+      ['こども手当の金額が変わったら教えて', 'こども手当や児童手当', ['こども手当', '児童手当'], '「こども手当」にあたる国の制度は、児童手当です。'],
+      ['IT導入補助金が出たら教えて', 'IT導入補助金やデジタル化・AI導入補助金', ['IT導入', 'デジタル化・AI導入'], '「IT導入補助金」から、名前が変わりました。']
+    ] as const) {
+      const { ask, watch } = on('2026-12-02');
+      expect(ask(q).text.split('\n').slice(0, 2), q).toEqual([`待ち受けに足しました：「${name}」`, why]);
+      expect(watch().conds.map(wordSets), q).toEqual([[words]]);
+    }
+    // いまの名前で頼まれたときは、その名前だけ。「金額が変わったら」の「金額」は、題のことばにしない
+    const own = on('2026-12-02');
+    expect(own.ask('児童手当の金額が変わったら教えて').text).toMatch(/^待ち受けに足しました：「児童手当」\n・種類/);
+    expect(own.watch().conds.map(wordSets)).toEqual([[['児童手当']]]);
+  });
+});
