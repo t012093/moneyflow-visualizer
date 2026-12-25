@@ -2,7 +2,7 @@
  * かんたん応答（chat/local.ts）の、質問の聞き方の見分け。ここは「何を聞いているか」だけを決め、答えは local.ts が作る。
  * どれも、ほかのことを聞いた質問（「個人情報保護法の改正は？」「代理人が申請できる？」）に当たらないように、せまく読む
  */
-import { fyOf } from '../lib/dates.ts';
+import { fyLabel, fyOf } from '../lib/dates.ts';
 
 /** まとめを聞くことば（「きょう」「まとめ」） */
 const DAY_RE = /きょう|今日|けさ|今朝|まとめ/;
@@ -188,7 +188,96 @@ export function yearsSaid(q: string, today: string): YearSaid[] {
   }
   for (const m of q.matchAll(YEAR_WRITTEN)) {
     const n = (m[2] ?? m[3]!).normalize('NFKC');
-    out.push({ at: m.index, fy: (n === '元' ? 1 : Number(n)) + (m[1] ? ERA_START[m[1]]! : 0), word: '', west: !m[1], loose: false });
+    // 「2027年3月」は、前の年の4月に始まった年度
+    const early = !m[0].endsWith('度') && /^の?[1-3１-３]月/.test(q.slice(m.index + m[0].length)) ? 1 : 0;
+    out.push({ at: m.index, fy: (n === '元' ? 1 : Number(n)) + (m[1] ? ERA_START[m[1]]! : 0) - early, word: '', west: !m[1], loose: false });
   }
   return out.sort((a, b) => a.at - b.at).map(({ at: _, ...y }) => y);
+}
+
+/** 質問の中の時期（「2027年」「来年度」「2029年4月から」） */
+export interface SpanSaid {
+  /** はじめの日と終わりの日（YYYY-MM-DD）。「4月から」のような始まりだけのもの（on）は、その日だけ */
+  from: string;
+  to: string;
+  on: boolean;
+  /** 文に入れることば（「2027年」「来年（2027年）」「来年度（令和9年度）」「2029年4月から」） */
+  said: string;
+}
+
+const YEAR_AT = /(?:(令和|平成|昭和)(元|\d{1,2})|(?<!\d)(\d{4}))年(度)?|(再来年|来年|今年|本年|一昨年|去年|昨年)(度)?/;
+const WORD_YEARS: Record<string, number> = { 再来年: 2, 来年: 1, 今年: 0, 本年: 0, 去年: -1, 昨年: -1, 一昨年: -2 };
+const YEARS_ON = /(?<!\d)(\d{1,2})年後/;
+const MONTH_AT = /(?<!\d)(\d{1,2})月(?:(\d{1,2})日)?(から|以降|以後)?/;
+const two = (n: number): string => String(n).padStart(2, '0');
+
+/** 質問が言っている時期。年を言わない「4月から」は、これから来る4月（いまが4月なら、いま）。「2年後」は、2年後の同じ日。時期を言っていない・ありえない月なら null */
+export function spanSaid(question: string, today: string): SpanSaid | null {
+  const q = question.normalize('NFKC');
+  const [ty = 0, tm = 0] = today.split('-').map(Number);
+  const on = YEARS_ON.exec(q);
+  if (on) {
+    const at = `${ty + Number(on[1])}${today.slice(4)}`;
+    return { from: at, to: at, on: false, said: `${on[0]}（${ty + Number(on[1])}年${tm}月）` };
+  }
+  const y = YEAR_AT.exec(q);
+  const after = y ? q.slice(y.index + y[0].length) : q;
+  const m = y ? new RegExp(`^の?${MONTH_AT.source}`).exec(after) : MONTH_AT.exec(after);
+  if (!y && !m) return null;
+  const word = y?.[5];
+  const fiscal = !!(y?.[4] ?? y?.[6]);
+  const year = !y ? 0 : word ? (fiscal ? fyOf(today)! : ty) + WORD_YEARS[word]! : y[3] ? Number(y[3]) : (y[2] === '元' ? 1 : Number(y[2])) + ERA_START[y[1]!]!;
+  if (m) {
+    const mo = Number(m[1]);
+    if (mo < 1 || mo > 12) return null;
+    // 「来年度の4月」「令和9年度の3月」は、その年度の中の月
+    const at = !y ? (mo >= tm ? ty : ty + 1) : fiscal && mo < 4 ? year + 1 : year;
+    const day = m[2] ? Number(m[2]) : 0;
+    const from = `${at}-${two(mo)}-${two(day || 1)}`;
+    const end = new Date(Date.UTC(at, mo, 0)).getUTCDate();
+    if (day > end) return null;
+    return { from, to: day || m[3] ? from : `${at}-${two(mo)}-${two(end)}`, on: !!m[3], said: `${at}年${mo}月${day ? `${day}日` : ''}${m[3] ? 'から' : ''}` };
+  }
+  const said = word ? `${y![0]}（${fiscal ? fyLabel(year) : `${year}年`}）` : y![0];
+  return fiscal ? { from: `${year}-04-01`, to: `${year + 1}-03-31`, on: false, said } : { from: `${year}-01-01`, to: `${year}-12-31`, on: false, said };
+}
+
+/* ---------- いつのことか：消費税の率 ---------- */
+
+/** 消費税の率の聞き方 */
+export interface VatAsk {
+  /** 率を聞くことば（「何%」「税率」「下がる」「いまの」）か、品目か、月がある。無ければ（「2027年の消費税は？」）、税収のことかもしれない */
+  sure: boolean;
+  /** 食べ物・飲み物の率か（データのことばでは「飲食料品」） */
+  food: boolean;
+  /** いつ・どう変わるかを聞いているか */
+  change: boolean;
+  /** どの率か、データに書いていない品目（「外食」「お酒」「新聞」）。無ければ '' */
+  goods: string;
+  /** 質問の中の率（「10%はいつから？」の10） */
+  pct: number | null;
+  when: SpanSaid | null;
+}
+
+/** 税収・使いみち・手続き・法案の話など、率ではないこと */
+const VAT_ELSE_RE =
+  /税収|収入|財源|歳入|予算|総額|合計|全体|内訳|推移|割合|何兆|何億|使(?:う|い|わ|っ)|つか(?:う|い|わ|っ)|(?:何|なに)に(?!なる)|どこ|だれ|誰|増え|ふえ|減[っるり]|増収|減収|動き|うごき|ニュース|発表|法案|法律案|国会|審議|可決|否決|賛成|反対|インボイス|申告|納[めぜ]|納税|納付|免税|還付|控除|なぜ|どうして|理由|仕組|しくみ|目的|影響|効果|特設サイト|海外|外国|世界|欧州|ウォッチ|通知/;
+const VAT_CHANGE_RE = /下[がげ]|さがる|上[がげ]|あがる|安く|やすく|高く|変わ|かわ[るらっ]|どう(?:な[るり]|する)|ゼロ|なくな|無くな|廃止|(?<!軽)減税|増税|\d%に|いつ|戻/;
+const VAT_RATE_RE = new RegExp(`${VAT_CHANGE_RE.source}|[%]|パーセント|率|いくらに|計算|税抜|税込|円の消費税|いま|現在|今(?![年後度週月回])`);
+const VAT_FOOD_RE = /飲食(?:料品|品|物)|食(?:料|品|費|べ物|べもの|材)|たべもの|飲み物|飲料|お?米(?=の|に|は|も|、)|野菜|果物|お?菓子|お?肉(?=の|に|は|も|、)|お?魚(?=の|に|は|も|、)/;
+const VAT_GOODS_RE =
+  /外食|飲食店|レストラン|食堂|居酒屋|イートイン|店内飲食|テイクアウト|持ち帰り|お?持ち帰り|出前|デリバリー|ケータリング|給食|お?弁当|(?:お|日本)?酒類?|ビール|ワイン|焼酎|アルコール|ノンアルコール|みりん|新聞|ペットフード|サプリ(?:メント)?|健康食品|栄養ドリンク|医薬品|お?薬|水道水?|お?水(?=の|に|は)/;
+
+/** 消費税の率（いま何%か・いつどう変わるか・ある品目やある年の率）を聞いているか。税収や使いみち・法案のこと、「地方消費税」のことなら null */
+export function vatAsk(question: string, today: string): VatAsk | null {
+  const q = question.normalize('NFKC');
+  if (!/(?<!地方)消費税|軽減税率/.test(q) || VAT_ELSE_RE.test(q)) return null;
+  const goods = VAT_GOODS_RE.exec(q)?.[0] ?? '';
+  const food = !goods && VAT_FOOD_RE.test(q);
+  const when = spanSaid(q, today);
+  // 「2027年4月から消費税は？」のように月まで言っていれば、税収（年度の額）のことではない
+  const sure = !!goods || food || VAT_RATE_RE.test(q) || (!!when && when.from.slice(0, 7) === when.to.slice(0, 7));
+  if (!sure && !when) return null;
+  const pct = /(?<!\d)(\d{1,2})(?:%|パーセント)/.exec(q)?.[1];
+  return { sure, food, change: VAT_CHANGE_RE.test(q), goods, pct: pct === undefined ? null : Number(pct), when };
 }

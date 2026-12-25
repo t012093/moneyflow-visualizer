@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { fyFull, fyLabel } from '../lib/dates.ts';
-import { ask, data, model, open } from '../test/realData.ts';
-import { yearsSaid } from './asks.ts';
+import { vatRates } from '../lib/vatRate.ts';
+import { acts, ask, data, model, open } from '../test/realData.ts';
+import { spanSaid, vatAsk, yearsSaid } from './asks.ts';
 
 /**
  * かんたん応答が、いつのことかを知っているか：今年度・来年度がどの年度か、載せている情報がいつまでのものか、消費税の率がその日に何%か。
@@ -57,7 +58,7 @@ describe('予算の額が、何年度のものか', () => {
   });
   it('年度を言わずに聞かれても、画面の日が別の年度なら、答えのはじめの文で、額の年度を言う', () => {
     const head = `${model.fy.label}の当初予算では、`;
-    const QS = ['防衛費はいくら？', '年金の予算は？', '消費税の税収は？', '税収は？', '一番多い税は？', 'いちばん大きい支出は？', 'いちばん小さい支出は？', 'いちばん増えた支出は？', '予算がいちばん減ったのは何？'];
+    const QS = ['防衛費はいくら？', '年金の予算は？', '所得税の税収は？', '税収は？', '一番多い税は？', 'いちばん大きい支出は？', 'いちばん小さい支出は？', 'いちばん増えた支出は？', '予算がいちばん減ったのは何？'];
     for (const q of QS) {
       const now = at(q, `${FY + 1}-03-31`);
       expect(now, q).not.toContain(head);
@@ -66,5 +67,125 @@ describe('予算の額が、何年度のものか', () => {
     // もう年度を言っている答えには、重ねない
     for (const q of ['国の予算はいくら？', '防衛費と教育費はどちらが多い？']) expect(at(q, APRIL), q).toBe(at(q, `${FY + 1}-03-31`));
     expect(at('相続税はいくら？', APRIL)).toMatch(new RegExp(`^「相続税」だけの額は、お金の流れのデータにはありません。[^\\n]+\\n${head}`));
+  });
+});
+
+describe('質問の中の時期', () => {
+  const said = (q: string, day = '2026-12-17') => {
+    const w = spanSaid(q, day);
+    return w && [w.from, w.to, w.on, w.said];
+  };
+  it('年・年度・月・日を、はじめの日と終わりの日に読む', () => {
+    expect(said('2027年の消費税は？')).toEqual(['2027-01-01', '2027-12-31', false, '2027年']);
+    expect(said('令和９年度の消費税は？')).toEqual(['2027-04-01', '2028-03-31', false, '令和9年度']);
+    expect(said('来年の消費税は？')).toEqual(['2027-01-01', '2027-12-31', false, '来年（2027年）']);
+    expect(said('来年度の消費税は？', '2027-02-01')).toEqual(['2027-04-01', '2028-03-31', false, '来年度（令和9年度）']);
+    expect(said('去年の消費税は？')).toEqual(['2025-01-01', '2025-12-31', false, '去年（2025年）']);
+    expect(said('2027年2月の消費税は？')).toEqual(['2027-02-01', '2027-02-28', false, '2027年2月']);
+    expect(said('令和11年4月1日の消費税は？')).toEqual(['2029-04-01', '2029-04-01', false, '2029年4月1日']);
+    expect(said('来年度の3月の消費税は？')).toEqual(['2028-03-01', '2028-03-31', false, '2028年3月']);
+    expect(said('2年後の消費税は？')).toEqual(['2028-12-17', '2028-12-17', false, '2年後（2028年12月）']);
+  });
+  it('年を言わない「4月から」は、これから来る4月。4月のあいだは、その4月', () => {
+    expect(said('消費税は4月からどうなる？')).toEqual(['2027-04-01', '2027-04-01', true, '2027年4月から']);
+    expect(said('消費税は4月からどうなる？', '2027-04-15')).toEqual(['2027-04-01', '2027-04-01', true, '2027年4月から']);
+    expect(said('消費税は4月からどうなる？', '2027-05-01')).toEqual(['2028-04-01', '2028-04-01', true, '2028年4月から']);
+  });
+  it('時期を言っていない・ありえない月や日なら、読まない', () => {
+    for (const q of ['消費税は？', '13月の消費税は？', '2027年2月30日の消費税は？', '消費税は何%？']) expect(said(q), q).toBeNull();
+  });
+  it('「2027年3月」は、前の年の4月に始まった年度', () => {
+    expect(yearsSaid('2027年3月の防衛費は？', '2026-12-17').map(y => y.fy)).toEqual([2026]);
+    expect(yearsSaid('2027年4月の防衛費は？', '2026-12-17').map(y => y.fy)).toEqual([2027]);
+  });
+});
+
+describe('消費税の率：画面の日の率を、いまの率として言う', () => {
+  const src = model.budget.src.find(x => vatRates(x.desc))!;
+  const r = vatRates(src.desc)!;
+  const law = model.visibleUpdates.find(u => u.id === 'curated:vat')!;
+  const [first, last] = [r.from, r.to];
+  const dayOf = (ymd: string, n: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const [before, after] = [dayOf(first, -1), dayOf(last, 1)];
+  const FRESH = data.updates.generatedAt.slice(0, 10);
+  const line = (q: string, day: string) => at(q, day).split('\n')[0];
+
+  it('「消費税は何%？」「食料品の消費税は？」は、始まる前・そのあいだ・終わったあとで、はじめの文が変わる', () => {
+    const all = ['消費税は何%？', '消費税は何％？', '消費税の税率は？', 'いまの消費税は？', '消費税いま何パーセント？', '軽減税率は？'];
+    const food = ['食料品の消費税は？', '食料品の消費税いくらになる', '食べ物の消費税は何%？', '飲食料品の消費税率は？', 'お米の消費税は？', '食品の税率は？'];
+    for (const day of [FRESH, before]) {
+      for (const q of all) expect(line(q, day), q).toBe(`消費税は${r.base}%です。${r.lowOf}は${r.low}%で、${r.span}は、${r.cutOf}が${r.cut}%に下がります。`);
+      for (const q of food) expect(line(q, day), q).toBe(`${r.cutOf}の消費税は${r.low}%です。${r.span}は、${r.cut}%に下がります。`);
+    }
+    for (const day of [first, last]) {
+      for (const q of all) expect(line(q, day), q).toBe(`消費税は${r.base}%です。${r.cutOf}は${r.cut}%です。${r.cut}%なのは、${r.span}です。ほかに${r.low}%のものもあります。`);
+      for (const q of food) expect(line(q, day), q).toBe(`${r.cutOf}の消費税は${r.cut}%です。${r.cut}%なのは、${r.span}です。`);
+    }
+    for (const q of all) expect(line(q, after), q).toBe(`消費税は${r.base}%です。${r.lowOf}は${r.low}%です。${r.cutOf}が${r.cut}%だったのは、${r.span}です。`);
+    for (const q of food) expect(line(q, after), q).toBe(`${r.cutOf}の消費税は${r.low}%です。${r.cut}%だったのは、${r.span}です。`);
+    // 税収の額は言わず、お金の流れの消費税と、率を変えた法律の動きを開ける
+    const a = ask('消費税は何%？', open(), FRESH);
+    expect(a.text).not.toContain('兆円');
+    expect(acts(a).map(x => x.run)).toEqual([{ kind: 'flow', id: src.id, drill: false }, { kind: 'update', id: law.id }]);
+  });
+
+  it('時期を言って聞かれたら、その時期の率。先のことは「いまの法律では」、過ぎたことは「でした」', () => {
+    const [y1, y2] = [Number(first.slice(0, 4)), Number(last.slice(0, 4))];
+    const now = 'いまの法律では、';
+    expect(line(`${y1}年の消費税は？`, FRESH)).toBe(`${now}${y1}年の消費税は${r.base}%です。${r.cutOf}は、3月31日まで${r.low}%、4月1日から${r.cut}%です。${r.cut}%なのは、${y2}年3月31日までです。`);
+    expect(line('来年の消費税は？', FRESH)).toBe(line(`${y1}年の消費税は？`, FRESH)!.replace(`${y1}年の`, `来年（${y1}年）の`));
+    for (const q of [`${y1}年4月から消費税は？`, '来年4月から消費税は？', '消費税は4月からどうなる？']) expect(line(q, FRESH), q).toBe(`${now}${y1}年4月からの消費税は${r.base}%です。${r.cutOf}は${r.cut}%です。${r.cut}%なのは、${r.span}です。`);
+    expect(line(`${y2}年4月から食料品の消費税は？`, FRESH)).toBe(`${now}${y2}年4月からの${r.cutOf}の消費税は${r.low}%です。${r.cut}%なのは、${r.span}です。`);
+    expect(line(`${y2}年の消費税は？`, after)).toBe(`${y2}年の消費税は${r.base}%です。${r.cutOf}は、3月31日まで${r.cut}%、4月1日から${r.low}%です。${r.cut}%だったのは、${r.span}です。`);
+    expect(line(`${y1 + 1}年の食料品の消費税は？`, after)).toBe(`${y1 + 1}年の${r.cutOf}の消費税は${r.cut}%でした。${r.cut}%だったのは、${r.span}です。`);
+    // 「4月から」は、4月になっても、いまのこと
+    expect(line('消費税は4月からどうなる？', dayOf(first, 14))).toBe(`${y1}年4月からの消費税は${r.base}%です。${r.cutOf}は${r.cut}%です。${r.cut}%なのは、${r.span}です。`);
+    // 率が分からない前の年は、分からないと言って、いまの率
+    for (const q of ['2019年の消費税は何%？', '去年の消費税は何%？']) expect(at(q, FRESH), q).toMatch(/^[^\n]+の税率は、このサイトのデータにはありません。\nいまの消費税は\d+%です。/);
+    // 時期だけなら、税収のことかもしれないので、税収も1行。予算データの年度なら、これまでどおり税収
+    expect(at(`${y1}年の消費税は？`, FRESH)).toMatch(new RegExp(`\n税収は、${model.fy.label}の当初予算で[\\d.]+兆円です。$`));
+    for (const q of [`${model.fy.label}の消費税は？`, '今年度の消費税は？', '消費税は？', '消費税はいくら？', '消費税の税収は？']) expect(at(q, FRESH), q).toMatch(/^消費税は[\d.]+兆円で、/);
+  });
+
+  it('いつ・どう変わるかを聞かれたら、率と日付を先に、そのあとに成立した法律の動き。どの聞き方でも同じ答え', () => {
+    const same = ['消費税いつまで1%？', '消費税はいつ下がる？', '消費税はいつから1%？', '消費税は上がる？', '消費税はゼロになる？', '消費税8%はいつまで？', '消費税が安くなるのはいつ？', '税率が変わるのはいつ？', '消費税減税の法律はいつから？'];
+    for (const day of [FRESH, first, after]) {
+      const [head, a] = [line('消費税は何%？', day), ask(same[0]!, open(), day)];
+      expect(a.text.startsWith(`${head}\n${law.summary}`), day).toBe(true);
+      expect(a.action?.run).toEqual({ kind: 'update', id: law.id });
+      for (const q of same.slice(1)) expect(ask(q, open(), day), `${q} ${day}`).toEqual(a);
+      for (const q of ['食料品の消費税はいつから1%になる？', '食料品の減税はいつから？']) expect(at(q, day).startsWith(`${line('食料品の消費税は？', day)}\n${law.summary}`), `${q} ${day}`).toBe(true);
+    }
+  });
+
+  it('どの率かがデータに無い品目・データに無い率は、無いと言う', () => {
+    const guide = model.visibleUpdates.find(u => u.title.includes('消費税率引下げ特設サイト'));
+    for (const [q, name] of [['外食の消費税は？', '外食'], ['お酒の消費税は何%？', 'お酒'], ['新聞の消費税は？', '新聞'], ['お弁当の消費税はいくら？', 'お弁当']] as const) {
+      const a = ask(q, open(), first);
+      expect(a.text.split('\n').slice(0, 2), q).toEqual([line('消費税は何%？', first), `「${name}」がどの税率かは、このサイトのデータにはありません。${guide ? '国税庁の「消費税率引下げ特設サイト」で確かめてください。' : ''}`]);
+      if (guide) expect(a.actions?.map(x => x.run), q).toEqual([{ kind: 'update', id: guide.id }]);
+    }
+    expect(at('消費税10%はいつから？', FRESH)).toContain(`\nいつ${r.base}%になったかは、このサイトのデータにはありません。`);
+    for (const [q, n] of [['消費税12%になる？', 12], ['消費税5%だったのはいつ？', 5]] as const) expect(at(q, FRESH), q).toContain(`\n${n}%の税率のことは、このサイトのデータにはありません。`);
+  });
+
+  it('税収の答えの中の税率も、画面の日に合わせて言う', () => {
+    expect(at('消費税の税収は？', before)).toContain(r.said);
+    for (const day of [first, last]) expect(at('消費税の税収は？', day), day).toContain(`税率は${r.base}%です。${r.cutOf}は、${r.span}、${r.cut}%です。ほかに${r.low}%のものもあります。`);
+    expect(at('消費税の税収は？', after)).toContain(`${r.lowOf}は${r.low}%です。${r.cutOf}は、${r.span}、${r.cut}%でした。`);
+  });
+
+  it('データが古いときは、いつまでの記録かを言い、「いまの法律では」とは言わない', () => {
+    for (const q of ['消費税は何%？', '食料品の消費税は？', `${last.slice(0, 4)}年の消費税は？`, '外食の消費税は？']) {
+      expect(at(q, FRESH), q).not.toContain('までの記録です');
+      const old = at(q, before);
+      expect(old, q).toMatch(/\n(?:\d+年)?\d+月\d+日（.）までの記録です。そのあとの動きは、入っていません。/);
+      expect(old, q).not.toContain('いまの法律では');
+    }
+  });
+
+  it('率のことではない質問・ほかの税のことは、消費税の率で答えない', () => {
+    for (const q of ['消費税の使いみちは？', '消費税の内訳は？', '消費税の法案は、その後どうなった？', '消費税のインボイスはいつから？', '消費税の申告は3月31日まで？', '地方消費税の税率は？', '海外の消費税は何%？', '消費税は？', '所得税の税率は？']) expect(vatAsk(q, FRESH), q).toBeNull();
+    for (const q of ['所得税の税率はいつ変わる？', '消費税と所得税の税率は？', 'ガソリン税の税率はいつ下がる？']) expect(at(q, FRESH), q).not.toMatch(/^(?:飲食料品の)?消費税は\d+%/);
   });
 });

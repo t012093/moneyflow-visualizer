@@ -27,16 +27,19 @@ import { anyMatch, hasQuery, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
 import { tidyText } from '../lib/text.ts';
 import { aiTitle, aiWritten, callKind, callState, isHttps, isPassedLaw, safeLinks, pickByTheme, resolveBriefing, twinSeen, updateStage, type CallState } from '../lib/updates.ts';
+import { staleOf } from '../lib/stale.ts';
+import { vatDescOn, vatRates, type VatRates } from '../lib/vatRate.ts';
 import { deadlinePhrase, deadlineTile, programKey } from '../lib/watch.ts';
 import { fmtYen } from '../lib/yen.ts';
 import { argText, textArg } from '../state/route.ts';
 import { applyProgramOf, currentFlow } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
-import { aboutMe, briefAsk, CHANNEL_RE, DAY_WORD, dayAsk, doItForMeAsk, isNounLike, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, plainNews, saysThing, sentAsk, thingToBuy, toolLike, townIn, USE_RE, watchHelpAsk, whoAsk, yearsSaid } from './asks.ts';
+import { aboutMe, briefAsk, CHANNEL_RE, DAY_WORD, dayAsk, doItForMeAsk, isNounLike, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, plainNews, saysThing, sentAsk, thingToBuy, toolLike, townIn, USE_RE, watchHelpAsk, vatAsk, whoAsk, yearsSaid, type VatAsk } from './asks.ts';
 import { absentIn, needsIn, whichAsk, withoutNeeds, type Absent } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
+import { vatNow, vatSays } from './vat.ts';
 import { nameSaid, nameScorer, watchAnswer } from './watch.ts';
 
 /**
@@ -312,7 +315,7 @@ export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w 
   const question = SAID_AS.reduce((q, [re, name]) => q.replace(re, name), typed);
   const a = answerOf(question, ctx, hits, rs);
   // 予算の額の答えは、いつも、予算データの年度の当初予算（「防衛費の補正予算は？」「来年度の防衛費は？」「去年の防衛費は？」の答えに見せない）
-  const lead = isFlow(a.action) || isFlow(a.actions?.[0]) ? otherYear(question, ctx) : '';
+  const lead = (isFlow(a.action) || isFlow(a.actions?.[0])) && !vatOf(question, ctx) ? otherYear(question, ctx) : '';
   return lead ? { ...a, text: `${lead}\n${a.text.replace(inYear(ctx), '')}` } : a;
 }
 
@@ -514,7 +517,8 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
     const runs = wholeRuns(q);
     return (name || words.split(' ').every(w => runs.includes(w) && topicRun(w))) && words && hits(words) ? ansSearch(words, one.action) : one;
   }
-  if (PROGRAM_RE.test(rest)) {
+  // 「消費税の軽減税率制度は？」の「制度」は、税率のこと
+  if (PROGRAM_RE.test(rest.replace('軽減税率制度', ''))) {
     const aud = matchAud(q);
     // 立場を言わずに、いま受け付けている制度を聞かれたとき（「いま受付中の補助金は？」）
     const list = callQ && aud === 'all' ? ansCalls(ctx) : ansPrograms(aud, ctx);
@@ -524,6 +528,9 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
     const own = theme && !topic && aud === 'all' && !callQ ? (useName ? q.slice(useName.at, useName.at + useName.len) : themeWord(rest)) : undefined;
     return own && topicRun(own) && standsAlone(q, q.indexOf(own), own.length) ? ansSearch(own, list.action) : handOff(topic, list, hits, 'programs');
   }
+  // 消費税の率（「消費税は何%？」「食料品の消費税は？」「2027年の消費税は？」「消費税はいつ下がる？」）は、税収ではなく、画面の日の率と期間から
+  const vat = vatOf(q, ctx);
+  if (vat) return ansVat(vat, ctx);
   // 税率が変わる時期を聞かれたとき（「食料品の消費税はいつから1%になる？」「消費税減税の法律はいつから？」）は、その成立した法律の動きで答える
   // 税の名前を言わない「税率が変わるのはいつ？」は、税率を変える法律があれば、それで。税のページの「いつ下がるの？」は、その税のこと
   const flowPage = currentFlow(model, state);
@@ -1281,7 +1288,7 @@ function ansRevenue(one: FlowSource | undefined, topTax: boolean, ctx: ChatConte
   if (one) {
     const change = changeOf(model.budget, { id: one.id, kind: 'src' });
     return {
-      text: `${wholeDebt ? `国の借金の総額（国債の残高）は、このサイトのデータにはありません。下の額は、${fy.label}の予算で新しく借りる分です。\n` : inYear(ctx)}${one.name}は${amountText(one)}で、国の予算の財源の${fmt.pct(choOf(one))}です。${changeLine(change)}${one.desc}${one.rule?.text ?? ''}`,
+      text: `${wholeDebt ? `国の借金の総額（国債の残高）は、このサイトのデータにはありません。下の額は、${fy.label}の予算で新しく借りる分です。\n` : inYear(ctx)}${one.name}は${amountText(one)}で、国の予算の財源の${fmt.pct(choOf(one))}です。${changeLine(change)}${vatDescOn(one.desc, ctx.today)}${one.rule?.text ?? ''}`,
       action: { label: `お金の流れ › ${one.name} を表示`, run: { kind: 'flow', id: one.id, drill: false } },
       source: `出典：${fy.srcChip}`,
       // 税目ごとの金額は「予算のポイント」、国債とその他収入は「歳入歳出概算」。前年度との比較は、正確な金額の資料
@@ -1441,6 +1448,70 @@ const rateLawOf = (srcId: string, ctx: ChatContext): UpdateItem | undefined => {
   const s = ctx.model.srcById.get(srcId);
   return s?.tax ? ctx.model.visibleUpdates.find(u => isPassedLaw(u) && !!u.qa?.when && u.title.includes(s.name) && /税率|減税|増税|[上下]げ/.test(u.title)) : undefined;
 };
+
+/** 消費税の率を聞いた質問 */
+interface VatHit {
+  src: FlowSource;
+  rates: VatRates;
+  ask: VatAsk;
+}
+
+/**
+ * 消費税の率を聞いているか（asks.ts の vatAsk）。率は、予算データの消費税の説明から（lib/vatRate.ts。読めなければ null）。
+ * 税の名前を言わない「税率が変わるのはいつ？」「食料品の減税は？」と、消費税のページの「いつ下がるの？」も、消費税のこと。
+ * ほかの税や使いみちの名前もあれば（「消費税と所得税は…」）、率の話としては読まない。
+ * 時期だけを言った「2027年の消費税は？」は、税収のことかもしれないので、税収の額がデータにある年度（予算データの年度）なら、これまでどおり税収
+ */
+function vatOf(q: string, ctx: ChatContext): VatHit | null {
+  const { model, state, today } = ctx;
+  const src = model.budget.src.find(s => vatRates(s.desc));
+  const rates = src && vatRates(src.desc);
+  if (!src || !rates) return null;
+  const spans = programNameSpans(q, model.programs);
+  const names = budgetNamesIn(q, model.budget).filter(n => !spans.some(([a, b]) => a <= n.at && n.at + n.len <= b));
+  if (names.some(n => n.kind !== 'src' || n.id !== src.id)) return null;
+  const page = currentFlow(model, state);
+  const here = page.kind === 'src' && page.source.id === src.id && !matchTheme(q, ctx) && /^(?:いつ|何[%％])/.test(q);
+  const food = /食(?:料|品|べ物|べもの|費)/.test(q) && /減税|税率|税金|の税(?:は|って)/.test(q);
+  const bare = !names.length && !OTHER_RATE_RE.test(q) && (here || food || (/税率/.test(q) && RATE_CHANGE_RE.test(q)));
+  const ask = vatAsk(bare ? `消費税は${q}` : q, today);
+  const fy = model.fy.years.at(-1) ?? 0;
+  return ask && (ask.sure || ask.when!.to >= `${fy + 1}-04-01`) ? { src, rates, ask } : null;
+}
+
+/**
+ * 消費税の率の答え：画面の日の率と、期間を決めて下げるあいだの日付を先に（chat/vat.ts）。いつ・どう変わるかを聞かれたら、そのあとに成立した法律の動き。
+ * 税収は、時期だけを聞かれたときに（「2027年の消費税は？」）、終わりに1行
+ */
+function ansVat({ src, rates, ask }: VatHit, ctx: ChatContext): ChatReply {
+  const { model, today } = ctx;
+  const { fy } = model;
+  const law = rateLawOf(src.id, ctx);
+  const old = staleOf(model.data.updates.generatedAt, today);
+  const record = old ? [`${old.day}までの記録です。そのあとの動きは、入っていません。`] : [];
+  const flow: ReplyAction = { label: `お金の流れ › ${src.name} を表示`, run: { kind: 'flow', id: src.id, drill: false } };
+  if (law && ask.change && !ask.when && !ask.goods && (ask.pct === null || ask.pct === rates.low || ask.pct === rates.cut)) {
+    const a = ansUpdate(law, ctx);
+    return { ...a, text: `${vatNow(rates, today, ask.food)}\n${a.text}` };
+  }
+  const guide = ask.goods ? model.visibleUpdates.find(u => /消費税率引下げ特設サイト/.test(u.title)) : undefined;
+  const lines = [
+    vatSays(rates, ask, today, `${fy.years.at(-1) ?? 0}-04-01`, !!old),
+    ...(ask.goods ? [`「${ask.goods}」がどの税率かは、このサイトのデータにはありません。${guide ? '国税庁の「消費税率引下げ特設サイト」で確かめてください。' : ''}`] : []),
+    ...record,
+    ...(law && !guide ? [`関連する動きは${aiMark(aiTitle(law))}「${law.title}」${stageNote(law, ctx)}です。`] : []),
+    ...(ask.sure ? [] : [`税収は、${fy.label}の当初予算で${amountText(src)}です。`])
+  ];
+  const about = guide ?? law;
+  const links = [...(budgetLinks(ctx, [src.rule?.src, ask.sure ? undefined : 'mof-point']) ?? []), ...(about ? (updateLinks([about]) ?? []) : [])];
+  return {
+    text: lines.join('\n'),
+    action: flow,
+    ...(about ? { actions: [openUpdate(about)] } : {}),
+    source: `出典：${fy.srcChip}`,
+    ...(links.length ? { sources: links } : {})
+  };
+}
 
 /**
  * 「題」で聞かれた動きの説明。公募・意見募集は、きょうの状態を先に言う（締切を過ぎたら、終わったことと、その日。
