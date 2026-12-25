@@ -303,6 +303,9 @@ export function colorByKey(bars: FlowBars | null): Map<string, number> {
   return out;
 }
 
+/** 支出先の線が1つの相手だけのとき（線は分かれていない）。番号と、番号の説明は、分けた線のためのものなので出さない */
+export const onePayee = (bars: FlowBars | null): boolean => bars?.payees.kind === 'split' && bars.payees.segments.length === 1;
+
 /* ---------- 一般会計と特別会計 ---------- */
 
 export interface AccountSplit {

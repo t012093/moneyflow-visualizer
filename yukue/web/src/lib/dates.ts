@@ -148,6 +148,12 @@ export function eventDateLabel(d: string, today: string): string {
   return parseYm(d) ? monthText(d, today) : dayText(d, today);
 }
 
+/** データの短い日付の、読み上げの形：「2025.12.26」→「2025年12月26日」、「〜2026.04」→「2026年4月まで」。ほかのことば（「いまここ」「2027年」）は、そのまま */
+export function spokenDay(d: string): string {
+  const m = /^(〜?)(\d{4})\.(\d{1,2})(?:\.(\d{1,2}))?$/.exec(d);
+  return m ? `${m[2]}年${Number(m[3])}月${m[4] ? `${Number(m[4])}日` : ''}${m[1] ? 'まで' : ''}` : d;
+}
+
 /** 段階の線に載せる短い日付（'YYYY-MM-DD' は dayCompact、'YYYY-MM' は monthCompact） */
 export function trackDate(d: string, today: string): string {
   return parseYm(d) ? monthCompact(d) : dayCompact(d, today);

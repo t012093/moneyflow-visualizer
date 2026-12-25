@@ -1,7 +1,7 @@
 /** 1つの事業の支出先：府省から直接と、その先（再委託など）に分けて、法人ごとの行に。行のつづきに、契約の中身 */
 import { useId, useState } from 'react';
 import { fyLabel } from '../../lib/dates.ts';
-import { colorByKey, directTotal, endsAtDirect, exceedsSpent, groupPayees, methodsOf, mixedNames, otherName, payeeLabel, payeeListKind, payeeScale, rateOver, type FlowBars, type PayeeGroup, type YearRow } from '../../lib/project.ts';
+import { colorByKey, directTotal, endsAtDirect, exceedsSpent, groupPayees, methodsOf, mixedNames, onePayee, otherName, payeeLabel, payeeListKind, payeeScale, rateOver, type FlowBars, type PayeeGroup, type YearRow } from '../../lib/project.ts';
 import { barPct, count } from '../../lib/projects.ts';
 import { tidyText } from '../../lib/text.ts';
 import { fmtShare, fmtYen } from '../../lib/yen.ts';
@@ -39,7 +39,7 @@ export function Payees({ project: p, rows, bars, payeeYear, sheet }: PayeesProps
   const head = kind === 'names-only' ? '金額の記載なし' : kind === 'year' ? `${fyLabel(payeeYear)}${order ? `・${order}` : 'の支出'}` : order;
   const joined = n < entries ? `シートの${entries}件の記載を、支出先ごとに1行にまとめています。` : '';
   const note = !n ? null : joined || line ? `${head && `${head}。`}${joined}${line}` : head || null;
-  const list = { colors: colorByKey(bars), spent, base, max, amounts: kind !== 'names-only' };
+  const list = { colors: colorByKey(bars), numbers: !onePayee(bars), spent, base, max, amounts: kind !== 'names-only' };
   return (
     <Section id="pjPay" headId="pjPayH" title="支出先" n={n || undefined} note={note}>
       {!n && <P className="k-text">このシートには、支出先の記載がありません。</P>}
@@ -72,6 +72,8 @@ export function Payees({ project: p, rows, bars, payeeYear, sheet }: PayeesProps
 interface ListProps {
   /** 支出先のまとめ → お金のゆくえの線の番号 */
   colors: Map<string, number>;
+  /** 番号を出すか（支出先が1つだけの線には、番号が無い） */
+  numbers: boolean;
   /** 支出先の年度の執行額（その年度の支払いとして出せないときは null） */
   spent: number | null;
   /** 割合の分母（出さないときは null） */
@@ -82,7 +84,7 @@ interface ListProps {
 }
 
 function PayeeList({ title, note, groups, colors, ...list }: ListProps & { title: string; note?: string; groups: PayeeGroup[] }) {
-  const numbered = groups.some(g => colors.has(g.key));
+  const numbered = list.numbers && groups.some(g => colors.has(g.key));
   return (
     <div className="pj-pl">
       <h3 className="k-h3">{title}</h3>
@@ -98,7 +100,7 @@ function PayeeList({ title, note, groups, colors, ...list }: ListProps & { title
 }
 
 /** 支出先の1行。番号は、お金のゆくえの線と同じもの。法人番号のある支出先は、行のどこを押しても支出先の画面へ（契約の中身のボタンは別） */
-function PayeeRow({ g, no, spent, base, max, amounts }: Omit<ListProps, 'colors'> & { g: PayeeGroup; no: number | null }) {
+function PayeeRow({ g, no, numbers, spent, base, max, amounts }: Omit<ListProps, 'colors'> & { g: PayeeGroup; no: number | null }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const has = amounts && g.amount > 0;
@@ -111,7 +113,7 @@ function PayeeRow({ g, no, spent, base, max, amounts }: Omit<ListProps, 'colors'
       className="pj-pg"
       name={
         <>
-          {no != null && (
+          {numbers && no != null && (
             <span className="n pj-no" aria-hidden="true">
               {no}
             </span>

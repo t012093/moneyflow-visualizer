@@ -522,6 +522,18 @@ async function overview(v) {
   await noOverflow('#projects');
   await shot('projects');
   check(where, '数字の近くに出典（新しいタブ）', (await page.locator('.k-band .k-sup:not(.pj-ver) a.srcl[target="_blank"]').count()) === 1 && (await page.locator('.pj-ver a[target="_blank"]').count()) === 1);
+  // シートの年度と版：あいだは、同じ行なら1字ほどあく（くっついて「シート11月27日」と読めない）
+  const verGap = await page.locator('.pj-ver .pj-ver-s').evaluate(e => {
+    const r = document.createRange();
+    r.setStartAfter(e);
+    r.setEndAfter(e.parentElement.lastChild);
+    const next = [...r.getClientRects()].find(q => q.width > 1);
+    r.setStart(e.parentElement, 0);
+    r.setEndBefore(e);
+    const prev = [...r.getClientRects()].filter(q => q.width > 1).pop();
+    return Math.abs(next.top - prev.top) > 12 ? null : Math.round(next.left - prev.right);
+  });
+  check(where, 'シートの年度と版のあいだは、1字ほどあく（次の行に折れたときは見ない）', verGap === null || (verGap >= 10 && verGap <= 24), verGap);
   // 並べて見る2つの順位は、同じ目盛り：1円あたりの長さがそろう
   const scale = await page.evaluate(() =>
     ['#pjRankM', '#pjRankC'].map(id => {
@@ -539,7 +551,7 @@ async function overview(v) {
 
 /** ことばを打つ */
 async function typing(v) {
-  const { where, page, noOverflow, sumCount, closeDock, done } = v;
+  const { where, size, page, noOverflow, sumCount, closeDock, done } = v;
   await page.goto(BASE + '#projects');
   await page.waitForSelector('#v-projects .pj-over .pj-figs');
   await closeDock();
@@ -547,6 +559,8 @@ async function typing(v) {
   const input = page.locator('#pjQ');
   // 書体が打っているあいだに届くと、上の行の高さが変わってスクロール位置が数px動く。打つ前に書体がそろうのを待つ
   await fontsSettled(page);
+  const fieldTop = () => input.evaluate(e => Math.round(e.getBoundingClientRect().top + scrollY));
+  const field0 = await fieldTop();
   await page.evaluate(() => window.scrollTo(0, 120));
   await input.focus();
   const before = await page.evaluate(() => ({ len: history.length, y: scrollY }));
@@ -562,12 +576,18 @@ async function typing(v) {
   const want = rows.filter(r => terms('保育').every(t => r.folded.includes(t))).length;
   check(where, 'ことばに合う事業の数', (await sumCount()) === want, { shown: await sumCount(), want });
   const names = await page.locator('.pj-list .pj-row-n').allInnerTexts();
+  // 帯の答えは、条件に合う数。打っても、欄は上下に動かない（0件でも）
+  const answer = async () => (await page.locator('#v-projects .k-ans').innerText()).replace(/[\s\u200b]+/g, '');
+  check(where, '帯の1文：条件があるときは、条件に合う数（一覧の見出しの数と同じ）', (await answer()) === `条件に合う事業は、${num(want)}件。`, await answer());
+  check(where, '打っても、ことばの欄は上下に動かない', Math.abs((await fieldTop()) - field0) <= 3 || size.width < 360, { field0, now: await fieldTop() });
   check(where, '並んだ事業は、どれもことばを含む', names.length > 0 && names.every(n => n.includes('保育')), names.slice(0, 3));
   check(where, '当たった部分に印', (await page.locator('.pj-list mark.pj-hit').count()) > 0);
   check(where, '全体の姿は、条件があると出さない', (await page.locator('.pj-over').count()) === 0);
   await page.keyboard.press('End');
   for (let i = 0; i < 2; i++) await page.keyboard.press('Backspace');
   await page.waitForFunction(() => location.hash === '#projects');
+  await page.waitForFunction(() => (document.querySelector('#v-projects .k-ans')?.textContent ?? '').startsWith('載せている'), null, { timeout: 10000 }).catch(() => undefined);
+  check(where, 'ことばを消すと、帯の1文は、載せている数にもどる', (await answer()) === `載せている国の事業は、${num(index.totals.projects)}件。`, await answer());
   check(where, 'ことばを消すと、全体の姿にもどる', (await page.locator('.pj-over').count()) === 1);
   check(where, '消しても入力欄のフォーカスはそのまま', (await page.evaluate(() => document.activeElement && document.activeElement.id)) === 'pjQ');
   await noOverflow('#projects（ことば）');
@@ -688,6 +708,8 @@ async function travel(v) {
     return s.options[s.selectedIndex].text;
   });
   check(where, '知らない府省は、選択欄に「いまのデータにない府省」。一覧は0件で、条件を外すボタン', unknownM.includes('いまのデータにない府省') && (await page.locator('#pjList .pj-list > li').count()) === 0 && (await page.locator('#pjList .nr button').count()) >= 1, unknownM);
+  const none = (await page.locator('#v-projects .k-ans').innerText()).replace(/[\s\u200b]+/g, '');
+  check(where, '0件のときの帯の1文（大きな 0 にしない）', none === '条件に合う事業は、0件です。' && (await page.locator('#v-projects .k-ans .n').count()) === 0, none);
   await done();
 }
 
@@ -961,6 +983,9 @@ async function project(v) {
     await page.waitForSelector('#v-project .pj-title');
     const pct = s => parseFloat(s.replace(/[^\d.]/g, '')) || 0;
     const keySum = (await page.locator('.pj-flow-key .pj-flow-kv').allInnerTexts()).reduce((a, s) => a + pct(s), 0);
+    // 割合は、1つの行の中で、数の途中で折れない（390px で「4 / 7.6%」と分かれていた）
+    const cut = await page.locator('.pj-pg .pj-share').evaluateAll(es => es.filter(e => e.getClientRects().length !== 1 || e.getBoundingClientRect().height > 32).map(e => e.textContent));
+    check(where, '支出先の割合は、数の途中で折れない', cut.length === 0, cut);
     const rowSum = (await page.locator('.pj-pl').first().locator('.pj-pg .pj-share').allInnerTexts()).reduce((a, s) => a + pct(s), 0);
     check(where, '支出先が少し（1%以内）超える事業：割合を足しても100%を超えない', keySum <= 100.3 && rowSum <= 100.3, { id: picks.band.id, keySum, rowSum });
   }

@@ -4,7 +4,7 @@
  */
 import type { PointerEvent, ReactNode } from 'react';
 import { fyLabel } from '../../lib/dates.ts';
-import { groupPayees, type FlowBars, type FlowSegment } from '../../lib/project.ts';
+import { groupPayees, onePayee, type FlowBars, type FlowSegment } from '../../lib/project.ts';
 import { fmtRate, fmtShare, fmtYen } from '../../lib/yen.ts';
 import type { RsProject } from '../../types.ts';
 import { Ja, P } from '../Kit.tsx';
@@ -69,6 +69,7 @@ export function MoneyLines({ bars, project, payeeYear, sheet }: { bars: FlowBars
   const w = (v: number): string => `${Math.max(0, Math.min(100, (v / scale) * 100))}%`;
   const split = payees.kind === 'split' ? payees : null;
   const segs = split ? split.segments : [];
+  const solo = onePayee(bars);
   const beyond = project.payeeCount > project.payees.length;
   const note = payeesNote(bars, project, payeeYear);
   return (
@@ -98,13 +99,13 @@ export function MoneyLines({ bars, project, payeeYear, sheet }: { bars: FlowBars
                 style={{ flexGrow: s.amount, background: s.color < 0 ? undefined : payeeColor(s.color) }}
                 {...tip(segName(s, beyond), s.amount, split.base)}
               >
-                {s.color > 0 && (s.amount / scale) * 100 >= NO_MIN && <span className="n">{s.color}</span>}
+                {!solo && s.color > 0 && (s.amount / scale) * 100 >= NO_MIN && <span className="n">{s.color}</span>}
               </i>
             ))}
           </Line>
         )}
       </div>
-      {(unspent > 0 || segs.length > 0) && (
+      {(unspent > 0 || (segs.length > 0 && !solo)) && (
         <ul className="pj-flow-key" aria-hidden="true">
           {unspent > 0 && (
             <li>
@@ -113,7 +114,8 @@ export function MoneyLines({ bars, project, payeeYear, sheet }: { bars: FlowBars
               <span className="pj-flow-ky">{fmtYen(unspent)}</span>
             </li>
           )}
-          {split &&
+          {!solo &&
+            split &&
             segs.map(s => (
               <li key={s.key}>
                 {s.color > 0 ? <span className="n pj-no">{s.color}</span> : <i className={s.color < 0 ? 'pj-key pj-unlisted' : 'pj-key'} style={s.color < 0 ? undefined : { background: payeeColor(0) }} />}

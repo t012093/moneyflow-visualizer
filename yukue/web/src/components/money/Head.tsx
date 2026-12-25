@@ -25,7 +25,8 @@ export function Units() {
     <div className="mn-units" role="group" aria-label="金額の見かた">
       {UNITS.map(([v, text]) => (
         <button key={v} type="button" data-v={v} aria-pressed={unit === v} onClick={() => store.setUnit(v)}>
-          {text}
+          {/* はじめの2字（「国民」「予算」）は、1行に入らない幅では見せない（flow.css） */}
+          {v === 'cho' ? text : [<span key="p">{text.slice(0, 2)}</span>, text.slice(2)]}
         </button>
       ))}
     </div>

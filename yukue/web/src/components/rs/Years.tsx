@@ -7,15 +7,6 @@ import { Yen } from '../RsBits.tsx';
 import { hideTip, showTip } from '../tip.ts';
 import { Out } from './parts.tsx';
 
-/** 図の読み（読み上げ用の1文） */
-function summaryOf(bars: readonly YearBar[], doubt: readonly string[], sheetYear: number): string {
-  const first = bars[0];
-  const last = bars[bars.length - 1];
-  if (!first || !last) return '';
-  const now = `使えたお金 ${fmtYen(last.available)}、使ったお金 ${last.spent != null ? fmtYen(last.spent) : noSpentWord(last.year, sheetYear)}`;
-  return `${fyLabel(first.year)}から${fyLabel(last.year)}までの、使えたお金と使ったお金。${fyLabel(last.year)}は${now}。${doubt.length ? `${doubt.join('・')}は、使ったお金が使えたお金より多く書かれていて、シートの数字が合いません。` : ''}`;
-}
-
 export function Years({ rows, sheetYear, sheet }: { rows: YearRow[]; sheetYear: number; sheet: string | null }) {
   const { bars, max } = yearBars(rows);
   if (!bars.length) return null;
@@ -39,11 +30,12 @@ export function Years({ rows, sheetYear, sheet }: { rows: YearRow[]; sheetYear: 
         )
       }
     >
-      <div className="pj-years" role="img" aria-label={summaryOf(bars, doubt, sheetYear)}>
+      {/* 金額は、どの年度も文字で書いてあるので、一覧として読む（線だけを読み上げから外す） */}
+      <ul className="pj-years" aria-label="年度ごとの、使えたお金と使ったお金">
         {bars.map(b => (
           <Year key={b.year} b={b} none={noSpentWord(b.year, sheetYear)} />
         ))}
-      </div>
+      </ul>
       <Fold label="内訳の表" className="pj-tbl">
         <YearTable rows={rows} doubt={doubt} sheet={sheet} />
       </Fold>
@@ -56,16 +48,16 @@ function Year({ b, none }: { b: YearBar; none: string }) {
   const year = fyLabel(b.year);
   const rate = b.doubt ? '（シートの数字が合いません）' : b.rate != null ? `（執行率 ${fmtRate(b.rate)}）` : '';
   return (
-    <div className="pj-yr">
+    <li className="pj-yr">
       <p className="pj-yr-l">{year}</p>
       <div className="pj-yr-b">
         <span>使えたお金</span>
-        <span className="pj-yr-t">
+        <span className="pj-yr-t" aria-hidden="true">
           <i style={{ width: `${b.availPct}%`, background: 'var(--k3)' }} onPointerMove={e => showTip(e, fmtYen(b.available), `${year} 使えたお金`)} onPointerLeave={hideTip} />
         </span>
         <Yen yen={b.available} />
         <span>使ったお金</span>
-        <span className="pj-yr-t">
+        <span className="pj-yr-t" aria-hidden="true">
           <i
             className={b.doubt ? 'pj-doubt' : undefined}
             style={{ width: `${b.spentPct}%`, background: b.doubt ? undefined : 'var(--k1)' }}
@@ -74,8 +66,9 @@ function Year({ b, none }: { b: YearBar; none: string }) {
           />
         </span>
         {b.spent != null ? <Yen yen={b.spent} /> : <span className="pj-yet">{none}</span>}
+        {b.doubt && <span className="sr">シートの数字が合いません</span>}
       </div>
-    </div>
+    </li>
   );
 }
 

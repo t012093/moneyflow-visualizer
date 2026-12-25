@@ -366,7 +366,7 @@ module.exports = ctx => {
           const cells = [...y.querySelector('.pj-yr-b').children];
           return { year: t(y.querySelector('.pj-yr-l')), avail: t(cells[2]), spent: t(cells[5]), box: w(a), wa: w(a.firstElementChild), ws: w(s.firstElementChild) };
         }),
-        yearsSaid: v.querySelector('.pj-years')?.getAttribute('aria-label') ?? '',
+        yearsSaid: t(v.querySelector('.pj-years')) ?? '',
         table: [...v.querySelectorAll('.pj-tbl tbody tr')].map(tr => [...tr.children].map(c => t(c.querySelector('small') ? c.firstChild : c))),
         texts: [...v.querySelectorAll('.pj-clamp-w')].map(c => [t(c.querySelector('h3')), c.querySelector('.pj-text').textContent]),
         tags: [...v.querySelectorAll('.pj-tags > div')].map(d => t(d)),

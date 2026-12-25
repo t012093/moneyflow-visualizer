@@ -12,14 +12,15 @@
 /* 見出しの右の列にそろえる中身 */
 .mn-shift{padding-top:22px;padding-left:max(var(--m),calc((100% - 1440px)/2 + var(--m)))}
 .mn-shift>*{margin-left:41.2%;max-width:46em}
-.mn-acts{display:flex;flex-wrap:wrap;gap:12px 16px}
+.mn-acts{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 16px}
 .mn-acts+.mn-srcs{margin-top:30px}
 .mn-shift>.btn{margin-top:18px}
 .mn-foot{padding-top:34px}
 .mn-pj>.cats{margin-top:30px}
 
-/* ---------- 頭 ---------- */
-.mn-head{grid-template-rows:auto 1fr auto;--us:clamp(24px,calc(var(--cw)*.024),34px);--cw:min(100cqw,1440px);display:grid;grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);column-gap:40px;align-items:end}
+/* ---------- 頭 ----------
+   名前と金額は、右の説明の長さや金額の見かたによらず、いつも同じ高さ（上）から。あまった高さは、金額の下に */
+.mn-head{grid-template-rows:auto auto 1fr;--us:clamp(24px,calc(var(--cw)*.024),34px);--cw:min(100cqw,1440px);display:grid;grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);column-gap:40px;align-items:start}
 .mn-crumbs{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;font-size:16px;line-height:24px}
 .mn-crumbs a{padding:10px 0}
 .mn-crumbs span{color:var(--soon);font-weight:700}
@@ -73,6 +74,9 @@
 .mn-grp th{padding-top:30px!important;border-bottom-color:var(--ink)!important;color:var(--quiet);font-size:16px!important}
 .mn-refs{margin-left:6px;white-space:nowrap}
 .mn-refs a{position:relative;display:inline-block;min-width:24px;padding:4px 5px;color:var(--quiet);font:400 16px/1.2 var(--font-num);text-align:center;text-decoration-thickness:1px}
+/* 見出しの番号（人口の資料）は、見出しの字と同じ高さ・列の右はしにそろえる。押すところは、まわりに広げる */
+#v-flow .mn-tbl thead .mn-refs a{display:inline;min-width:0;padding:0 0 0 4px}
+#v-flow .mn-tbl thead .mn-refs a::after{content:"";position:absolute;inset:-14px -12px}
 .mn-notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 40px;margin-top:26px;font-size:16px;line-height:1.65}
 .mn-notes>li{display:grid;grid-template-columns:26px minmax(0,1fr)}
 .mn-notes .n{font-size:20px;line-height:32px}
@@ -167,11 +171,15 @@
   .mn-bh h2{font-size:34px}
   .mn-head{column-gap:28px}
   .mn-lead,.mn-whole>p{font-size:16px}
-  .mn-units{gap:0 18px}.mn-units button{font-size:16px}
+  .mn-units{gap:0 14px}.mn-units button{font-size:16px;letter-spacing:0}
   .mn-tbl th,.mn-tbl td{padding-left:14px;font-size:16px}
   .mn-rate{display:block}
   .mn-rows li{padding-right:20px}
   .mn-day .n{font-size:32px}
+}
+/* 600〜1439px：3つで1つの切りかえなので、1行に収まるように、「国民」「予算」は見せない（読み上げの名前には残す） */
+@container main (min-width:599.99px) and (max-width:1439.98px){
+  .mn-units button span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
 /* ---------- 1023px まで：1列に ---------- */
 @container main (max-width:1023.98px){
@@ -197,6 +205,12 @@
   .mn-springs{display:block}
   .mn-springs ul{margin-top:10px;padding:0 var(--m)}
   .mn-spr{--q:.8;height:calc(var(--h)*.8)}
+}
+/* 720〜1023px：「3,778億円」が、金額の列からはみ出さず、右はしがそろうように */
+@container main (min-width:719.99px) and (max-width:1023.98px){
+  .mn-tbl th:first-child{width:24%}
+  .mn-v .n{font-size:22px}
+  .mn-tbl td.mn-v{padding-left:0}
 }
 /* 細い画面と、使いみちが多いとき：行ごとに、短い束と、名前と金額 */
 @container main (max-width:1023.98px){
@@ -224,7 +238,7 @@
   /* 見出しと数字を1行に。見出しが長いときだけ折り返す（数字の中では折らない） */
   .mn-tbl td:not(.mn-v){flex:0 0 auto;min-width:50%;max-width:100%;font-size:16px;line-height:1.7;text-align:left;white-space:normal;word-break:keep-all}
   .mn-tbl td:not(.mn-v)::before{content:attr(data-l);margin-right:8px;color:var(--quiet);word-break:normal}
-  .mn-tbl tbody td:not(.mn-v){padding-right:12px!important}
+  .mn-tbl tbody td:not(.mn-v,.mn-dc){padding-right:12px!important}
   .mn-tbl td.mn-dc{min-width:100%}
   .mn-tbl .is-sum{border-bottom-color:var(--ink)}
   .mn-tbl .mn-grp{padding:26px 0 6px;border-bottom:1px solid var(--ink)}
@@ -252,6 +266,9 @@
   .mn-bh h2{font-size:30px}
   .mn-note,.mn-text,.mn-shift{font-size:16px}
   .mn-crumbs{gap:0 10px}
+  /* いまいる項目の名前は、すぐ下の見出しと同じ。線の横のせまい列では、いつもそれだけが次の行に落ちるので、読み上げにだけ残す */
+  .mn-crumbs [aria-current]{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .mn-crumbs svg:has(+[aria-current]){display:none}
   .mn-head{--us:20px}
   /* 折れないまとまり（--word：いちばん長いもの。「（統合幕僚監部）」）が、欄の幅に入る大きさ */
   .mn-head h1{font-size:clamp(20px,calc(57.4cqw/max(min(var(--len),7),var(--word))),36px);line-height:1.33}

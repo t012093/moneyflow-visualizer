@@ -47,6 +47,10 @@
 .sx-c b{color:var(--ink)}
 .sx-x{margin-top:2px;color:var(--quiet);font-size:16px;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
 .sx-x mark{color:var(--ink)}
+/* くらべる金額：数と単位の形は「事業と支出先」の行（projects.css の .pj-yen）と同じ */
+.sx-yen{font-size:16px;white-space:nowrap}
+.sx-yen .n{margin-right:3px;font-size:28px;line-height:1.1}
+@container main (min-width:720px){.sx-row .k-amt:has(.sx-yen){text-align:right}}
 /* 行の下：もっと見る、一覧へ、数え方、出典 */
 .sx-more .sx-rest{font-weight:500}
 .sx-gf{margin-top:0}

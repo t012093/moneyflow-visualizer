@@ -513,6 +513,9 @@ async function run() {
         els.map(g => ({ id: g.id, rows: [...g.querySelectorAll('.sx-rows > li')].map(li => ({ amt: (li.querySelector('.k-amt') || { textContent: '' }).textContent, line: li.querySelector('.k-line') ? parseFloat(li.style.getPropertyValue('--l')) : null })) }))
       );
       check(where, '事業・支出先の行に、金額と、額の長さの線', ['sx-s-projects', 'sx-s-payees'].every(id => lined.some(g => g.id === id && g.rows.some(r => /円$/.test(r.amt) && r.line > 0))) && lined.every(g => g.rows.every(r => (r.line === null) === !/円$/.test(r.amt))), lined);
+      // 円の金額は、広い幅では右はしがそろう（けたをくらべられるように。「事業と支出先」の行と同じ）
+      const ends = await page.$$eval('#v-search .sx-g:is(#sx-s-projects, #sx-s-payees)', els => els.map(g => [...new Set([...g.querySelectorAll('.sx-yen')].map(e => Math.round(e.getBoundingClientRect().right)))]));
+      check(where, '事業・支出先の行の金額は、右はしがそろう', ends.length === 2 && ends.every(xs => size.width < 720 || xs.length === 1), ends);
       check(where, '国のデータは、新しいタブで公式のページを開く', (await page.locator('#v-search .sx-g:has(#sx-g-datasets) .sx-row a.k-go[target="_blank"][rel="noopener"][href^="https://data.e-gov.go.jp/data/dataset/"]').count()) > 0, undefined);
       check(where, '線は読み上げない', (await page.locator('#v-search .k-line:not([aria-hidden="true"])').count()) === 0, undefined);
       // 線は、出ている行の中のいちばん大きい金額にそろう（どの金額のまとまりにも、いっぱいの線が1本ある）
