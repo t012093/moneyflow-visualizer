@@ -1761,7 +1761,10 @@ async function marks(R) {
       const w = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT, { acceptNode: el => ([...el.children].some(c => c.textContent.includes(t)) ? NodeFilter.FILTER_SKIP : el.textContent.includes(t) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
       for (let el = w.nextNode(); el; el = w.nextNode()) {
         if (/^(SCRIPT|TITLE)$/.test(el.tagName)) continue;
-        const next = el.nextElementSibling;
+        // すぐあとの要素：文のまとまりの終わりなら、そのまとまりのすぐあと（「AIに聞く」の「いま見ている画面：…」）
+        let last = el;
+        while (!last.nextSibling && /^(?:SPAN|B|STRONG|EM|A)$/.test(last.parentElement.tagName)) last = last.parentElement;
+        const next = last.nextElementSibling;
         if (!/AI要約/.test(el.textContent) && !(next && /AI要約/.test(next.textContent.slice(0, 12)))) out.push(`${el.tagName}.${el.className}: ${el.textContent.slice(0, 60)}`);
       }
       return out;
