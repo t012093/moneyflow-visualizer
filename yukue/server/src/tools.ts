@@ -489,12 +489,28 @@ function callNow(data: DataStore, u: UpdateItem, clock: Clock): CallNow | null {
   return { stage, status: held ? curatedStatus(prog, clock) : `${stage}中`, openNow: !held, ...due, daysLeft: daysBetween(clock.today, deadline) };
 }
 
+/** 動きの案件（案件と同じIDか、ひも付いた動き） */
+const ownerOf = (data: DataStore, u: UpdateItem): Matter | undefined => data.matters()?.list.find(m => m.item.id === u.id || m.item.updateIds.includes(u.id))?.item;
+
+/**
+ * 動きの段階のことば。その段階へ進めているときの呼び名（「政府案を編成中」）は、同じ並びの案件がその段階に着いたら、段階の名前で言う
+ * （画面の web/src/lib/updates.ts の updateStage と同じ）
+ */
+function stageWord(data: DataStore, u: UpdateItem): string | undefined {
+  const s = u.stage;
+  if (!s) return undefined;
+  const word = s.label || s.steps[s.index];
+  if (!word || !/編成中$/.test(word)) return word;
+  const m = ownerOf(data, u);
+  return m && m.steps.join() === s.steps.join() && m.cur >= s.index ? s.steps[s.index] : word;
+}
+
 /** 動きの段階と締切。公募・意見募集は、きょうの状態（status・openNow）を付け、段階の名前では状態を言わない */
 function stageFields(data: DataStore, u: UpdateItem, clock: Clock): Record<string, string | number | boolean> {
   const call = callNow(data, u, clock);
   if (call) return { ...call };
   return {
-    ...(u.stage ? { stage: u.stage.label || u.stage.steps[u.stage.index] } : {}),
+    ...(u.stage ? { stage: stageWord(data, u) } : {}),
     ...(u.deadline ? { deadline: u.deadline } : {})
   };
 }
@@ -1034,7 +1050,7 @@ const getUpdate = tool({
     if (!idx) return { ...unavailable('政策の動き'), found: false };
     const u = idx.byId.get(id);
     if (!u) return { found: false, note: 'そのIDの動きは見つかりません。list_updates か search で探してください。', sources: [] };
-    const matter = data.matters()?.list.find(m => m.item.id === u.id || m.item.updateIds.includes(u.id))?.item;
+    const matter = ownerOf(data, u);
     const docs = u.docs ?? [];
     const { stage: step, ...call } = callNow(data, u, { today, now }) ?? {};
     return {
@@ -1050,7 +1066,7 @@ const getUpdate = tool({
       summary: u.summary,
       ministry: u.ministry,
       ...(u.amount ? { amount: u.amount } : {}),
-      ...(u.stage ? { stage: { now: step ?? (u.stage.label || u.stage.steps[u.stage.index]), steps: u.stage.steps.map(stepName), index: u.stage.index } } : {}),
+      ...(u.stage ? { stage: { now: step ?? stageWord(data, u), steps: u.stage.steps.map(stepName), index: u.stage.index } } : {}),
       ...(step ? call : u.deadline ? { deadline: u.deadline } : {}),
       ...(u.qa ? { whatChanges: u.qa.what, whoIsAffected: u.qa.who, when: u.qa.when } : {}),
       ...(docs.length ? { documents: docs.map(d => ({ title: d.title, kind: d.kind, url: d.url })) } : {}),

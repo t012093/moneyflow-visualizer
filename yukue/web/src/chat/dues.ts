@@ -349,7 +349,7 @@ function ansDues({ what, span }: DueAsk, ctx: ChatContext): ChatReply {
       ...(!span
         ? [all.length ? `いま意見を募集しているものは、${all.length}件です。${all.length > 1 ? '締切の近いものから並べます。' : ''}` : 'いま意見を募集しているものは、載せていません。']
         : past
-          ? [`${span.from === span.to ? dayText(span.to, today) : monthText(span.to.slice(0, 7), today)}は、もう過ぎています。`]
+          ? [goneText(span, today)]
           : hit.length
             ? [`${span.head}${noun}は、${count(hit, comments)}です。`]
             : [`${span.head}${noun}は、${late.text.length ? '人が確かめた制度の' : ''}一覧にはありません。`]),
@@ -384,9 +384,19 @@ const inSpan = (r: HomeAgendaRow, span: Span, calendar: readonly CalendarEntry[]
   return r.date <= span.to && (c ? calendarEnd(c) : r.date) >= span.from;
 };
 
+/**
+ * もう過ぎた日・期間の言い方。月の終わりまでなら月の名前で（「1月は、もう過ぎています。」）、月の途中までなら、その日で
+ * （1月20日の「1月15日までの締切は？」に、「1月は」と言わない）
+ */
+const goneText = (s: Span, today: string): string =>
+  `${s.from !== s.to && s.to === monthEnd(Number(s.to.slice(0, 4)), Number(s.to.slice(5, 7))) ? monthText(s.to.slice(0, 7), today) : dayText(s.to, today)}は、もう過ぎています。`;
+
 /** これからの予定：ホームの「締切と予定」と同じ集め方（lib/home.ts の homeAgenda） */
-function ansPlans(span: Span | null, ctx: ChatContext): ChatReply {
+function ansPlans(asked: Span | null, ctx: ChatContext): ChatReply {
   const { model, today } = ctx;
+  // もう過ぎた日・期間（2月1日の「1月31日までの予定は？」）は、そう言ってから、これからの予定を並べる
+  const gone = !!asked && asked.to < today;
+  const span = gone ? null : asked;
   const { rows, hidden } = homeAgenda(
     { calendar: model.calendar, matters: model.matters, programs: model.programs, updates: model.updates, index: model.watchIndex, hasUpdate: id => model.upById.has(id) },
     today,
@@ -404,6 +414,7 @@ function ansPlans(span: Span | null, ctx: ChatContext): ChatReply {
     text: [
       ...(old ? [old] : []),
       ...(late ? ['予定の一部は、まだ読み込めていません。'] : []),
+      ...(gone ? [goneText(asked, today)] : []),
       shown.length ? `${when}の締切と予定です。${shown.length > 1 && span?.from !== span?.to ? '近い順に並べます。' : ''}` : `${when}の予定は、載せていません。`,
       ...shown.map(r => planLine(r, ctx)),
       ...(more.length ? [`このほか、${more.join('、')}あります。`] : []),
@@ -476,6 +487,20 @@ function ansCalendar(typed: string, ctx: ChatContext): ChatReply | null {
   };
 }
 
+/**
+ * 予算の成立を、budgetWhenAsk の形ではない言い方で聞いているとき（「予算が成立するのはいつ？」「予算成立の見通しは？」「今年の予算はいつ成立した？」）の、
+ * 答えるかわりの質問。topic は、質問のほかの話題（local.ts の topicWords）。国の予算のことでなければ（「東京都の予算」「暫定予算」「予算委員会」「予算関連法案」）''
+ */
+export function budgetPassAsk(typed: string, topic: string): string {
+  const q = plain(typed);
+  if (!/成立/.test(q) || /法律|法案|条例|決算|暫定|委員会|[都道府県市区町村]の予算/.test(q) || topic.split(' ').some(w => w && !/予算案?$|^成立/.test(w))) return '';
+  const m = /(?:(令和\d+年度?|\d{4}年度?|(?<!一)[来今昨]年度?|去年|前年度?)の?)?(?:国の|当初|本)*((?:第[\d一二三]次)?(?:補正)?予算)/.exec(q);
+  if (!m) return '';
+  // 年を言わない「当初予算はいつ成立した？」は、今年度のもの。ほかは、これから決まる来年度
+  const year = m[1] ?? (m[2] !== '予算' ? '' : /当初/.test(q) && /成立した/.test(q) ? '今年度' : '来年度');
+  return `${year && `${year}の`}${m[2]}はどうなった？`;
+}
+
 /** 締切・予定を聞いた質問の答え。そうでなければ null */
 export function dueAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const plan = planAsk(q, ctx.today);
@@ -493,7 +518,14 @@ export function dueAnswer(q: string, ctx: ChatContext): ChatReply | null {
  * 年度を言わなければ、これから決まる来年度の予算。「いつ成立した？」は、成立した予算の案件があれば、その案件（「令和8年度 補正予算（第1号）」）
  */
 export function budgetWhenAsk(q: string, matters: readonly Matter[]): string {
-  const m = /^((?:(?:令和\d+|来|今)年度の?)?(?:国の)?(?:第[\d一二三]次)?(?:補正)?予算)案?(?:の(?:政府案|成立))?(?:(?:は|って|が)?(?:いつ(?:ごろ|頃)?|何月(?:に|ごろ)?)(?:(?:決|き)ま|成立|でき|出来|固ま|出|です|なの|に?なる|か?$)|の(?:予定|日程|時期|スケジュール)(?=(?:は|を|って|教えて|知りたい|ですか?)*$))(.*)$/.exec(plain(q));
+  const m = /^((?:(?:令和\d+|来|今)年度の?)?(?:国の)?(?:第[\d一二三]次)?(?:補正)?予算)案?(?:の(?:政府案|成立))?(?:(?:は|って|が)?(?:いつ(?:ごろ|頃)?|何月(?:に|ごろ)?)(?:(?:決|き)ま|成立|でき|出来|固ま|出|です|なの|に?なる|か?$)|の(?:予定|日程|時期|スケジュール)(?=(?:は|を|って|教えて|知りたい|ですか?)*$))(.*)$/.exec(
+    plain(q)
+      .replace(/^(?:政府予算案|予算政府案)/, '予算案')
+      .replace(/^(?:来年の?|新年度の?|次年度の?|次の|新しい|本)(?=(?:国の)?予算)/, '来年度の')
+      .replace(/^(\d{4})年度?の?(?=(?:国の)?予算)/, (_, y: string) => `令和${Number(y) - 2018}年度の`)
+      .replace(/(予算案?)(?:が|の)(成立|決ま)(?:する|る)?(?:の|時期|予定|見込み)(?:は|って)?(?:いつ(?:ごろ|頃)?)?$/, '$1はいつ$2')
+      .replace(/(いつ(?:ごろ|頃)?)国会で(?=成立)/, '$1')
+  );
   if (!m) return '';
   const name = m[1]!;
   if (/(?:った|した|た)(?:の|ん|です|か)*$/.test(m[2]!)) {

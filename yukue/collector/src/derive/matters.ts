@@ -89,7 +89,7 @@ const eventKey = (e: MatterEvent) => `${e.date}|${e.text}|${e.updateId ?? ''}`;
 const byOldest = (a: MatterEvent, b: MatterEvent) => a.date.localeCompare(b.date) || a.at - b.at;
 /** 日付の分かる出来事（年月日まで書いた日付）か */
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const byNewestItem = (a: UpdateItem, b: UpdateItem) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id);
+const byNewestItem = (a: UpdateItem, b: UpdateItem) => b.date.localeCompare(a.date) || Number(b.enriched === 'curated') - Number(a.enriched === 'curated') || b.importance - a.importance || a.id.localeCompare(b.id);
 
 /**
  * 審議が止まった（もう動かない）法案の審議状況（衆議院の議案の一覧のことば）。撤回・審議未了・否決・廃案と、院での審議を終えた
@@ -211,7 +211,7 @@ function curatedMatter(def: CuratedMatterDef, items: UpdateItem[], prevOpen: Ope
   const any = def.match.any.map(re => new RegExp(re));
   const not = (def.match.not ?? []).map(re => new RegExp(re));
   const rules = (def.stageRules ?? []).map(r => ({ ...r, re: new RegExp(r.when) }));
-  const textOf = (u: UpdateItem) => `${u.title} ${u.originalTitle ?? ''} ${u.summary}`;
+  const textOf = (u: UpdateItem) => (u.id.startsWith('curated:') ? u.title : `${u.title} ${u.originalTitle ?? ''} ${u.summary}`);
   const matched = items
     .filter(u => !u.noise && any.some(re => re.test(textOf(u))) && !not.some(re => re.test(textOf(u))))
     .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
@@ -235,7 +235,13 @@ function curatedMatter(def: CuratedMatterDef, items: UpdateItem[], prevOpen: Ope
     const at = rule ? rule.at : cur === passed && enactedOn && u.date >= enactedOn ? run : cur;
     auto.push({ date: u.date, at, text: u.title, updateId: u.id, ...(u.links[0] ? { links: [u.links[0]] } : {}) });
   }
-  const all = [...hand, ...auto].sort(byOldest);
+  // 段階へ向けた出来事（段階を進めない決まりに合うもの：「予算編成の基本方針」「建議」）は、その段階に着いたら、1つ前の段階に置く。
+  // 段階に着いた日は、その段階のいちばん古い出来事の日と読まれるので（画面の matterStage）
+  const led = (e: MatterEvent, text: string): boolean => { const r = rules.find(x => x.re.test(text)); return !!r && !r.advance && r.at === e.at; };
+  const textById = new Map(matched.map(u => [u.id, textOf(u)]));
+  const all = [...hand, ...auto]
+    .map(e => (e.at > 0 && e.at <= cur && led(e, (e.updateId && textById.get(e.updateId)) || e.text) ? { ...e, at: e.at - 1 } : e))
+    .sort(byOldest);
   if (!all.length) return null;
   // 成立を記録した予算は、成立した日から執行の段階（budgetUnderway）
   // 成立した日は、人が書いた成立の出来事か、成立の決まりに合った動きの日（決まりに合わず、そのときの段階として成立に置いた動きの日ではない）。分からなければ、執行に進めない

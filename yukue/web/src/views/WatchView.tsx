@@ -66,7 +66,8 @@ function useRows(sum: WatchSummary, undo: Undo): WatchSummary {
 
 /** ほかに動いている案件：top の付いたもの、中身が決まっていく途中のもの、そのほか動いているものの順（出してある案件は除く） */
 function movingMatters(list: readonly Matter[], skip: (id: string) => boolean): Matter[] {
-  const rank = (m: Matter): number => (m.top ? 0 : isDeciding(m) ? 1 : 2);
+  const passed = (m: Matter) => m.steps.includes('成立') && m.cur >= m.steps.indexOf('成立');
+  const rank = (m: Matter): number => (m.top ? (passed(m) ? 1 : 0) : isDeciding(m) ? 2 : 3);
   return list.filter(m => isMoving(m) && !skip(m.id)).sort((a, b) => rank(a) - rank(b));
 }
 

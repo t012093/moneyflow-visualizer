@@ -33,7 +33,8 @@ import '../styles/apply.css';
 
 /**
  * いま準備する制度。アドレスに制度のIDがあれば、それだけを見る（申請の準備ができない・見つからないIDなら null）。
- * IDがなければ、前に開いていた制度。どちらもなければ null（ほかの制度を勝手に出さない）
+ * IDがなければ、前に開いていた制度（このサイトの中のボタンで画面を開いたとき）。どちらもなければ null（ほかの制度を勝手に出さない）。
+ * アドレス（#apply）や「戻る」で来たときは、前に開いていた制度は無いことにする（state/store.ts の patchForArg）ので、準備の記録の一覧になる
  */
 export function applyTarget(programs: Model['programs'], arg: string, applyId: string | null): { p: Program | null; asked: string } {
   const asked = arg ? applyArgOf(arg).id : '';

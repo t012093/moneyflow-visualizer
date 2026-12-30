@@ -56,7 +56,7 @@ export function billAsk(typed: string): BillAsk | null {
   const stop = /否決|廃案|撤回|未了/.exec(q)?.[0] ?? null;
   const now = new RegExp(NOW).test(q);
   // 「いま国会で何を審議している？」は、法案ということばが無くても、法案のこと。「審議中の法律」「否決された法律」も、法案のこと（法律は、成立したもの）
-  if (!/法律?案/.test(q) && !(/国会|議院|[衆参]院/.test(q) && /審議|議論|話し合/.test(q)) && !((now || stop) && /法律/.test(q))) return null;
+  if (!/法律?案/.test(q) && !(/国会|議院|[衆参]院/.test(q) && /審議|議論|話し合/.test(q)) && !((now || stop || new RegExp(STOPPED).test(q)) && /法律/.test(q))) return null;
   if (/とは(?:何|なに|なん)?(?:ですか)?$|って(?:何|なに|なん)(?:ですか)?$/.test(q) || !only(q, BILL, '法律', HOUSE, STOPPED, NOW, PASSED, STATE, WHERE)) return null;
   const house = /衆/.test(q) ? '衆議院' : /参/.test(q) ? '参議院' : null;
   const want = new RegExp(STOPPED).test(q) ? 'stopped' : now || !/法/.test(q) ? 'now' : new RegExp(PASSED).test(q) ? 'passed' : 'all';

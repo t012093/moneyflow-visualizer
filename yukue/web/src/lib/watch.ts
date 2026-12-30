@@ -4,7 +4,7 @@
  * ことばを条件に読みかえる規則（standPhrase・readCond）、条件に合うものをさがす規則（hitsOf）、変化の数え方（changes）は、
  * デザインのファイル（design/yukue-sample/index.html）の同じ名前の関数を、実際のデータ（Jグランツ、人が整えた制度、政策の動き）に合わせて移したもの。
  */
-import { holdsWord } from '../../../shared/spellings.ts';
+import { holdsWord, otherSpellings } from '../../../shared/spellings.ts';
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
 import { dayText, daysBetween, eventDateLabel, isUsableIso, jstDayOf, leftText, parseYmd } from './dates.ts';
@@ -431,6 +431,8 @@ export const TOPICS: readonly string[] =
 
 /** 全角・半角と大文字・小文字をそろえる */
 const fold = (s: string): string => s.normalize('NFKC').toUpperCase();
+/** 題（fold した形）に、ことば（同じ）があるか。ほかの書き方（yukue/shared/spellings.ts）でも：「税制改正大綱」と「税制改正の大綱」 */
+const titled = (title: string, w: string): boolean => [w, ...otherSpellings(w)].some(x => holdsWord(title, x));
 const FROM_PROFILE = '（マイページから）';
 /** 「事業者（マイページから）」→「事業者」 */
 export const baseLabel = (s: string): string => s.replace(/（.*$/, '');
@@ -448,6 +450,7 @@ export function standPhrase(q: string): string {
     .trim()
     .replace(/^もし(?!も)、?/, '')
     .replace(/^(?:次回?|今度)の(?=[^。、]{0,20}(?:(?:補助|助成|給付|支援|奨励|交付)金|手当))/, '')
+    .replace(/^(?!この|その|こちら)(.*(?:金|手当|制度))の(?:次回?|今度)の?(?=(?:公募|募集|受付|受け付け)(?:が|を|は|の|に|も|、)*(?:新しく|また|もう一度|いつか)?(?:出|で|始ま|はじま|再開|決ま|開始|あっ))/, '$1の')
     .replace(/[。.！!？?\s]+$/, '');
   const bare = said.replace(/^(待ち受け|ウォッチ)(に|へ)、?/, '');
   // 「ウォッチに、…を入れて」の「入れて」は、頼みのことば
@@ -628,7 +631,7 @@ const TAIL_FILLER = /(?:の(?:新しい|新たな|最新|情報|お知らせ|ニ
  * だれが使うか（「私が」「うちの会社が」）も、何も言っていない（題には出てこない）
  */
 const EMPTY_PIECE =
-  /^(?:(?:新しい|新しく|新たな?|最新|新着|新規)?(?:もの|こと|情報|お知らせ|ニュース|動き|一覧|まとめ)?|関連|関係|全般|すべて|全部|など|等|いろいろ|色々|対象|(?:新しく)?(?:出た|でた|出る|出ている)|最近|受付中|募集中|公募中|(?:公募|募集)(?:情報|中)?|国|政府|省庁|各省庁|(?:私|わたし|僕|ぼく|俺|自分|うち|[我わ]が家)(?:たち|達)?(?:の(?:店|お店|会社|家|業種|県|町|市|地域))?(?:に(?:合う|あう))?|(?:(?:条件|設定)に)?(?:合う|あう)|県|(?:何か)?(?:いい|良い|よい|お?得な|使えそうな|もらえそうな)|何か?|なる)$/;
+  /^(?:(?:新しい|新しく|新たな?|最新|新着|新規)?(?:もの|こと|情報|お知らせ|ニュース|動き|一覧|まとめ)?|関連|関係|全般|すべて|全部|など|等|いろいろ|色々|対象|(?:新しく)?(?:出た|でた|出る|出ている)|最近|受付中|募集中|公募中|(?:公募|募集)(?:情報|中)?|国|政府|省庁|各省庁|(?:私|わたし|僕|ぼく|俺|自分|うち|[我わ]が家)(?:たち|達)?(?:の(?:店|お店|会社|家|業種|県|町|市|地域))?(?:に(?:合う|あう))?|(?:(?:条件|設定)に)?(?:合う|あう)|県|(?:何か|なにか|なんか)?(?:いい|良い|よい|お?得な|使えそうな|もらえそうな)|何か?|なにか|なんか|なる)$/;
 /**
  * かなで終わる、話題のほかに知っていることば（このあとの「の」「と」「や」「か」は、つなぎのことば：「ものづくりのDX」「こどもと若者」）。
  * 集めた題にあるもの（「こども家庭審議会」「子ども・子育て支援」「製造たばこ」「さいたま市」）
@@ -763,6 +766,8 @@ function restWords(t: string, prefs: readonly string[], quoted: readonly string[
   const used: string[] = [];
   for (const part of s.split(PART_SEP)) {
     for (const seg of splitAt(part, 'の')) {
+      // 「省力化補助金の次の公募」「ものづくり補助金の次の締切」の「次」「締切」は、題には出てこない
+      if (/(?:補助金|助成金|給付金|支援金|手当)/.test(t) && /^(?:次回?|今度|締め?切り?日?|〆切り?|しめきり|期限|日程)$/.test(trimPiece(seg))) continue;
       const alts: string[] = [];
       for (const piece of seg.split(LIST_SEP).flatMap(x => splitAt(x, 'とやか'))) {
         const p = trimPiece(piece);
@@ -1344,13 +1349,13 @@ export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeN
     if (!isOpenNow(c, today)) continue;
     if (kinds.size ? !kinds.has(c.kind) : c.src === 'update' && c.kind !== '補助金・助成金' && c.kind !== '制度') continue;
     const title = fold(c.title);
-    const hitWords = words.filter(([, w]) => holdsWord(title, w)).map(([w]) => w);
+    const hitWords = words.filter(([, w]) => titled(title, w)).map(([w]) => w);
     const audOk = !!c.aud && c.aud.some(a => auds.includes(a));
     if (auds.length && c.aud && !audOk) continue;
     // 「子育て」のように対象としても読んだことばは、制度の対象がその人たちだけなら、題に無くてもよい（児童手当など）。
     // だれでも使える制度（高額療養費など）は、題にことばが無ければ合わせない
     const onlyAud = !!c.aud?.length && c.aud.every(a => auds.includes(a));
-    const setOk = (g: readonly (readonly [string, string])[]): boolean => g.some(([w, f]) => holdsWord(title, f) || (onlyAud && cond.aud.some(a => a.includes(w))));
+    const setOk = (g: readonly (readonly [string, string])[]): boolean => g.some(([w, f]) => titled(title, f) || (onlyAud && cond.aud.some(a => a.includes(w))));
     if (!sets.every(setOk)) continue;
     if (cond.theme.length && (!c.theme || !cond.theme.includes(c.theme))) continue;
     let areaWhy = '';
@@ -1420,7 +1425,7 @@ export interface WordGroupFact {
 export function wordGroupFacts(c: Condition, index: WatchIndex, today: string, themeName: (t: ThemeId) => string): WordGroupFact[] {
   const titles = index.candidates.filter(x => isOpenNow(x, today)).map(x => fold(x.title));
   return wordSets(c).map(words => {
-    const seen = words.some(w => titles.some(t => holdsWord(t, fold(w))));
+    const seen = words.some(w => titles.some(t => titled(t, fold(w))));
     const rest = dropWords(c, words);
     return { words, seen, rest: isSavable(rest) ? hitsOf(rest, index, today, themeName).length : null };
   });

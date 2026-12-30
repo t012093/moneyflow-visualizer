@@ -23,6 +23,16 @@ const SHORT: ReadonlyMap<string, string> = new Map([
   ['入管法', '出入国管理及び難民認定法'],
   ['独禁法', '独占禁止法']
 ]);
+/**
+ * ふだんの呼び名 → 発表の題に書いてある名前。さがすとき（otherSpellings）だけ読みかえる。
+ * 質問の文は書きかえない（fullNames に入れると、予定（calendar.json）の「税制改正大綱」「政府案」に当たらなくなる）
+ */
+const TITLED: ReadonlyMap<string, string> = new Map([
+  ['税制改正大綱', '税制改正の大綱'],
+  ['税制大綱', '税制改正の大綱'],
+  ['政府予算案', '予算政府案'],
+  ['予算案', '予算政府案']
+]);
 const SHORT_IN = new RegExp(`(?:${[...SHORT.keys()].join('|')})(?!金)`, 'g');
 
 /** 文の中の、略した呼び名を、もとの名前に（「公選法の改正案をウォッチして」。「AIに聞く」は、答える前にそろえる） */
@@ -30,7 +40,7 @@ export const fullNames = (text: string): string => text.replace(SHORT_IN, short 
 
 /** word（さがすときにそろえた形）の、ほかの書き方。無ければ空 */
 export function otherSpellings(word: string): string[] {
-  const base = SHORT.get(word) ?? word.replace(/手当て/g, '手当');
+  const base = SHORT.get(word) ?? TITLED.get(word) ?? word.replace(/手当て/g, '手当');
   const joined = KIND_END.test(base) ? base.replace(/(?<=..)の(?=..)/gu, '') : base;
   const out = new Set([base, joined].flatMap(w => KIDS_AS.map(k => w.replace(KIDS, k))));
   out.delete(word);

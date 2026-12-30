@@ -336,7 +336,8 @@ export function updateStage(
   if (stopped && stopEvent && owner?.steps[stopEvent.at] === s.steps[at]) return { n, reached: at, at, word: stopEvent.text, stopped, ...rec };
   const same = !stop && !!owner && owner.origin !== 'bill' && owner.steps.length === n && owner.steps.every((x, i) => x === s.steps[i]);
   const reached = same ? Math.min(at, Math.max(0, Math.round(Number.isFinite(owner.cur) ? owner.cur : 0))) : at;
-  const row = { n, reached, at, word: reached < at && word === step ? `${step}に向けて進行中` : word };
+  // その段階へ進めているときの呼び名（「政府案を編成中」）は、案件がその段階に着いたら、段階の名前で言う
+  const row = { n, reached, at, word: reached < at && word === step ? `${step}に向けて進行中` : same && reached >= at && /編成中$/.test(word) ? step : word };
   // 動きそのものの記録に出来事があるのに、この段階に進んだことの記録（marksStep）が無い（一覧では「成立」なのに、成立させた議決の日が記録に無い法案。
   // 閣議で公布を決めたことだけがあっても、成立した日ではない）
   const undated = !!u.id && owner?.id === u.id && !!owner.events?.length && !owner.events.some(e => owner.steps[e.at] === s.steps[at] && marksStep(e));

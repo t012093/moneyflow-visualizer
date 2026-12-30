@@ -473,7 +473,8 @@ export class AppStore {
       if (this.model.data.jgrants.items.some(g => g.id === id)) return this.jgrantPatch(id);
       return this.ownList();
     }
-    if (!arg) return {};
+    // 申請の準備は、制度を指していないアドレスなら、準備の記録の一覧（「戻る」で、一覧から開いた制度がまた出ないように）
+    if (!arg) return view === 'apply' ? { applyId: null } : {};
     if (view === 'watch') return this.model.matterOf(id) ? { reveal: this.nextReveal('watch', this.watchTarget(id)) } : {};
     if (view === 'apply') {
       // 段階つきのアドレス（#apply/制度/段階）も、制度のIDだけで見る（applyArgOf）。知らない制度なら何もしない（画面が「見つからない」を出す）

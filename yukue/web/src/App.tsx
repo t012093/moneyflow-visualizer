@@ -438,7 +438,7 @@ function firstInBand(): HTMLElement | null {
   if (!main) return null;
   const band = readingBand();
   for (const el of main.querySelectorAll<HTMLElement>(FOCUSABLE)) {
-    if (el.closest(FIXED_PARTS) || !el.getClientRects().length) continue;
+    if (el.closest(FIXED_PARTS) || !el.getClientRects().length || el.checkVisibility?.() === false) continue;
     const r = el.getBoundingClientRect();
     if (r.top >= band.top && r.bottom <= band.bottom) return el;
   }
@@ -515,19 +515,22 @@ let activated: { el: Element; inDock: boolean } | null = null;
  *     　　画面が自分で動かして、見出しが見えている所の外に出たとき（節を指すアドレスなど）は、見せている所（shownTarget）
  *     　「戻る」「進む」で来た画面：前にその画面で開いた・フォーカスしていた要素（見えている所にあれば）、
  *     　　なければ、戻した位置で見えている最初の要素。位置がいちばん上なら見出し
+ *   同じ画面の中の「戻る」「進む」（1件・条件のちがうアドレスへ）も、「戻る」「進む」で来た画面と同じに置く（名前は読み上げない。
+ *     フォーカスが、見えている所にあれば、動かさない）。申請の準備の段階のあいだは、画面が自分で決める（components/apply/place.ts）
  *   画面が自分でフォーカスを置いたとき（入力欄・節・ウォッチの1件など）や、「AIに聞く」の欄で押したとき・打っているときは、動かさない。
  *   本文にかぶさっていた「AIに聞く」を、中のボタンやリンクで画面を開いて閉じたとき（left がふえたとき）は、画面が前から同じでも、開いた所へ移す。
- *   動かすのは、フォーカスが行き場を失った（消えた要素にあった）とき、上のメニュー・下のメニューのリンクで来たとき、押したリンクが新しい画面にも残ったとき。
+ *   動かすのは、フォーカスが行き場を失った（消えた要素にあった）とき、上のメニュー・下のメニューのリンクで来たとき、押したリンクが新しい画面にも残ったとき、
+ *   「戻る」「進む」で、見えている所の外に残ったとき（次の Tab で、ページがそこまで動いてしまう）。
  *   位置を戻しているあいだは待ち、戻し終えて、ページが止まってから置く（見出しや「1件を見せる」の動きのあと：この effect は、それらのあとに置く）。
  *   見出しや開いた行がまだ描かれていない（データを読んでいる）ときは、いったん本文の入れ物などに置き、データが届いて落ち着いたら、
  *   フォーカスがそのままならそこへ移す
  */
-function useViewArrival(page: string, name: string, reveal: Reveal | null, left: number): void {
+function useViewArrival(page: string, route: string, name: string, reveal: Reveal | null, left: number): void {
   /**
    * 前に扱った画面（最初の画面から始める：最初の画面では、フォーカスも読み上げも動かさない）。開発用の StrictMode（src/main.tsx）は
    * 最初の画面で effect を2回動かすので、回数ではなく、画面がちがうかでくらべる
    */
-  const handled = useRef({ page, left });
+  const handled = useRef({ page, route, left });
 
   useEffect(() => {
     // 押した要素と、本文の中でフォーカスした要素を覚える（「戻る」で来たとき、そこへ戻す：scrollMemory.focusOf）
@@ -558,10 +561,13 @@ function useViewArrival(page: string, name: string, reveal: Reveal | null, left:
   }, []);
 
   useEffect(() => {
-    const moved = handled.current.page !== page;
-    const opened = handled.current.left !== left;
-    if (!moved && !opened) return;
-    handled.current = { page, left };
+    const was = handled.current;
+    handled.current = { page, route, left };
+    const moved = was.page !== page;
+    const opened = was.left !== left;
+    // 同じ画面の中の「戻る」「進む」（1件・条件のちがうアドレスへ）
+    const within = !moved && !opened && was.route !== route && scrollMemory.traversed;
+    if (!moved && !opened && !within) return;
     const act = activated;
     activated = null;
     if (moved) say(name);
@@ -603,7 +609,8 @@ function useViewArrival(page: string, name: string, reveal: Reveal | null, left:
         // 「AIに聞く」の欄で押した・打っている：欄が自分でフォーカスを置く（閉じたら、開いた所へ戻す）
         if ((act?.inDock && !opened) || at?.closest('.dock')) return;
         // 本文の入れ物（#main）は、どの画面でも同じ要素なので、前の画面で置いたままなら、行き場を失ったのと同じ
-        const lost = !at || at === document.body || at.id === 'main' || !at.isConnected || !!at.closest('.hdr, .tabbar') || at === act?.el;
+        const gone = !at || at === document.body || at.id === 'main' || !at.isConnected || !!at.closest('.hdr, .tabbar');
+        const lost = gone || (at === act?.el && !within) || (traversed && !inBand(at));
         if (!lost) return;
         const first = choose(byReader);
         if (!first.to) return;
@@ -626,8 +633,8 @@ function useViewArrival(page: string, name: string, reveal: Reveal | null, left:
       cancelAnimationFrame(frame);
       afterRestore = null;
     };
-    // 画面が切り替わったとき・「AIに聞く」の中から開いたときだけ（name と reveal は、そのときの値を使う）
-  }, [page, left]);
+    // 画面が切り替わったとき・同じ画面の中で「戻る」「進む」を押したとき・「AIに聞く」の中から開いたときだけ（name と reveal は、そのときの値を使う）
+  }, [page, route, left]);
 }
 
 /**
@@ -733,7 +740,7 @@ function Shell() {
   }, [section]);
 
   // 画面が切り替わったら、画面の名前を読み上げ、フォーカスを本文へ（上の「見せる」の動きのあとに置く）
-  useViewArrival(page, item ?? VIEW_NAMES[st.view], reveal, st.dockLeft);
+  useViewArrival(page, st.view === 'apply' ? '' : route, item ?? VIEW_NAMES[st.view], reveal, st.dockLeft);
 
   // 知らない画面の名前のアドレス（#なにか）では、ホームを出し、その上に「その画面は、このサイトにありません」と1行（アドレスは書きかえない）
   const unknown = useSyncExternalStore(subscribeHash, () => unknownView(window.location.hash));

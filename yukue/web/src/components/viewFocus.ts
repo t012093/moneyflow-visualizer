@@ -43,7 +43,8 @@ export function readingBand(): { top: number; bottom: number } {
 /** 見えている高さの範囲に、少しでも入っている要素か（幅の無い・隠した要素は false） */
 export function inBand(el: Element, band = readingBand()): boolean {
   const r = el.getBoundingClientRect();
-  if (!r.width && !r.height) return false;
+  // たたんだ欄（details）の中は、寸法があってもフォーカスを受けない
+  if ((!r.width && !r.height) || el.checkVisibility?.() === false) return false;
   return r.bottom > band.top && r.top < band.bottom;
 }
 
