@@ -31,6 +31,7 @@ import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from '../l
 import { anyMatch, hasQuery, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
 import { tidyText } from '../lib/text.ts';
+import { myApps } from '../lib/me.ts';
 import { aiTitle, aiWritten, callKind, callState, isHttps, isPassedLaw, normalizeText, safeLinks, pickByTheme, resolveBriefing, twinSeen, updateStage, type CallState } from '../lib/updates.ts';
 import { HELPLINES } from '../../../shared/helplines.ts';
 import { vatDescOn, vatRates, type VatRates } from '../../../shared/vatRate.ts';
@@ -40,14 +41,14 @@ import { argText, textArg } from '../state/route.ts';
 import { applyProgramOf, currentFlow } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, JGrant, Matter, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
-import { aboutMe, ANY_TOWN, bareThing, briefAsk, CHANNEL_RE, cityIn, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, dueAsk, followAsk, grantRuleAsk, homeThing, howAsk, isNounLike, judgeAsk, latestAsk, listAsk, localMoney, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, ownCase, ownDataAsk, ownWish, paidAsk, plainNews, resultAsk, saysPlace, saysThing, sentAsk, spanSaid, stateAsk, taxedAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, USE_RE, vatAsk, watchHelpAsk, whoAsk, yearDigits, yearName, yearsSaid, type Follow, type VatAsk, type YearSaid } from './asks.ts';
+import { aboutMe, ANY_TOWN, bareThing, briefAsk, CHANNEL_RE, cityIn, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, dueAsk, firmKindAsk, followAsk, foreignersIn, grantRuleAsk, handoutAsk, homeThing, howAsk, isNounLike, judgeAsk, latestAsk, listAsk, localMoney, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, othersAsk, ownCase, ownDataAsk, ownWish, paidAsk, plainNews, resultAsk, saysPlace, saysThing, sentAsk, spanSaid, stateAsk, taxedAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, type Follow, type VatAsk, type YearSaid, USE_RE, vatAsk, wasteAsk, watchHelpAsk, whoAsk, yearDigits, yearName, yearsSaid } from './asks.ts';
 import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
 import { basicAsk, saysNation, type BasicAsk } from './basics.ts';
 import { ansLawTime, billAnswer, enactedLine, lawsPassedIn } from './bills.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
 import { flowAsk, landsAsk, landsOnly, lowAsk, paidToAsk, perHeadAsk, recordAsk, trendAsk, whatAsk, whichYearAsk, whyAsk, withoutLands, withoutYears, yearsOnly } from './flowAsk.ts';
 import { findGrants, GRANT_WHO, grantLines, grantLinks, grantNote, grantsAct, ownGrants, prefAt, prefNote, prefOf, prefShort, topicParts, type GrantsFound } from './grants.ts';
-import { absentIn, needsIn, TAX, whichAsk, withoutNeeds, type Absent, wayAsk } from './needs.ts';
+import { absentIn, NEEDS, needsIn, TAX, whichAsk, withoutNeeds, type Absent, wayAsk } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
 import { only, plain, withoutLead } from './only.ts';
 import { openedAsk, type OpenedAsk } from './opened.ts';
@@ -924,6 +925,32 @@ function ansNoSend(p?: Program): ChatReply {
   };
 }
 
+/**
+ * 申請を自分で出すか、専門家に頼むか（「補助金の申請、自分でやるのと行政書士に頼むのどっちがいい？」「申請は自分でできる？」）。よしあしは答えない。
+ * 「自分で申請できる補助金は？」は、使える補助金のこと。制度を開いているときの「自分でできる？」は、その制度のこと
+ */
+function whoSends(q: string, ctx: ChatContext): ChatReply | null {
+  if (!/申請|書類|手続/.test(q)) return null;
+  const pick = /(?:自分で|(?:行政|司法)書士|社労士|税理士|専門家|代行|コンサル).{0,16}(?:どっち|どちら|べき|(?:ほう|方)がい)/.test(q);
+  const able = /(?:申請|手続き?|書類)書?(?:は|も|って|を)?、?自分(?:だけ|1人)?で.{0,3}(?:でき|出来|やれ|書け|作れ|出せ)|自分(?:だけ|1人)?で(?:申請|手続き?|書類)書?(?:は|も|を|が)?(?:でき|出来|書け|作れ|出せ)(?:る|ます)(?:の|もの|か|かな|ん?でしょうか)?[?？。]*$/.test(q);
+  if (!pick && (!able || openedProgram(ctx))) return null;
+  return {
+    text: `${pick ? '自分で申請するか、専門家に頼むか、どちらがよいかは、お答えできません。' : 'だれが申請できるか、ほかの人に頼めるかは、制度ごとに決まっています。公式ページの公募要領や申請の案内で確かめてください。'}\n「申請の準備」は、${APPLY_HELPS}`,
+    actions: [{ label: '申請の準備を開く', run: { kind: 'view', view: 'apply' } }]
+  };
+}
+
+/** 申請の準備の途中のことを聞かれたとき（「申請の途中で止まってるんだけど、次なにすればいい？」「申請の続きはどこから？」）。準備している申請があれば、その名前とボタンも。そうでなければ null */
+function leftOff(q: string, { model, state, today }: ChatContext): ChatReply | null {
+  if (!/^(?:前の|この前の)?(?:申請|下書き|書類)(?:の準備|書)?(?:の|が|を)?(?:途中|続き|つづき)(?:で|は|から|まで|を|が)*、?.{0,24}$/.test(plain(q)) || /補助金|制度|手当|会社|倒産|辞め|やめ|退職|引っ?越|死|亡くな|病気|返|審査|落ち/.test(q)) return null;
+  const { live } = myApps(model.programs, state.apps, today);
+  const open = (id: string, name: string): ReplyAction => ({ label: `${name}の申請の準備を開く`, run: { kind: 'apply', id } });
+  return {
+    text: `「申請の準備」で入れた答えと、そろえた書類の印は、このブラウザーに残っています。${live.length ? `開くと、続きから進められます。\n準備している申請：${live.map(x => x.p.name).join('、')}` : 'いま、準備している申請はありません。'}`,
+    actions: live.length ? live.slice(0, 3).map(x => open(x.p.id, x.p.short?.name ?? x.p.name)) : [{ label: '申請の準備を開く', run: { kind: 'view', view: 'apply' } }]
+  };
+}
+
 /** このサイトの使い方・データの出どころ・保存したものの消し方を聞かれたとき（政策や予算のことではない質問）。そうでなければ null。age は、いつのデータかを聞かれて、集めた日時が読めないとき */
 function ansSite(q: string, age: boolean): ChatReply | null {
   const page = NAMED_VIEWS.find(v => q.startsWith(VIEW_NAMES[v]) && VIEW_TAIL.test(q.slice(VIEW_NAMES[v].length)));
@@ -991,7 +1018,7 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
 function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply {
   const { model, state } = ctx;
   // このサイトのこと（「ウォッチって何？」「アプリはある？」「だれが作っているの？」）と、あいさつ（chat/site.ts）
-  const self = ansSelf(q) ?? siteAnswer(q, opensOne(ctx));
+  const self = ansSelf(q) ?? siteAnswer(q, opensOne(ctx), undefined, state.view === 'me');
   if (self) return self;
   // 予算や国会のことばの意味（「政令って何？」「予算とは」：chat/terms.ts）。何かを開いていても
   const term = termAsk(q);
@@ -1023,7 +1050,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   if (due) return due;
   // 2つ以上の制度を、名前で言っているとき（「児童手当と児童扶養手当のちがいは？」「児童手当と児童扶養手当はいくら出る？」：chat/sides.ts）。
   // 1つの名前をさがす規則（下の quotedTitle・calledProgram・ansNeed・namedPrograms）は、片方しか答えないので、先に見る
-  const both = ansSides(q, ctx, hits);
+  const both = ansOthers(q, ctx) ?? ansSides(q, ctx, hits);
   if (both) return both;
   // 「市の予算はいつ成立する？」「県の税金は何に使われている？」：国の予算や、成立した法律で答えない
   const local = localMoney(q);
@@ -1039,6 +1066,10 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
     watchAnswer(shown ? namedWatch(q, shown) : q, ctx);
   // 「省エネの補助金が出たらメールで教えて」：待ち受けに足して、メールは届かないことも言う
   if (w) return w.effects && CHANNEL_RE.test(q) ? { ...w, text: `${w.text}\n${NO_MAIL}`, ...(w.unstored ? { unstored: `${w.unstored}\n${NO_MAIL}` } : {}) } : w;
+  const byWhom = whoSends(q, ctx);
+  if (byWhom) return byWhom;
+  const left = leftOff(q, ctx);
+  if (left) return left;
   if (doItForMeAsk(q)) {
     const p = calledProgram(q, ctx)?.p ?? model.programs.find(x => q.includes(x.name));
     return ansNoSend(p?.apply && !isOver(p, ctx.today) ? p : undefined);
@@ -1052,7 +1083,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   }
   // 載せている情報が、いつのものか（「最終更新はいつ？」「データは古くない？」）。「最新の情報は？」は、動きの一覧
   const age = dataAsk(q);
-  const page = ansHere(q, ctx, hits, rs) ?? (age && ansDataAge(age, ctx)) ?? ansSite(q, !!age) ?? (basic && ansBasic(basic, ctx)) ?? (latestAsk(q) ? ansUpdates(undefined, false, ctx) : null);
+  const page = ansNotJudged(q) ?? ansHere(q, ctx, hits, rs) ?? (age && ansDataAge(age, ctx)) ?? ansSite(q, !!age) ?? (basic && ansBasic(basic, ctx)) ?? (latestAsk(q) ? ansUpdates(undefined, false, ctx) : null);
   if (page) return page;
   // 制度（補助金）を開いたままの、続きの質問（「引っ越したらまた手続きがいる？」「落ちた理由は教えてもらえる？」）。申請の準備で、出し方や書類だけを聞かれたとき（「提出のしかたは？」）は、下で、その制度の申請のしかた
   const papers = state.view === 'apply' && /申請|書類|そろえ|提出/.test(q);
@@ -1121,7 +1152,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   // 市区町村の名前（「横浜の補助金は？」「うちの市の支援は？」）。制度や、国のお金・動きのことを言っていれば、そのこと
   const town = PROGRAM_RE.test(rest) || TOWN_AID_RE.test(q) ? (thing || SPEND_RE.test(rest) || byName.length || short || programNameSpans(q, model.programs).length ? '' : cityIn(q)) : '';
   // 「私立」「私学」「私的」「私有」などの「私」は、自分のことではない。制度の名前も言っていれば（「私は児童手当もらえる？」）、その制度のこと
-  const mine = /私(?![立学的有道鉄企費募塾設])|わたし|自分|うち/.test(rest) && /制度|補助金|助成|給付|使える|もらえる|もらえます|合う/.test(rest) && !/予算|支出|税金/.test(rest);
+  const mine = /私(?![立学的有道鉄企費募塾設])|わたし|自分|うち/.test(rest) && /制度|補助金|助成|給付|使え(?:る|ます)|もらえ(?:る|ます)|合う/.test(rest) && !/予算|支出|税金/.test(rest);
   if (mine && !byName.length && !short) {
     // 「うちの会社で使える補助金は？」「個人事業主の私が使える補助金は？」：立場を言っているので、設定が無くても、その立場の一覧
     // 「うちの店が使える省エネの補助金は？」なら、「省エネ」のある補助金を先に
@@ -1298,13 +1329,13 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   if (useName) {
     const u = model.useById.get(useName.id);
     const it = useName.item ? u?.drill?.items.find(x => x.id === useName.item) : undefined;
-    if (u && it) return ansItem(u, it, ctx);
+    if (u && it) return ofAll(q, ansItem(u, it, ctx));
     // 使いみちと同じ名前の内訳（地方交付税）のページの「AIに聞く」は、その内訳のこと（使いみちで答えると、金額もページも、見ていたものと別になる）
     const here = state.view === 'flow' && /について/.test(rest) ? u?.drill?.items.find(x => x.id === state.arg && x.name === u.name) : undefined;
     if (u && here) return ansItem(u, here, ctx);
     // 「社会保障の中でいちばん減ったのは？」
     if (u && rank && /中|内訳|うち/.test(rest)) return ansRank(rank, `${u.name}の内訳`, rankedItems(u, ctx, true), ctx, { share: x => `${u.name}の中の${sharePct(choOf(x) / choOf(u))}` });
-    return ansTheme(useName.id, ctx);
+    return ofAll(q, ansTheme(useName.id, ctx));
   }
   if (debtSpend) return ansTheme('debt', ctx);
   // 「教育の中でいちばん増えたのは？」：分野のことばでも、その分野の内訳をくらべる
@@ -1315,10 +1346,10 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   if (part && (partOwn ? spend : theme || SPEND_ASK_RE.test(rest))) {
     const u = model.useById.get(part.id);
     const it = u?.drill?.items.find(x => x.id === part.item);
-    if (u && it) return ansItem(u, it, ctx);
+    if (u && it) return ofAll(q, ansItem(u, it, ctx));
   }
   // 分野のことばが長い語の一部だけのとき（「大学無償化」「子ども手当」「こども家庭庁」）は、分野全体の額では答えにならない
-  if (theme && (useName || !word || themeAlone(q, word))) return ansTheme(theme, ctx);
+  if (theme && (useName || !word || themeAlone(q, word))) return ofAll(q, ansTheme(theme, ctx));
   // 「今年の予算は過去最大？」「国の予算は増え続けている？」：使いみちどうしではなく、年度どうしをくらべている
   if ((recordAsk(q) || trendAsk(q)) && isTotalQ(withoutYears(q), ctx)) return ansTotal(ctx);
   // 名前の出てこない財源の質問（「税収はどこから来ている？」「税金はいくら？」「一番多い税は？」）は、財源をすべて並べて答える。
@@ -2567,7 +2598,7 @@ function ansNeed(q: string, ctx: ChatContext, hits: SiteHits): ChatReply | null 
     text: [
       ...first,
       lead,
-      ...list.flatMap(p => [`・${p.name}：${amtState(p, ctx, true)}`, `　使える人：${rowWho(p)}`, ...(way && !isOver(p, today) ? [p.apply ? `　提出先：${p.apply.where}` : '　提出先は、載せていません。公式ページで確かめてください。'] : [])]),
+      ...list.flatMap(p => [...needRows(p, ctx), ...(way && !isOver(p, today) ? [p.apply ? `　提出先：${p.apply.where}` : '　提出先は、載せていません。公式ページで確かめてください。'] : [])]),
       SEE_MORE,
       ...(way ? needs.flatMap(n => n.also ?? []) : []),
       ...end
@@ -2576,6 +2607,71 @@ function ansNeed(q: string, ctx: ChatContext, hits: SiteHits): ChatReply | null 
     sources: programLinks(list)
   };
 }
+
+/** 制度ごとの行：名前・金額・きょうの受付と、使える人 */
+const needRows = (p: Program, ctx: ChatContext): string[] => [`・${p.name}：${amtState(p, ctx, true)}`, `　使える人：${rowWho(p)}`];
+
+/**
+ * 「児童扶養手当のほかに何が使えますか」「教育訓練給付金以外の制度は？」：言った制度を除いて、同じ場面で使える制度（chat/needs.ts）を並べる。
+ * 同じ場面の制度が無ければ、同じ立場の制度。名前を言った制度が一覧に無い・ウォッチの頼みなら null
+ */
+function ansOthers(q: string, ctx: ChatContext): ChatReply | null {
+  const before = asksToWatch(q) ? null : othersAsk(q);
+  if (!before) return null;
+  const { model, today } = ctx;
+  const called = calledProgram(before, ctx)?.p;
+  const said = [...new Set([...model.programs.filter(p => before.includes(p.name)), ...(called ? [called] : []), ...namedPrograms(before, ctx)])];
+  const [p] = said;
+  if (!p) return null;
+  const needs = NEEDS.filter(n => said.some(x => n.ids.includes(x.id)));
+  const same = [...new Set(needs.flatMap(n => n.ids))].flatMap(id => model.programs.find(x => x.id === id) ?? []).filter(x => !said.includes(x));
+  const aud = p.aud[0] ?? 'person';
+  const all = same.length ? same : stanceList(model.programs, aud, today).filter(x => !said.includes(x));
+  if (!all.length) return null;
+  const list = [...all.filter(x => !isOver(x, today)), ...all.filter(x => isOver(x, today))];
+  const shown = list.slice(0, LIST_MAX);
+  // 「持続化補助金以外の補助金は？」：回や型だけがちがう制度は、1つの名前で
+  const names = [...new Set(said.map(x => (said.length > 1 ? x.name.replace(/（[^（）]*）|第\d+回/g, '') : x.name)))].join('と');
+  const jg = needs.some(n => n.biz) || aud === 'biz' || aud === 'npo' ? jgrantsPart(ctx) : null;
+  return {
+    text: [
+      same.length ? `${names}のほかに、近い場面で使える制度は、次の${shown.length === list.length ? '' : `${list.length}件のうち、`}${shown.length}件です。` : `${names}のほかに、${AUD[aud]}が対象の制度は${list.length}件あります。`,
+      ...shown.flatMap(x => needRows(x, ctx)),
+      ...moreLine(list.length - shown.length),
+      SEE_MORE,
+      ...(jg ? [jg.line] : [])
+    ].join('\n'),
+    actions: [...shown.map(openProgram), { label: `${AUD[aud]}の制度を表示`, run: { kind: 'programs', aud } }, ...(jg ? [jg.act] : [])],
+    sources: programLinks(shown)
+  };
+}
+
+/** 会計検査院の「検査報告」（2026年12月30日に、開くことを確かめた） */
+const AUDIT = { name: '会計検査院 検査報告', url: 'https://www.jbaudit.go.jp/report/index.html' };
+
+/** 国のお金の使い方のよしあしや、会社の業種ごとの額（どちらも、データに無い）。何なら見られるかを言う */
+function ansNotJudged(q: string): ChatReply | null {
+  if (wasteAsk(q))
+    return {
+      text: `どのお金の使い方が無駄かという評価は、このサイトには載せていません。国の事業ごとの予算と、実際に使った額、お金を受け取った会社や団体は、「${VIEW_NAMES.projects}」で見られます。国のお金の使い方を検査した結果は、会計検査院のページで読めます。`,
+      actions: [PROJECTS],
+      sources: [AUDIT]
+    };
+  const firm = firmKindAsk(q);
+  if (firm)
+    return {
+      text: `「${firm}」のような業種ごとの額は、載せていません。支出先のデータにあるのは、会社や団体の名前と、国の事業から受け取った額です。名前が分かれば、「${VIEW_NAMES.projects}」で、その名前からさがせます。`,
+      actions: [PROJECTS]
+    };
+  if (handoutAsk(q)) return { text: '政策のよしあしや、そうするわけの説明は、このサイトには載せていません。載せているのは、公表された制度と、決まったことです。', actions: [ALL_MOVES, FIND_ALL] };
+  return null;
+}
+
+/** 「外国人への生活保護にいくら使ってる？」：その人たちの分だけの額は無いことを、全体の額より先に言う */
+const ofAll = (q: string, a: ChatReply): ChatReply => {
+  const who = foreignersIn(q);
+  return who ? { ...a, text: `「${who}」の分だけの額は、載せていません。次は、全体の額です。\n${a.text}` } : a;
+};
 
 /** 制度を1件ずつ並べ、どれを開くかは読む人がえらぶ答えの、終わりの文 */
 const SEE_MORE = 'くわしい条件は、下のボタンで開く制度の中で見られます。申請の前に、公式ページで最新の条件を確かめてください。';
@@ -2588,7 +2684,7 @@ function grantsNamed(words: readonly string[], pref: string, ctx: ChatContext): 
 
 /**
  * 一覧に載せていない制度を聞かれたとき（「介護の支援は？」「確定申告は？」「家を買いたい」）：載せていないと言う。
- * 分かっていること・確かめる公式ページ・近い制度・国の支援の動き・受付中の補助金があれば添え、動きや事業に当たれば、さがすボタン。
+ * 分かっていること（それが答えになるなら、先に）・確かめる公式ページ・近い制度・国の支援の動き・受付中の補助金があれば添え、動きや事業に当たれば、さがすボタン。
  * first は、市区町村の名前を言っているときに先に言うこと、last は、市区町村のこと
  */
 function ansAbsent(q: string, a: Absent & { word: string }, first: readonly string[], last: readonly string[], ctx: ChatContext, hits: SiteHits): ChatReply {
@@ -2606,13 +2702,11 @@ function ansAbsent(q: string, a: Absent & { word: string }, first: readonly stri
     ...(jg ? [jg.act] : []),
     ...(found ? [{ label: searchLabel(word), run: { kind: 'search', query: word } } as ReplyAction] : [])
   ];
-  const sources = [...(a.page ? [{ name: a.page.name, url: a.page.url }] : []), ...(news ? (updateLinks([news]) ?? []) : [])];
+  const sources = [...(a.page ? [{ name: a.page.name, url: a.page.url }] : []), ...(a.more ?? []), ...(news ? (updateLinks([news]) ?? []) : [])];
   return {
     text: [
       ...first,
-      `${a.say}は、このサイトの制度の一覧にはありません。`,
-      ...(a.note ? [a.note] : []),
-      ...(a.page ? [a.page.say] : []),
+      ...(a.known && a.note ? [a.note, `このことは、このサイトの制度の一覧にはありません。${a.page?.say ?? ''}`] : [`${a.say}は、このサイトの制度の一覧にはありません。`, ...(a.note ? [a.note] : []), ...(a.page ? [a.page.say] : [])]),
       ...(news ? [`国の支援には、次の動きがあります。\n${ansUpdate(news, ctx).text}`] : []),
       ...(near.length ? ['近い制度では、次のものを載せています。', ...near.map(p => `・${p.name}${p.scene ? `（${p.scene}）` : ''}`)] : []),
       ...(jg ? [grantsSay(ctx, `名前に「${jg.word}」とある${pref ? `、${pref}か全国が対象の` : ''}ものが${jg.n}件あります。おもに事業者や団体向けです。`, 'には')] : []),

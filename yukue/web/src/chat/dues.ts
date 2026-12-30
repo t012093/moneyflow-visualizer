@@ -173,7 +173,7 @@ export function dueAsk(typed: string, today: string): DueAsk | null {
   }
   const after = q.slice(m.index + m[0].length);
   if (!due(after)) return null;
-  if (!only(q.slice(0, m.index) + after, COMMENT, DUE, DOABLE, GRANT)) return null;
+  if (!only(q.slice(0, m.index) + after, COMMENT, DUE, DOABLE, GRANT, 'だけ')) return null;
   const doable = !DUE_RE.test(q) && DOABLE_RE.test(after);
   const span = spanOf(m[0], doable || after.startsWith('まで'), today);
   return span && { what, span, ...(doable ? { doable } : {}) };
@@ -191,7 +191,7 @@ export const nearAsk = (typed: string): boolean => {
 /** 「締切は？」「締切はいつ？」「次の締切は？」だけを聞いていて、開いている制度も動きも無いか（あれば、そのこと：chat/local.ts の ansHere） */
 const bareAsk = (typed: string, { view, arg, openUp }: ChatContext['state']): boolean => {
   const q = plain(typed);
-  return DUE_RE.test(q) && only(q, DUE, 'いつ', '次') && !(view === 'apply' || ((view === 'find' || view === 'watch') && arg) || (view === 'updates' && openUp));
+  return DUE_RE.test(q) && only(q, DUE, 'いつ', '次', 'だけ') && !(view === 'apply' || ((view === 'find' || view === 'watch') && arg) || (view === 'updates' && openUp));
 };
 
 /** 「締切と予定」（ホームの見出し）。「今月の締切の予定は？」は、締切のこと */

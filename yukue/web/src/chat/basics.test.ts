@@ -346,3 +346,14 @@ describe('ひらがなだけで打った質問', () => {
       expect(ask(q).text, q).toMatch(UNREAD);
   });
 });
+
+describe('補正予算の、額のほかのこと', () => {
+  it('国債・歳出総額・出典を聞かれても、補正予算の記録で答える（当初予算の額では答えない）', () => {
+    const base = ask('補正予算は？').text;
+    for (const q of ['補正予算の国債の追加発行はいくら？', '令和8年度補正予算の歳出総額と、国債の追加発行額の出典を教えてください', '補正予算の財源は？', '令和8年度の補正予算の額と財源は？']) expect(ask(q).text, q).toBe(base);
+    expect(base).toContain('特例公債');
+    expect(ask('第2次補正予算の国債は？').text).toBe(ask('第2次補正予算は？').text);
+    // 補正予算のことを言わない国債の額は、いつもの答え
+    expect(ask('国債の発行額は？').text).not.toBe(base);
+  });
+});

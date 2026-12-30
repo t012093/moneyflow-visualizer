@@ -10,7 +10,7 @@ import { filterJGrants } from '../lib/jgrants.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { addDays } from '../test/days.ts';
 import { appData, jgrant, matter, program, update } from '../test/fixtures.ts';
-import { data as realData, readData, today as realDay } from '../test/realData.ts';
+import { ask, data as realData, readData, today as realDay } from '../test/realData.ts';
 import type { AppData } from '../data/load.ts';
 import type { CalendarEntry } from '../types.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAsk, nearAsk, planAsk } from './dues.ts';
@@ -394,5 +394,11 @@ describe('実際のデータで', () => {
     for (const l of rows) expect(l).toMatch(/^・(?:[^：]*\d+月[^：]*|日程は[^：]*|時期は[^：]*|[^：]*年度[^：]*)：./);
     expect(actions?.[0]?.run).toEqual({ kind: 'view', view: 'home' });
     expect(text).not.toContain(dayText(addDays(realDay, -1), realDay));
+  });
+});
+
+describe('「…だけ」で、締切を聞かれたとき', () => {
+  it('同じ期間の質問と、同じ答え', () => {
+    for (const [q, same] of [['今週が締切のやつだけ見せて', '今週が締切のものは？'], ['今月締切のものだけ教えて', '今月締切のものは？'], ['締切だけ教えて', '締切を教えて']] as const) expect(ask(q).text, q).toBe(ask(same).text);
   });
 });

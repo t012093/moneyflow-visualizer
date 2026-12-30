@@ -4,9 +4,10 @@ import { filterJGrants, nearArea } from '../lib/jgrants.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
-import { aboutMe, bareThing, cityIn, doItForMeAsk, grantRuleAsk, howAsk, localMoney, needAsk, notifyAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, watchHelpAsk, whoAsk, yearDigits } from './asks.ts';
+import { aboutMe, bareThing, cityIn, doItForMeAsk, firmKindAsk, foreignersIn, grantRuleAsk, handoutAsk, howAsk, localMoney, needAsk, notifyAsk, othersAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, wasteAsk, watchHelpAsk, whoAsk, yearDigits } from './asks.ts';
 import { prefShort } from './grants.ts';
 import { ansSelf, nounWords } from './local.ts';
+import { NEEDS } from './needs.ts';
 import { withoutLead } from './only.ts';
 
 // 聞き方の見分け（chat/asks.ts）と、その答え。答えは実際のデータ（yukue/data）で確かめ、件数・額・題はデータから読む
@@ -43,14 +44,14 @@ describe('打ったことばの行き先・ウォッチの使い方・知らせ'
     for (const q of ['個人情報が漏れて困っています。どこに相談すればいい？', '市の窓口に相談したのに、どこにもお金がないと言われた', '相談したいけどどこに行けばいい？', '質問をしたいのですが、どこに電話すればいい？', '書いたものはどこに出せばいい？', '相談したけど、児童手当はどこに出すの？']) expect(sentAsk(q), q).toBe(false);
   });
 
-  const SENT = ['入力したことはどこかに送られる？', '個人情報はどうなる？', '打ったことばは誰かに見られる？', 'ここに書いたことは保存される？', '質問の内容は外に出る？', 'この会話って誰かに見られてる？', '履歴は残る？'];
+  const SENT = ['登録した内容って誰かに見られたりする?', '入力したことはどこかに送られる？', '個人情報はどうなる？', '打ったことばは誰かに見られる？', 'ここに書いたことは保存される？', '質問の内容は外に出る？', 'この会話って誰かに見られてる？', '履歴は残る？'];
   it('見分け', () => {
     for (const q of SENT) expect(sentAsk(q), q).toBe(true);
     for (const q of ['個人情報保護法の改正は？', '個人情報保護委員会の動きは？', '質問主意書はどこに送られる？', '質問は国会でどうなった？', '入れた情報は何に使われるの？', '設定はどこに保存される？', 'マイナンバーの情報は守られる？', '私が書いた申請書は保存される？']) expect(sentAsk(q), q).toBe(false);
     for (const q of ['ウォッチって何？', 'ウォッチってどう使うの？', 'ウォッチの使い方は？', 'どうやってウォッチするの？', 'ウォッチリストの使い方']) expect(watchHelpAsk(q), q).toBe(true);
     for (const q of ['ウォッチは何件？', 'ウォッチの一覧を見せて', 'ウォッチを開いて', 'ウォッチして', '児童手当をウォッチして', 'ウォッチしているものは？']) expect(watchHelpAsk(q), q).toBe(false);
-    for (const q of ['メールで通知して', 'メールで知らせてくれる？', 'お知らせは来る？', '通知は来ますか？', 'LINEで通知できる？', 'プッシュ通知はある？', '締切が近づいたら通知してくれる？', '締切をメールで教えて']) expect(notifyAsk(q), q).toBe(true);
-    for (const q of ['オンラインで申請できる補助金は？', '厚生労働省の通知は？', '通知カードは使える？', 'メールで申請できる？', '省エネの補助金が出たらメールで教えて', '今日のお知らせは？']) expect(notifyAsk(q), q).toBe(false);
+    for (const q of ['メールで通知して', 'メールで知らせてくれる？', 'お知らせは来る？', '通知は来ますか？', 'LINEで通知できる？', 'プッシュ通知はある？', '締切が近づいたら通知してくれる？', '締切をメールで教えて', '気になる法律ができたらメールで知らせてもらえますか', '新しい補助金が出たらLINEで教えてほしい', '法案が成立したらスマホに通知できますか', '補助金が出たらメールで教えて', '補助金の締切を通知して', '法律が変わったら通知して']) expect(notifyAsk(q), q).toBe(true);
+    for (const q of ['オンラインで申請できる補助金は？', '厚生労働省の通知は？', '通知カードは使える？', 'メールで申請できる？', '省エネの補助金が出たらメールで教えて', '今日のお知らせは？', '補助金の通知は？', '法律の通知は？', '新しい法律を教えて', '気になる法律は？', '法律ができたら何が変わる？']) expect(notifyAsk(q), q).toBe(false);
   });
   it('この端末の中で答える作りでは、どこにも送らないと言う。AIのサーバーにつなぐ作りでは、送り先を言う。消し方と「設定とプライバシー」へのボタン', () => {
     for (const q of SENT) {
@@ -79,7 +80,7 @@ describe('打ったことばの行き先・ウォッチの使い方・知らせ'
     expect(add.text).toContain('メールやアプリへのお知らせはありません。');
   });
   it('さがすボタンのことばは名前だけ（語の途中で切らない・質問の文を出さない）', () => {
-    for (const [q, w] of [['入力したことを直したい', ''], ['何がいる？', ''], ['きのう決まったことは？', ''], ['何が必要？', ''], ['レジを買いたい', 'レジ'], ['出生率が下がったのは？', '出生率'], ['ふるさと納税は？', 'ふるさと納税'], ['働き方改革とは？', '働き方改革']] as const) expect(nounWords(q), q).toBe(w);
+    for (const [q, w] of [['何がいる？', ''], ['きのう決まったことは？', ''], ['何が必要？', ''], ['レジを買いたい', 'レジ'], ['出生率が下がったのは？', '出生率'], ['ふるさと納税は？', 'ふるさと納税'], ['働き方改革とは？', '働き方改革']] as const) expect(nounWords(q), q).toBe(w);
   });
 });
 
@@ -685,5 +686,110 @@ describe('質問の前の、呼びかけやことわり', () => {
     for (const [q, want] of Object.entries(SAID)) expect(withoutLead(q), q).toBe(want);
     for (const q of ['こんにちは', 'すみません', 'ごめんなさい、もう無理です', 'あのころの予算は？', 'すみませんでは済まない']) expect(withoutLead(q), q).toBe(q);
     for (const [q, want] of Object.entries(SAID)) expect(ask(q).text, q).toBe(ask(want).text);
+  });
+});
+
+describe('このサイトの使い方：申請の続き・だれが申請するか・宿題の前置き', () => {
+  it('申請の途中：「申請の準備」に残っていることと、準備している申請の名前とボタン。制度の返還や会社のことは、ちがう', () => {
+    for (const q of ['申請の途中で止まってるんだけど、次なにすればいい', '申請の続きはどこからできますか']) {
+      const a = ask(q);
+      expect(a.text, q).toMatch(/^「申請の準備」で入れた答えと/);
+      expect(acts(a).map(x => x.run), q).toContainEqual({ kind: 'view', view: 'apply' });
+    }
+    for (const q of ['申請が途中で止まった補助金は返す？', '申請の途中で会社が倒産したら？']) expect(ask(q).text, q).not.toMatch(/^「申請の準備」で入れた答え/);
+  });
+  it('自分で申請できるか・専門家に頼むか：決められないこと、確かめる所と、「申請の準備」。「自分で申請できる補助金は？」は、制度の一覧', () => {
+    for (const q of ['補助金の申請、自分でやるのと行政書士に頼むのどっちが楽？', '自分で申請するのと専門家に頼むのはどっちがいい？']) expect(ask(q).text, q).toMatch(/^自分で申請するか、専門家に頼むか、どちらがよいかは、お答えできません。/);
+    for (const q of ['補助金の申請は自分でできる？', '自分で申請できますか']) expect(ask(q).text, q).toMatch(/^だれが申請できるか、ほかの人に頼めるかは、制度ごとに決まっています。/);
+    expect(ask('自分で申請できる補助金は？').text).not.toMatch(/制度ごとに決まっています/);
+  });
+  it('宿題・レポートの前置きは、質問に入れない', () => {
+    for (const [q, same] of [
+      ['社会の宿題で国の予算の円グラフを書かないといけない。何が一番多い?', '国の予算は何が一番多い?'],
+      ['学校の課題で、国の予算の使いみちを大きい順に知りたいです', '国の予算の使いみちを大きい順に知りたいです'],
+      ['レポートで使うので、税収の推移を教えてください', '税収の推移を教えてください'],
+      ['自由研究で国の借金について調べています。いくらありますか', '国の借金について調べています。いくらありますか']
+    ] as const)
+      expect(ask(q).text, q).toBe(ask(same).text);
+    // 課題や宿題そのもののことは、そのまま読む
+    for (const q of ['宿題の法律はある？', '自由研究の補助金は？', '課題は何ですか', 'レポートの締切は？', '学校の予算は？']) expect(withoutLead(q), q).toBe(q);
+  });
+});
+
+describe('名前を言った制度の、ほかの制度', () => {
+  it('どの制度のほかか（othersAsk）。書類や収入のことは、ちがう', () => {
+    for (const [q, w] of [
+      ['児童扶養手当のほかに何が使えますか', '児童扶養手当'],
+      ['児童手当以外にもらえるものは？', '児童手当'],
+      ['教育訓練給付金のほかに使える制度はある？', '教育訓練給付金'],
+      ['児童手当の他に子どもの給付金はある？', null],
+      ['児童手当のほかに必要な書類は？', null],
+      ['給料以外の収入も対象？', null],
+      ['児童手当のほかに省エネの補助金が出たら教えて', null]
+    ] as const)
+      expect(othersAsk(q), q).toBe(w);
+  });
+  it('言った制度を除いて、同じ場面の制度を並べる。どれも開くボタンと、立場の一覧。同じ場面の制度が無ければ、同じ立場の制度', () => {
+    for (const [q, id] of [['児童扶養手当のほかに何が使えますか', 'jifu'], ['児童手当以外にもらえるものは？', 'jidou'], ['失業保険のほかにもらえるお金は？', 'kihon'], ['生活保護以外の制度は？', 'seiho']] as const) {
+      const a = ask(q);
+      const p = prog(id);
+      const same = [...new Set(NEEDS.filter(n => n.ids.includes(id)).flatMap(n => n.ids))].filter(x => x !== id);
+      expect(a.text.startsWith(`${p.name}のほかに、近い場面で使える制度は、次の`), `${q}：${a.text}`).toBe(true);
+      expect(a.text, q).not.toContain(`・${p.name}：`);
+      expect(a.action, q).toBeUndefined();
+      const opened = acts(a).flatMap(x => (x.run.kind === 'program' ? [x.run.id] : []));
+      expect(opened.length, q).toBe(Math.min(same.length, 5));
+      for (const x of opened) expect(same, q).toContain(x);
+      expect(acts(a).map(x => x.run), q).toContainEqual({ kind: 'programs', aud: p.aud[0] });
+    }
+    const biz = ask('デジタル化・AI導入補助金のほかに使える補助金は？');
+    const rest = programsFor(model.programs, 'biz', today).filter(p => p.id !== 'it-dx').length;
+    expect(biz.text).toMatch(new RegExp(`^${prog('it-dx').name}のほかに、事業者・中小企業が対象の制度は${rest}件あります。`));
+    expect(biz.text).toContain(`${filterJGrants(data.jgrants.items, { query: '', area: '' }, today).length}件です。`);
+    // 回や型だけがちがう制度は、1つの名前で
+    expect(ask('持続化補助金以外の補助金は？').text).toMatch(/^小規模事業者持続化補助金のほかに、/);
+    // 名前が一覧に無い制度・ウォッチの頼みは、いつもの規則で
+    expect(ask('児童手当のほかに省エネの補助金が出たら教えて').text).toMatch(/待ち受け/);
+  });
+});
+
+describe('国のお金の、データに無い聞き方', () => {
+  it('無駄かどうか：評価は無いと言い、「事業と支出先」と、会計検査院のページ', () => {
+    for (const q of ['税金の無駄遣いランキングみたいなのある?', '税金の無駄はどこ？', '国の事業の無駄は？', '予算の無駄をなくしてほしい']) {
+      expect(wasteAsk(q), q).toBe(true);
+      const a = ask(q);
+      expect(a.text, q).toMatch(/^どのお金の使い方が無駄かという評価は、このサイトには載せていません。/);
+      expect(acts(a).map(x => x.run), q).toEqual([{ kind: 'view', view: 'projects' }]);
+      expect(a.sources?.map(s => s.url), q).toEqual(['https://www.jbaudit.go.jp/report/index.html']);
+    }
+    for (const q of ['税金の無駄を減らす法律は？', '申請しても無駄ですか', '税金を無駄にしないための動きは？', '補助金の無駄遣いは？', '無駄な残業は？']) expect(wasteAsk(q), q).toBe(false);
+  });
+  it('会社の業種ごとの額：無いと言い、名前でさがせることを言う。コンサルに払うお金の補助金は、制度のこと', () => {
+    for (const [q, w] of [
+      ['国がコンサルに払ったお金はいくら？', 'コンサル'],
+      ['コンサルや広告代理店に国が払った金額を調べる方法は?', 'コンサル'],
+      ['防衛省が広告代理店に払ったお金は？', '広告代理店'],
+      ['IT企業に国が払ったお金は？', 'IT企業']
+    ] as const) {
+      expect(firmKindAsk(q), q).toBe(w);
+      expect(ask(q).text, q).toMatch(new RegExp(`^「${w}」のような業種ごとの額は、載せていません。`));
+      expect(acts(ask(q)).map(x => x.run), q).toEqual([{ kind: 'view', view: 'projects' }]);
+    }
+    for (const q of ['コンサルに払うお金の補助金は？', '国の補助金でコンサルに頼める？', 'コンサルになりたい', '建設会社が使える補助金は？', '国が払った補助金は？', '中国のIT企業の動きは？']) expect(firmKindAsk(q), q).toBe('');
+  });
+  it('給付金を配ることの、わけや是非：載せていないと言う。いつ・だれが配るかは、ちがう', () => {
+    for (const q of ['選挙のときだけ給付金配るのなんなの', 'なんで給付金をばらまくの', 'バラマキじゃないの？', '給付金を配るのはなぜ？']) {
+      expect(handoutAsk(q), q).toBe(true);
+      expect(ask(q).text, q).toMatch(/^政策のよしあしや、そうするわけの説明は、このサイトには載せていません。/);
+    }
+    for (const q of ['給付金はいつ配られる？', '給付金を配るのは市役所？', '給付金の配布はいつ？', '子育て世帯にお金を配る制度は？', 'チラシを配る補助金は？', '給付金はもらえる？']) expect(handoutAsk(q), q).toBe(false);
+  });
+  it('外国籍の人の分だけの額は無いことを、全体の額より先に言う', () => {
+    const a = ask('外国人への生活保護にいくら使ってる？');
+    const all = ask('生活保護にいくら使ってる？');
+    expect(a.text).toBe(`「外国人」の分だけの額は、載せていません。次は、全体の額です。\n${all.text}`);
+    expect(a.action).toEqual(all.action);
+    expect(all.text).not.toContain('載せていません');
+    for (const q of ['外国人観光客が使うお金は？', '生活保護の予算は？']) expect(foreignersIn(q), q).toBe('');
   });
 });
