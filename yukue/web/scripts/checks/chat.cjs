@@ -953,8 +953,8 @@ async function examples(R) {
     { name: 'マイページ', hash: 'me' },
     { name: 'マイページ（設定あり）', hash: 'me', saved: biz, kind: 'biz' },
     { name: '事業と支出先', hash: 'projects', none: true },
-    project && { name: '1つの事業', hash: `project/${encodeURIComponent(project.id)}`, none: true },
-    payee && { name: '1つの支出先', hash: `payee/${encodeURIComponent(payee.id)}`, none: true },
+    project && { name: '1つの事業', hash: `project/${encodeURIComponent(project.id)}`, project: data.rs.projects.find(x => x.id === project.id), says: 'この事業' },
+    payee && { name: '1つの支出先', hash: `payee/${encodeURIComponent(payee.id)}`, payee: data.payees.items.find(x => x.id === payee.id) },
     { name: 'さがす', hash: 'search', none: true },
     { name: 'さがす（ことばあり）', hash: `search/${encodeURIComponent('補助金')}`, none: true },
     { name: 'このサイトについて', hash: 'about', about: true },
@@ -963,7 +963,7 @@ async function examples(R) {
   for (const [i, p] of places.entries()) if (!p) skip(where, `画面 ${i + 1}`, 'その種類の項目が、データに無い');
 
   /** データのどこかにある、公式のページのリンク（答えの出典は、どれもこの中のもの） */
-  const known = new Set(JSON.stringify([data.budget, data.updates, data.programs, data.matters, data.jgrants, data.briefing]).match(/https?:[^"\\\s]+/g));
+  const known = new Set(JSON.stringify([data.budget, data.updates, data.programs, data.matters, data.jgrants, data.briefing, data.rs && data.rs.source, data.rsFirst]).match(/https?:[^"\\\s]+/g));
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP', reducedMotion: 'reduce' });
   await context.route('**/*', route => (route.request().url().startsWith(BASE) ? route.continue() : route.abort()));
   const page = await context.newPage();
@@ -1072,6 +1072,8 @@ async function examples(R) {
         await page.waitForSelector('section.view[data-view="projects"]');
         await page.locator('.dock .msg.ai').last().locator('.act').filter({ hasText: label }).first().click();
         await page.waitForSelector('section.view:not([data-view="projects"])');
+        // 事業と支出先の1件は、データを読んでから見出しが出る
+        await page.waitForFunction(() => [...document.querySelectorAll('#main h1')].some(h => h.getClientRects().length && h.textContent.trim()), null, { timeout: 8000 }).catch(() => {});
         const b = await shown();
         check(where, `${at}：ボタン「${label}」は、あるものを開く`, b.views === 1 && !!b.h1 && !b.lost && (want.stays || got.acts.indexOf(label) > 0 || b.hash === now.hash), b);
       }

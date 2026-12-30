@@ -66,7 +66,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
-const { BASE, SHOTS, SIZES, SCHEMES, LIVE, check, inPart, tally, failures, skipped, spyLive, liveLog, useFaces, fontsSettled, getJson } = require('./lib/kit.cjs');
+const { BASE, SHOTS, SIZES, SCHEMES, LIVE, check, inPart, tally, failures, skipped, spyLive, liveLog, useFaces, fontsSettled, getJson, yenText } = require('./lib/kit.cjs');
 const { STEP, MORE_WIDTHS } = require('./lib/steps.cjs');
 const { fyLabel } = require('./date-forms.cjs');
 const { wipeAll } = require('./checks/shared/records.cjs');
@@ -81,13 +81,6 @@ const tidy = s => s.replace(/[\s　]+/g, ' ').trim();
 const terms = q => [...new Set(fold(q).split(' ').filter(Boolean))];
 const num = n => n.toLocaleString('ja-JP');
 const fmtRate = p => p.toLocaleString('ja-JP', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
-/** 金額の書き方（lib/yen.ts の fmtYen と同じ決まりを、こちらで別に書いたもの）：1兆円から兆（10兆円まで小数2桁、から1桁）、1億円から億（100億円まで小数1桁）、1万円から万 */
-const yenText = yen => {
-  const at = (v, digits) => (Math.round(v * 10 ** digits) / 10 ** digits).toLocaleString('ja-JP', { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  if (Math.round(yen / 1e8) >= 1e4) return `${at(yen / 1e12, yen >= 9.995e12 ? 1 : 2)}兆円`;
-  if (Math.round(yen / 1e4) >= 1e4) return `${at(yen / 1e8, yen >= 99.95e8 ? 0 : 1)}億円`;
-  return yen >= 9999.5 ? `${at(yen / 1e4, 0)}万円` : `${at(yen, 0)}円`;
-};
 /** 予算の公表の金額（億円）を、画面の決まりで書いたもの（億円に四捨五入。1兆円からは兆円の小数1桁） */
 const official = oku => {
   const r = Math.round(oku);

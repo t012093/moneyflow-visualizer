@@ -239,10 +239,18 @@ const progRules = today => {
   return { isOverP, cutsOf, isCutPastP, actByP, dueRank };
 };
 
+/** 金額の書き方（lib/yen.ts の fmtYen と同じ決まりを、こちらで別に書いたもの）：1兆円から兆（10兆円まで小数2桁、から1桁）、1億円から億（100億円まで小数1桁）、1万円から万 */
+const yenText = yen => {
+  const at = (v, digits) => (Math.round(v * 10 ** digits) / 10 ** digits).toLocaleString('ja-JP', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  if (Math.round(yen / 1e8) >= 1e4) return `${at(yen / 1e12, yen >= 9.995e12 ? 1 : 2)}兆円`;
+  if (Math.round(yen / 1e4) >= 1e4) return `${at(yen / 1e8, yen >= 99.95e8 ? 0 : 1)}億円`;
+  return yen >= 9999.5 ? `${at(yen / 1e4, 0)}万円` : `${at(yen, 0)}円`;
+};
+
 module.exports = {
   BASE, SHOTS, VIEWS, SITE, VIEW_TITLES, SIZES, SCHEMES, HOUR_MS, DAY_MS, JARGON,
   check, skip, inPart, tally, failures, skipped,
   LIVE, spyLive, liveLog, settleSay, upOpen, upFill,
   listedGrants, pickByTheme, STOPPED, stopOf, isMovingMatter, daysUntil, jst, todayJst, heldOf, groupAt, agoAt, norm, progRules,
-  fontsSettled, useFaces, getJson
+  fontsSettled, useFaces, getJson, yenText
 };

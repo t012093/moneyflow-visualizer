@@ -3,7 +3,7 @@
  * 文に入るはずの名前と数は、データのファイルから作る（画面の関数は使わず、決まりを別に書く。お金は shared/flow.cjs の factsOf）。
  */
 const { factsOf } = require('./flow.cjs');
-const { listedGrants, progRules } = require('../../lib/kit.cjs');
+const { listedGrants, progRules, yenText } = require('../../lib/kit.cjs');
 /** 日付の書き方の決まり（docs/dates.md）を、確かめの側で別に書いたもの */
 const forms = require('../../date-forms.cjs');
 
@@ -22,7 +22,7 @@ const rows = t => t.split('\n').filter(l => l.startsWith('・')).map(l => l.slic
 
 /**
  * 例ごとの答えの決まり。返すのは { has：文に入るはずのことば, to：開くはずの画面（アドレス）, more：残りの確かめ（だめなら、わけの文。よければ ''） }。
- * place は { hash：画面のアドレス, kind：設定の立場（無ければ空）, matter：いま見ている案件, program：いま見ている制度 }。知らない例なら null（例が増えたら、ここに足す）
+ * place は { hash：画面のアドレス, kind：設定の立場（無ければ空）, matter：いま見ている案件, program：いま見ている制度, project・payee：いま見ている事業・支出先 }。知らない例なら null（例が増えたら、ここに足す）
  */
 function answersOf({ data, today, visible }) {
   const F = factsOf(data.budget);
@@ -49,10 +49,32 @@ function answersOf({ data, today, visible }) {
     const newest = list.reduce((m, u) => (u.date > m ? u.date : m), '');
     return hit[0].date === newest && hit.every((u, i) => !i || hit[i - 1].date >= u.date) ? '' : `新しい順でない：${hit.map(u => u.date)}（いちばん新しいのは ${newest}）`;
   };
+  /** 事業のシートにある、府省から直接の支払い先（同じ相手は足して、額の大きい順） */
+  const paidBy = sheet => {
+    const sums = new Map();
+    for (const x of sheet ? sheet.payees : []) if (x.direct) sums.set(x.name, (sums.get(x.name) || 0) + (x.amount || 0));
+    return [...sums].sort((x, y) => y[1] - x[1]);
+  };
   const useNamed = name => use.find(u => u.name === name || u.long === name || name.startsWith(u.name));
 
   return function answer(q, place = {}) {
     let m;
+    // 1つの事業・1つの支出先を開いているとき：そのデータのとおりに答え、画面は動かさない
+    const here = { to: `#${place.hash}`, stays: true };
+    if (place.project) {
+      const p = place.project;
+      const office = (data.rs.ministries.find(x => x.id === p.m) || {}).name || '';
+      const year = forms.fyLabel(data.rs.sheetYear);
+      if (q === 'この事業は何をしているの？') return { ...here, has: [`「${p.n}」は、${office}`, ...(data.rsFirst ? [flat(data.rsFirst.purpose).slice(0, 30)] : [])] };
+      if (q === '予算はいくら？') return { ...here, has: [`「${p.n}」の予算と、使ったお金は、次のとおりです`, `${year}の当初予算：${yenText(p.b)}`, ...(p.e == null ? [] : [yenText(p.e)]), ...(p.q == null ? [] : [`の要求：${yenText(p.q)}`])] };
+      if (q === 'どこに支払っている？') return { ...here, has: ['支出額の大きい順', ...paidBy(data.rsFirst).slice(0, 3).map(([name, v]) => `${name}：${yenText(v)}`)] };
+    }
+    if (place.payee) {
+      const c = place.payee;
+      const works = c.p.slice(0, 5).map(id => (data.rs.projects.find(x => x.id === id) || {}).n);
+      if (q === 'いくら受け取った？') return { ...here, has: [`「${c.n}」への支出額として、国の事業のシートに書かれた額の合計は、${yenText(c.a)}です`, `シートには${c.k}回`] };
+      if (q === '何の事業で受け取った？') return { ...here, has: works, more: t => (rows(t).length === works.length && rows(t).every((r, i) => flat(r).startsWith(flat(works[i]))) ? '' : `行：${rows(t)}`) };
+    }
     if (q === 'いちばん大きい支出は？') {
       const s = bySize(use);
       const top3 = s.slice(0, 3).reduce((n, u) => n + F.okuOf(u), 0);

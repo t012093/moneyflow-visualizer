@@ -245,7 +245,9 @@ async function run() {
     datasets: await getJson('runs/datasets.json').catch(() => null),
     matters: await getJson('matters.json').catch(() => null),
     rs: await getJson('rs/index.json').catch(() => null),
-    payees: await getJson('rs/payees.json').catch(() => null)
+    payees: await getJson('rs/payees.json').catch(() => null),
+    // 1件の事業（下の deepViews）の、くわしい中身
+    rsFirst: await getJson('rs/detail/000.json').then(f => f.items[0]).catch(() => null)
   };
   /** 1件の事業と、1つの支出先（どの設定でも開いて、はみ出さないかと題を見る） */
   const deepViews = [];
