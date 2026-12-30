@@ -23,14 +23,17 @@ const { addDays } = cases;
 const { revealStops } = require('./shared/reveal.cjs');
 const { sureYes } = require('./shared/records.cjs');
 const { STAGE_FRAMES, STOP_FRAMES, stageFacts, ranOnce, openStages, openStopped } = require('./shared/stages.cjs');
-/** はじめの一歩に出す候補の並び：動いている案件のうち、top の付いたものを先に、つぎに公布の前のもの。どちらも無ければ、動いているもの。6件まで */
+/**
+ * はじめの一歩に出す候補の並び：動いている案件を、top の付いたもの（成立の前のもの、成立したものの順）、公布の前のもの、公布されたものの順に。
+ * それぞれの中では、案件の一覧の並びのまま。6件まで
+ */
 function startOrder(moving) {
-  const undecided = m => {
-    const pub = m.steps.indexOf('公布');
-    return pub < 0 || m.cur < pub;
+  const before = (m, step) => {
+    const at = m.steps.indexOf(step);
+    return at < 0 || m.cur < at;
   };
-  const first = [...moving.filter(m => m.top), ...moving.filter(m => !m.top && undecided(m))];
-  return (first.length ? first : moving).slice(0, 6).map(m => m.id);
+  const groups = [m => m.top && before(m, '成立'), m => m.top && !before(m, '成立'), m => !m.top && before(m, '公布'), m => !m.top && !before(m, '公布')];
+  return groups.flatMap(g => moving.filter(g)).slice(0, 6).map(m => m.id);
 }
 /** matters.json の、はじめの一歩に出す候補 */
 const fileStartIds = file => startOrder(file.items.filter(isMovingMatter));
@@ -209,7 +212,7 @@ async function walk(v) {
   // 候補の案件：matters.json の、動いている案件（無ければ、動きから組み立てた案件）
   const suggIds = await page.locator(`${W} #w-start button[id^="wa-"]`).evaluateAll(bs => bs.map(b => b.id.slice(3)));
   const startWant = data.matters ? fileStartIds(data.matters) : derivedStartIds(data.updates.items);
-  check(where, 'ウォッチ：候補は、動いている案件（top の付いたものが先、足りなければ公布の前のもの。6件まで）', suggIds.length > 0 && suggIds.join() === startWant.join(), { suggIds, startWant });
+  check(where, 'ウォッチ：候補は、動いている案件（top の付いたものが先で、成立したものはそのあと。つぎに公布の前のもの、公布されたもの。6件まで）', suggIds.length > 0 && suggIds.join() === startWant.join(), { suggIds, startWant });
   // 待ち受けの例：いまのデータで合うものがある2〜3件。合う数の多い順
   const examples = await page.locator(`${W} #w-start .w-ex button`).evaluateAll(bs =>
     bs.map(b => [b.firstChild.textContent, Number((/^いま(\d+)件$/.exec(b.querySelector('small').textContent) || [0, 0])[1])])

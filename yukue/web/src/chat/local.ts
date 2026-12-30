@@ -37,7 +37,7 @@ import { argText, textArg } from '../state/route.ts';
 import { applyProgramOf, currentFlow } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, JGrant, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
-import { aboutMe, ANY_TOWN, bareThing, briefAsk, CHANNEL_RE, cityIn, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, grantRuleAsk, homeThing, howAsk, isNounLike, latestAsk, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, ownCase, ownDataAsk, ownWish, plainNews, saysPlace, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, USE_RE, vatAsk, watchHelpAsk, whoAsk, yearName, yearsSaid, type VatAsk } from './asks.ts';
+import { aboutMe, ANY_TOWN, bareThing, briefAsk, CHANNEL_RE, cityIn, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, followAsk, grantRuleAsk, homeThing, howAsk, isNounLike, latestAsk, listAsk, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, ownCase, ownDataAsk, ownWish, plainNews, saysPlace, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, USE_RE, vatAsk, watchHelpAsk, whoAsk, yearName, yearsSaid, type Follow, type VatAsk } from './asks.ts';
 import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
 import { billAnswer, enactedLine } from './bills.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
@@ -322,6 +322,7 @@ export type RsReader = () => RsIndexFile | null | undefined;
  */
 const SAID_AS: readonly (readonly [RegExp, string])[] = [
   [/住宅確保給付金/g, '住居確保給付金'],
+  [/(?<=失業|雇用|労災|国民健康|介護)保健(?!施設|福祉|師|所)/g, '保険'],
   [/消費税の(?:うちの?、?)?地方(?:の|に(?:行く|いく|入る|回る))?分/g, '地方消費税'],
   [/子育て支援(?=費|の(?:予算|お金|動き|うごき|ニュース|法律|法案))/g, '子ども・子育て'],
   [/少子化対策(?=費|の(?:予算|お金))/g, '子ども・子育て'],
@@ -335,7 +336,10 @@ export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w 
   const a = answerOf(question, ctx, hits, rs);
   // 予算の額の答えは、いつも、予算データの年度の当初予算（「防衛費の補正予算は？」「来年度の防衛費は？」「去年の防衛費は？」の答えに見せない）
   const lead = (isFlow(a.action) || isFlow(a.actions?.[0])) && !vatOf(question, ctx) ? otherYear(question, ctx) : '';
-  return lead ? { ...a, text: `${lead}\n${a.text.replace(inYear(ctx), '')}` } : a;
+  if (lead) return { ...a, text: `${lead}\n${a.text.replace(inYear(ctx), '')}` };
+  // 制度を開いているときの、読み取れない質問（「浪人は？」）には、その制度のことを聞くときの聞き方も
+  const open = a.text.startsWith(UNKNOWN_LINE) ? openedProgram(ctx) : undefined;
+  return open ? { ...a, text: `${a.text}\nいま開いている「${open.name}」のことは、「対象は？」「いくら？」「必要な書類は？」のように聞くと、答えられます。` } : a;
 }
 
 const isFlow = (a: ReplyAction | undefined): boolean => a?.run.kind === 'flow' || (a?.run.kind === 'view' && a.run.view === 'flow');
@@ -367,9 +371,6 @@ const BARE_THIS_RE = /^この(?:制度|補助金|助成金|給付金|支援金|�
 /** もらえる時期・額・回数だけを聞いているか（「いつもらえる？」「もらえる金額は？」「毎月もらえる？」「この手当はいつ入る？」）。「もらえる補助金は？」「もらえるお金は？」は、一覧のこと */
 const BARE_GET_RE =
   /^(?=.*(?:いつ|何回|何[かヶカ年]|毎[月年]|いくら|くらい|額|まで|すぐ|ずっと))(?:じゃあ|では|それで|あと)?、?(?:(?:この(?:制度|補助金|助成金|給付金|支援金|手当|奨学金)|これ|それ|その)(?:の|は)?、?)?(?:いつ|何回|何[かヶカ]月|何年|毎[月年]|いくら|ど(?:れ|の)?くらい|ずっと|すぐに?|お金|から|まで|ごろ|頃|くらい|[がはもに、])*(?:もらえる|受け取れる|振り?込まれる|入る)(?:お金|金額|額|いつ|いくら|何回|どれくらい|から|まで|です|[のんはがか、])*[?？。]*$/;
-/** 自分の場合にもらえるかを、制度の名前を言わずに聞いているか（「車を持っていたらだめ？」「年収いくらまで？」「貯金があってももらえる？」「所得制限は？」「何歳まで？」） */
-const BARE_CASE_RE =
-  /^(?:この(?:制度|補助金|助成金|給付金|支援金|手当|奨学金)(?:は|の|って|も)?、?)?(?!.*(?:補助金|助成金|給付金|支援金|手当|税|壁|控除|予算))[^。?？!！]{0,24}(?:(?:て|で)も、?(?:もう(?:一度|1度|1回)|また)?(?:いい|よい|大丈夫|だいじょうぶ|平気|もらえ|貰え|使え|受けられ|受け取れ|申請でき|対象)|(?:たら|だと|ると|いと|なら|ては|では|のは)、?(?:もう)?(?:だめ|ダメ|駄目|もらえない|受けられない|使えない|対象外)|(?:年収|月収|収入|所得|貯金|資産|年齢|年れい)(?:は|が|の|って)?(?:いくら|何万円?|何歳|どの?くらい|どれくらい|[0-9]+万円?)?(?:まで|以下|以上|制限|上限)|何歳(?:まで|から|以上))[^。?？!！]{0,8}[?？。]*$/;
 const BARE_FLOW_RE = /^(?:じゃあ|では|それで|あと)?、?(?:(?:この|これ|それ|その)の?)?(?:税率|内訳|割合|推移|金額|いくら|(?:去年|昨年|前年度?)(?:より|から|と比べて)(?:増え|減っ)た|何に使われている|もっと(?:詳し|くわし)く|くわしく|詳しく)(?:の|は|って|を?教えて|を?見せて|です|か)*[?？。]*$/;
 
 /** 名前を言わずに、提出先・手続きのしかた・問い合わせ先を聞いているか（「どこに申請する？」「窓口はどこ？」「どうすればもらえる？」「問い合わせ先は？」） */
@@ -400,41 +401,77 @@ function openedProgram({ model, state }: ChatContext): Program | undefined {
 /** 名前を言わない「支援金」のことか（「支援金はいくら？」「この支援金はいつから？」）。開いている制度が支援金なら（高等学校等就学支援金）、その制度のことなので、ちがう */
 const bareAid = (q: string, ctx: ChatContext): boolean => /^(?:この|その)?支援金(?:[のはっがをもに?？。]|$)/.test(q) && !openedProgram(ctx)?.name.includes('支援金');
 
-/** 条件をたずねる文の「…は」が、開いている制度と、聞いた人のことだけか（「夫婦の年収は」「子どもは」「もらえるのは」） */
-const OWN_TOPIC =
-  /^(?:(?:この|その)[^は]{0,8}|これ|それ|うち|[私僕俺]|わたし|自分|夫婦?|妻|主人|旦那|配偶者|両?親|[父母娘孫]|息子|子ども|こども|子供|家族|世帯|本人|共働き|ひとり親|一人親|申請(?:者|する人)?|申し?込み|(?:もらえ|使え|受けられ|受け取れ|申請でき|対象にな)るの|対象|車|家|持ち家|年収|月収|年商|収入|所得|貯金|貯蓄|資産|売上|年齢|年れい|支給|受給|制限|上限|下限|条件|合計|合算|[0-9]人目|の|と|や|・)+$/;
-/** 聞いた人のいまの状態か、手続きのこと（「働いていてもいい？」「子どもがいなくても大丈夫？」「先に買ってもいい？」「期限を過ぎたらだめ？」）。「会社を休んでもいい？」「少子化でも大丈夫？」は、ちがう */
-const OWN_STATE =
-  /(?:[てで]い(?:て|なくて|たら|ると)|[がも](?:[0-9]+万?円?(?:以上|くらい)?)?(?:あっ(?:て|たら)|あると|なくて|ないと|い(?:て|なくて|たら|ると|ないと)|足り(?:なくて|ないと))|(?:年収|月収|収入|所得|給料|売上|貯金)が(?:増え|減っ|上がっ|下がっ)[ただてで]ら?|でなくて|(?:払っ|買っ|借り|働い|申請し|申し?込ん|契約し|もらっ|受け(?:取っ)?|使っ|始め|入っ|(?:バイト|パート|副業|仕事)を?し|過ぎ|遅れ|途中で(?:やめ|辞め))(?:[てで]|[ただ]ら)|(?:[\p{Script=Han}ァ-ヶー0-9]|暮らし|まえ|あと|ばかり)(?<!化|円安|円高|不況|不景気|日本|国|政府|内閣|大臣|首相)(?:で|だと|では))も?、?(?:もう)?(?:いい|よい|大丈夫|だいじょうぶ|平気|だめ|ダメ|駄目)/u;
-/** 受けている・もらっているお金（「失業保険をもらっていても」「生活保護を受けていたら」）。聞いた人の状態なので、その制度のことを聞いているのではない */
-const HAVING = /[^。、?!がはも]{2,12}を?(?:もらっ|受け|使っ|利用し|受給し)(?:て(?:い)?(?:て|たら|ると)?も?|たら)/;
-/** 「税金を滞納していても」「ほかの手当をもらっていても」の、聞いた人の状態に添えたことば。税や、ほかの制度のことを聞いているのではない */
-const OWN_BESIDE = /(?:税金?|住民税|保険料|年金)を(?=滞納)|(?:ほか|他|別|前)の(?:補助金|助成金|給付金|支援金|手当|制度)を(?=もら|受け|使)/g;
-/** このサイトの情報の使い方（「この情報を使ってもいい？」「宿題に使ってもいい？」「スクショしてもいい？」） */
-const SITE_USE = /サイト|情報|データ|画面|宿題|レポート|ブログ|記事|グラフ|画像|スクショ|コピー|リンク|転載|引用/;
-/** 自分の場合にもらえるかを、開いている制度について聞いているか。ほかの話題（「生活保護の所得制限は？」「年金は何歳から？」「何歳から投票できる？」「年収300万円でも使える制度は？」）なら、ちがう */
-function ofOpened(q: string, ctx: ChatContext): boolean {
-  // ことばを空白で区切って聞いたとき（「年金 何歳から」「給付型奨学金 年収 いくらまで」）は、はじめのことばを「…は」と読む
-  const s = plain(q.trim().replace(/\s+(?=年収|月収|収入|所得|貯金|資産|年齢|年れい|何歳)/g, 'は')).replace(/^(?:じゃあ|では|それで|あと)、?/, '').replace(OWN_BESIDE, '');
-  if (!BARE_CASE_RE.test(s) || SITE_USE.test(s)) return false;
-  const topic = /^([^。?!、]{1,16}?)(?:は|(?<=[\p{Script=Han}ァ-ヶーA-Za-z]{2})(?<![買持使払行言入取切打待勝通作送戻知帰乗減困])って|が(?=何歳)|に(?:は|入[れる])|の(?=(?:年収|月収|収入|所得|貯金|資産|年齢|年れい)))/u.exec(s)?.[1];
-  if (topic && !OWN_TOPIC.test(topic)) return false;
-  // 「何歳」のあとに、ほかのことが続くとき（「何歳から年金がもらえる？」「何歳から投票できる？」）
-  const age = /何歳(?:まで|から|以上)(?:が|は|も(?!ら)|の|なら)?(.*)$/.exec(s)?.[1];
-  if (age && !/^(?:もらえ|貰え|受けられ|受け取れ|使え|利用でき|対象|申請でき|申し?込め|支給|無料|大丈夫|いい|OK|です|でしょう|なの|なん|の子|か|る|ます|に|な|の|[?。])*$/.test(age)) return false;
-  if (/(?:いい|よい|大丈夫|だいじょうぶ|平気|だめ|ダメ|駄目)[^。?!]{0,8}[?。]*$/.test(s) && !age && !OWN_STATE.test(s)) return false;
-  // 「育休中に働いてもいい？」は、育児休業の制度を開いているときだけ、その制度のこと
-  if (/(?:育休|産休|育児休業|産前|産後)/.test(s) && !openedProgram(ctx)?.name.includes('育児休業')) return false;
-  // 使える制度をさがしているとき
-  if (/(?:制度|お金|サービス|支援|給付|融資|保険|もの)(?:は|って|が|を|[?。]*$)/.test(s.replace(/^(?:この|その)[^は]{0,8}/, '').replace(HAVING, ''))) return false;
+/** 予算の項目の名前を、文のはじめに言っているか（「公共事業はまだ申し込める？」「義務教育（先生の給与）は？」） */
+const startsWithBudget = (t: string, ctx: ChatContext): boolean => {
+  const s = t.replaceAll('(', '（').replaceAll(')', '）');
+  return budgetNamesIn(s, ctx.model.budget).some(n => n.at === 0 && /^(?:は|の|が|を|に|も|と|って|、|$)/.test(s.slice(n.len)));
+};
+
+/** 開いている制度の、続きの質問か（読み方は asks.ts の followAsk）。ほかの制度の名前や呼び名があれば、その制度のことなので null */
+function ofOpened(q: string, ctx: ChatContext): Follow | null {
   const p = openedProgram(ctx);
+  if (!p && !openedGrant(ctx)) return null;
+  // その制度の名前を言っていれば、名前で聞かれたときと同じ答え（いつもの順で）
+  if (p && (calledProgram(q, ctx)?.p === p || namedPrograms(q, ctx).includes(p))) return null;
+  // 証明書の名前の中のことば（「年金加入証明書」の「年金」）は、その制度の説明にあることばと数えない
+  const known = p ? JSON.stringify(p).replace(/[\p{Script=Han}]+証明書|健康保険証の利用登録/gu, '') : '';
+  const follow = followAsk(q, [p?.name, ...(p?.aka ?? [])].join('、'), known, p?.name.includes('生活保護'));
+  if (!follow) return null;
+  const { kind, rest, back } = follow;
+  // 予算の項目の名前を話題にしているとき（「公共事業はまだ申し込める？」）、略した制度の名前を言っているとき（「IT補助金を使える？」）、開いている制度には使わないことばのとき
+  if (kind === 'likely' && !back && (startsWithBudget(rest, ctx) || nameIn(rest, ctx) || !aidFits(rest, ctx))) return null;
+  // ほかの制度の困りごとで、どうすればよいかを聞いている（IT導入補助金を開いて「子どもが生まれました。どこに何を出せばいい？」）
+  if (kind === 'likely' && !back && /(?:どうすれば|どうしたら|どこ[にへ]|(?:何|なに)[をか]).{0,14}$/.test(rest)) {
+    const needs = needsIn(rest);
+    if (needs.length && !needs.some(n => p && n.ids.includes(p.id))) return null;
+  }
+  // 「育休中に働いてもいい？」は、育児休業の制度を開いているときだけ、その制度のこと（「育休中でももらえる？」は、聞いた人のいまの状態）
+  if (/(?:育休|産休|育児休業|産前産後)(?:中に|の?(?:間|とき)に|しながら)/.test(rest) && !p?.name.includes('育児休業')) return null;
   const another = (t: string): boolean => {
     const called = calledProgram(t, ctx)?.p;
     return (!!called && called !== p) || namedPrograms(t, ctx).some(x => x !== p);
   };
-  // 空白で区切った、はじめのことば（「失業保険 バイト してもいい」の「失業保険」）が、ほかの制度の呼び名のとき
-  const head = HAVING.test(s) ? '' : (/^(\S{2,16})\s/.exec(q.trim())?.[1] ?? '');
-  return !another(s.replace(HAVING, '')) && !(head && another(head));
+  // 「持続化補助金で落ちたんだけど、こっちは受けられる？」の「こっち」は、開いている制度
+  if (another(rest)) return back && p ? 'likely' : null;
+  // 「母子手当もらってて実家に帰ったら減らされる？」は、もらっている制度のこと。「失業保険をもらっていても大丈夫？」「…もらえる？」は、いまの状態
+  if (!back && rest !== q && another(q) && !HAVING_ASK_RE.test(rest)) return null;
+  // 空白で区切った、はじめのことば（「失業保険 バイト してもいい」の「失業保険」）が、ほかの制度の呼び名のとき。「失業保険 もらってても大丈夫？」は、いまの状態
+  const [head = '', next = ''] = q.trim().split(/\s+/);
+  return next && rest.startsWith(head) && another(head) ? null : kind;
+}
+
+/** ほかの制度をもらっている人が、開いている制度のことを聞いている文の、残り（「もらえる？」「申請できる？」「大丈夫？」「対象外？」） */
+const HAVING_ASK_RE = /^、?(?:(?:も|は|と|でも|だと|間は|あいだは)、?)?(?:もらえ|貰え|受け|使え|申請|申し?込|対象|大丈夫|平気|いい|OK|だめ|ダメ|無理|両方|一緒)/;
+/** 申請のしかた・届け出・受け取る口座のことを聞いているか（続きの質問で、説明と、申請のしかたの、どちらで答えるか） */
+const PAPER_FOLLOW_RE = /申請(?:でき(?!る条件))?|しんせい|提出|そろえ|申し?込み?(?:方|書|用紙)|手続|届け?(?:出|は|が|を|いる|いり)|書類|用紙|証明|名義|口座|通帳|つうちょう|窓口|役所|郵送|どっちの市|どこの市|代わりに|代理|出(?:す|せば|し忘れ)/;
+/**
+ * 開いている制度の、続きの質問への答え。聞かれたことが載せていることの中にあるかは決められないので（「落ちた理由は教えてもらえる？」）、
+ * 開いている制度について載せていることだと、先に言う
+ */
+function ansFollow(p: Program, q: string, ctx: ChatContext): ChatReply {
+  // 画面は動かさず、ボタンだけ（読んでいる条件の前から、連れて行かない）
+  const a = lateReply(p.apply && PAPER_FOLLOW_RE.test(q) && !CASE_RE.test(q) ? ansApply(p, ctx, q) : ansProgram(p, ctx, q, true));
+  return { ...a, text: `いま開いている「${p.name}」のことで、載せているのは次のとおりです。ここにないことは、公式ページで確かめてください。\n${a.text}` };
+}
+
+/**
+ * どの制度のことか言わずに、一般のことを聞かれたとき（「補助金の対象は？」「申請書はどこに送る？」）の、開いている制度での答え。
+ * 制度をさがしているとき（「補助金の一覧は？」）と、開いている制度には使わないことばのとき（児童手当を開いて「補助金の採択率は？」）は null（いつもの一覧や案内）
+ */
+function ansOpened(q: string, ctx: ChatContext): ChatReply | null {
+  const p = openedProgram(ctx);
+  if (listAsk(q, p && JSON.stringify(p))) return null;
+  const g = openedGrant(ctx);
+  if (!aidFits(q, ctx)) return null;
+  return p ? ansFollow(p, q, ctx) : g ? ansOpenGrant(g, ctx) : null;
+}
+
+/** 「補助金」「給付金」「手当」などの言い方が、開いている制度に合うか。個人の制度は「給付金」「手当」、事業者の制度とJグランツの補助金は「補助金」「助成金」と、名前にあることば。どれも言っていなければ、合う */
+function aidFits(q: string, ctx: ChatContext): boolean {
+  const word = /補助金|助成金|交付金|支援金|給付金?|手当/.exec(q)?.[0] ?? '';
+  const p = openedProgram(ctx);
+  const name = p?.name ?? openedGrant(ctx)?.title ?? '';
+  return !word || name.includes(word) || (p?.aud.some(x => x === 'person' || x === 'family') ? /給付|手当/ : /補助金|助成金/).test(word);
 }
 
 /** 「この補助金の上限はいくら」「これって返済いる？」の、開いている制度の名前のかわりのことば。名前を言って聞かれたときと同じ答えにする */
@@ -451,7 +488,7 @@ function ansHere(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Cha
   const who = !how && whoAsk(q);
   const need = needAsk(q);
   const open = !how && stateAsk(q);
-  const mine = !how && !BARE_WHERE_RE.test(q) && ofOpened(q, ctx);
+  const mine = !how && !BARE_WHERE_RE.test(q) && ofOpened(q, ctx) === 'sure';
   if (who || need || how || open || mine || BARE_PROGRAM_RE.test(q) || BARE_GET_RE.test(q) || BARE_THIS_RE.test(q) || BARE_WHERE_RE.test(q) || bareThing(q)) {
     const p = openedProgram(ctx);
     // 「まだ申請できる？」「次の募集はいつ？」は、名前を言って聞かれたときと同じ、受付の状態
@@ -539,10 +576,20 @@ function ansSite(q: string, age: boolean): ChatReply | null {
 }
 
 function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply {
-  const { model, state } = ctx;
   // 命や暴力のことで困っている人には、何よりも先に、電話で相談できる所を（chat/urgent.ts）
   const urgent = urgentIn(q);
-  if (urgent) return ansUrgent(urgentReply(urgent), q, ctx);
+  if (!urgent) return usualAnswer(q, ctx, hits, rs);
+  // つらそうだと読めるだけで、使える制度や窓口のことも答えられるとき（「店の売上が落ちた。もう限界です」「夫が亡くなりました」）は、その答えを先に、相談先はそのあとに
+  // 制度を開いたまま、受け取れるかを聞いているとき（「うつで働けなくても受けられる？」）も。学校に行けないことを、その条件として言っているとき（「子どもが不登校でももらえる？」）も
+  const opened = (urgent.soft || urgent.kind === 'school') && /もら[えっいう]|貰|受け(?:ら|と|取)|支給|受給|対象|申請|使え|書類|診断書/.test(q) && !!ofOpened(q, ctx);
+  if (!opened && !(urgent.soft && (needsIn(q).length > 0 || absentIn(q)))) return ansUrgent(urgentReply(urgent), q, ctx);
+  const a = lateReply(usualAnswer(q, ctx, hits, rs));
+  const line = urgent.kind === 'school' ? SCHOOL_SOS : SOFT_SOS;
+  return { ...a, text: `${a.text}\n${line}`, sources: [...(a.sources ?? []), HELPLINES[urgent.kind === 'school' ? 'school' : 'life'].pages[0]!] };
+}
+
+function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply {
+  const { model, state } = ctx;
   // このサイトのこと（「ウォッチって何？」「アプリはある？」「だれが作っているの？」）と、あいさつ（chat/site.ts）
   const self = ansSelf(q) ?? siteAnswer(q, !!openedProgram(ctx));
   if (self) return self;
@@ -582,12 +629,25 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   const age = dataAsk(q);
   const page = ansHere(q, ctx, hits, rs) ?? (age && ansDataAge(age, ctx)) ?? ansSite(q, !!age) ?? (latestAsk(q) ? ansUpdates(undefined, false, ctx) : null);
   if (page) return page;
+  // 制度（補助金）を開いたままの、続きの質問（「引っ越したらまた手続きがいる？」「落ちた理由は教えてもらえる？」）。申請の準備で、出し方や書類だけを聞かれたとき（「提出のしかたは？」）は、下で、その制度の申請のしかた
+  const papers = state.view === 'apply' && /申請|書類|そろえ|提出/.test(q);
+  if (!(quoted && /法|案|予算|補助|助成|給付|事業|計画|について/.test(quoted)) && !(papers && only(plain(q), '申請', '書類', 'そろえ', '提出', '必要', 'しかた', '仕方', '方法', 'やり方', '手順', 'どう', '何', 'なに', 'これ', 'この')) && ofOpened(q, ctx)) {
+    const g = openedGrant(ctx);
+    return shown ? ansFollow(shown, q, ctx) : ansOpenGrant(g!, ctx);
+  }
   // 「この件を説明して」「この法律はいつから？」は、政策の動きで開いている項目（開いた動きの「AIに聞く」は、AIが書いた題を聞いた文に引かず、「この件」で聞く）
-  const openId = state.view === 'updates' ? state.openUp : state.view === 'watch' ? argText(state.arg) : '';
-  const opened = !quoted && openId ? model.upById.get(openId) : undefined;
+  // ウォッチでは、アドレスが指している案件の、いちばん新しい動き（#watch/gian:… の案件の動きは、人が書いた記録のこともある）
+  const watching = state.view === 'watch' && state.arg ? model.matterOf(argText(state.arg)) : null;
+  const opened = quoted ? undefined : (state.view === 'updates' && state.openUp ? [state.openUp] : (watching?.updateIds ?? [])).map(id => model.upById.get(id)).find(u => !!u);
   // 「支援金はいくら？」は、説明に「支援金」とある動きのこと（消費税の税率を下げる法律の「就業者負担軽減支援金」）。その動きを開いているか、そう書いた動きが1件だけのとき
   const aids = !quoted && bareAid(q, ctx) && !/高校|学校|授業料|子ども|子育て|被災|災害|医療/.test(q) ? model.updates.filter(u => u.summary.includes('支援金')) : [];
-  const here = /^この(?:件|動き|法律|法案|改正|減税)/.test(q) || aids.some(u => u.id === opened?.id) ? opened : undefined;
+  const thisOne = /^この(?:件|動き|法律|法案|改正|減税|(?:補正)?予算)/.test(q);
+  // 「この件はどうなってる？」「この予算はいつ決まる？」は、案件の進み具合（「その後どうなった？」と同じ答え）。動きの記録がまだ無い案件も
+  if (watching && thisOne && !quoted && (!opened || /どうな|進み|段階|いつ(?:ごろ|頃)?(?:決ま|成立|通)/.test(q))) {
+    const how = watchAnswer('この件は、その後どうなった？', ctx);
+    if (how) return how;
+  }
+  const here = thisOne || aids.some(u => u.id === opened?.id) ? opened : undefined;
   if (here) return ansUpdate(here, ctx);
   if (aids.length === 1) {
     const a = ansUpdate(aids[0]!, ctx);
@@ -606,7 +666,7 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   const told = office && !(office.name === '防衛省' && office.want === 'projects' && !/事業/.test(q)) ? ansOffice(office, ctx, hits, rs) : null;
   if (told) return told;
   // 申請の準備を開いていても、ほかの制度の名前を言っていれば、その制度のこと
-  if (state.view === 'apply' && /申請|書類|そろえ|提出/.test(q) && !model.programs.some(x => x.id !== state.applyId && q.includes(x.name))) {
+  if (papers && !model.programs.some(x => x.id !== state.applyId && q.includes(x.name))) {
     const p = applyProgramOf(model, state);
     if (p) return condOnly(q) ? ansProgram(p, ctx, q) : ansApply(p, ctx, q);
   }
@@ -628,7 +688,7 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   const town = PROGRAM_RE.test(rest) || TOWN_AID_RE.test(q) ? (thing || SPEND_RE.test(rest) || byName.length || short || programNameSpans(q, model.programs).length ? '' : cityIn(q)) : '';
   // 「私立」「私学」「私的」「私有」などの「私」は、自分のことではない。制度の名前も言っていれば（「私は児童手当もらえる？」）、その制度のこと
   const mine = /私(?![立学的有道鉄企費募塾設])|わたし|自分|うち/.test(rest) && /制度|補助金|助成|給付|使える|もらえる|もらえます|合う/.test(rest) && !/予算|支出|税金/.test(rest);
-  if (mine && !byName.length && !short) return town ? ansTown(town, ansMatched(ctx)) : ansMatched(ctx);
+  if (mine && !byName.length && !short) return town ? ansTown(town, ansMatched(ctx)) : (ansOpened(q, ctx) ?? ansMatched(ctx));
   if (ownDataAsk(rest)) return ansPrivacy(state.view === 'about');
   // 2つ以上の名前を、ならべて・くらべて聞いているとき（「防衛費と教育費はどちらが多い？」）は、下で、どれにも答える
   const pair = pairOf(q, names, ctx);
@@ -702,6 +762,8 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   if (PROGRAM_RE.test(rest.replace('軽減税率制度', '')) || town) {
     const aud = matchAud(q);
     const topic = topicWords(q, model.programs);
+    const opened = !quoted && !topic && !town && aud === 'all' ? ansOpened(q, ctx) : null;
+    if (opened) return opened;
     // 「補助金は返さなくていいの？」「補助金をもらう前に買ってもいい？」：しくみの説明は載せていないので、一覧を答えにしない
     if (!topic && !town && grantRuleAsk(q)) return /審査|採択/.test(q) ? ansPicked(q, ctx) : GRANT_RULE;
     // 立場を言わずに、いま受け付けている制度を聞かれたとき（「いま受付中の補助金は？」）
@@ -2207,6 +2269,9 @@ function ansUrgent(a: ChatReply, q: string, ctx: ChatContext): ChatReply {
 
 /** 「助けて」とだけ言われたとき：お金のことか、いまの気持ちや命のことかが分からないので、電話で相談できる所を先に */
 const SOS = `つらい気持ちのときは、${HELPLINES.life.lines[0]!.name}（${HELPLINES.life.lines[0]!.tel}。24時間、無料）で話を聞いてもらえます。${HELPLINES.life.more[0]!}`;
+/** つらそうだと読めるだけのとき、使える制度や窓口の答えのあとに添える（どんな悩みでも話せる電話） */
+const SOFT_SOS = `つらい気持ちのときは、${HELPLINES.life.lines[1]!.name}（${HELPLINES.life.lines[1]!.tel}。${HELPLINES.life.lines[1]!.note}）で、24時間、無料で話を聞いてもらえます。`;
+const SCHOOL_SOS = `学校のことでつらいときは、${HELPLINES.school.lines[0]!.name}（${HELPLINES.school.lines[0]!.tel}）で、24時間、無料で話を聞いてもらえます。`;
 /** どんなときのことかを言わずに、使えるお金や助けを聞かれたとき */
 const ansWhich = (sos = false): ChatReply => ({
   text: `${sos ? `${SOS}\nお金のことなら、` : ''}どんなときのことかを入れると、そのときに使える制度を答えます。たとえば「仕事を辞めた」「家賃が払えない」「子どもが生まれる」「お店を始めたい」のように入れてください。\nマイページで立場や家族のことを入れると、合う制度をまとめて見られます。`,
