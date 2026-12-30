@@ -50,6 +50,8 @@ export const TERMS: readonly Term[] = [
   { word: '概算要求', say: '概算要求は、各府省が、次の年度に要るお金の見積もりを、8月末までに財務省へ出すことです。政府は、これをもとに予算案を作ります。', laws: ['finance', 'accounts'], more: 'request' },
   { word: '(?:会計)?年度', say: '国の会計年度は、4月1日に始まり、翌年の3月31日に終わります。', laws: ['finance'] },
   { word: '閣議(?:決定)?', say: '閣議は、首相と大臣でつくる内閣の会議です。政府として決めることを、そこで決めるのが閣議決定です。', laws: ['cabinet'] },
+  { word: '(?<!この|その)法律', say: '法律は、国会が作る、国の決まりです。法律の案は、ふつう、衆議院と参議院の両方で可決されると、法律になります。', laws: ['constitution'] },
+  { word: '(?<!この|その)法(?:律)?案', say: '法案は、法律の案です。内閣か国会議員が、国会に出します。ふつう、衆議院と参議院の両方で可決されると、法律になります。', laws: ['constitution', 'cabinet', 'diet'] },
   { word: '政令', say: '政令は、憲法や法律に書いてあることを行うために、内閣が決める決まりです。', laws: ['constitution'] },
   { word: '省令', say: '省令は、法律や政令に書いてあることを行うために、各省の大臣が決める決まりです。', laws: ['ministries'] },
   { word: '公布', say: '公布は、成立した法律や、政令などを、国の「官報」に載せて、広く知らせることです。', laws: ['constitution', 'gazette'] },
@@ -69,8 +71,11 @@ export const TERMS: readonly Term[] = [
   { word: '法人番号', say: '法人番号は、会社などの法人が持つ、13桁の番号です。だれでも見て使えます。', pages: [{ name: '国税庁「法人番号とは」', url: 'https://www.houjin-bangou.nta.go.jp/setsumei/' }] },
   {
     word: '行政事業レビュー(?:シート)?|レビューシート',
-    say: '行政事業レビューは、国の事業ごとの予算と支出先を、各府省がシートにまとめて公表しているものです。このサイトの「事業と支出先」は、そのデータから作っています。',
-    pages: [{ name: '行政事業レビュー見える化サイト', url: 'https://rssystem.go.jp' }]
+    say: '行政事業レビューは、各府省が、国の事業ごとに、お金の使いみちや支出先を調べて点検し、結果を公表して、次の予算などに生かす取り組みです。事業ごとの予算と支出先は、「レビューシート」にまとまっています。このサイトの「事業と支出先」は、そのデータから作っています。',
+    pages: [
+      { name: '行政事業レビュー見える化サイト', url: 'https://rssystem.go.jp' },
+      { name: '行政改革推進会議「行政事業レビュー実施要領」（PDF）', url: 'https://www.cao.go.jp/yosan/pdf/27jishiyoryo.pdf' }
+    ]
   }
 ];
 
@@ -84,6 +89,15 @@ export function termAsk(q: string): Term | null {
   if (s.length > 40) return null;
   const i = TERM_RE.findIndex(re => re.test(s));
   return TERMS[i] ?? null;
+}
+
+/** 2つのことばのちがいを聞いているか（「法律と政令の違いは？」「閣議決定と法律って何が違うんですか」）。どちらも説明のあることばのときだけ */
+const DIFFER_RE = new RegExp(`^(?:そもそも|ところで)?(.{2,14}?)と(.{2,14}?)(?:の|って|は|とは|では)*(?:違い|ちがい|差|区別|(?:何|なに|どこ|どう)(?:が|か)?(?:違|ちが)[いう])(?:は|って)?(?:何|なに|なん|どこ)?${TAIL}$`);
+const NAMED_RE = TERMS.map(t => new RegExp(`^(?:国の|日本の)?(?:${t.word})$`, 'i'));
+export function differAsk(q: string): [Term, Term] | null {
+  const m = DIFFER_RE.exec(plain(q));
+  const [a, b] = [m?.[1], m?.[2]].map(w => (w ? TERMS[NAMED_RE.findIndex(re => re.test(w))] : undefined));
+  return a && b && a !== b ? [a, b] : null;
 }
 
 /** 説明のもとにした法律と、公式のページ */

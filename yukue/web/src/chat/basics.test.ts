@@ -7,7 +7,7 @@ import { acts, ask, ctxOf, data, model, open, today } from '../test/realData.ts'
 import type { UpdateItem } from '../types.ts';
 import { basicAsk, saysNation, type BasicAsk } from './basics.ts';
 import { localAnswer } from './local.ts';
-import { TERMS, termAsk, termSources } from './terms.ts';
+import { differAsk, TERMS, termAsk, termSources } from './terms.ts';
 
 /** 質問の読み方だけを確かめる日（木曜日） */
 const DAY = '2026-12-17';
@@ -47,15 +47,46 @@ describe('このサイトの中心の質問を読む', () => {
       [{ kind: 'use', year: null }, ['国のお金は何に使われている？', '国は何にお金を使っている？', '国はお金を何に使っているの', '予算の内訳は？', '予算は何に使う？', '国の予算の使いみちは？']],
       [{ kind: 'income' }, ['国はどうやってお金を集めている？', '国のお金はどこから来るの？', '国の財源は？', '国の収入は何？']],
       [{ kind: 'short' }, ['国は赤字？', '国のお金は足りている？', '国の財政は？', '財政赤字は？']],
-      [{ kind: 'extra', nth: 0, year: null }, ['補正予算は？', '補正予算はいくら？', '補正予算の中身は？']],
-      [{ kind: 'extra', nth: 2, year: null }, ['第2次補正予算は？', '第二次補正予算はいくら？']],
+      [{ kind: 'extra', nth: 0, year: null, after: false }, ['補正予算は？', '補正予算はいくら？', '補正予算の中身は？']],
+      [{ kind: 'extra', nth: 2, year: null, after: false }, ['第2次補正予算は？', '第二次補正予算はいくら？']],
+      [{ kind: 'extra', nth: 0, year: null, after: true }, ['補正後の予算はいくら？', '補正予算を入れるといくら？', '補正も含めた予算の総額は？']],
       [{ kind: 'request', year: null }, ['概算要求は？', '概算要求はいくら？', '国の予算の概算要求の総額は？']],
-      [{ kind: 'settled', year: null }, ['決算は？', '国の決算はどうだった？']]
+      [{ kind: 'settled', year: null, tax: false }, ['決算は？', '国の決算はどうだった？']],
+      [{ kind: 'settled', year: null, tax: true }, ['税収の決算は？', '決算で税収はいくらだった？']]
     ];
     for (const [want, qs] of SAID) for (const q of qs) expect(read(q), q).toEqual(want);
     for (const q of ['令和9年度の予算の内訳は？', '来年度予算の中身は？', '2027年度の予算の使いみちは？']) expect(read(q), q).toMatchObject({ kind: 'use', year: { fy: 2027 } });
     expect(read('令和9年度の概算要求は？')).toMatchObject({ kind: 'request', year: { fy: 2027 } });
     expect(read('昨年度の決算は？')).toMatchObject({ kind: 'settled', year: { fy: 2025 } });
+  });
+  it('言い方がちがっても、同じことを聞いている：頼み方・通った・最近の決定', () => {
+    const SAID: Record<string, readonly string[]> = {
+      diet: ['国会で何が決まった？わかりやすく教えて', '国会で決まったことを簡単に', '国会で最近なにが決まったか3つくらいで教えて', '国会でなんか決まった？', '国会で何があった？', '国会で何が通った？', '国会を通ったのは？', '国会を通過したのは？'],
+      cabinet: ['最近の閣議決定をわかりやすく', '政府の決定は？', '内閣の決定事項', '政府は最近何を決めたかざっくり教えて'],
+      all: ['最近の決定は？', '日本で最近決まったことは？', '日本で何が決まった？', '最近決まったことをひとことで']
+    };
+    for (const [by, qs] of Object.entries(SAID)) for (const q of qs) expect(read(q), q).toEqual({ kind: 'decided', by, past: null, of: '' });
+  });
+  it('一方の院で可決されたもの、否決・廃案になったもの', () => {
+    for (const q of ['衆議院で何が決まった？', '衆議院で可決されたものは？', '衆議院を通過したのは？', '衆院を通ったのは？']) expect(read(q), q).toEqual({ kind: 'house', house: '衆議院' });
+    expect(read('参議院で決まったことは？')).toEqual({ kind: 'house', house: '参議院' });
+    // 時期を言っていれば、その間に成立した法律のこと
+    expect(read('先月衆議院を通過したのは？')).toMatchObject({ kind: 'decided', by: 'diet' });
+    for (const [q, said] of [['国会で否決されたのは？', '否決'], ['国会で廃案になったのは？', '廃案'], ['国会で通らなかったのは？', '']]) expect(read(q!), q).toEqual({ kind: 'stopped', said });
+  });
+  it('国会や政府が、その話題で決めたこと。決める所の名前は、話題にしない', () => {
+    const SAID: [string, string, string][] = [
+      ['国会で消費税について何が決まった？', 'diet', '消費税'],
+      ['国会で年金について決まったことは？', 'diet', '年金'],
+      ['政府は子育てについて何を決めた？', 'cabinet', '子育て'],
+      ['国債で何が決まった？', 'all', '国債'],
+      ['子どものことで何が決まった？', 'all', '子ども']
+    ];
+    for (const [q, by, of] of SAID) expect(read(q), q).toMatchObject({ kind: 'decided', by, of });
+    for (const q of ['会議で決まったことは？', '会社で決まったことは？', '家族で決めたことは？', '話し合いで決まったことは？']) expect(read(q), q).toBeNull();
+  });
+  it('国会が、いま開いているか・終わったか・いつ始まるか', () => {
+    for (const q of ['国会は今やってる？', '今国会開いてる？', '国会は終わった？', '国会は休み？', '国会は延長された？', '来年の国会はいつから？', '2027年の通常国会はいつ？', '次の国会はいつ始まる？']) expect(read(q), q).toEqual({ kind: 'session' });
   });
   it('ほかのことを聞いている質問は、読まない', () => {
     const OTHER = [
@@ -86,7 +117,7 @@ describe('決まったことの答え', () => {
   });
   it('時期を言ったら、その時期の分だけ。記録の始まりより前からなら、そう言う', () => {
     const month = calls.filter(u => u.date.startsWith(today.slice(0, 7)));
-    expect(lines('今月の閣議決定は？')[0]).toBe(`今月（${Number(today.slice(5, 7))}月）に閣議で決まったことは、${month.length}件です。`);
+    expect(lines('今月の閣議決定は？')[0]).toBe(`今月（${Number(today.slice(5, 7))}月）に閣議で決まったことは、${month.length ? `${month.length}件です。` : '記録にありません。'}`);
     expect(lines('今年、政府は何を決めた？').at(-1)).toBe(`載せている閣議の記録は、${dayText(calls.at(-1)!.date, today)}からの分です。それより前のものは、入っていません。`);
     // その時期に無ければ、無いと言って、いちばん新しいもの（「きょうのまとめ」は並べない）
     expect(lines('きょう決まったことは？').slice(0, 2)).toEqual([`きょう（${dayText(today, today)}）に決まったことは、記録にありません。`, 'いちばん新しいのは、次のとおりです。']);
@@ -95,17 +126,33 @@ describe('決まったことの答え', () => {
     expect(before).toHaveLength(2);
     expect(before[0]).toMatch(/に閣議で決まったことは、記録にありません。$/);
   });
-  it('分野を言ったら、その分野の、決まったことだけ（発表や調査は並べない）', () => {
-    for (const [q, id] of [['年金で決まったことは？', 'social'], ['防衛について決まったことは？', 'defense']] as const) {
-      const done = new Set([...laws, ...calls].filter(u => u.theme === id).map(u => u.title));
-      expect(lines(q)[0], q).toBe(`${model.themeName(id)}に関係することで、最近決まったことです。`);
-      for (const r of rows(q)) expect([...done].some(t => r.includes(t)), r).toBe(true);
+  it('話題を言ったら、題か説明にそのことばがある決定だけ（発表や調査は並べない）。1件も無ければ、分野のもの', () => {
+    const done = [...laws, ...calls];
+    for (const [q, word, id] of [['年金で決まったことは？', '年金', 'social'], ['防衛について決まったことは？', '防衛', 'defense'], ['消費税で何が決まった？', '消費税', undefined]] as const) {
+      const own = word === '防衛' ? [] : done.filter(u => `${u.title}${u.summary}`.includes(word));
+      const fit = own.length ? own : done.filter(u => u.theme === id);
+      if (!fit.length) continue;
+      const what = own.length ? `「${word}」のことで、` : `${model.themeName(id!)}に関係することで、`;
+      expect(lines(q).some(l => l.endsWith(`${what}最近決まったことです。`)), `${q} → ${lines(q)[0]}`).toBe(true);
+      for (const r of rows(q)) expect(fit.some(u => r.includes(u.title)), r).toBe(true);
       // 同じものを、2度並べない
       expect(new Set(rows(q)).size, q).toBe(rows(q).length);
     }
     expect(lines('税金で何が決まった？')[0]).toBe('税のことで、最近決まったことです。');
-    // 分野のことばでなければ、ここでは答えない
-    expect(ask('夕ごはんで決まったことは？').text).toMatch(UNREAD);
+    // 国会のことなら、法律だけ。政府のことなら、閣議で決まったことだけでも
+    expect(ask('国会で消費税について何が決まった？').text).not.toContain('閣議で決まったこと');
+    // 国会や政府のことだと言っていれば、記録に無いと言う。言っていなければ、ここでは答えない
+    expect(ask('政府はたこ焼きについて何を決めた？').text).toBe('「たこ焼き」のことで、決まったことは、記録にありません。');
+    for (const q of ['夕ごはんで決まったことは？', '会議で決まったことは？']) expect(ask(q).text, q).toMatch(UNREAD);
+  });
+  it('時期を言ったら、法律は成立した日で（公布の知らせの日ではなく）。その日の記録が無ければ、無いと言う', () => {
+    const passed = data.matters.items.flatMap(m => (m.id.startsWith('gian:') ? m.events.filter(e => /成立/.test(e.text)).map(e => ({ m, date: e.date })) : []));
+    const at = passed.map(x => x.date).sort().at(0)!;
+    const said = `${Number(at.slice(0, 4))}年${Number(at.slice(5, 7))}月${Number(at.slice(8))}日`;
+    const got = lines(`${said}に決まったことは？`);
+    expect(got[0]).toMatch(/に決まったことです。$/);
+    expect(got[1]).toMatch(/^成立した法律/);
+    expect(rows(`${said}に決まったことは？`).length).toBeGreaterThan(0);
   });
   it('集めてから日がたったら、いつまでの記録かを先に', () => {
     const later = new Date(Date.parse(`${today}T00:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
@@ -175,6 +222,25 @@ describe('国会と、国のお金の答え', () => {
     const settled = data.updates.items.find(u => u.id === 'curated:kessan')!;
     expect(ask('決算は？').text).toContain(settled.summary);
     expect(lines('令和2年度の決算は？')[0]).toMatch(/^令和2年度の決算は、記録にありません。記録にある決算は、令和\d+年度のものです。$/);
+    // 税収を聞かれたら、題にある額を先に
+    const got = /税収は([\d.]+兆円)/.exec(settled.title)![1]!;
+    for (const q of ['税収の決算は？', '決算で税収はいくらだった？']) expect(lines(q)[0], q).toMatch(new RegExp(`^令和\\d+年度の決算では、税収は${got.replace('.', '\\.')}です。$`));
+    // 使いみちや税ごとの決算の額は、無いと言う。同じことを、2度言わない
+    for (const [q, name] of [['年金の決算はどうだった', '年金は'], ['消費税の決算は？', '消費税は'], ['防衛費の決算額は？', '防衛関係費は']]) {
+      expect(lines(q!)[0], q).toBe(`下の額は、${model.fy.label}の当初予算です。決算の額ではありません。使いみちや税ごとの決算の額は、載せていません。`);
+      expect(lines(q!)[1], q).toMatch(new RegExp(`^${name}`));
+    }
+  });
+  it('補正後の総額は、その額を書いた補正予算の説明', () => {
+    const with2 = extras.find(m => /補正後/.test(m.summary!))!;
+    for (const q of ['補正後の予算はいくら？', '補正予算を入れるといくら？']) expect(ask(q).text, q).toBe(`${with2.title}：${with2.summary}`);
+  });
+  it('可決・否決・廃案は、国会の議案の記録から', () => {
+    const TO = /^.*までの記録で、/;
+    expect(lines('衆議院で何が決まった？')[0]).toMatch(TO);
+    expect(ask('衆議院を通過したのは？').text).toBe(ask('衆議院で可決された法案は？').text);
+    expect(ask('国会で否決されたのは？').text).toBe(ask('否決された法案は？').text);
+    expect(lines('国会で通らなかったのは？')[0]).toMatch(/否決などで止まった法案は\d+件です。$|ありません。$/);
   });
 });
 
@@ -211,7 +277,9 @@ describe('ことばの意味', () => {
     'jグランツって何？': 'Jグランツ',
     'GビズIDって何ですか？': 'Gビズ',
     '法人番号とは？': '法人番号',
-    '行政事業レビューって何？': '行政事業レビュー'
+    '行政事業レビューって何？': '行政事業レビュー',
+    '法律って何？': '法律',
+    '法案とは？': '法(?:律)?案'
   };
   it('質問の全体が、ことばの意味を聞く形のときだけ読む', () => {
     for (const [q, word] of Object.entries(READ)) expect(termAsk(q)?.word.startsWith(word) || termAsk(q)?.word.includes(word), q).toBe(true);
@@ -229,6 +297,13 @@ describe('ことばの意味', () => {
     }
     expect(lines('予算って何').slice(1)).toEqual(lines('国の予算はいくら？'));
     expect(ask('補正予算って何？').text).toContain(ask('補正予算は？').text);
+  });
+  it('2つのことばの違いを聞かれたら、どちらの意味も。知らないことばがあれば、読まない', () => {
+    for (const [q, a, b] of [['法律と政令の違いは？', '法律とは？', '政令とは？'], ['閣議決定と法律って何が違うんですか', '閣議決定とは？', '法律とは？'], ['法律と法案の違いは？', '法律とは？', '法案とは？']] as const)
+      expect(lines(q).slice(0, 2), q).toEqual([lines(a)[0], lines(b)[0]]);
+    for (const q of ['法律と道徳の違いは？', '児童手当と児童扶養手当の違いは？', '法律と法律の違いは？', '政令の違いは？']) expect(differAsk(q), q).toBeNull();
+    // 「この法律」は、開いているもののこと
+    for (const q of ['この法律って何？', 'その法案とは？']) expect(termAsk(q), q).toBeNull();
   });
   it('どのことばにも、確かめられる出どころがある', () => {
     for (const t of TERMS) {

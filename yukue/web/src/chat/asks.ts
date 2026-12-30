@@ -6,6 +6,7 @@ import { PREFS } from '../content.ts';
 import { fyFull, fyLabel, fyOf } from '../lib/dates.ts';
 import { bigCity, NOT_NAMES } from '../lib/place.ts';
 import { only, plain } from './only.ts';
+import { ERA_START } from './past.ts';
 
 /** まとめを聞くことば（「きょう」「まとめ」） */
 const DAY_RE = /きょう|今日|けさ|今朝|まとめ/;
@@ -611,9 +612,8 @@ const YEAR_WORDS: readonly (readonly [RegExp, string, number])[] = [
   [/(?<!再)来年度?/g, '来年度', 1],
   [/今年度?|本年度/g, '今年度', 0],
   [/(?<!一)(?:去年|昨年|前の?年)度?(?=の(?!当初予算と)|は|、|いちばん|一番|最も|いくら|何兆|ど(?:の|れ)くらい)/g, '', -1],
-  [/(?:一昨年|おととし)度?(?=の|は|、)/g, '', -2]
+  [/(?:一昨年|(?<!さき)おととし)度?(?=の|は|、|いくら|何兆|ど(?:の|れ)くらい)/g, '', -2]
 ];
-const ERA_START: Readonly<Record<string, number>> = { 令和: 2018, 平成: 1988, 昭和: 1925 };
 const YEAR_WRITTEN = /(?:(令和|平成|昭和)(元|[0-9０-９]{1,2})|(?<![0-9０-９])([0-9０-９]{4}))(?:年度|年(?!度))(?!から|より|と(?!、?(?:令和|平成|[0-9０-９]{4}年))|以降)/g;
 
 /** 質問が言っている年（出てくる順）。「今年」「来年」は、画面の日の年度から数える（「今年の予算は？」は、4月から新しい年度のこと） */
@@ -625,8 +625,8 @@ export function yearsSaid(q: string, today: string): YearSaid[] {
       for (const m of q.matchAll(re)) out.push({ at: m.index, fy: now + n, word, west: false, loose: n === -1 && !m[0].endsWith('度') && Number(today.slice(5, 7)) < 4 });
     }
   }
-  // 「10年前はいくら？」「3年前の予算は？」
-  if (now !== null) for (const m of q.matchAll(/(?<![\d０-９])([\d０-９]{1,2})年前(?=の|は|、|だと)/g)) out.push({ at: m.index, fy: now - Number(m[1]!.normalize('NFKC')), word: '', west: false, loose: false });
+  // 「10年前はいくら？」「3年前の予算は？」「防衛費は5年前いくらだった？」
+  if (now !== null) for (const m of q.matchAll(/(?<![\d０-９])([\d０-９]{1,2})年前(?=の|は|、|だと|いくら|何兆|ど(?:の|れ)くらい)/g)) out.push({ at: m.index, fy: now - Number(m[1]!.normalize('NFKC')), word: '', west: false, loose: false });
   for (const m of q.matchAll(YEAR_WRITTEN)) {
     const n = (m[2] ?? m[3]!).normalize('NFKC');
     // 「2027年3月」は、前の年の4月に始まった年度
@@ -635,6 +635,20 @@ export function yearsSaid(q: string, today: string): YearSaid[] {
   }
   return out.sort((a, b) => a.at - b.at).map(({ at: _, ...y }) => y);
 }
+
+const KANJI_DIGITS = '一二三四五六七八九';
+/** 漢数字（一から九十九まで）を、数に */
+const kanjiNumber = (s: string): number => {
+  const [tens = '', ones] = s.split('十');
+  const n = (c: string): number => KANJI_DIGITS.indexOf(c) + 1;
+  return ones === undefined ? n(tens) : (tens ? n(tens) : 1) * 10 + (ones ? n(ones) : 0);
+};
+/** 年の数の、ほかの書き方（「二年前」「令和五年度」「R5年度」「さきおととし」）を、数字の書き方に。「二、三年前」のような、はっきりしない数は、そのまま */
+export const yearDigits = (q: string): string =>
+  q
+    .replace(/さきおととし|一昨[々昨]年/g, '3年前')
+    .replace(/(?<=令和|平成|昭和)(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])(?=年)|(?<![、〇一二三四五六七八九十百千数何])(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[一二三四五六七八九])(?=年前)/g, s => String(kanjiNumber(s)))
+    .replace(/(?<![A-Za-zＡ-Ｚａ-ｚ0-9０-９])([RrＲｒHhＨｈ])[.．]?([0-9０-９]{1,2})(年(?![前後間])|(?=の?(?:当初|補正)?(?:予算|決算)))/g, (_, era: string, n: string, year: string) => `${/[Hh]/.test(era.normalize('NFKC')) ? '平成' : '令和'}${n}${year || '年度'}`);
 
 /** 言われた年度の名前（「来年度（令和9年度）」「令和9年度（2027年度）」「令和9年度」） */
 export const yearName = (y: YearSaid): string => (y.word ? `${y.word}（${fyLabel(y.fy)}）` : y.west ? fyFull(y.fy) : fyLabel(y.fy));

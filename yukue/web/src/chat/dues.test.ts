@@ -351,7 +351,8 @@ describe('実際のデータで', () => {
     const ask = asker(real, `${realDay}T10:00`);
     const said = `${Number(near.slice(5, 7))}月${Number(near.slice(8))}日`;
     for (const q of [`${said}までの補助金は？`, `${said}までの予定は？`]) expect(ask(q).text.split('\n')[0], q).toBe(`${dayText(near, realDay)}は、もう過ぎています。`);
-    expect(ask(`${said}までの補助金は？`).text.split('\n')[1]).toMatch(/^いちばん近い締切は、/);
+    // 1件だけなら、その名前を文の中で言う（「いちばん近いのは、12月29日（火）までの「…」です。」）
+    expect(ask(`${said}までの補助金は？`).text.split('\n')[1]).toMatch(/^いちばん近い(?:締切は|のは)、/);
     expect(ask(`${said}までの予定は？`).text.split('\n')[1]).toBe('これからの締切と予定です。');
     // 次の月の1日に、前の月の終わりまでを聞かれても（1年先のことにしない）
     const first = `${addDays(`${realDay.slice(0, 7)}-28`, 4).slice(0, 7)}-01`;

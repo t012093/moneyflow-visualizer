@@ -3,7 +3,7 @@ import { fyLabel } from '../lib/dates.ts';
 import { flowPageOf, pageItem, pageLead } from '../lib/flowPage.ts';
 import { amountText } from '../lib/format.ts';
 import { ask, model, open, today } from '../test/realData.ts';
-import { flowAsk, perHeadAsk, recordAsk, trendAsk, whatAsk, whichYearAsk, whyAsk, yearsOnly } from './flowAsk.ts';
+import { flowAsk, landsAsk, landsOnly, paidToAsk, perHeadAsk, recordAsk, trendAsk, whatAsk, whichYearAsk, whyAsk, withoutLands, withoutYears, yearsOnly } from './flowAsk.ts';
 
 const { budget, fy, fmt } = model;
 const use = (id: string) => budget.use.find(u => u.id === id)!;
@@ -84,9 +84,11 @@ describe('年度をくらべる質問（10年分の当初予算から）', () =>
       expect(ask(q).text.split('\n').slice(0, 2), q).toEqual([`${yearAt(5)}の当初予算では、${D.long}は${trendAt(5)}です。`, now]);
     }
     // 前の年度だけは、増減を出すのに使う正確な額から
-    expect(ask('去年の防衛費は？').text).toMatch(new RegExp(`^${yearAt(1)}の当初予算では、${D.long}は${trillions(D.exact!.okuPrev! / 10000)}です。\n`));
+    expect(ask('昨年度の防衛費は？').text).toMatch(new RegExp(`^${yearAt(1)}の当初予算では、${D.long}は${trillions(D.exact!.okuPrev! / 10000)}です。\n`));
+    // 「去年」は、1〜3月には、どの年度のことか決められない（下と、chat/when.test.ts）
+    expect(ask('去年の防衛費は？', open(), `${LAST}-12-17`).text).toBe(ask('昨年度の防衛費は？', open(), `${LAST}-12-17`).text);
     expect(ask('昨年度の消費税収は？').text).toMatch(new RegExp(`^${yearAt(1)}の当初予算では、消費税は`));
-    expect(ask('去年の予算は？').text.split('\n').slice(0, 2)).toEqual([`${yearAt(1)}の当初予算では、国の予算（一般会計）は${trillions(fy.exact!.okuPrev! / 10000)}です。`, now]);
+    expect(ask('昨年度の予算は？').text.split('\n').slice(0, 2)).toEqual([`${yearAt(1)}の当初予算では、国の予算（一般会計）は${trillions(fy.exact!.okuPrev! / 10000)}です。`, now]);
     expect(ask('5年前の国の予算はいくら？').text).toMatch(new RegExp(`^${yearAt(5)}の当初予算では、国の予算（一般会計）は${trillions(fy.trend!.at(-6)!)}です。\n`));
     // 2つの年度
     expect(ask(`${yearAt(3)}と${yearAt(2)}の防衛費は？`).text).toMatch(new RegExp(`^当初予算では、${D.long}は、${yearAt(3)}が${trendAt(3)}、${yearAt(2)}が${trendAt(2)}です。`));
@@ -100,7 +102,10 @@ describe('年度をくらべる質問（10年分の当初予算から）', () =>
   });
   it('データに無い年度・補正予算・まだ無い年度は、下の額がそれではないことだけを言う', () => {
     const not = `${now}聞かれた年度や、補正予算の額ではありません。`;
-    for (const q of [`${fyLabel(FIRST - 1)}の防衛費は？`, `${yearAt(5)}の年金の予算は？`, '令和5年度の防衛費の補正予算は？']) expect(ask(q).text.split('\n')[0], q).toBe(not);
+    for (const q of [`${fyLabel(FIRST - 1)}の年金の予算は？`, `${yearAt(5)}の年金の予算は？`, '令和5年度の防衛費の補正予算は？']) expect(ask(q).text.split('\n')[0], q).toBe(not);
+    // データの始まりより前なら、いちばん古い年度の額を
+    for (const [q, name, v] of [[`${fyLabel(FIRST - 1)}の防衛費は？`, D.long, D.trend![0]!], ['20年前の国の予算は？', '国の予算（一般会計）', fy.trend![0]!]] as const)
+      expect(ask(q).text.split('\n').slice(0, 2), q).toEqual([expect.stringMatching(new RegExp(`の額は、載せていません。いちばん古いのは${fyLabel(FIRST)}の当初予算で、${name}は${trillions(v)}です。$`)), now]);
     expect(ask(`${yearAt(3)}と${fyLabel(LAST + 1)}の防衛費は？`).text.split('\n')[0]).toContain(`${fyLabel(LAST + 1)}の予算は、まだこのサイトに入っていません。`);
     // 1〜3月の「去年」は、どの年度のことか決められない（chat/when.test.ts）
     expect(ask('去年の防衛費は？', open(), `${LAST + 1}-02-01`).text.split('\n')[0]).toBe(now);
@@ -146,14 +151,70 @@ describe('年度をくらべる質問（10年分の当初予算から）', () =>
   it('出典には、その額をとった資料だけを足す', () => {
     const cited = (q: string): string[] => (ask(q).sources ?? []).map(s => budget.sources!.find(x => x.url === s.url)?.id ?? s.name);
     expect(cited('予算は過去最大？')).toContain('mof-stat19');
-    expect(cited('国債の発行は去年いくら？')).toContain('mof-basic-bond');
-    expect(cited('去年の税収は？')).toContain('mof-basic-tax');
+    expect(cited('国債の発行は昨年度いくら？')).toContain('mof-basic-bond');
+    expect(cited('昨年度の税収は？')).toContain('mof-basic-tax');
     // 税目と内訳の前年度の額は、その項目の資料にある（推移の資料には無い）
-    for (const q of ['去年の消費税収は？', '去年の年金の予算は？', '年金は過去最大？']) expect(cited(q).filter(id => /stat19|basic/.test(id)), q).toEqual([]);
+    for (const q of ['昨年度の消費税収は？', '昨年度の年金の予算は？', '年金は過去最大？']) expect(cited(q).filter(id => /stat19|basic/.test(id)), q).toEqual([]);
   });
   it('年度のことばだけの質問か', () => {
     for (const q of ['去年は？', '2023年度は？', '前の年度は？', '前年度との差は？', '昨年度との比較', 'どの年がいちばん多い？', 'これの推移を見たい', '年々増えているの？']) expect(yearsOnly(q), q).toBe(true);
     for (const q of ['いくら？', '去年の補助金は？', '3年前に申請した', '来年は値上げされる？', '10年', '多い？']) expect(yearsOnly(q), q).toBe(q === '10年');
+  });
+});
+
+describe('データに無いくらべ方と、払った相手', () => {
+  const LANDS = 'ほかの国とくらべる数字は、このサイトには載せていません。';
+  const GDP = 'GDPとくらべた割合は、このサイトには載せていません。';
+  const PAID = 'どの会社や団体に払ったかは、お金の流れのデータにはありません。事業ごとの支払い先は、「事業と支出先」で見られます。';
+  it('ほかの国やGDPとくらべて聞かれたら、載せていないと言ってから、その額', () => {
+    for (const q of ['防衛費は他の国と比べて多い？', '社会保障は海外より少ない？', '日本の予算は世界何位？', '教育費の国際比較は？']) expect(landsAsk(q), q).toBe('lands');
+    for (const q of ['防衛費はGDPの何%？', '国の予算はGDPの何割？']) expect(landsAsk(q), q).toBe('gdp');
+    for (const q of ['外国人が使える制度は？', '海外にいる子どもは対象？', '中国地方の補助金は？', '世界遺産の予算は？', '去年と比べて多い？', '国際会議の予算は？']) expect(landsAsk(q), q).toBe('');
+    const D = use('defense').long;
+    for (const [q, said, name] of [
+      ['防衛費は他の国と比べて多い？', LANDS, `${D}は`],
+      ['防衛費はGDPの何%？', GDP, `${D}は`],
+      ['日本の予算は他の国と比べて多い？', LANDS, '国の予算（'],
+      ['国の予算はGDPの何％？', GDP, '国の予算（']
+    ] as const)
+      expect(ask(q).text.split('\n').slice(0, 2), q).toEqual([said, expect.stringContaining(name)]);
+    expect(withoutLands('日本の予算は他の国と比べて多い？')).not.toContain('国と');
+  });
+  it('名前を言わなければ、開いている項目か、ホームなら国の予算のこと。ほかの画面では、読まない', () => {
+    for (const q of ['他の国と比べて多い？', '外国とくらべて？', 'GDPの何％？']) {
+      expect(landsOnly(q), q).toBe(true);
+      expect(lines(q, 'defense')[1], q).toContain(`${use('defense').long}は`);
+      expect(ask(q).text.split('\n')[1], q).toContain('国の予算（');
+      expect(ask(q, open('find/jidou')).text, q).toContain('この質問には、決まった規則では答えられません。');
+    }
+    for (const q of ['外国人は多い？', '防衛費は他の国と比べて多い？', '海外に住んでいる']) expect(landsOnly(q), q).toBe(false);
+  });
+  it('払った相手を聞かれたら、「事業と支出先」を案内する', () => {
+    for (const q of ['道路の予算はどの会社に払われた？', '防衛装備の契約先の会社は？', '教育の予算はどこに払われているの？']) {
+      expect(paidToAsk(q), q).toBe(true);
+      expect(ask(q).text.split('\n')[0], q).toBe(PAID);
+      expect(ask(q).actions?.map(a => a.run), q).toContainEqual({ kind: 'view', view: 'projects' });
+    }
+    for (const q of ['防衛費はいくら？', '予算はどこに使われている？', '会社の税金はいくら？', '中小企業の予算は？', '税金はどこに払う？']) expect(paidToAsk(q), q).toBe(false);
+  });
+  it('「1人あたり」は、国の予算の全体と、税収でも。税収は、ひとりが納める額ではないと言う', () => {
+    const { fmt: f } = model;
+    expect(ask('国の予算は1人あたりいくら？').text.split('\n')[0]).toContain(`です。人口1人あたりにすると${f.pc(fy.total)}です。`);
+    for (const q of ['国民一人当たりの予算は？', '国民1人あたりの国の予算は？']) expect(ask(q).text, q).toBe(ask('国の予算は1人あたりいくら？').text);
+    expect(ask('1人あたりの税金はいくら？').text).toMatch(/国の税収を人口で割ると、1人あたり約[\d.]+万円です。ひとりが納める額ではありません。/);
+    expect(ask('国の予算はいくら？').text).not.toContain('1人あたり');
+  });
+});
+
+describe('読むのにかかる時間', () => {
+  it('同じことばをくり返した長い文でも、すぐに読み終わる', () => {
+    const PARTS = ['5年前より', '令和5年度の', '去年より', 'おととしの', '10年前と比べて', '推移は', '過去最大', '1人あたり', '他の国と比べて', '3年前の'];
+    for (const p of PARTS) {
+      const q = `${p.repeat(30)}猫`;
+      const start = performance.now();
+      for (const read of [yearsOnly, flowAsk, trendAsk, recordAsk, withoutYears, landsAsk, landsOnly, withoutLands, paidToAsk, perHeadAsk]) read(q);
+      expect(performance.now() - start, p).toBeLessThan(400);
+    }
   });
 });
 

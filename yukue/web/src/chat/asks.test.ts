@@ -4,9 +4,10 @@ import { filterJGrants, nearArea } from '../lib/jgrants.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
-import { aboutMe, bareThing, cityIn, doItForMeAsk, grantRuleAsk, howAsk, localMoney, needAsk, notifyAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, watchHelpAsk, whoAsk } from './asks.ts';
+import { aboutMe, bareThing, cityIn, doItForMeAsk, grantRuleAsk, howAsk, localMoney, needAsk, notifyAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, watchHelpAsk, whoAsk, yearDigits } from './asks.ts';
 import { prefShort } from './grants.ts';
 import { ansSelf, nounWords } from './local.ts';
+import { withoutLead } from './only.ts';
 
 // 聞き方の見分け（chat/asks.ts）と、その答え。答えは実際のデータ（yukue/data）で確かめ、件数・額・題はデータから読む
 const UNKNOWN = 'この質問には、決まった規則では答えられません。';
@@ -646,5 +647,38 @@ describe('予算の政府案', () => {
     if (!/成立(?:し|$)|記録に/.test(old.split('\n').slice(1).join('\n'))) expect(old).toMatch(/^その予算が成立した日は、載せていません。\n/);
     // 成立した記録があれば、言わない
     for (const q of ['補正予算はいつ成立した？', '今年度の予算はいつ成立した？']) expect(ask(q).text, q).not.toContain('成立した日は、載せていません');
+  });
+});
+
+describe('年の言い方を、数字にそろえる', () => {
+  it('漢数字・R5・さきおととし', () => {
+    const SAID: Record<string, string> = {
+      '令和五年度の防衛費は？': '令和5年度の防衛費は？',
+      '平成三十年の予算は？': '平成30年の予算は？',
+      '二年前の予算は？': '2年前の予算は？',
+      '十年前と比べて': '10年前と比べて',
+      'R5年度の予算は？': '令和5年度の予算は？',
+      'r7予算は？': '令和7年度予算は？',
+      'H30年度の税収は？': '平成30年度の税収は？',
+      'さきおととしの予算は？': '3年前の予算は？'
+    };
+    for (const [q, want] of Object.entries(SAID)) expect(yearDigits(q), q).toBe(want);
+  });
+  it('年のことではない数字や英字は、そのまま', () => {
+    for (const q of ['一人あたりいくら？', '三位一体の改革は？', '二十歳の息子が使える制度は？', 'iPhoneで見たい', 'ER5番', '五輪の予算は？', 'おととしの予算は？', '一般会計は？']) expect(yearDigits(q), q).toBe(q);
+  });
+});
+
+describe('質問の前の、呼びかけやことわり', () => {
+  it('除いてから読む。それだけの文と、つらさを言う文は、そのまま', () => {
+    const SAID: Record<string, string> = {
+      'ねえ、国会で何が決まった？': '国会で何が決まった？',
+      'すみません、児童手当はいくら？': '児童手当はいくら？',
+      'こんにちは。補助金を探しています': '補助金を探しています',
+      'ちょっと聞きたいんですが、国の予算はいくら？': '国の予算はいくら？'
+    };
+    for (const [q, want] of Object.entries(SAID)) expect(withoutLead(q), q).toBe(want);
+    for (const q of ['こんにちは', 'すみません', 'ごめんなさい、もう無理です', 'あのころの予算は？', 'すみませんでは済まない']) expect(withoutLead(q), q).toBe(q);
+    for (const [q, want] of Object.entries(SAID)) expect(ask(q).text, q).toBe(ask(want).text);
   });
 });

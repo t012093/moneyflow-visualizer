@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isOver } from '../lib/find.ts';
+import { isOver, statusLine } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { ask, data, model, open, prog, today } from '../test/realData.ts';
 import { followAsk, listAsk } from './asks.ts';
@@ -99,7 +99,9 @@ describe('制度を開いたまま聞かれたとき：答え（実際のデー�
       for (const q of qs) {
         const a = ask(q, at(id));
         expect(first(a.text), `${id}：${q}`).toBe(lead(prog(id).name));
-        expect(a.text.split('\n')[1], `${id}：${q}`).toContain(prog(id).name);
+        // 締切を過ぎた制度の、申請のしかたの答えは、過ぎたことから始まる（名前は、上の1文にある）
+        const p = prog(id);
+        expect([a.text.split('\n')[1]!.includes(p.name), statusLine(p, today) === a.text.split('\n')[1]], `${id}：${q}`).toContain(true);
         expect(a.action, `${id}：${q}`).toBeUndefined();
         expect(ask(q).text, q).not.toContain('いま開いている');
       }

@@ -17,6 +17,7 @@ import type { Corpus } from '../lib/search/types.ts';
 import { isHttps, resolveBriefing } from '../lib/updates.ts';
 import { AppStore, findModeOf, type Env } from '../state/store.ts';
 import { runViewAction, searchLabel } from './actions.ts';
+import { yearDigits } from './asks.ts';
 import { basicAsk } from './basics.ts';
 import { billAsk, lawTimeAsk } from './bills.ts';
 import { budgetWhenAsk, dueAsk } from './dues.ts';
@@ -763,7 +764,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       // 国会や政府が決めたこと・補正予算・決算（「きのう決まったことは？」「閣議決定は？」「補正予算はいくら」）は、あとの回から、記録で答える（chat/basics.ts。答えは basics.test.ts が確かめる）
       if (basicAsk(q, today)) continue;
       // 時期を言って聞かれた法律（「先月成立した法律は？」）は、あとの回から、その間に成立した数と日（chat/bills.ts。答えは bills.test.ts が確かめる）
-      if (lawTimeAsk(q, today)) continue;
+      if (lawTimeAsk(yearDigits(q), today)) continue;
       // 「税」だけの動きは、あとの回から、種類が「税」の動きだけを並べる
       const tax = TAX_ONLY.get(q);
       if (tax) {
@@ -1021,7 +1022,8 @@ describe('かんたん応答（実際のデータ）：聞かれたことに答�
     check('国の収入は？', '財源', { kind: 'view', view: 'flow' });
     const lead = `下の額は、${model.fy.label}の当初予算です。聞かれた年度や、補正予算の額ではありません。\n`;
     // 10年の推移に無い年度（ある年度なら、その額を先に：chat/flowAsk.test.ts）
-    for (const q of ['防衛費の補正予算は？', '平成20年度の防衛費は？']) check(q, `${lead}防衛関係費は`, { kind: 'flow', id: 'defense' });
+    check('防衛費の補正予算は？', `${lead}防衛関係費は`, { kind: 'flow', id: 'defense' });
+    check('平成20年度の防衛費は？', /^平成20年度の額は、載せていません。いちばん古いのは平成\d+年度の当初予算で、防衛関係費は[\d.]+兆円です。\n下の額は、令和\d+年度の当初予算です。\n防衛関係費は/, { kind: 'flow', id: 'defense' });
     // まだ無い年度は、どの年度かを言う（chat/when.test.ts）
     check('来年度の防衛費は？', `来年度（${fyLabel(fyOf(today)! + 1)}）の予算は、まだこのサイトに入っていません。下の額は、${model.fy.label}の当初予算です。\n防衛関係費は`, { kind: 'flow', id: 'defense' });
     for (const q of [`${model.fy.label}の防衛費は？`, '防衛費は去年より増えた？']) check(q, '防衛関係費は', { kind: 'flow', id: 'defense' });
@@ -1065,7 +1067,10 @@ describe('かんたん応答（実際のデータ）：聞かれたことに答�
     check('税率は？', '消費税は', { kind: 'flow', id: 'consumption' }, at('flow/consumption'));
     // ほかのことを聞けば、そのこと
     check('防衛費は？', '防衛関係費は', { kind: 'flow', id: 'defense' }, at(`find/${p.id}`));
-    for (const h of ['home', 'flow', 'find']) for (const q of ['条件は？', '内訳は？']) check(q, 'この質問には、決まった規則では答えられません。', null, at(h));
+    for (const h of ['home', 'flow', 'find']) check('条件は？', 'この質問には、決まった規則では答えられません。', null, at(h));
+    for (const h of ['home', 'find']) check('内訳は？', 'この質問には、決まった規則では答えられません。', null, at(h));
+    // お金の流れの、全体の図を開いていれば、国の予算のこと
+    for (const q of ['内訳は？', 'いくら？']) check(q, `国の予算（${model.fy.label}`, { kind: 'view', view: 'flow' }, at('flow'));
   });
 
   it('このサイトのこと（出典・使い方・消し方・申請を送れるか・画面の名前）：予算や税収で答えない', () => {

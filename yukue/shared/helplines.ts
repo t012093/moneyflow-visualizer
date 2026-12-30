@@ -2,7 +2,7 @@
  * 命・暴力・虐待・いじめ・ストーカー・脅し・詐欺のことで困っている人に、先に伝える相談先（番号は、どれも全国共通）。
  * 「AIに聞く」の2つの答え手が、同じものを使う：かんたん応答（web/src/chat/urgent.ts）と、サーバーのAIへの指示文（server/src/chat.ts）。
  *
- * 番号・受付の時間・料金は、pages の公式ページに書いてあることだけ。どれも 2026年12月25日に、そのページで確かめた（警察相談専用電話と、脅しのことは 12月30日）。
+ * 番号・受付の時間・料金は、pages の公式ページに書いてあることだけ。どれも 2026年12月25日に、そのページで確かめた（警察相談専用電話・脅しのこと・#8891 のひかり電話の番号・188 の年末年始の休みは 12月30日）。
  * 直すときは、公式ページで確かめてから、この日付も直す
  */
 export interface Helpline {
@@ -64,7 +64,7 @@ export const HELPLINES: Readonly<Record<HelpKind, HelpTopic>> = {
   sexual: {
     about: '性犯罪・性暴力',
     lead: '性犯罪や性暴力のことを、相談できる所があります。',
-    lines: [{ name: '性犯罪・性暴力被害者のためのワンストップ支援センター', tel: '#8891', note: '近くの支援センターに、無料でつながります。NTTのひかり電話からは 0120-8891-77' }],
+    lines: [{ name: '性犯罪・性暴力被害者のためのワンストップ支援センター', tel: '#8891', note: '近くの支援センターに、無料でつながります。NTTのひかり電話からは 0120-8891-77。宮城県のひかり電話は 0120-556-460、埼玉県は 0120-31-8341、高知県は 0120-835-350' }],
     more: ['いますぐ助けがいるときは、110番に電話してください。'],
     pages: [{ name: '内閣府 ワンストップ支援センター', url: 'https://www.gender.go.jp/policy/no_violence/seibouryoku/consult.html' }]
   },
@@ -101,7 +101,7 @@ export const HELPLINES: Readonly<Record<HelpKind, HelpTopic>> = {
   },
   threat: {
     about: '闇バイトや、脅されていること',
-    lead: '闇バイトに応募してしまったときや、脅されているときは、警察に相談できます。相談した人と、その家族を保護すると、警察庁のページに書いてあります。',
+    lead: '脅されているときや、闇バイトに応募してしまったときは、警察に相談できます。闇バイトのことを相談した人と、その家族を保護すると、警察庁のページに書いてあります。',
     lines: [POLICE_LINE],
     more: ['いますぐ警察官に来てほしいときは、110番に電話してください。'],
     pages: [{ name: '警察庁 いわゆる「闇バイト」の危険性について', url: 'https://www.npa.go.jp/bureau/safetylife/yamibaito/hanzaishaboshu.html' }, POLICE_PAGE]
@@ -109,7 +109,7 @@ export const HELPLINES: Readonly<Record<HelpKind, HelpTopic>> = {
   fraud: {
     about: '詐欺や、買い物・契約のトラブル',
     lead: '詐欺かもしれないことや、買い物・契約のトラブルを、相談できる電話があります。',
-    lines: [{ name: '消費者ホットライン', tel: '188', note: '近くの消費生活センターなどの相談窓口につながります。相談は無料で、通話料がかかります。年末年始は休みの所があります' }, POLICE_LINE],
+    lines: [{ name: '消費者ホットライン', tel: '188', note: '近くの消費生活センターなどの相談窓口につながります。相談は無料で、通話料がかかります。12月29日から1月3日は、原則として休みです' }, POLICE_LINE],
     more: [],
     pages: [
       { name: '消費者庁 消費者ホットライン', url: 'https://www.caa.go.jp/policies/policy/local_cooperation/local_consumer_administration/hotline/' },
