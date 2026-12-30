@@ -426,6 +426,15 @@ describe('AIに聞く：ウォッチの聞き方', () => {
       expect(open.store.getState().watch.matters.map(m => m.id)).toEqual(['mlit:2']);
     });
 
+    it('閣議の案件名（「…の大綱について」）と、担当の省の同じ題は、1つに数える', () => {
+      const steps = { steps: ['検討', '閣議決定'], index: 1, label: '閣議決定' };
+      const call = update({ id: 'kakugi:9', date: '2026-11-25', type: 'tax', title: '令和9年度税制改正の大綱について', ministry: '内閣官房', stage: steps });
+      const paper = update({ id: 'mof:9', date: '2026-11-25', type: 'tax', title: '令和9年度税制改正の大綱', ministry: '財務省', stage: steps });
+      const { ask, store } = setup([hosei, nation, tax], [...near, call, paper]);
+      expect(ask('税制改正大綱が決まったら教えて').text).toMatch(/^ウォッチに足しました：「令和9年度税制改正の大綱/);
+      expect(store.getState().watch.matters).toHaveLength(1);
+    });
+
     it('国の予算は、いちばん新しい回に決める。案件の一覧のものなら、府省の発表とはくらべない', () => {
       const first = matter({ id: 'm:hosei1', title: '令和8年度 補正予算（第1号）', type: 'budget', events: [{ date: '2026-11-10', at: 5, text: '執行' }] });
       const about = update({ id: 'mof:3', date: '2026-11-27', type: 'news', title: '消費税の税率の引下げに関する政令', stage: { steps: ['検討', '意見募集', '決定', '開始'], index: 2, label: '政令を決定' } });

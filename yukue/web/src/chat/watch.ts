@@ -782,6 +782,8 @@ function stoppedLike(q: string, ctx: ChatContext): Matter | null {
   return m && (onlyLike(m, name, ctx) || closedLike(m, name, ctx)) ? m : null;
 }
 
+/** 1つの文書を、閣議の案件名は「…の大綱について」、担当の省は「…の大綱」と書く。終わりの「について」は、題のちがいに数えない */
+const bareTitle = (m: Matter): string => nameKey(m.title).replace(/について$/, '');
 /** 同じだけ似ている案件（evenLike）を並べる数 */
 const EVEN_ROWS = 5;
 /**
@@ -793,8 +795,8 @@ function evenLike(m: Matter, name: string, keep: ((m: Matter) => boolean) | unde
   if (m.type === 'budget' || startsWith(name, ctx)(m) || saysTitle(name, m, ctx) || isWatched(ctx, m.id)) return [m];
   const { matters } = ctx.model;
   const like = likenessTo(name, ctx);
-  const seen = new Set([nameKey(m.title)]);
-  const others = (matters.some(x => x.id === m.id) ? matters : matterPool(ctx)).filter(x => (keep?.(x) ?? true) && like(x) === like(m) && !onlyLike(x, name, ctx) && !seen.has(nameKey(x.title)) && !!seen.add(nameKey(x.title)));
+  const seen = new Set([bareTitle(m)]);
+  const others = (matters.some(x => x.id === m.id) ? matters : matterPool(ctx)).filter(x => (keep?.(x) ?? true) && like(x) === like(m) && !onlyLike(x, name, ctx) && !seen.has(bareTitle(x)) && !!seen.add(bareTitle(x)));
   const same = oneCase([m, ...others], ctx);
   const here = same.find(x => x.id === ctxMatter(ctx)?.id);
   return here ? [here] : same;

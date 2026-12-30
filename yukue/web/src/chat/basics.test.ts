@@ -44,7 +44,7 @@ describe('このサイトの中心の質問を読む', () => {
       [{ kind: 'debate', house: '' }, ['国会で何をしている？', '国会は何をしている？', '国会で何を話し合っている？', '国会で審議しているのは？', '国会の動きは？', '国会はどうなってる？', '国会がやっていることは？']],
       [{ kind: 'debate', house: '参議院' }, ['参議院で何をしている？', '参議院の動きは？']],
       [{ kind: 'session' }, ['国会はいつまで？', '国会の会期は？', '臨時国会はいつまで？', '次の国会はいつ？', '通常国会はいつから？', '国会の日程は？']],
-      [{ kind: 'use' }, ['国のお金は何に使われている？', '国は何にお金を使っている？', '国はお金を何に使っているの', '予算の内訳は？', '予算は何に使う？', '国の予算の使いみちは？']],
+      [{ kind: 'use', year: null }, ['国のお金は何に使われている？', '国は何にお金を使っている？', '国はお金を何に使っているの', '予算の内訳は？', '予算は何に使う？', '国の予算の使いみちは？']],
       [{ kind: 'income' }, ['国はどうやってお金を集めている？', '国のお金はどこから来るの？', '国の財源は？', '国の収入は何？']],
       [{ kind: 'short' }, ['国は赤字？', '国のお金は足りている？', '国の財政は？', '財政赤字は？']],
       [{ kind: 'extra', nth: 0, year: null }, ['補正予算は？', '補正予算はいくら？', '補正予算の中身は？']],
@@ -53,6 +53,7 @@ describe('このサイトの中心の質問を読む', () => {
       [{ kind: 'settled', year: null }, ['決算は？', '国の決算はどうだった？']]
     ];
     for (const [want, qs] of SAID) for (const q of qs) expect(read(q), q).toEqual(want);
+    for (const q of ['令和9年度の予算の内訳は？', '来年度予算の中身は？', '2027年度の予算の使いみちは？']) expect(read(q), q).toMatchObject({ kind: 'use', year: { fy: 2027 } });
     expect(read('令和9年度の概算要求は？')).toMatchObject({ kind: 'request', year: { fy: 2027 } });
     expect(read('昨年度の決算は？')).toMatchObject({ kind: 'settled', year: { fy: 2025 } });
   });
@@ -129,6 +130,19 @@ describe('国会と、国のお金の答え', () => {
   it('使いみち・入り口・足りているかは、お金の流れの額で', () => {
     const total = ask('国の予算はいくら？').text;
     for (const q of ['国のお金は何に使われている？', '予算の内訳は？', '国は何にお金を使っている？']) expect(ask(q).text, q).toBe(total);
+    // 前の年度の内訳も、10年分の額から
+    const past = model.fy.years.at(-4)!;
+    const top = model.budget.use.map(u => ({ name: u.name, v: u.trend!.at(-4)! })).sort((a, b) => b.v - a.v);
+    for (const q of [`${fyLabel(past)}の予算の内訳は？`, `${fyLabel(past)}の国の予算は何に使われた？`, '3年前の予算の使いみちは？']) {
+      expect(lines(q).slice(0, 2), q).toEqual([
+        `${fyLabel(past)}の当初予算では、国の予算（一般会計）は${amountText({ v: model.fy.trend.at(-4)! })}です。使いみちで大きいのは、${top
+          .slice(0, 3)
+          .map(u => `${u.name}（${amountText(u)}）`)
+          .join('、')}です。`,
+        `下の額は、${model.fy.label}の当初予算です。`
+      ]);
+    }
+    expect(lines(`${fyLabel(past)}の予算はいくら？`)[0]).not.toContain('使いみち');
     expect(ask('国はどうやってお金を集めている？').text).toBe(ask('国の財源は？').text);
     const bond = model.budget.src.find(s => s.id === 'bond')!;
     expect(lines('国は赤字？')).toEqual([expect.stringContaining('足りない分を国債（借金）でまかなっています。'), expect.stringContaining(`${bond.name}は${amountText(bond)}`)]);
@@ -149,9 +163,12 @@ describe('国会と、国のお金の答え', () => {
     expect(lines('令和2年度の概算要求は？').slice(0, 2)).toEqual(['令和2年度の概算要求は、記録にありません。', `${next.title}の概算要求は、${amount}です。`]);
     const said = `${next.title}の概算要求（各府省の見積もり）は、${amount}です。`;
     const year = fyOf(today)! + 1;
-    for (const q of ['来年度の予算はいくら？', `${fyLabel(year)}の予算は？`]) expect(lines(q).at(-1), q).toBe(said);
+    for (const q of ['来年度の予算はいくら？', `${fyLabel(year)}の予算は？`, `${fyLabel(year)}予算案はいくら？`, `${fyLabel(year)}の政府予算案の中身は？`, '来年度予算の内訳は？', '予算案の中身は？']) {
+      expect(lines(q)[0], q).toMatch(/の予算は、まだこのサイトに入っていません。下の額は、令和\d+年度の当初予算です。$/);
+      expect(lines(q).at(-1), q).toBe(said);
+    }
     // 今年度・分野の額・もっと先の年度・始まった年度には、付けない
-    for (const q of ['国の予算はいくら？', '来年度の防衛費は？', `${fyLabel(year + 1)}の予算は？`]) expect(ask(q).text, q).not.toContain('概算要求');
+    for (const q of ['国の予算はいくら？', `${model.fy.label}予算案の内訳は？`, '来年度の防衛費は？', `${fyLabel(year + 1)}の予算は？`]) expect(ask(q).text, q).not.toContain('概算要求');
     expect(ask(`${fyLabel(year)}の予算は？`, open(), `${year}-04-10`).text).not.toContain('概算要求');
   });
   it('決算は、国会に出した決算の動き。記録に無い年度は、無いと言う', () => {

@@ -14,8 +14,8 @@ export type BasicAsk =
   | { kind: 'debate'; house: '衆議院' | '参議院' | '' }
   /** 国会の会期・日程 */
   | { kind: 'session' }
-  /** 国のお金の、使いみち・入り口・足りているか */
-  | { kind: 'use' }
+  /** 国のお金の、使いみち（year は、言われた年度）・入り口・足りているか */
+  | { kind: 'use'; year: YearSaid | null }
   | { kind: 'income' }
   | { kind: 'short' }
   /** 補正予算（nth は、言われた回。言っていなければ 0）・概算要求・決算。year は、言われた年度 */
@@ -60,11 +60,13 @@ const PURSE = `(?:${STATE}(?:の|は|って)?(?:お金|おかね|予算|支出|�
 const PLACE = '(?:何|なに|どこ|どんな(?:こと|ところ|もの|分野)|どういう(?:こと|ところ|もの))(?:に|へ)';
 const SPENT = '(?:(?:使|つか)(?:う|って(?:い)?(?:る|ます)|われ(?:る|ます|た|て(?:い)?(?:る|ます))|った|い(?:ます|ました))|行(?:く|って(?:い)?(?:る|ます))|いく|いって(?:い)?る|消え(?:る|て(?:い)?る)|かけて(?:い)?る|出して(?:い)?る|出て(?:い)?る|回って(?:い)?る|あてられて(?:い)?る)';
 const MOST = '(?:いちばん|一番|多く|主に|おもに|たくさん|いま|今|全部で)*';
+/** 「令和9年度の予算の内訳は？」「来年度予算の中身は？」の年度。答えの額が何年度のものかは、local.ts の flowReply が言う */
+const YEAR = '(?:(?:(?:令和|平成)?(?:元|\\d+)年度?|(?:再?来|今|本|去|昨|一昨)年度?|\\d{1,2}年前)の?)?';
 const USE_RE = full(
-  `${PURSE}(?:って|は|を|が)?${MOST}${PLACE}${MOST}${SPENT}`,
+  `${YEAR}${PURSE}(?:って|は|を|が)?${MOST}${PLACE}${MOST}${SPENT}`,
   `${STATE}(?:って|は|が)${MOST}${PLACE}${MOST}(?:お金|おかね|予算|税金|国費)を${MOST}${SPENT}`,
   `${STATE}(?:って|は|が)(?:お金|おかね|予算|税金|国費)を${MOST}${PLACE}${MOST}${SPENT}`,
-  `(?:${STATE}の(?:お金|おかね|予算|支出|歳出)|予算|歳出|一般会計)の(?:主な|おもな|大きな)?(?:使い(?:道|みち|方|かた)|つかいみち|使途|内訳|中身|行き(?:先|さき)|いきさき|行方|ゆくえ|割合|配分|分野別)`
+  `${YEAR}(?:${STATE}の(?:お金|おかね|予算|支出|歳出)|予算|歳出|一般会計)の(?:主な|おもな|大きな)?(?:使い(?:道|みち|方|かた)|つかいみち|使途|内訳|中身|行き(?:先|さき)|いきさき|行方|ゆくえ|割合|配分|分野別)`
 );
 const INCOME_RE = full(
   `${STATE}(?:って|は|の)?(?:お金|おかね|予算|収入)?(?:って|は|を|が)?(?:どうやって|どこから|何から|どのように|どうして)(?:お金|おかね|予算)?(?:を|が)?(?:集め|得|来|入|もら|作|つく|手に入れ|調達|出)(?:る|て(?:い)?(?:る|ます)|って(?:い)?(?:る|ます)|ます)`,
@@ -96,11 +98,11 @@ const pastIn = (s: string, today: string): Past | null => {
 export function basicAsk(q: string, today: string): BasicAsk | null {
   const s = plain(q).replace(/[?!？！]/g, '');
   if (!s || s.length > 45) return null;
-  if (USE_RE.test(s)) return { kind: 'use' };
+  const year = yearsSaid(s, today)[0] ?? null;
+  if (USE_RE.test(s)) return { kind: 'use', year };
   if (INCOME_RE.test(s)) return { kind: 'income' };
   if (SHORT_RE.test(s)) return { kind: 'short' };
   const extra = EXTRA_RE.exec(s);
-  const year = yearsSaid(s, today)[0] ?? null;
   if (extra) return { kind: 'extra', nth: extra[1] ? Number(extra[1]) || '一二三四'.indexOf(extra[1]) + 1 : 0, year };
   if (REQUEST_RE.test(s)) return { kind: 'request', year };
   if (SETTLED_RE.test(s)) return { kind: 'settled', year };

@@ -357,8 +357,11 @@ export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w 
     ? said
     : said
         .replace(/^(?:国の)?政府案(?=(?:は|が|って|を|について|の(?:閣議)?(?:決定|発表))|[、。？?！!\s]|$)/, '予算の政府案')
-        // 「予算案はいくら？」「政府予算案の総額は？」：これから決まる、来年度の予算の額のこと
-        .replace(/^(?:国の)?(?:政府)?予算案(?=(?:は|って)?、?(?:いくら|何兆円|どのくらい|どれくらい)|の(?:総額|規模|金額|額|内訳|中身|内容))/, '来年度の予算');
+        // 「予算案はいくら？」「政府予算案の総額は？」：これから決まる、来年度の予算の額のこと。「令和9年度予算案はいくら？」は、言われた年度の
+        .replace(
+          /^(?:国の)?((?:(?:令和|平成)?(?:元|\d+)年度?|(?:再?来|今|本|去|昨|一昨)年度?)の?)?(?:国の)?(?:政府)?予算案(?=(?:は|って)?、?(?:いくら|何兆円|どのくらい|どれくらい)|の(?:総額|規模|金額|額|内訳|中身|内容))/,
+          (_, year: string | undefined) => `${(year ?? '来年度').replace(/の$/, '')}の予算`
+        );
   const a = answerOf(question, ctx, hits, rs);
   if ((isFlow(a.action) || isFlow(a.actions?.[0])) && !vatOf(question, ctx)) return flowReply(question, a, ctx);
   // 1件を開いているときの、読み取れない質問（「浪人は？」）には、開いているもののことを聞くときの聞き方も
@@ -471,6 +474,16 @@ function yearsLine(q: string, page: Asked, ctx: ChatContext): string {
 const trendLine = ({ model: { fy } }: ChatContext, t: readonly number[], name = ''): string =>
   `当初予算の推移では、${name && `${name}は、`}${fyLabel(fy.years[0]!)}が${amountText({ v: t[0]! })}、${fyLabel(fy.years.at(-1)!)}が${amountText({ v: t.at(-1)! })}です。`;
 
+/** 国の予算の使いみちを聞いているか（「令和5年度の予算の内訳は？」） */
+const USES_RE = /内訳|使い(?:道|みち)|つかいみち|使途|中身|行き(?:先|さき)|何に/;
+/** 前の年度の、大きい使いみち3つ（8つの使いみちには、どれも10年分の額がある） */
+function pastUses(fy: number, { model: { budget, fy: { years } } }: ChatContext): string {
+  const at = years.indexOf(fy);
+  const rows = budget.use.flatMap(u => (u.trend?.[at] == null ? [] : [{ name: u.name, v: u.trend[at] }])).sort((a, b) => b.v - a.v);
+  if (rows.length < budget.use.length) return '';
+  return `使いみちで大きいのは、${rows.slice(0, 3).map(u => `${u.name}（${amountText({ v: u.v })}）`).join('、')}です。`;
+}
+
 /** 前の年度の当初予算の額（「令和5年度の当初予算では、防衛関係費は10.2兆円です。」）。聞かれた年度の額が、どれもデータにあるときだけ。なければ '' */
 function pastAmount(q: string, page: Asked, ctx: ChatContext): string {
   const { budget, fy } = ctx.model;
@@ -490,7 +503,7 @@ function pastAmount(q: string, page: Asked, ctx: ChatContext): string {
   if (rows.includes(null)) return '';
   const name = flowName(page);
   const said = years.length === 1 ? `${fyLabel(years[0]!)}の当初予算では、${name}は${rows[0]}です。` : `当初予算では、${name}は、${years.map((y, i) => `${fyLabel(y)}が${rows[i]}`).join('、')}です。`;
-  return `${said}${yearNote(page, years)}\n`;
+  return `${said}${yearNote(page, years)}${page.kind === 'whole' && years.length === 1 && USES_RE.test(q) ? pastUses(years[0]!, ctx) : ''}\n`;
 }
 
 /**
@@ -1247,7 +1260,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   }
   if (BIGGEST_RE.test(rest)) return ansBiggest(ctx);
   if (/^(?:国の?)?(?:歳入|収入)(?!印紙)/.test(rest)) return ansRevenue(undefined, false, ctx);
-  if (isTotalQ(q, ctx)) return withRequest(q, ansTotal(ctx), ctx);
+  if (isTotalQ(q, ctx)) return withRequest(yearsSaid(q, ctx.today), ansTotal(ctx), ctx);
   // 「ウォッチに入れた案件は？」のように、読み取れなくてもウォッチのことなら、ウォッチへ（「ウォッチ」でさがしても、何も出ない）
   if (/ウォッチ/.test(q)) return { text: UNKNOWN_LINE, actions: [{ label: 'ウォッチを開く', run: { kind: 'watch' } }] };
   const words = nounWords(q);
@@ -3121,9 +3134,9 @@ const requests = (ctx: ChatContext) =>
     return amount ? [{ fy, m, amount, events, links: safeLinks(events.flatMap(e => e.links ?? [])) }] : [];
   });
 
-/** 国の予算の全体の答え r に、まだ始まっていない年度を聞かれたとき（「来年度の予算はいくら？」）は、その概算要求の額を足す */
-function withRequest(q: string, r: ChatReply, ctx: ChatContext): ChatReply {
-  const next = yearsSaid(q, ctx.today).find(y => y.fy > Math.max(ctx.model.fy.years.at(-1) ?? 0, fyOf(ctx.today) ?? 0));
+/** 国の予算の全体の答え r に、言われた年度（years）がまだ始まっていないとき（「来年度の予算はいくら？」「令和9年度予算案の中身は？」）は、その概算要求の額を足す */
+function withRequest(years: readonly YearSaid[], r: ChatReply, ctx: ChatContext): ChatReply {
+  const next = years.find(y => y.fy > Math.max(ctx.model.fy.years.at(-1) ?? 0, fyOf(ctx.today) ?? 0));
   const said = requests(ctx).find(x => x.fy === next?.fy);
   return said ? { ...r, text: `${r.text}\n${said.m.title}の概算要求（各府省の見積もり）は、${said.amount}です。`, sources: [...(r.sources ?? []), ...said.links] } : r;
 }
@@ -3176,7 +3189,7 @@ function ansBasic(ask: BasicAsk, ctx: ChatContext): ChatReply | null {
         sources: [SESSION_LIST]
       };
     case 'use':
-      return ansTotal(ctx);
+      return withRequest(ask.year ? [ask.year] : [], ansTotal(ctx), ctx);
     case 'income':
       return ansRevenue(undefined, false, ctx);
     case 'short': {
