@@ -109,6 +109,7 @@ describe('府省の答え（実際のデータ）', () => {
   });
 
   it('府省ではない機関は、その名前でさがす', () => {
-    expect(acts(ask('JICAの事業は？'))[0]?.run).toMatchObject({ kind: 'search' });
+    // 事業や支出先のデータに、その名前があるとき（読みこむ前は、分からないので、同じ答え）
+    for (const hit of [true, null]) expect(acts(localAnswer('JICAの事業は？', ctxOf(open()), () => hit))[0]?.run).toMatchObject({ kind: 'search' });
   });
 });

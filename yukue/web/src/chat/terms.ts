@@ -133,6 +133,10 @@ export function termHowAsk(q: string): Term | null {
   return HOW_CORE.test(rest) && only(rest, ...HOW_WORDS) ? TERMS[i]! : null;
 }
 
+/** まだ手に入れていない・間に合うかと言っているか（「GビズIDまだ取ってないです。1/15締切のやつ、もう間に合わないですよね」）。手に入れ方の説明があることばだけ */
+export const termLate = (q: string): Term | null =>
+  /(?:取って|とって|作って|つくって|持って|申請して|登録して)(?:い)?(?:な|ま[せへ])|間に(?:合|会[わうい]|あ[わう])/.test(q) ? (TERMS.find((t, i) => !!t.how && NAMED_START[i]!.test(plain(q))) ?? null) : null;
+
 /** そのことばだけを言っているか（「GビズIDは？」「国会の議事録は？」「法人番号について」）。手に入れ方や調べ方の説明があることばだけ */
 export const termBare = (q: string): Term | null => TERMS.find((t, i) => !!t.how && NAMED_START[i]!.test(plain(q)) && /^(?:は|って|とか|について|のこと|を|の?(?:説明|こと))*(?:教えて|知りたい|見せて|見たい|ください|です)*$/.test(plain(q).replace(NAMED_START[i]!, ''))) ?? null;
 
@@ -140,6 +144,11 @@ export const termBare = (q: string): Term | null => TERMS.find((t, i) => !!t.how
 const DIFFER_RE = new RegExp(`^(?:そもそも|ところで)?(.{2,14}?)と(.{2,14}?)(?:の|って|は|とは|では)*(?:違い|ちがい|差|区別|(?:何|なに|どこ|どう)(?:が|か)?(?:違|ちが)[いう])(?:は|って)?(?:何|なに|なん|どこ)?${TAIL}$`);
 const NAMED_RE = TERMS.map(t => new RegExp(`^(?:国の|日本の)?(?:${t.word})$`, 'i'));
 export function differAsk(q: string): [Term, Term] | null {
+  // 「閣議決定ってよく聞くけど法律とどっちが強いの？」
+  if (/(?:どっち|どちら)(?:の(?:ほう|方))?が(?:強|つよ|上|えら|偉|優先)/.test(q)) {
+    const both = TERMS.filter(t => new RegExp(`(?:${t.word})`, 'i').test(plain(q)));
+    return both.length === 2 ? [both[0]!, both[1]!] : null;
+  }
   const m = DIFFER_RE.exec(plain(q));
   const [a, b] = [m?.[1], m?.[2]].map(w => (w ? TERMS[NAMED_RE.findIndex(re => re.test(w))] : undefined));
   return a && b && a !== b ? [a, b] : null;

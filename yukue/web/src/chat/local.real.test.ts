@@ -78,6 +78,8 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
   /** 答えの「・名前：…」の行の名前 */
   const listed = (text: string): string[] => text.split('\n').filter(l => l.startsWith('・')).map(l => l.slice(1, l.indexOf('：', l.startsWith(`・${MARK}`) ? 1 + MARK.length : 0)));
   const byName = (name: string) => model.programs.find(p => p.name === name);
+  /** 一覧の行の、受付の時期のことば：締切の無い制度は、「制度をさがす」の行と同じ短いことば（「春と秋」「公募のとき」） */
+  const rowWord = (p: Program): string => (statusWord(p, today) === '通年' ? (p.short?.when ?? '通年') : statusWord(p, today));
   /** 「制度をさがす」の「あなたに合う制度」に並ぶ順（組ごと。対象外の見込みを除く） */
   const findList = (pf: Profile) => fitList(groupPrograms(matchPrograms(model.programs, pf), today));
   const jgN = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today).length;
@@ -151,7 +153,7 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
         expect(page.length, where).toBeGreaterThan(0);
         expect(said(a.text), where).toBe(page.length);
         expect(listed(a.text), where).toEqual(page.slice(0, 5));
-        for (const n of listed(a.text)) expect(a.text.split('\n').find(l => l.startsWith(`・${n}：`)), n).toContain(statusWord(byName(n)!, today));
+        for (const n of listed(a.text)) expect(a.text.split('\n').find(l => l.startsWith(`・${n}：`)), n).toContain(rowWord(byName(n)!));
         // 設定の立場が同じなら「あなたに合う制度」、ちがえば（まだなら）立場を押した一覧
         const same = !!preset && (preset === aud || (preset === 'person' && aud === 'family'));
         expect(findModeOf(store.getState()), where).toBe(same ? 'match' : 'all');
@@ -176,8 +178,8 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
       const p = byName(l.slice(1, l.indexOf('：')))!;
       // 「年45万7,200円まで」は、私立の高校の上限。「だれのため」を並べない行では、公立の額も言うもとの文
       const amt = /金額は/.test(p.short?.who ?? '') ? p.amt : (p.short?.amt ?? p.amt);
-      expect(l, p.id).toMatch(/、(?:受付中。|通年$|これから$|受付終了$|締切を過ぎました$|依頼済みの人だけ$)/);
-      expect(l, p.id).toContain(`：${amt}、${statusWord(p, today)}`);
+      expect(l, p.id).toMatch(/、(?:受付中。|通年$|春と秋$|公募のとき$|入学時など$|これから$|受付終了$|締切を過ぎました$|依頼済みの人だけ$)/);
+      expect(l, p.id).toContain(`：${amt}、${rowWord(p)}`);
       expect(l, p.id).not.toMatch(/上限 ?最大|（[^（）]*（[^（）]*（/);
     }
   });
@@ -195,7 +197,6 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
 
   it('答えられない質問は、画面を動かさず、打ったことばでサイトの中をさがすボタンだけ（「半導体」で産業の予算を開かない）', () => {
     for (const [q, w] of [
-      ['半導体の事業は？', '半導体 事業'],
       ['三菱重工業にいくら払った？', '三菱重工業'],
       ['物価高', '物価高'],
       ['令和9年度予算はいまどの段階？', '令和9年度予算']
@@ -204,6 +205,8 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
       expect(a.action, q).toBeUndefined();
       expect(a.actions?.map(x => x.run), q).toEqual([{ kind: 'search', query: w }]);
     }
+    // いくつものことば：どちらも入ったものがある・まだ調べきれていないときは、そのまま。無ければ、下の「ことばを1つずつ」
+    for (const hit of [true, null]) expect(localAnswer('半導体の事業は？', ctxOf(new AppStore(model, env)), () => hit).actions?.map(x => x.run)).toEqual([{ kind: 'search', query: '半導体 事業' }]);
   });
 });
 
@@ -242,6 +245,17 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   };
   /** さがすボタンを先に出さないとき（どのことばも当たらないとしたとき）の答え */
   const missed = (q: string): ChatReply => untold(localAnswer(q, ctx(), () => false), q);
+  /**
+   * 答えられない質問の、いくつものことばのどれかが当たらないとき（あとの回から：当たるものが無いことばの、さがすボタンは出さない）の言い方。
+   * 前の回と比べるときは、前の回の言い方（ぜんぶのことばでさがすボタン）に戻す
+   */
+  const ALONE_RE = /^この質問には、決まった規則では答えられません。((?:「[^」]+」){2,})の(?:両方|すべて)が入ったものは、このサイトのデータには見つかりませんでした。(?:下のボタンで、「([^」]+)」だけでさがせます。|答えられるのは、[^\n]+)$/;
+  const together = (a: ChatReply): ChatReply => {
+    const m = ALONE_RE.exec(a.text);
+    if (!m) return a;
+    const w = m[1]!.slice(1, -1).replaceAll('」「', ' ');
+    return { text: `${UNKNOWN}下のボタンで、サイトの中を「${w}」でさがせます。`, actions: [{ label: searchLabel(w), run: { kind: 'search', query: w } }] };
+  };
   const untold = (a: ChatReply, q: string): ChatReply => {
     // 制度の説明（条件や書類）にそのことばがあれば、見つからないとは言わずに、その制度の名前と、開くボタンを足す（ほかは、見つからないときと同じ）
     const name = TOLD_RE.exec(a.text)?.[1];
@@ -783,7 +797,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
         expect(plain(q).text.split('\n').slice(1).every(l => l.includes('（税')), q).toBe(true);
         continue;
       }
-      const now = plain(q);
+      const now = together(plain(q));
       const first = changed(q);
       if (first) {
         expect(now.text.startsWith(first), `${q}：${now.text}`).toBe(true);
@@ -812,6 +826,34 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     }
   });
 
+  it('答えられない質問の、いくつものことば：どれも入ったものが無ければ、そう言って、当たることば1つでさがすボタン（当たらないボタンは出さない）。ありふれたことばだけでは、さがさない', () => {
+    let seen = 0;
+    for (const q of [...all, '水道管の更新', '消防車の値段', '熊の駆除の予算', 'ジャンボタニシの対策', '手話通訳の派遣', '盲導犬の育成', '官房機密費の額', '木曽川の堤防']) {
+      const a = now(q);
+      const m = ALONE_RE.exec(a.text);
+      if (!m) continue;
+      seen++;
+      const ws = m[1]!.slice(1, -1).split('」「');
+      expect(hits(ws.join(' ')), q).toBe(false);
+      expect(a.action, q).toBeUndefined();
+      if (!m[2]) {
+        expect(a.actions, q).toBeUndefined();
+        continue;
+      }
+      expect(hits(m[2]), q).toBe(true);
+      expect(ws.some(w => w === m[2] || w.slice(0, -1) === m[2]), q).toBe(true);
+      expect(a.actions, q).toEqual([{ label: searchLabel(m[2]), run: { kind: 'search', query: m[2] } }]);
+      expect(['予算', '対策', '事業', '更新', '値段', '派遣', '育成', '金額', '発表', '政策', '方針'], q).not.toContain(m[2]);
+    }
+    expect(seen).toBeGreaterThan(3);
+    // どのことばも、読む前に伝える（読んだあとで、ほかのことばを足さない）
+    const first: string[] = [];
+    const second: string[] = [];
+    localAnswer('水道管の更新', ctx(), w => (first.push(w), false));
+    localAnswer('水道管の更新', ctx(), w => (second.push(w), hits(w)));
+    expect(second.filter(w => !first.includes(w))).toEqual([]);
+  });
+
   /** ボタンで開くもの（LATER）のうち、いまのデータでボタンになるもの：「補助金:住宅」は、名前にそのどれかがある受付中の補助金があるとき。ことばは、さがして当たるとき */
   const opened = (w: string): string[] => {
     if (w.startsWith('補助金:')) return w.slice(4).split('/').some(x => filterJGrants(model.data.jgrants.items, { query: x, area: '' }, today).length) ? ['jgrants'] : [];
@@ -835,7 +877,8 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       if (TOPIC.has(q) || basicAsk(q, today)) continue;
       if (NEVER.includes(q)) expect(t, q).toBe('');
       if (topicQs.has(q)) expect(t, q).toBe(topicQs.get(q));
-      expect(untold(now(q), q), q).toEqual(t && hits(t) ? handOff(t, q) : missed(q));
+      // いくつものことばは、どれも入ったものが無ければ、1つずつさがした答え（下のテストが確かめる）
+      expect(together(untold(now(q), q)), q).toEqual(t && hits(t) ? handOff(t, q) : together(missed(q)));
       // 見つからなかったことを先に言うのは、話題のことばがあるときだけ（どの話題かも言う）
       expect(missedTopic(missed(q)), q).toBe(spendQs.has(q) ? '' : t);
     }
