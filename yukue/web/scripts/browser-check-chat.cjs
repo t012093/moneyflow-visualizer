@@ -762,6 +762,12 @@ async function runOne(browser, c, size, scheme, where) {
         await noOverflow(`相談先の答え（${q}）`);
         await shot(q === 'もう限界' ? 'chat-help-life' : 'chat-help-school');
       }
+      // 読み取れない文の終わりに、相談先を1行添えただけのとき（困りごととは限らない）：番号は押せて、質問の例も並べる
+      await ask('たんすの引き出しが引っかかって開かない');
+      await idle();
+      const aside = await inLast('.bub a').evaluateAll(as => as.map(a => a.getAttribute('href')));
+      const left = await count('.dock .sugg button');
+      check(where, '読み取れない文に相談先を1行添えたとき：番号は押すと電話をかけられ、質問の例も並べる', aside.length > 0 && aside.every(h => h.startsWith('tel:0120')) && left > 0, { aside, left });
     }
     /*
      * 題に「」の入った動き（閣議の案件には、題が「」で始まるものがある）：「<題>」をわかりやすく説明して、と聞くと、対になる閉じかっこまでを

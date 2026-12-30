@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { HELPLINES, type HelpKind } from '../../../shared/helplines.ts';
 import { ask, open } from '../test/realData.ts';
 import { saysSomething, suffers, troubled } from './signs.ts';
+import { givesHelp } from './texts.ts';
 import { asideIn, urgentIn } from './urgent.ts';
 
 /**
@@ -168,6 +169,20 @@ describe('どの相談先かは読めないが、困りごとを話している�
     // 開いている制度の説明から答えられるときは、その答えを。相談先は添えない
     expect(ask('GビズIDが間に合わない', open('find/it-dx')).text).toMatch(/^いま開いている「デジタル化・AI導入補助金2026（通常枠）」の説明には、「GビズID」のことが/);
     expect(line(ask('GビズIDが間に合わない', open('find/it-dx')).text)).toBeUndefined();
+  });
+
+  it('終わりに1行添えただけなら、相談先を答えた文ではない（ほかの質問の例も並べる）。文を少しずつ出しているあいだも', () => {
+    for (const q of [...SAYS, ...ASKS]) {
+      for (const hash of ['home', 'find/jidou']) {
+        const { text } = ask(q, open(hash));
+        for (let n = 1; n <= text.length; n++) if (givesHelp(text.slice(0, n))) expect(text.slice(0, n), `${hash}：${q}`).toBe('相談先を答えた文ではない');
+      }
+    }
+    for (const q of [...DANGER, ...TALK, ...KINDS.map(k => TOLD[k][0]!), '会社がつらくて辞めたい', 'もう限界']) expect(givesHelp(ask(q).text), q).toBe(true);
+  });
+
+  it('同じ字だけを打ったもの（「ぬぬぬぬぬぬ」）には、添えない', () => {
+    for (const q of ['ぬぬぬぬぬぬ', 'ううううううう', 'い い い い い い い']) expect(line(ask(q).text), q).toBeUndefined();
   });
 
   it('文の中のことば（「学校」）だけを拾って、予算の額を答えてしまわない。聞いている文なら、いつもの答え', () => {

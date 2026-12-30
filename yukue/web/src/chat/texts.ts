@@ -5,8 +5,10 @@
  * 「だれが答えるか」は、いつでも本当のことを、見出しの札・入力欄の下の1行・答えのいちばん上の印の3か所で言う。
  * サーバーのAIを使う作りでは、AIにつながるか（AiStatus）で言い分ける（whoAnswers）。
  */
+import { HELPLINES } from '../../../shared/helplines.ts';
 import { CHAT_FOOTNOTE, CHAT_MODE_LABEL } from '../content.ts';
 import { apiBase } from '../lib/api.ts';
+import { PHONES } from '../lib/phones.ts';
 import type { AiStatus } from './types.ts';
 
 /** 見出しの横の呼び名（AIが答えるとき） */
@@ -23,6 +25,27 @@ export const FALLBACK_NOTE = 'AIにつながらないため、代わりに答え
 
 /** 答えのいちばん上の印 */
 export const BY_LABEL = { ai: 'AIの回答', local: CHAT_MODE_LABEL } as const;
+
+/** 「かんたん応答」が質問を読み取れないときの、はじめの文 */
+export const UNKNOWN_LINE = 'この質問には、決まった規則では答えられません。';
+
+/** どんな悩みでも話を聞いてもらえる電話（よりそいホットライン） */
+const ANY_TALK = HELPLINES.life.lines[1]!;
+/** その案内の1行。at は、どんなときかの書き出し（「つらい気持ちのときは」） */
+export const talkLine = (at: string): string => `${at}、${ANY_TALK.name}（${ANY_TALK.tel}。${ANY_TALK.note}）で、24時間、無料で話を聞いてもらえます。`;
+/** 困りごとかどうかまでは読めないときの案内 */
+export const TALK_SOS = talkLine('困っていることや悩みがあるときは');
+
+/**
+ * 相談先を答えた文か。そのあとには、ほかの質問（お金や政策のこと）をすすめない（components/Dock.tsx）。
+ * 読み取れない文の終わりに添えた1行（TALK_SOS。chat/local.ts の localAnswer）だけなら、ちがう：困りごととは限らないので、質問の例を並べる。
+ * 答えを少しずつ出しているあいだも、同じに読む（その1行の途中までのときも）
+ */
+export function givesHelp(text: string): boolean {
+  const last = text.lastIndexOf('\n') + 1;
+  const onlyAside = last > 0 && text.startsWith(UNKNOWN_LINE) && TALK_SOS.startsWith(text.slice(last));
+  return (onlyAside ? text.slice(0, last) : text).search(PHONES) >= 0;
+}
 
 /** 制度の行と申請の準備の、条件を聞くボタン。サーバーが無い作りでは、答えるのはAIではないので、AIに確認するとは言わない */
 export const condAskLabel = (server: string | null = apiBase()): string => (server ? '条件をAIに確認' : '条件を「AIに聞く」で見る');

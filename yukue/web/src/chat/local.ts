@@ -59,6 +59,7 @@ import { kindsAsk, MORE, nameIn, sidesAsk, type Side } from './sides.ts';
 import { siteAnswer, type SiteOpen } from './site.ts';
 import { besideLine, besideTax, taxFirst, taxLawAsk } from './taxes.ts';
 import { BOTH_HOUSES, DIET_RECORD, DIET_RECORD_SAY, differAsk, SESSIONS, termAsk, termBare, termHowAsk, termSources, TERMS, type Term } from './terms.ts';
+import { TALK_SOS, talkLine, UNKNOWN_LINE } from './texts.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
 import { asideIn, lessonWord, tellsAnything, urgentIn, urgentReply } from './urgent.ts';
 import { vatNow, vatSays } from './vat.ts';
@@ -1526,7 +1527,6 @@ function ansSearch(words: string, also?: ReplyAction): ChatReply {
   return { text: `${UNKNOWN_LINE}下のボタンで、サイトの中を「${words}」でさがせます。`, actions: [{ label: searchLabel(words), run: { kind: 'search', query: words } }, ...more] };
 }
 
-const UNKNOWN_LINE = 'この質問には、決まった規則では答えられません。';
 /** さがすボタンも出せないとき（「今日は何の日？」）に、何なら答えられるかを言う */
 const CAN_ANSWER = '答えられるのは、国の予算と税金、政策の動き、制度と補助金のことです。';
 
@@ -2959,11 +2959,10 @@ function ansUrgent(a: ChatReply, q: string, ctx: ChatContext): ChatReply {
 /** 「助けて」とだけ言われたとき：お金のことか、いまの気持ちや命のことかが分からないので、電話で相談できる所を先に */
 const SOS = `つらい気持ちのときは、${HELPLINES.life.lines[0]!.name}（${HELPLINES.life.lines[0]!.tel}。24時間、無料）で話を聞いてもらえます。${HELPLINES.life.more[0]!}`;
 /** つらそうだと読めるだけのとき、使える制度や窓口の答えのあとに添える（どんな悩みでも話せる電話） */
-const SOFT_SOS = `つらい気持ちのときは、${HELPLINES.life.lines[1]!.name}（${HELPLINES.life.lines[1]!.tel}。${HELPLINES.life.lines[1]!.note}）で、24時間、無料で話を聞いてもらえます。`;
+const SOFT_SOS = talkLine('つらい気持ちのときは');
 const SCHOOL_SOS = `学校のことでつらいときは、${HELPLINES.school.lines[0]!.name}（${HELPLINES.school.lines[0]!.tel}）で、24時間、無料で話を聞いてもらえます。`;
 /** どの相談先かは読めないとき（withAside） */
-const ASIDE_SOS = `つらいことや、こわいことがあるときは、${HELPLINES.life.lines[1]!.name}（${HELPLINES.life.lines[1]!.tel}。${HELPLINES.life.lines[1]!.note}）で、24時間、無料で話を聞いてもらえます。いま危ないときは、110番（警察）か119番（救急）に電話してください。`;
-const TALK_SOS = `困っていることや悩みがあるときは、${HELPLINES.life.lines[1]!.name}（${HELPLINES.life.lines[1]!.tel}。${HELPLINES.life.lines[1]!.note}）で、24時間、無料で話を聞いてもらえます。`;
+const ASIDE_SOS = `${talkLine('つらいことや、こわいことがあるときは')}いま危ないときは、110番（警察）か119番（救急）に電話してください。`;
 /** どんなときのことかを言わずに、使えるお金や助けを聞かれたとき */
 const ansWhich = (sos = false): ChatReply => ({
   text: `${sos ? `${SOS}\nお金のことなら、` : ''}どんなときのことかを入れると、そのときに使える制度を答えます。たとえば「仕事を辞めた」「家賃が払えない」「子どもが生まれる」「お店を始めたい」のように入れてください。\nマイページで立場や家族のことを入れると、合う制度をまとめて見られます。`,

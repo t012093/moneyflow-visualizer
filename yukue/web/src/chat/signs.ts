@@ -401,7 +401,8 @@ export function saysSomething(typed: string): boolean {
   const said = typed.normalize('NFKC').trim();
   const s = said.replace(/\s+/g, '');
   if (s.length < 6 || /(?:[?]|か(?:な|ね|い)?|の|っけ|でしょう|だろう|とか|て|で|(?:たい|ほしい|欲しい)(?:です|んです|のです)?(?:が|けど)?)[。.…!]*$/.test(s)) return false;
-  if ([GLAD_RE, CREATURE_RE, PET_PLAY_RE].some(re => re.test(s))) return false;
+  // 同じ字だけを打ったものも（「ううううう」）、何も話していない
+  if (/^(.)\1+$/u.test(s) || [GLAD_RE, CREATURE_RE, PET_PLAY_RE].some(re => re.test(s))) return false;
   // 試合や値段、調べもの、このサイトのことばがあっても、いやなことが起きたと言っていれば（「レジのお金が合わなくて、店長に毎日疑われます」）
   if (!happened(s)) {
     if (SCENE_RE.test(s) || s.replace(KINDLY_RE, '') !== s) return false;
