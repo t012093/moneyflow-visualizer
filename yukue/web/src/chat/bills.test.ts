@@ -9,7 +9,7 @@ import { appData, matter, update } from '../test/fixtures.ts';
 import { data as realData, today as realDay } from '../test/realData.ts';
 import type { AppData } from '../data/load.ts';
 import type { Matter } from '../types.ts';
-import { billAsk, billContent, billMentioned, billTopic, lawOnly, lawTimeAsk } from './bills.ts';
+import { billAsk, billBy, billContent, billMentioned, billTopic, lawOnly, lawTimeAsk } from './bills.ts';
 import { localAnswer } from './local.ts';
 import { screenLabel } from './screen.ts';
 import type { ChatReply } from './types.ts';
@@ -414,6 +414,16 @@ describe('話題や名前を言った法案', () => {
     const few = asker(appData({ matters: { generatedAt: '2026-12-16T19:30:00.000Z', items: own.map(b => b.m) }, updates: { generatedAt: '2026-12-16T19:30:00.000Z', items: own.map(b => b.u) } }), DAY);
     expect(few('個人情報保護法の改正は？').text).toMatch(/^「個人情報の保護に関する法律の一部を改正する法律案」は、いま「/);
     expect(few('民法の改正は？').text).toMatch(/^名前に「民法」が入った法案と法律は、このサイトの記録/);
+    // 字が同じ順にあるだけの名前は、近い名前だと言う（「警察法」は、「警察官職務執行法」とは別の法律）
+    expect(few('民間資金法の改正は？').text).toMatch(/名前が「民間資金法」に近い法案は、1件です。\n「民間資金等の活用に関する法律の一部を改正する法律案」は、/);
+    expect(few('民間資金法の改正の内容は？').text).toMatch(/^名前の近い法案は、「民間資金等の活用に関する法律の一部を改正する法律案」です。/);
+    // 「…法案」と言われた短い名前も。記号が入っていても、止まらない
+    expect(few('民間資金活用法案は？').text).toMatch(/名前が「民間資金活用法」に近い法案は、1件です。|^「民間資金等の活用に関する法律の一部を改正する法律案」は、/);
+    for (const q of ['民(間+資*金法案は？', '[資金法律案の内容は？', '民\\法の改正は？']) expect(few(q).text.length, q).toBeGreaterThan(0);
+    if (has('消費税の税率を当分の間の措置として引き下げる')) for (const q of ['消費税の引き下げ法案は？', '消費税下げる法案の続報は？']) expect(real(q).text, q).not.toContain('に近い');
+    // 「等」「の支給に関する」を除いただけなら、近い名前ではなく、その法律
+    if (has('特別児童扶養手当等の支給に関する法律')) expect(real('特別児童扶養手当法の改正は？').text).toMatch(/^「特別児童扶養手当等の支給に関する法律[^」]*」は、/);
+    if (has('防衛省の職員の給与等に関する法律')) expect(real('防衛省職員給与法は？').text).toMatch(/^「防衛省の職員の給与等に関する法律[^」]*」は、/);
   });
 
   it('法律の名前だけでも、その法案か法律が記録にあれば答える。無ければ、ほかの答え（制度・予算・さがすボタン）のまま', () => {
@@ -456,7 +466,7 @@ describe('名前や話題を言って、中身・出し手・審議を聞かれ�
     // 名前が無い・ほかのことも聞いている
     for (const q of ['法案の中身は？', '参議院議員が出した法案の内容は？', '成立した法律の内容は？', '国籍法の改正案の内容と予算は？', '国籍法の改正案をウォッチして', '国籍法の改正案はどうなった？', '補助金の申請の内容は？']) expect(billContent(q), q).toBeNull();
     // 進み具合の質問でも、出し手のことばは名前に入れない。「内閣府設置法」の「内閣」は、名前の一部
-    for (const [q, w] of [['参議院議員が出した国籍法の改正案は？', '国籍法'], ['立憲民主党が出した国籍法の改正は？', '国籍法'], ['内閣府設置法の改正は？', '内閣府設置法'], ['政党助成法の改正は？', '政党助成法'], ['国会議員の歳費の法律は？', '歳費']] as const) expect(billTopic(q), q).toBe(w);
+    for (const [q, w] of [['参議院議員が出した国籍法の改正案は？', '国籍法'], ['立憲民主党が出した国籍法の改正は？', '国籍法'], ['内閣府設置法の改正は？', '内閣府設置法'], ['政党助成法の改正は？', '政党助成法'], ['国会議員の歳費の法律は？', '議員の歳費']] as const) expect(billTopic(q), q).toBe(w);
     for (const q of ['参議院議員が出した法案は？', '内閣提出の法案は？']) expect(billTopic(q), q).toBeNull();
   });
 
@@ -479,7 +489,26 @@ describe('名前や話題を言って、中身・出し手・審議を聞かれ�
     expect(state[0]).toBe(other);
     expect(state.slice(1).join('\n')).toBe(ask('スポーツの法案は？').text);
     // 「参政党」の「参」は、参議院のことではない
-    for (const q of ['衆議院議員が出したスポーツの法案は？', '議員立法のスポーツの法案は？', '国民民主党が出したスポーツの法案は？', '参政党が出したスポーツの法案は？']) expect(ask(q), q).toEqual(ask('スポーツの法案は？'));
+    for (const q of ['衆議院議員が出したスポーツの法案は？', '議員立法のスポーツの法案は？']) expect(ask(q), q).toEqual(ask('スポーツの法案は？'));
+    const party = 'どの党が出した法案かは、記録にありません。\n';
+    for (const q of ['国民民主党が出したスポーツの法案は？', '参政党が出したスポーツの法案は？', '野党のスポーツの法案は？']) expect(ask(q), q).toEqual({ ...ask('スポーツの法案は？'), text: party + ask('スポーツの法案は？').text });
+    expect(ask('参政党が出したスポーツの法案の中身は？').text).toBe(party + ask('スポーツの法案の中身は？').text);
+  });
+
+  it('議員や党が出した「…を下げる案」に、内閣が出した、同じ話題の法律で答えない', () => {
+    const tax = [
+      bill('san-222-31', '漁業税の税率を引き下げる措置に関する法律案', '参議院で審議中', { events: [{ date: '2026-12-08', at: 0, text: '提出' }] }),
+      bill('kaku-222-32', '漁業税の税率の特例に関する法律案', '参議院で審議中', { events: [{ date: '2026-12-09', at: 0, text: '提出' }] })
+    ];
+    const a = asker(appData({ matters: { generatedAt: DATA.matters.generatedAt, items: tax.map(b => b.m) }, updates: { generatedAt: DATA.updates.generatedAt, items: tax.map(b => b.u) } }), DAY);
+    const mine = a('野党が出した漁業税の法案は？');
+    expect(mine.text).toMatch(/^どの党が出した法案かは、記録にありません。\n「漁業税の税率を引き下げる措置に関する法律案」は、/);
+    for (const q of ['野党が出してた漁業税を下げる案は、結局どうなった？', '野党の漁業税の案はどうなった？', '野党が提出した漁業税の税率を引き下げる法案はどうなった？']) expect(a(q).text, q).toBe(mine.text);
+    expect(a('参議院議員が出した漁業税の減税案は？').text).toMatch(/^「漁業税の税率を引き下げる措置に関する法律案」は、/);
+    // 内閣の案・話題が題に無いもの・話題を言わないものは、そのまま
+    const model = buildModel(realData, undefined, Date.parse(`${realDay}T10:00:00+09:00`));
+    const state = new AppStore(model, { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => new Date(`${realDay}T10:00:00+09:00`) }).getState();
+    for (const q of ['政府が出した消費税を下げる案は？', '野党が出した釣りの案は？', '野党が出した案は？', '野党の議員の案は？', '消費税を下げる案は？']) expect(billBy(q, { model, state, screen: '', today: realDay }), q).toBeNull();
   });
 
   it('同じ題の法案が2件あって、出し手を言っていれば、その出し手のもの', () => {
@@ -520,6 +549,7 @@ describe('名前や話題を言って、中身・出し手・審議を聞かれ�
     // 変わったあとのことは、中身の答え（説明は載せていない、と言う）
     for (const q of ['港湾法が変わったら、うちの倉庫はどうなる？', '港湾法の改正で船は止められる？', '港湾法の改正の中身を小学生にも分かるように教えて', '港湾法の改正案って私に影響ある？', '港湾法改正案を出したのは誰？', '港湾法改正案の提出者は？', '港湾法の改正はなぜ？']) expect(a(q), q).toEqual(a('港湾法の改正案の内容は？'));
     expect(a('港湾法の改正案の内容は？').text).toContain('の説明は、載せていません');
+    for (const q of ['港湾法は、国会でどうなってる？', '港湾法、変わるの？', 'テレビで港湾法が変わるって言ってた。いつから？', '港湾法の改正はいつ？倉庫の人はどうなる？']) expect(a(q), q).toEqual(a('港湾法の改正は？'));
     // 記録に無い法律・ほかの法律の名前の一部・2つの法律・国会のことを聞いていないとき・「憲法」は、読みかえない
     const reader = (from: AppData, today: string): ((q: string) => string | null) => {
       const now = new Date(`${today}T10:00:00+09:00`);
@@ -530,6 +560,24 @@ describe('名前や話題を言って、中身・出し手・審議を聞かれ�
     const read = reader(data, DAY);
     for (const q of ['水道法の改正は進んでる？', '民法の改正はいつ成立しそう？', '港湾法と下水道法の改正はどっちが先？', '港湾法に違反するとどうなる？', '港湾法違反で捕まった人は？', '憲法改正の審議は進んでる？', '申請方法は変わる？']) expect(read(q), q).toBeNull();
     expect(read('参議院議員が出した港湾法の改正案は、いつ成立しそう？')).toBe('参議院議員が出した港湾法の改正は？');
+    // ほかのことも並べて聞いているとき・施行令や施行規則・手続きや違反のこと・その法律ができたときのことは、法案のことにしない
+    for (const q of [
+      '児童手当の金額と、港湾法の改正と、電気代の補助は？', '電気代の補助と港湾法の改正はいつ決まる？', '港湾法の改正と、消費税の減税は、いつ決まる？', '給付金はいつもらえる？港湾法の審議も気になる',
+      '港湾法施行令の改正は？', '港湾法施行規則の改正はいつ？', '港湾法で決まっている届け出は、どこに提出すればいい？', '港湾法に違反した国会議員はどうなる？', '港湾法で、料金が変わったのはいつ？', '港湾法にもとづく使用料は、改正で変わった？'
+    ]) {
+      expect(read(q), q).toBeNull();
+      if (!/改正と|と港湾法|審議も/.test(q)) expect(a(q).text, q).not.toContain('港湾法の一部を改正する');
+    }
+    // 「現行法」「関係法案」「重要法案」は、題にそのことばがある法律のことではない
+    const law = reader(realData, realDay);
+    const real = asker(realData, realDay);
+    for (const q of ['現行法だと、消費税はいつから変わる？', '生活保護は現行法で何か変わった？', '現行法の改正はいつ？', '重要法案は、国会でいつ審議される？', '子育ての関係法案は、いつ成立しそう？', '海洋法の見直しは国会で審議された？', '特別措置法の改正は？']) {
+      expect(law(q), q).toBeNull();
+      expect(real(q).text, q).not.toMatch(/^.*「(?:現行の|重要施設|海洋鉱物)[^」]*法律案?」は、/m);
+    }
+    expect(real('重要法案は？')).toEqual(real('法案は？'));
+    // 議員という人のことは、議員が出した法案ではない
+    for (const q of ['国会議員の給与の法律は？', '議員の手当の法案は？', '国会議員の不正の法案は？']) expect(real(q).text, q).not.toMatch(/名前に「(?:給与|手当|不正)」が入った/);
     // 「消費税法」は、「消費税の税率を…引き下げる…法律案」の略ではない（税の答え：taxes.ts）
     expect(reader(realData, realDay)('消費税法は変わった？')).toBeNull();
   });
@@ -542,6 +590,12 @@ describe('名前や話題を言って、中身・出し手・審議を聞かれ�
         expect(other(q).text, q).toBe(`題に「${law}」がある動きは、1件です。下のボタンで見られます。`);
         expect(other(q).actions?.[0]?.run, q).toEqual({ kind: 'search', query: law });
       }
+    // 「水道法」は、「下水道法」のことではない
+    const titles = ['下水道法施行令の改正案に関する意見募集', '「灯台法別表第八号の法律を定める政令」の公布', '改正灯台法の説明会', '国立灯台大学法人の財務'];
+    const water = asker(appData({ matters: DATA.matters, updates: { ...DATA.updates, items: [...DATA.updates.items, ...titles.map((title, i) => update({ id: `pc:2${i}`, title, type: 'system' }))] } }), DAY);
+    expect(water('下水道法の改正は？').text).toMatch(/^題に「下水道法」がある動きは、1件です。/);
+    expect(water('灯台法の改正は？').text).toMatch(/^題に「灯台法」がある動きは、2件です。/);
+    for (const law of ['水道法', '灯台大学法']) expect(water(`${law}の改正は？`).text, law).toMatch(new RegExp(`^名前に「${law}」が入った法案と法律は、このサイトの記録`));
     expect(other('所得税法は変わる？').text).not.toContain('がある動きは');
   });
 
