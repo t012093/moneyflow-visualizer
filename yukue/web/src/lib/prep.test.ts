@@ -71,7 +71,7 @@ describe('申請の準備の中身（prepOf）', () => {
   it('個人事業主：法人だけの書類は出さずに数え、あてはまる人だけの書類は分ける', () => {
     const x = prepOf(byId('it-dx'), sole, undefined, TODAY);
     expect(x.form).toBe('sole');
-    expect(names(x.needs)).toEqual(['GビズIDプライムのアカウント', '納税証明書（「その1」か「その2」）', '運転免許証・運転経歴証明書か住民票', '直近の確定申告書の控えと、青色申告決算書か収支内訳書']);
+    expect(names(x.needs)).toEqual(['GビズIDプライムのアカウント', 'SECURITY ACTIONの宣言済アカウントID', '納税証明書（「その1」か「その2」）', '運転免許証・運転経歴証明書か住民票', '直近の確定申告書の控えと、青色申告決算書か収支内訳書']);
     expect(names(x.some)).toEqual(['賃金状況報告シート（補助率3分の2を受ける場合だけ）']);
     expect(names(x.other)).toEqual(['履歴事項全部証明書（法人）', '直近の貸借対照表と損益計算書（法人）']);
     // 買うもの（ソフトウェアやクラウドか）・登録されたツールか・期限・GビズID。NPO法人に向けた文は出さない
@@ -84,7 +84,7 @@ describe('申請の準備の中身（prepOf）', () => {
 
   it('事業の形が分からなければ、どちらの書類も、名前のまま「あてはまる人だけ」に（ぜんぶ終わらない、にしない）', () => {
     const x = prepOf(byId('it-dx'), pf({ kind: 'biz' }), undefined, TODAY);
-    expect(names(x.needs)).toEqual(['GビズIDプライムのアカウント', '納税証明書（「その1」か「その2」）']);
+    expect(names(x.needs)).toEqual(['GビズIDプライムのアカウント', 'SECURITY ACTIONの宣言済アカウントID', '納税証明書（「その1」か「その2」）']);
     expect(names(x.some)).toEqual(expect.arrayContaining(['履歴事項全部証明書（法人）', '運転免許証・運転経歴証明書か住民票（個人事業主）']));
     expect(x.other).toEqual([]);
   });
@@ -94,9 +94,9 @@ describe('申請の準備の中身（prepOf）', () => {
     const all = prepOf(p, sole, undefined, TODAY);
     const checks = Object.fromEntries(all.checks.map(c => [c.key, true]));
     expect(prepOf(p, sole, rec({ checks: { [all.checks[0]!.key]: true } }), TODAY).next).toEqual({ at: 'check', item: { ...all.checks[1]!, on: false } });
-    const papers = prepOf(p, sole, rec({ checks: { ...checks, gbiz: true, honnin: true } }), TODAY);
+    const papers = prepOf(p, sole, rec({ checks: { ...checks, gbiz: true, secact: true, honnin: true } }), TODAY);
     expect(papers.checked).toBe(4);
-    expect(papers.ready).toBe(2);
+    expect(papers.ready).toBe(3);
     expect(papers.next).toMatchObject({ at: 'need', item: { key: 'nouzei' } });
     expect(prepNextText(papers.next)).toBe('次の書類は、納税証明書です。');
     const done = Object.fromEntries(all.needs.map(n => [n.key, true]));

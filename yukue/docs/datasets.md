@@ -175,8 +175,9 @@ node src/cli.ts catalog --dry-run  # 書き出さずに、結果だけを表示�
 | 意見募集（パブリックコメント） | 行政手続法39条 |
 | 交付決定 | 補助金等に係る予算の執行の適正化に関する法律6条 |
 | 採択・Jグランツ | デジタル庁「Jグランツ」（https://services.digital.go.jp/jgrants）：「府省庁・自治体の運営する補助金・助成金にオンライン申請するためのウェブサービス」、「電子申請するには、GビズIDが必要」、採択のあとに交付申請などが続くこと |
-| GビズID | GビズID（https://gbiz-id.go.jp/top/） |
-| 法人番号 | 国税庁「法人番号とは」（https://www.houjin-bangou.nta.go.jp/setsumei/） |
+| GビズID | GビズID（https://gbiz-id.go.jp/top/）。取り方を聞かれたときの、発行までの期間（おおむね2週間）は、デジタル化・AI導入補助金の事務局「新規申請・手続きフロー」（https://it-shien.smrj.go.jp/applicant/flow/）。GビズIDのトップページには、「審査を行って作成　※時間がかかる場合があります」とだけあり、日数は書かれていません |
+| 法人番号 | 国税庁「法人番号とは」（https://www.houjin-bangou.nta.go.jp/setsumei/）。調べ方は、同じサイト（法人番号公表サイト） |
+| 国会の会議録 | 国立国会図書館「国会会議録検索システム」のヘルプ（https://kokkai.ndl.go.jp/help.html）：本会議・委員会の会議録を読めること、会議が開かれてから載るまでに1〜2か月ほどかかる場合があること |
 | 行政事業レビュー | 行政事業レビュー見える化サイト（https://rssystem.go.jp）、行政改革推進会議「行政事業レビュー実施要領」（https://www.cao.go.jp/yosan/pdf/27jishiyoryo.pdf）の第1部1（支出先と使途の実態を把握して国民に明らかにし、事業を点検して、結果を概算要求や執行などに反映させる取組） |
 
 国債・社会保障・予備費など、「お金の流れ」のページに説明のあるものは、ここに入れていません（その説明と額で答えます。説明の出典は `docs/budget-sources.md`）。国会の会期や日程は集めていないので、衆議院の「国会会期一覧」（https://www.shugiin.go.jp/internet/itdb_annai.nsf/html/statics/shiryo/kaiki.htm）を案内します。

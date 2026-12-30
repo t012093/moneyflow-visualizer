@@ -26,6 +26,7 @@ import {
   monthCompact,
   monthText,
   parseYmd,
+  spanAhead,
   stampJst,
   timeText,
   todayJst,
@@ -362,6 +363,19 @@ describe('AIのサーバーの文も同じ形', () => {
       ])
         expect(serverCalendarWhen(c.date, c.when, today), `${today}：${c.when}`).toBe(calendarWhen(c, today).text);
     }
+  });
+});
+
+describe('文が言っている期間が、まだ終わっていないか', () => {
+  it('終わりの日まで。終わりの日に年が無ければ、始まりの日のあとの、その日', () => {
+    const T = '申請の受付は2027年1月15日から3月31日までです';
+    expect(['2026-12-30', '2027-01-15', '2027-03-31', '2027-04-01'].map(d => spanAhead(T, d))).toEqual([true, true, true, false]);
+    expect(['2027-02-10', '2027-02-11'].map(d => spanAhead('2026年12月1日（火）から2月10日（水）まで', d))).toEqual([true, false]);
+    expect(['2029-03-31', '2029-04-01'].map(d => spanAhead('2027年4月1日から2029年3月31日までは1%', d))).toEqual([true, false]);
+  });
+
+  it('始まりの日や、終わりの日だけの文は、期間に数えない', () => {
+    for (const t of ['2027年1月7日17時までに出せるか', '2027年4月1日から', '2025年10月から2026年9月までのうち3か月', '']) expect(spanAhead(t, '2025-01-01'), t).toBe(false);
   });
 });
 

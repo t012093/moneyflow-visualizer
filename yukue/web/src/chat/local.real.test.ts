@@ -241,7 +241,17 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     return { ...a, ...(a.action ? { action: grantsLabel(a.action) } : {}), ...(a.actions ? { actions: a.actions.map(grantsLabel) } : {}) };
   };
   /** さがすボタンを先に出さないとき（どのことばも当たらないとしたとき）の答え */
-  const missed = (q: string) => localAnswer(q, ctx(), () => false);
+  const missed = (q: string): ChatReply => untold(localAnswer(q, ctx(), () => false), q);
+  const untold = (a: ChatReply, q: string): ChatReply => {
+    // 制度の説明（条件や書類）にそのことばがあれば、見つからないとは言わずに、その制度の名前と、開くボタンを足す（ほかは、見つからないときと同じ）
+    const name = TOLD_RE.exec(a.text)?.[1];
+    if (!name) return a;
+    const p = model.programs.find(x => x.name === name)!;
+    expect(a.actions?.at(-1), q).toEqual({ label: `「${p.name}」を開く`, run: { kind: 'program', id: p.id } });
+    return { ...a, text: a.text.replace(TOLD_RE, 'ということばは、このサイトのデータには見つかりませんでした。'), actions: a.actions!.slice(0, -1) };
+  };
+  /** 話題のことばが、制度の説明にだけあるときの言い方 */
+  const TOLD_RE = /(?<=^「[^」]+」)ということばは、このサイトでは、「([^\n]+?)」の説明に出てきます。/;
   /** 話題が見つからないことを先に言う1文と、かわりに並べる動きの一覧の言い方（右は、一覧の答えの見出しの行）。制度は、並べずに、いまの数だけを言う（shortOf） */
   const MISSED_RE = /^(?:「([^」]+)」ということばは、|((?:「[^」]+」)+)の(?:両方|すべて)が入ったものは、)このサイトのデータには見つかりませんでした。(?:かわりに、([^\n]+))?\n/;
   const INSTEAD = new Map([
@@ -825,7 +835,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       if (TOPIC.has(q) || basicAsk(q, today)) continue;
       if (NEVER.includes(q)) expect(t, q).toBe('');
       if (topicQs.has(q)) expect(t, q).toBe(topicQs.get(q));
-      expect(now(q), q).toEqual(t && hits(t) ? handOff(t, q) : missed(q));
+      expect(untold(now(q), q), q).toEqual(t && hits(t) ? handOff(t, q) : missed(q));
       // 見つからなかったことを先に言うのは、話題のことばがあるときだけ（どの話題かも言う）
       expect(missedTopic(missed(q)), q).toBe(spendQs.has(q) ? '' : t);
     }

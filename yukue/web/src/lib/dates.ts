@@ -235,6 +235,14 @@ export function namesLaterDay(text: string, today: string): boolean {
   });
 }
 
+/** 文が言っている期間（「2027年1月15日から3月31日まで」）の終わりが、きょうか、きょうより先か。終わりの日に年が無ければ、始まりの日のあとの、その日 */
+export function spanAhead(text: string, today: string): boolean {
+  return [...text.matchAll(/(\d{4})年(\d{1,2})月(\d{1,2})日(?:（.）)?から(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日(?:（.）)?まで/g)].some(([, y, m, d, y2, m2, d2]) => {
+    const [from, to] = [`${pad2(Number(m))}-${pad2(Number(d))}`, `${pad2(Number(m2))}-${pad2(Number(d2))}`];
+    return `${y2 ?? Number(y) + (to < from ? 1 : 0)}-${to}` >= today;
+  });
+}
+
 /** その日が、きょうから何日前か：「きょう」「きのう」「3日前」。読めないとき・先の日（端末の時計が、集めた日より前）のときは null */
 export function ageText(ymd: string, today: string): string | null {
   const n = daysBetween(ymd, today);

@@ -48,7 +48,10 @@ const AHEAD = '(?:(?:この先|今後|これから)?の?(?:どう(?:な(?:りそ
 
 /** これから成立する法律（「来年成立する法律は？」「年内に可決されそうな法案は？」） */
 const COMING = '(?:成立|可決|公布)(?:(?:する|される)(?:予定|見込み|見通し)?の?|します|されます|(?:され|し)そうな?|(?:予定|見込み|見通し)の?)';
-const FUTURE = '(?:年内|年度内|来年度?|再来年度?|今年度?|本年度?|来月|今月|来週|今週|今後|これから|この先|近いうち|もうすぐ|(?:\\d{4}|令和\\d{1,2})年度?|\\d{1,2}月(?:\\d{1,2}日)?|中|までに?)';
+const FUTURE = '(?:(?:この)?(?:あと|後)|年内|年度内|来年度?|再来年度?|今年度?|本年度?|来月|今月|来週|今週|今後|これから|この先|近いうち|もうすぐ|(?:\\d{4}|令和\\d{1,2})年度?|\\d{1,2}月(?:\\d{1,2}日)?|中|までに?)';
+
+/** 「ほかに審議中の法案は？」の「ほかに」（1つの法案を開いて、ほかのものを聞いているとき） */
+const ELSE = '(?:ほか|他|別)(?:に|の)(?:も|は)?';
 
 export interface BillAsk {
   /** now：審議中／stopped：審議が止まった／passed：可決・成立した／all：段階を言っていない */
@@ -75,8 +78,10 @@ export function billAsk(typed: string): BillAsk | null {
   const kept = new RegExp(KEPT).test(q);
   const now = kept || new RegExp(NOW).test(q);
   // 「いま国会で何を審議している？」は、法案ということばが無くても、法案のこと。「審議中の法律」「否決された法律」も、法案のこと（法律は、成立したもの）
-  if (!/法律?案/.test(q) && !(/国会|議院|[衆参]院/.test(q) && /審議|議論|話し合/.test(q)) && !((now || stop || new RegExp(STOPPED).test(q)) && /法律/.test(q))) return null;
-  if (/とは(?:何|なに|なん)?(?:ですか)?$|って(?:何|なに|なん)(?:ですか)?$/.test(q) || !only(q, BILL, '法律', HOUSE, KEPT, STOPPED, NOW, AHEAD, 'どうなった', PASSED, STATE, WHERE)) return null;
+  // 「審議中のやつを全部見せて」「ほかに審議中のものは？」も
+  const others = /審議/.test(q) && now && new RegExp(`${ELSE}|やつ|もの|案件|一覧|全部|ぜんぶ|すべて|何件`).test(q);
+  if (!others && !/法律?案/.test(q) && !(/国会|議院|[衆参]院/.test(q) && /審議|議論|話し合/.test(q)) && !((now || stop || new RegExp(STOPPED).test(q)) && /法律/.test(q))) return null;
+  if (/とは(?:何|なに|なん)?(?:ですか)?$|って(?:何|なに|なん)(?:ですか)?$/.test(q) || !only(q, BILL, '法律', HOUSE, KEPT, STOPPED, NOW, AHEAD, 'どうなった', PASSED, STATE, WHERE, ...(now ? [ELSE, '案件', '見たい|みたい', 'ど(?:れ|の)(?:くらい|ぐらい)'] : []))) return null;
   const house = /衆/.test(q) ? '衆議院' : /参/.test(q) ? '参議院' : null;
   const want = new RegExp(STOPPED).test(q) ? 'stopped' : now || !/法/.test(q) ? 'now' : new RegExp(PASSED).test(q) ? 'passed' : 'all';
   const ahead = want !== 'passed' && want !== 'stopped' && new RegExp(AHEAD).test(q);

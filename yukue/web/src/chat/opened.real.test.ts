@@ -107,7 +107,10 @@ describe('制度を開いたまま聞かれたとき：答え（実際のデー�
         expect(first(a.text), `${id}：${q}`).toBe(lead(prog(id).name));
         // 締切を過ぎた制度の、申請のしかたの答えは、過ぎたことから始まる（名前は、上の1文にある）
         const p = prog(id);
-        expect([a.text.split('\n')[1]!.includes(p.name), statusLine(p, today) === a.text.split('\n')[1]], `${id}：${q}`).toContain(true);
+        // 聞かれたことばのある文を引いているとき（said.ts）は、そのあと
+        const [, ...rest] = a.text.split('\n');
+        const own = /^「.+」のことは、次のように書かれています。$/.test(rest[0]!) ? rest.slice(1).find(l => !l.startsWith('・'))! : rest[0]!;
+        expect([own.includes(p.name), statusLine(p, today) === own], `${id}：${q}`).toContain(true);
         expect(a.action, `${id}：${q}`).toBeUndefined();
         expect(ask(q).text, q).not.toContain('いま開いている');
       }
@@ -220,7 +223,17 @@ describe('政策の動き・ウォッチで開いている1件の、続きの質
     if (!bill) return;
     const store = open(`watch/${bill.id}`);
     const how = ask('この件は、その後どうなった？', store).text;
-    for (const q of ['いつ成立しますか', 'いまどうなっている？', '次はどうなる？', 'いつから？']) expect(ask(q, store).text, q).toBe(how);
+    for (const q of ['いつ成立しますか', 'いまどうなっている？', 'いつから？']) expect(ask(q, store).text, q).toBe(how);
+    // この先のことを聞かれたら、残りの段階を先に。もう一方の院にも行くかは、法律のきまりで
+    const ahead = `法律は、ふつう、衆議院と参議院の両方で可決されると成立します。この先の段階は、${bill.steps.slice(bill.cur + 1).join(' → ')}です。`;
+    for (const q of ['次はどうなる？', 'このあとの流れは？', '衆議院にも行くの？', '参議院にも行くの？']) expect(ask(q, store).text, q).toBe(`${ahead}\n${how}`);
+    // 国会での発言は載せていないので、読める所を。出典にも
+    for (const q of ['どんな議論があったの？', '会議録はどこで読める？']) {
+      const talk = ask(q, store);
+      expect(talk.text, q).toContain('国会での発言は、国立国会図書館の「国会会議録検索システム」で読めます。');
+      expect(talk.sources?.at(-1)?.url, q).toBe('https://kokkai.ndl.go.jp/');
+    }
+    expect(ask('反対した党は？', store).text).not.toContain('国会会議録検索システム');
     for (const q of ['何が変わるの', '私にも関係ある？', 'この法案の内容は？']) expect(first(ask(q, store).text), q).toMatch(/^この法案で何が変わるか、だれに関係するかの説明は、載せていません。/);
     expect(first(ask('反対した党は？', store).text)).toMatch(/^賛否や、議論の中身は、載せていません。/);
     expect(first(ask('罰則はありますか', store).text)).toMatch(/^条文や罰則などのくわしい中身は、載せていません。/);

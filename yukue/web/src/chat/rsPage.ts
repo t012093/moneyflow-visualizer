@@ -77,7 +77,7 @@ const dot = (lines: readonly string[]): string[] => lines.map(l => `・${l}`);
 
 /** 聞いていること。rest は「この事業」のように、開いているものを指してはいるが、何を聞いているか読み切れないもの */
 export type RsAsk =
-  | 'result' | 'source' | 'apply' | 'double' | 'left' | 'company' | 'method' | 'used' | 'office' | 'year' | 'trend' | 'paid' | 'work' | 'term' | 'money' | 'about' | 'rest';
+  | 'beyond' | 'result' | 'source' | 'apply' | 'double' | 'left' | 'company' | 'method' | 'used' | 'office' | 'year' | 'trend' | 'paid' | 'work' | 'term' | 'money' | 'about' | 'rest';
 
 /** 開いているものを指すことば */
 const THIS_RE = /^(?:これ(?!から|まで)|それ(?!から|まで|で)|ここ|この(?!先|あと|後)|その(?!うち|ほか|他|後|あと)|こちら|こんな)|この(?:事業|会社|法人|企業|団体|支出先|お金|予算|契約|ページ|シート)/;
@@ -99,14 +99,14 @@ const ASKS: Record<OpenedRs['kind'], readonly (readonly [RsAsk, RegExp])[]> = {
     ['result', RESULT_RE],
     ['source', SOURCE_RE],
     // 申し込めるか（事業の画面は、申し込みの受付ではない）。「もらえるお金は？」「今月の締切は？」は、制度の一覧のほう
-    ['apply', /(?:応募|申請|申し?込み?|利用)(?:は|を|が)?(?:でき|する|したい|方法|の?(?:仕方|やり方))|申し?込め|(?:だれ|誰|わたし|私|自分|うち|個人|法人|会社|NPO|家族)(?:が|は|も|でも|にも)?(?:もらえ|使え|対象|受けられ)|対象(?:は|です|になり|になる|者は)|(?:いくら|いつ|どこで)(?:まで)?もらえ|もらえる(?:金額|額)/],
+    ['apply', /(?:応募|申請|申し?込み?|利用)(?:は|を|が)?(?:でき|する|したい|方法|の?(?:仕方|やり方))|受注(?:する(?:に|方|た)|したい|でき)|申し?込め|(?:だれ|誰|わたし|私|自分|うち|個人|法人|会社|NPO|家族)(?:が|は|も|でも|にも)?(?:もらえ|使え|対象|受けられ)|対象(?:は|です|になり|になる|者は)|(?:いくら|いつ|どこで)(?:まで)?もらえ|もらえる(?:金額|額)/],
     ['left', /余[っり]|あまっ|残[っり]|使(?:わ|われ)なかった|使い(?:切|残)/],
     ['method', METHOD_RE],
     ['used', /(?:何|なに)に(?:お金を?)?(?:使|つか)|使い(?:道|みち)|内訳/],
     ['office', /担当|(?:どこ|どの|何|なに)の?(?:省|役所|府省|省庁|部署|局|課)|(?:だれ|誰|どこ)が(?:やっ|して(?:い)?る|行|担|始め)/],
     ['trend', TREND_RE],
     ['year', new RegExp(`(?:${LAST_YEAR})度?(?:は|の(?:予算|額|金額|支出|執行))|\\d+年前|(?:令和|平成)(?:元|\\d+)年|20\\d\\d年`)],
-    ['paid', new RegExp(`支出先|支払い?先|契約(?:先|相手)|委託|受け取(?:っ|り手)|お金をもらっ|何[件社]|(?:${WHO})(?:に|へ|が|は|から)?.{0,6}(?:支払|払|はら|渡|もら|受け取|発注|頼|契約|流れ)`)],
+    ['paid', new RegExp(`支出先|支払い?先|契約(?:先|相手)|委託|下請|その先|ここから先|受け取(?:っ|り手)|お金をもらっ|(?:もらっ|払っ|受注し)て(?:い)?る(?:会社|法人|企業|団体|所|ところ|相手|の)|何[件社]|(?:${WHO})(?:に|へ|が|は|から)?.{0,6}(?:支払|払|はら|渡|もら|受け取|発注|頼|契約|流れ)`)],
     ['term', TERM_RE],
     ['money', /予算|要求|執行|いくら(?!安|もらえ|振り|戻)|金額|費用|規模|総額|合計|当初|会計|財源|どこから|使ったお金|使った額|お金は?(?:どれ|どの)|^(?:来年|翌年|次の年|今年)度?は?$/],
     ['about', new RegExp(`(?:何|なに|なん|どんな|どういう)の?(?:事業|ため|仕事)|(?:何|なに)を?(?:し|やっ)|${ABOUT}`)]
@@ -120,7 +120,7 @@ const ASKS: Record<OpenedRs['kind'], readonly (readonly [RsAsk, RegExp])[]> = {
     ['trend', TREND_RE],
     ['year', new RegExp(`(?:${LAST_YEAR})度?(?:は|の(?:額|金額|支出))`)],
     // 何の事業・何のための支払いか
-    ['work', /(?:何|なん|なに|どんな|どの|どういう|大きい|多い)の?(?:事業|仕事|契約|お金|ため)|(?:事業|仕事)(?:は|の?(?:一覧|名前|内容|中身))|内訳|(?:何|なん)で(?:受け取|もら|お金)|(?:どこ|だれ|誰)から|(?:どこ|どの|何)の?(?:省|役所|府省|省庁)|契約/],
+    ['work', /受注|請け負|(?:何|なん|なに|どんな|どの|どういう|大きい|多い)の?(?:事業|仕事|契約|お金|ため)|(?:事業|仕事)(?:は|の?(?:一覧|名前|内容|中身))|内訳|(?:何|なん)で(?:受け取|もら|お金)|(?:どこ|だれ|誰)から|(?:どこ|どの|何)の?(?:省|役所|府省|省庁)|契約/],
     // 「なぜこんなに多いの？」：理由は載せていないので、何の事業で受け取ったか
     ['work', /なぜ|どうして|理由/],
     ['paid', /いくら(?!安|もらえ|振り|戻)|受け取|もらっ|支払|払(?:っ|われ)|合計|総額|金額|(?:^|の)額は|何[回件]|いくつ/],
@@ -144,9 +144,13 @@ const ELSE_RE = new RegExp(
 const OTHERS: Record<OpenedRs['kind'], RegExp> = {
   // 「いちばん大きい支出先は？」は、開いている事業のこと
   project:
-    /(?:ほか|他|別|似た|同じ|無駄な|むだな|低い|高い|大きい|大きな|多い|少ない|新しい|(?:府|各)省の|全部の|すべての)の?事業|事業(?:は|って|が|の|を)?(?:全部で)?(?:何件|いくつ|一覧|ある|あり|並べ|さが|探)|国から|(?:一番|いちばん|最も)(?!.*(?:支出先|支払|払っ|受け取|もらっ|会社|法人|相手|契約))/,
+    /(?:ほか|他|別|似た|同じ|無駄な|むだな|低い|高い|大きい|大きな|多い|少ない|新しい|(?:府|各)省の|全部の|すべての)の?事業|(?:多い|少ない|大きい|高い|低い)(?:府?省|省庁|役所)|事業(?:は|って|が|の|を)?(?:全部で)?(?:何件|いくつ|一覧|ある|あり|並べ|さが|探)|国から|(?:一番|いちばん|最も)(?!.*(?:支出先|支払|払っ|受け取|もらっ|会社|法人|相手|契約))/,
   payee: /予算|もらえ|使[いうっわ]|(?:ほか|他|別|似た|同じ|大きい|大きな|多い)の?(?:会社|法人|企業|支出先|団体)|(?:会社|法人|企業|支出先)(?:は|って|が|の|を)?(?:全部で)?(?:何件|いくつ|一覧|並べ|さが|探)|(?:一番|いちばん|最も)(?!.*(?:事業|仕事|契約))/
 };
+/** 開いている事業の支出先が、ほかの事業でも受け取っているか（「同じ会社がほかの事業でも受注してないか見たい」「この会社はほかにも受注してる？」） */
+const PAID_WORDS = '(?:受注|受け取|もら|契約|請け|払|仕事)';
+const CORP_WORDS = '(?:会社|企業|法人|業者|団体|支出先|支払い?先|相手|受注者|ここ)';
+const BEYOND_RE = new RegExp(`${CORP_WORDS}[^。]{0,4}(?:ほか|他|別)(?:の(?:事業|契約|仕事|案件|府?省|役所))?(?:に|で|から)?も?[^。]{0,8}${PAID_WORDS}|(?:ほか|他|別)の(?:事業|府?省|役所)(?:で|に|から)も?[^。]{0,8}${CORP_WORDS}[^。]{0,6}${PAID_WORDS}`);
 /** 「…の予算は？」「…にいくら使っている？」の「…」が、開いているもの（この事業・年度・合計）を指しているか */
 const OWN_SUBJECT_RE = /^(?:この.*|その.*|これ|それ|ここ|こちら|事業|当初|概算|会社|法人|(?:令和|平成)?\d*年度|(?:今|来|去|昨|前|翌|次の|前の)年度?|いま|今|今回|次|前|全部|全体|合計|最新|これまで|毎年|過去|年度ごと)+$/;
 
@@ -156,7 +160,9 @@ const OWN_SUBJECT_RE = /^(?:この.*|その.*|これ|それ|ここ|こちら|事
  */
 export function rsAsk(typed: string, kind: OpenedRs['kind'], name: string, known: string): RsAsk | null {
   const q = bareQuestion(typed, `${name}　${known}`, 'rs');
-  if (!q || ELSE_RE.test(q) || OTHERS[kind].test(q)) return null;
+  if (!q || ELSE_RE.test(q)) return null;
+  if (kind === 'project' && BEYOND_RE.test(q)) return 'beyond';
+  if (OTHERS[kind].test(q)) return null;
   const subject = /^(.{1,20}?)(?:(?<![こそあど])の(?:当初|概算)?(?:予算|お金|費用|金?額|支出|要求|執行)|(?:に|へ)(?:は|も)?(?:いくら|どれ(?:くらい|ぐらい|だけ)))/.exec(q)?.[1];
   if (subject && !OWN_SUBJECT_RE.test(subject) && !(kind === 'project' && name.includes(subject))) return null;
   // 「法人って何？」「特別会計とは？」は、ことばの意味
@@ -275,6 +281,10 @@ function projectReply(ask: RsAsk, typed: string, p: RsProject, index: RsIndexFil
   const year = index.sheetYear;
   let none = '';
   switch (ask) {
+    case 'beyond': {
+      const to = payees();
+      return reply([to.length ? '支出先が、ほかの事業からも受け取っているかは、支出先ごとのページで見られます。' : 'この事業の支出先には、ほかの事業での受け取りをまとめたページがありません。', ...payeeLines(p, rows, year)], to);
+    }
     case 'result':
       return reply(['成果の目標や、点検の結果は、載せていません。公式のシートで確かめてください。', office, ...moneyLines(p, rows, index)]);
     case 'source':
@@ -290,7 +300,7 @@ function projectReply(ask: RsAsk, typed: string, p: RsProject, index: RsIndexFil
     case 'used':
       return reply([office, ...aboutLines(p, 'overview'), ...payeeLines(p, rows, year)], payees());
     case 'office':
-      return reply([office], [], true);
+      return reply([office, /問い?合|連絡|電話|窓口/.test(q) ? '問い合わせ先は、載せていません。公式のページで確かめてください。' : ''], [], true);
     case 'year': {
       // 「令和5年度はいくら？」「5年前は？」。「去年」は、画面の日の年度から数える
       const now = fyOf(today) ?? year;
@@ -305,7 +315,7 @@ function projectReply(ask: RsAsk, typed: string, p: RsProject, index: RsIndexFil
     }
     case 'paid': {
       const { direct, further } = groupPayees(p.payees);
-      const onward = /再委託|その先|下請/.test(q);
+      const onward = /再委託|その先|ここから先|下請/.test(q);
       if (onward && further.length) {
         const said = further.slice(0, LIST).map(g => `${payeeLabel(g.name)}${g.amount > 0 ? `：${fmtYen(g.amount)}` : ''}`);
         return reply(['府省から受け取った先が、さらに支払った相手（再委託など）は、次のとおりです。金額は、府省から直接の金額と重なります。', ...dot(said)], payees());
@@ -328,7 +338,7 @@ function projectReply(ask: RsAsk, typed: string, p: RsProject, index: RsIndexFil
       const spent = latestSpent(rows) ? '' : notYetSpent(rows, p.start, year) ? '使ったお金（執行額）の記録は、まだありません。' : '使ったお金（執行額）の記録は、シートにありません。';
       const lines = moneyLines(p, rows, index);
       const listed = lines[0]!.startsWith('・');
-      return reply([/財源|会計|どこから/.test(q) ? accountLine(p.accounts) : '', listed ? `${name}の予算と、使ったお金は、次のとおりです。` : office, ...lines, listed ? spent : '']);
+      return reply([/なぜ|なんで|何で|どうして|理由/.test(q) ? '理由は、載せていません。公式のシートに書かれていることがあります。' : '', /財源|会計|どこから/.test(q) ? accountLine(p.accounts) : '', listed ? `${name}の予算と、使ったお金は、次のとおりです。` : office, ...lines, listed ? spent : '']);
     }
     case 'about': {
       // 「一言で言うと？」：目的（無ければ概要）の、はじめの1文

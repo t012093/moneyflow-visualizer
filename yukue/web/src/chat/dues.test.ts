@@ -292,6 +292,31 @@ describe('人が書いた予定（calendar.json）のことば', () => {
     expect(ask('防衛増税の動きは？').text).toContain('「防衛増税」ということばは、このサイトのデータには見つかりませんでした。');
   });
 
+  it('買いたいもののことを聞かれたら、これから受付が始まるものも言う。受付が終わった制度の説明でも、まだ終わっていない期間を言っていれば、その文を出す', () => {
+    const SOON: CalendarEntry = { date: '2027-01-15', when: '1.15 金', title: 'スマートレジ類型の申請受付の開始', note: '国の補助金 ・ レジの費用' };
+    const NOTE = 'レジなどの機器は、この枠の対象の費用に入っていません。レジを改修する費用には、別の類型があり、申請の受付は2027年1月15日から3月31日までです';
+    const soft = (confirm: string[]) =>
+      program({ id: 'soft', name: 'ソフトの補助金', aud: ['biz'], who: '中小企業', criteria: [], confirm, status: 'open', statusText: '受付中 ・ 2027年1月7日 17時まで', deadline: '2027-01-07' });
+    const at = (confirm: string[], day: string) => asker(appData({ programs: [soft(confirm)], calendar: [SOON] }), `${day}T10:00`);
+    const Q = 'レジを買いたい。補助金はある？';
+    const SAID = 'これからの予定では、スマートレジ類型の申請受付の開始は、2027年1月15日（金）です';
+    // 説明がその日を言っていれば、予定の行でくり返さない
+    expect(at([NOTE], DAY)(Q).text).toContain(NOTE);
+    expect(at([NOTE], DAY)(Q).text).not.toContain('これからの予定では');
+    expect(at(['レジは対象の費用に入っていません'], DAY)(Q).text).toContain(SAID);
+    // 個人で買うときのことには、出さない
+    expect(at(['レジは対象の費用に入っていません'], DAY)('家庭でレジを買いたい。個人向けの補助金はある？').text).not.toContain('これからの予定では');
+    // この枠の受付が終わったあと：終わったと言ってから、まだ続く受付のことを。3月31日を過ぎたら、終わったことだけ
+    for (const [day, still] of [['2027-01-09', true], ['2027-01-15', true], ['2027-03-31', true], ['2027-04-01', false]] as const) {
+      const a = at([NOTE], day)(Q).text;
+      expect(a, day).toMatch(/^説明に「レジ」のことが書かれている制度（ソフトの補助金）は、受付が終わっています。/);
+      expect(a.includes('申請の受付は2027年1月15日から3月31日までです'), day).toBe(still);
+      expect(a, day).not.toContain('これからの予定では');
+    }
+    expect(at(['レジは対象の費用に入っていません'], '2027-01-09')(Q).text).toContain(SAID.replace('2027年', ''));
+    expect(at(['レジは対象の費用に入っていません'], '2027-01-16')(Q).text).not.toContain('これからの予定では');
+  });
+
   it('予定の題が言う案件が、題の言う段階に着いたら、済み：予定の一覧からも、答えからも外れ、動きで答える', () => {
     const STEPS = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
     const at = (cur: number, title = '令和9年度予算') => [{ title, steps: STEPS, cur }];

@@ -7,7 +7,7 @@ import { acts, ask, ctxOf, data, model, open, today } from '../test/realData.ts'
 import type { UpdateItem } from '../types.ts';
 import { basicAsk, saysNation, type BasicAsk } from './basics.ts';
 import { localAnswer } from './local.ts';
-import { differAsk, TERMS, termAsk, termSources } from './terms.ts';
+import { differAsk, TERMS, termAsk, termBare, termHowAsk, termSources } from './terms.ts';
 
 /** 質問の読み方だけを確かめる日（木曜日） */
 const DAY = '2026-12-17';
@@ -305,9 +305,36 @@ describe('ことばの意味', () => {
     // 「この法律」は、開いているもののこと
     for (const q of ['この法律って何？', 'その法案とは？']) expect(termAsk(q), q).toBeNull();
   });
+  it('手に入れ方・調べ方・かかる日数：意味のあとに、そのことを。そのことばだけを言っても同じ', () => {
+    const HOW: Record<string, string> = {
+      'GビズIDはどうやって取る？': 'Gビズ',
+      'gBizIDって取るのに何日くらいかかります?': 'Gビズ',
+      'GビズIDの作り方を教えて': 'Gビズ',
+      'GビズIDの登録は？': 'Gビズ',
+      '法人番号の調べ方は？': '法人番号',
+      '法人番号はどこで調べる？': '法人番号',
+      '国会の議事録はどこで読める？': '議事録',
+      '会議録の探し方は？': '会議録'
+    };
+    for (const [q, word] of Object.entries(HOW)) {
+      const t = termHowAsk(q)!;
+      expect(t?.word, q).toContain(word);
+      expect(lines(q).slice(0, 2), q).toEqual([t.say, t.how]);
+      expect(ask(q).sources, q).toEqual([...termSources(t), ...(t.howPages ?? [])]);
+    }
+    for (const q of ['GビズIDは？', '国会の議事録は？', '法人番号について教えて']) expect(ask(q).text, q).toBe(`${termBare(q)!.say}\n${termBare(q)!.how}`);
+    // 意味だけを聞かれたら、意味だけ。手に入れ方の説明が無いことば・ほかのことは、読まない
+    expect(lines('GビズIDって何？')).toHaveLength(1);
+    for (const q of ['GビズIDの利用者数は？', '法人番号が分からない会社は？', '会議録を作る仕事は？', '国会の議事録の予算は？', '政令の調べ方は？', '予算の決め方は？', 'GビズIDが必要な補助金は？']) expect([termHowAsk(q), termBare(q)], q).toEqual([null, null]);
+  });
+  it('手に入れ方の説明を、開いている制度がしていれば、その文も添える', () => {
+    const a = ask('gBizIDって取るのに何日くらいかかります?', open('find/it-dx'));
+    expect(a.text).toContain('\nいま開いている「デジタル化・AI導入補助金2026（通常枠）」の説明には、次のように書かれています。\n・GビズIDプライムのアカウント：');
+    expect(ask('法人番号の調べ方は？', open('find/jidou')).text).toBe(ask('法人番号の調べ方は？').text);
+  });
   it('どのことばにも、確かめられる出どころがある', () => {
     for (const t of TERMS) {
-      const links = termSources(t);
+      const links = [...termSources(t), ...(t.howPages ?? [])];
       expect(links.length, t.word).toBeGreaterThan(0);
       for (const l of links) expect(l.url, t.word).toMatch(/^https:\/\/(?:laws\.e-gov\.go\.jp\/law\/[0-9A-Z]+|(?:[a-z0-9-]+\.)+go\.jp(?:\/.*)?)$/);
       expect(t.say, t.word).toMatch(/。$/);

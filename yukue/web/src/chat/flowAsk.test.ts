@@ -3,7 +3,7 @@ import { fyLabel } from '../lib/dates.ts';
 import { flowPageOf, pageItem, pageLead } from '../lib/flowPage.ts';
 import { amountText } from '../lib/format.ts';
 import { ask, model, open, today } from '../test/realData.ts';
-import { flowAsk, landsAsk, landsOnly, paidToAsk, perHeadAsk, recordAsk, trendAsk, whatAsk, whichYearAsk, whyAsk, withoutLands, withoutYears, yearsOnly } from './flowAsk.ts';
+import { flowAsk, landsAsk, landsOnly, paidToAsk, partOnlyAsk, partsAsk, perHeadAsk, recordAsk, spentAsk, trendAsk, whatAsk, whichYearAsk, whyAsk, withoutLands, withoutYears, yearsOnly } from './flowAsk.ts';
 
 const { budget, fy, fmt } = model;
 const use = (id: string) => budget.use.find(u => u.id === id)!;
@@ -24,6 +24,15 @@ describe('お金の流れの項目のページを開いたまま、名前を言�
     ...['去年は？', '令和5年度はいくらだった？', '3年前は？', '過去最大？', 'いちばん多かった年は？', 'いつがいちばん多かった？', '推移は？', '増え続けている？', 'この10年でどう変わった？', '前年比は？', '昔はいくらだった？']
   ];
   const OTHER = ['年金はいつもらえる？', '税金はいくら払う？', '来年の予算はいつ決まる？', '国の借金はいくら？', '使える補助金は？', 'いつ決まる？', '締切はいつ？', '今年の動きは？', '去年成立した法律は？', '10年住んだらもらえる？', '3年前に会社を辞めた', '毎年もらえる？', 'こんにちは', 'なんで？', ''];
+
+  it('額だけを聞く、いちばん短い聞き方も、開いている項目の額。開いていなければ、読み取れない', () => {
+    for (const q of ['これはいくら？', 'これっていくら？', 'この予算はいくら？', 'この項目の額は？', '額は？', '全部でいくら？', 'いくらなの？', '何兆円？', 'どれくらいの額？', 'いくら使ってる？', 'いくらかかる？', '合計は？']) {
+      expect(flowAsk(q), q).toBe(true);
+      for (const id of ['defense', 's-pension', 'income']) expect(lines(q, id), `${id}：${q}`).toEqual(lines('いくら？', id));
+      expect(ask(q).text, q).toMatch(/^この質問には、決まった規則では答えられません。/);
+    }
+    for (const q of ['年金はいくら？', 'いくらもらえる？', 'これを買うといくら？', '合計特殊出生率は？', '何円から払うの？', 'お金がいくらか足りない']) expect(flowAsk(q), q).toBe(false);
+  });
 
   it('項目のことを聞いているものだけを読む', () => {
     for (const q of READ) expect(flowAsk(q), q).toBe(true);
@@ -208,11 +217,11 @@ describe('データに無いくらべ方と、払った相手', () => {
 
 describe('読むのにかかる時間', () => {
   it('同じことばをくり返した長い文でも、すぐに読み終わる', () => {
-    const PARTS = ['5年前より', '令和5年度の', '去年より', 'おととしの', '10年前と比べて', '推移は', '過去最大', '1人あたり', '他の国と比べて', '3年前の'];
+    const PARTS = ['5年前より', '令和5年度の', '去年より', 'おととしの', '10年前と比べて', '推移は', '過去最大', '1人あたり', '他の国と比べて', '3年前の', '内訳を大きい順に', '使い残し', 'ミサイルに', 'お金が余って'];
     for (const p of PARTS) {
       const q = `${p.repeat(30)}猫`;
       const start = performance.now();
-      for (const read of [yearsOnly, flowAsk, trendAsk, recordAsk, withoutYears, landsAsk, landsOnly, withoutLands, paidToAsk, perHeadAsk]) read(q);
+      for (const read of [yearsOnly, flowAsk, trendAsk, recordAsk, withoutYears, landsAsk, landsOnly, withoutLands, paidToAsk, perHeadAsk, partsAsk, spentAsk, partOnlyAsk]) read(q);
       expect(performance.now() - start, p).toBeLessThan(400);
     }
   });
@@ -222,5 +231,69 @@ describe('国の借金の返済と、似たことば', () => {
   it('「償還払い」（先に払って、あとで戻る）は、国債の返済ではない', () => {
     for (const q of ['償還払いって何？', '償還払いの手続きは？']) expect(ask(q).text, q).not.toContain('国債費');
     expect(ask('国債の償還はいくら？').text).toMatch(/^国債費は/);
+  });
+});
+
+describe('開いている項目の、内訳・決算・もっと細かいもの', () => {
+  it('内訳の並べ方：大きい順か小さい順か、いくつ並べるか。ほかのことばがあれば、読まない', () => {
+    const READ: Record<string, readonly [boolean, number]> = {
+      '内訳を大きい順に5つ並べて': [false, 5],
+      '内訳を大きい順に教えて': [false, 0],
+      'この内訳のトップ3は？': [false, 3],
+      'いちばん大きい内訳は？': [false, 0],
+      '内訳を小さい順に見せて': [true, 0],
+      '大きい順に三つお願いします': [false, 3]
+    };
+    for (const [q, [small, n]] of Object.entries(READ)) expect(partsAsk(q), q).toEqual({ small, n });
+    for (const q of ['内訳は？', '予算の内訳を大きい順に', '国の使いみちを大きい順に', '補助金を締切の近い順に', '年金の内訳を大きい順に', 'トップページは？', '人気の順位は？', '大きい会社は？']) expect(partsAsk(q), q).toBeNull();
+  });
+
+  it('内訳を並べる：画面の内訳と同じ額と割合。数を言えば、その数だけ。もう分かれない項目では、そう言う', () => {
+    const u = use('defense');
+    const byAmount = [...u.drill!.items].sort((a, b) => b.v - a.v);
+    const five = lines('内訳を大きい順に5つ並べて', 'defense');
+    expect(five[0]).toBe(`防衛関係費の内訳を、大きい順に5つ並べると、次のとおりです。（ ）は、${u.name}の中での割合です。`);
+    expect(five.slice(1).map(l => /^・(.+?)：/.exec(l)?.[1])).toEqual(byAmount.slice(0, 5).map(i => i.name));
+    expect(lines('内訳を小さい順に見せて', 'defense').slice(1).map(l => /^・(.+?)：/.exec(l)?.[1])).toEqual([...byAmount].reverse().map(i => i.name));
+    expect(lines('内訳を大きい順に', 's-pension')[0]).toBe('年金の、これより細かい内訳は、載せていません。');
+    expect(lines('大きい順に三つお願いします').slice(1)).toHaveLength(3);
+  });
+
+  it('実際に使った額・使い残しを聞いているか。お金のことと分からない「残りは？」は、読まない', () => {
+    for (const q of ['決算では？', 'いくら使った？', '使い残しは？', '余ったお金は？', '使い切れなくて余った年があるって本当？', '実際に使った額は？', '予算の使い残しは？', '国の予算はちゃんと使われた？', '執行率は？', '不用額っていくら？']) expect(spentAsk(q), q).toBe(true);
+    for (const q of ['残りは？', '余りは？', '残り日数は？', '残業代が余った', '予算の残りで買えるもの', '余った食べ物を配る制度は？', '使わなかった有給は？', '執行猶予って何？', '実際に会った人は？', '決算書の書き方は？', 'うちの決算は3月です', '使える補助金は？']) expect(spentAsk(q), q).toBe(false);
+  });
+
+  it('その項目だけの決算は無いと言い、国全体の決算の記録を。全体のページとホームでは、決算の記録だけ', () => {
+    const settled = lines('決算は？');
+    for (const q of ['使い残しは？', '決算では？']) {
+      const a = lines(q, 'defense');
+      expect(a[0], q).toBe('防衛関係費だけの決算（実際に使った額や、使わずに残った額）は、載せていません。国全体の決算は、次のとおりです。');
+      expect(a.slice(1), q).toEqual(settled);
+    }
+    expect(lines('使い残しは？')).toEqual(settled);
+    expect(ask('使い残しは？').text.split('\n')).toEqual(settled);
+    // ほかの画面では、開いているもののことかもしれないので、決めない
+    expect(ask('使い残しは？', open('find/jidou')).text).toMatch(/^この質問には、決まった規則では答えられません。/);
+  });
+
+  it('項目の中の、1つのもの：それだけの額は無いと言ってから、何にあてるお金かと、項目の額', () => {
+    const READ: Record<string, string> = {
+      'ミサイルにいくら使ってる？': 'ミサイル',
+      'ミサイルに使ってるのはどのぐらいですか': 'ミサイル',
+      '自衛官の給料もこの中に入ってます？': '自衛官の給料',
+      'アメリカから買ってる分だけ知りたい': 'アメリカから買ってる分',
+      '潜水艦だけだといくら？': '潜水艦'
+    };
+    for (const [q, w] of Object.entries(READ)) {
+      expect(partOnlyAsk(q), q).toBe(w);
+      const a = lines(q, 'defense');
+      expect(a[0], q).toMatch(new RegExp(`^「${w}」だけの額は、載せていません。いま開いている「防衛」は、.+下の額は、その全体のものです。$`));
+      expect(a.slice(1), q).toEqual(lines('これはいくら？', 'defense'));
+    }
+    expect(lines('内訳だけ教えて', 'defense')).toEqual(lines('内訳は？', 'defense'));
+    for (const q of ['何に使われている？', 'これだけでいくら？', '国はいくら使っている？', '内訳だけ教えて', '私だけもらえない', '月曜だけ休みたい', '去年だけだといくら？']) expect(partOnlyAsk(q) && lines(q, 'defense')[0]!.startsWith('「') ? q : '', q).toBe('');
+    // ほかの項目や、制度の名前なら、その答え
+    expect(lines('年金にいくら使ってる？', 'defense')).toEqual(ask('年金にいくら使ってる？').text.split('\n'));
   });
 });

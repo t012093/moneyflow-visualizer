@@ -4,7 +4,7 @@ import { filterJGrants, nearArea } from '../lib/jgrants.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
-import { aboutMe, bareThing, cityIn, doItForMeAsk, firmKindAsk, foreignersIn, grantRuleAsk, handoutAsk, howAsk, localMoney, needAsk, notifyAsk, othersAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, wasteAsk, watchHelpAsk, whoAsk, yearDigits } from './asks.ts';
+import { aboutMe, bareThing, cityIn, doItForMeAsk, firmKindAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, howAsk, localMoney, needAsk, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, wasteAsk, watchHelpAsk, whoAsk, yearDigits } from './asks.ts';
 import { prefShort } from './grants.ts';
 import { ansSelf, nounWords } from './local.ts';
 import { NEEDS } from './needs.ts';
@@ -791,5 +791,30 @@ describe('国のお金の、データに無い聞き方', () => {
     expect(a.action).toEqual(all.action);
     expect(all.text).not.toContain('載せていません');
     for (const q of ['外国人観光客が使うお金は？', '生活保護の予算は？']) expect(foreignersIn(q), q).toBe('');
+  });
+});
+
+describe('制度を開いたまま、ほかのもの・お金の出どころを聞く', () => {
+  it('開いている制度とは別に、使えるものをさがしているか。何に使うかを言っているときだけ', () => {
+    const READ: Record<string, string> = {
+      '店の改装に使えるやつは別にある？': '店の改装に使える補助金は？',
+      'これとは別に研修に使えるのは？': '研修に使える補助金は？',
+      'ほかに広告に使えるものはありますか？': '広告に使える補助金は？',
+      'これ以外で設備に使えるのは？': '設備に使える補助金は？'
+    };
+    for (const [q, said] of Object.entries(READ)) expect(otherAidAsk(q, '補助金'), q).toBe(said);
+    for (const q of ['研修に使える？', 'ほかに使える人は？', '別に使えるカードは？', 'うちは別に困ってない', '別に聞きたいことがある', 'ほかに何に使える？', 'これは何に使える？', '店の改装に使えるのは？']) expect(otherAidAsk(q, '補助金'), q).toBeNull();
+  });
+  it('この制度のお金の出どころを聞いているか。国の予算の財源や、受け取ったあとの税金のことは、ちがう', () => {
+    for (const q of ['これの財源は？', 'この手当は税金から出てるの？', 'これって結局うちらの保険料から取ってるんでしょ？', 'この補助金の原資は？', 'このお金はだれのお金から出てる？']) expect(fundsAsk(q), q).toBe(true);
+    for (const q of ['財源は何？', '予算の財源は？', 'これの使い道は？', 'この制度は税金の無駄？', 'この制度の予算は？', 'これって税金から引かれる？', 'この手当に税金はかかる？', '保険料はどこから引かれる？']) expect(fundsAsk(q), q).toBe(false);
+  });
+});
+
+describe('質問の前の、何に使うかのことわり', () => {
+  it('「発表で使うので」「会社の資料に使いたいのですが」は、答えに関係しない', () => {
+    for (const lead of ['発表で使うので、', '会社の資料に使いたいのですが、', '授業で使うんですけど、']) expect(ask(`${lead}防衛費はいくら？`).text, lead).toBe(ask('防衛費はいくら？').text);
+    expect(withoutLead('発表で何が決まった？')).toBe('発表で何が決まった？');
+    expect(withoutLead('会議で使う机の補助金は？')).toBe('会議で使う机の補助金は？');
   });
 });

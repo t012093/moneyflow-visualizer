@@ -4,6 +4,7 @@
  * ことばの意味（「政令って何？」）は terms.ts、法案と法律のほかの質問（「審議中の法案は？」）は bills.ts、予算の額（「国の予算はいくら？」）は local.ts の isTotalQ
  */
 import { yearsSaid, type YearSaid } from './asks.ts';
+import { spentAsk } from './flowAsk.ts';
 import { plain } from './only.ts';
 import { PAST, pastSpan, type Past } from './past.ts';
 
@@ -146,7 +147,8 @@ export function basicAsk(q: string, today: string): BasicAsk | null {
   if (extra) return { kind: 'extra', nth: extra[1] ? Number(extra[1]) || '一二三四'.indexOf(extra[1]) + 1 : 0, year, after: false };
   if (AFTER_RE.test(s)) return { kind: 'extra', nth: 0, year, after: true };
   if (REQUEST_RE.test(s)) return { kind: 'request', year };
-  if (SETTLED_RE.test(s)) return { kind: 'settled', year, tax: s.includes('税収') };
+  // 「予算の使い残しは？」「国の予算はちゃんと使われた？」：使った額と、使わずに残った額は、決算の記録にある
+  if (SETTLED_RE.test(s) || (/予算|国の|政府/.test(s) && spentAsk(s))) return { kind: 'settled', year, tax: s.includes('税収') };
   if (SESSION_RE.test(s)) return { kind: 'session' };
   if (DEBATE_RE.test(s)) return { kind: 'debate', house: /衆/.test(s) ? '衆議院' : /参/.test(s) ? '参議院' : '' };
   const past = pastIn(s, today);
