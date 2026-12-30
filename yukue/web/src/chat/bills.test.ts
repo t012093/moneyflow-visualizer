@@ -511,9 +511,21 @@ describe('名前や話題を言って、中身・出し手・審議を聞かれ�
     }
   });
 
+  it('法案は無くても、題にその法律の名前がある動きがあれば、その数と、さがすボタン。「地方交付税法」は、税金の法律として読まない', () => {
+    const items = [update({ id: 'kakugi:1', title: '地方交付税法施行令の一部を改正する政令', type: 'system' }), update({ id: 'pc:1', title: '港湾法施行規則の改正案に関する意見募集', type: 'system' })];
+    const other = asker(appData({ matters: DATA.matters, updates: { ...DATA.updates, items: [...DATA.updates.items, ...items] } }), DAY);
+    for (const law of ['地方交付税法', '港湾法'])
+      for (const q of [`${law}の改正は？`, `${law}は変わる？`, `${law}は何が変わった？`, `${law}の改正の内容は？`]) {
+        expect(other(q).text, q).toBe(`題に「${law}」がある動きは、1件です。下のボタンで見られます。`);
+        expect(other(q).actions?.[0]?.run, q).toEqual({ kind: 'search', query: law });
+      }
+    expect(other('所得税法は変わる？').text).not.toContain('がある動きは');
+  });
+
   it('実際のデータで：法案は無くても、題にその法律の名前がある動きがあれば、その数と、さがすボタン', () => {
     const real = asker(realData, realDay);
-    const known = realData.updates.items.map(u => /([\p{Script=Han}ー]{3,}法)(?:施行|第)/u.exec(u.title)?.[1]).find(n => n && !realData.matters.items.some(m => m.title.includes(n)));
+    // 税金の法律（「所得税法は変わる？」）は、税金の答え（taxes.ts）が先
+    const known = realData.updates.items.map(u => /([\p{Script=Han}ー]{3,}法)(?:施行|第)/u.exec(u.title)?.[1]).find(n => n && !/(?<!交付)税法$/.test(n) && !realData.matters.items.some(m => m.title.includes(n)));
     if (!known) return;
     const n = realData.updates.items.filter(u => u.title.includes(known)).length;
     for (const q of [`${known}の改正は？`, `${known}の改正の内容は？`, `${known}は変わる？`]) {
