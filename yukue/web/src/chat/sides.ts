@@ -43,6 +43,8 @@ const PIECE = `(?:${WORD}|・|${KANA})`;
 /** 名前のはじめ・終わりになる字（「失業保険の」の「の」や「、」は、名前ではない。progKey は、これを除いてくらべる） */
 const HEAD_RE = new RegExp(`^(?:${WORD}|${KANA})`, 'u');
 const TAIL_RE = new RegExp(`(?:${WORD}|\\)|${KANA})$`, 'u');
+/** かなのことばの途中（「いつもの補助金」「子どもの手当」の「もの補助」「もの手当」は、名前ではない。「今年はもの補助に出す」の「は」のうしろは、名前） */
+const MID_KANA_RE = /[ぁ-ん](?<![はがをにでとやのへもか])$/;
 /** 制度の名前の終わりにある、種類のことば */
 const ENDING = '(?:補助金?|助成金?|給付金?|手当金?|支援金?|援助|一時金|交付金|奨学金|資金|融資|年金|保険|控除|制度)';
 const ENDING_RE = new RegExp(`^${ENDING}$`);
@@ -92,7 +94,7 @@ function namesIn(text: string, ctx: ChatContext): Named[] {
   const out: Named[] = [];
   for (let at = 0; at < text.length - 1; at++) {
     const last = out.at(-1);
-    if (!HEAD_RE.test(text.slice(at, at + 3)) || (at !== last?.end && WORD_RE.test(text[at]!) && WORD_RE.test(text[at - 1] ?? ''))) continue;
+    if (!HEAD_RE.test(text.slice(at, at + 3)) || (at !== last?.end && (WORD_RE.test(text[at]!) ? WORD_RE : MID_KANA_RE).test(text[at - 1] ?? ''))) continue;
     for (let end = Math.min(text.length, at + NAME_MAX); end > at + 1; end--) {
       const said = text.slice(at, end);
       const ps = !TAIL_RE.test(said) || /^法(?!人)/.test(text.slice(end)) ? [] : progsOf(said, ctx);

@@ -60,7 +60,7 @@ import { siteAnswer, type SiteOpen } from './site.ts';
 import { besideLine, besideTax, taxFirst, taxLawAsk } from './taxes.ts';
 import { BOTH_HOUSES, DIET_RECORD, DIET_RECORD_SAY, differAsk, SESSIONS, termAsk, termBare, termHowAsk, termSources, TERMS, type Term } from './terms.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
-import { asideIn, urgentIn, urgentReply } from './urgent.ts';
+import { asideIn, lessonWord, tellsAnything, urgentIn, urgentReply } from './urgent.ts';
 import { vatNow, vatSays } from './vat.ts';
 import { ANYTHING, asksToWatch, budgetRows, nameForms, nameSaid, nameScorer, progKey, watchAnswer } from './watch.ts';
 
@@ -339,6 +339,7 @@ const NO_RS: RsReader = { index: () => undefined, page: () => undefined };
  *   ・「少子化対策」は、予算の書類の「少子化対策費」が子ども・子育てのことなので、予算を聞いているときだけ。「少子化対策の動きは？」は、そのことばのままさがす
  *   ・予算の書類の「地方交付税交付金等」と、「私学助成」（予算の内訳の「国立大学・私学などへの助成」に入っている）は、国のお金の額のこと
  *   ・「おととし」は「一昨年」のこと（かなのままだと、時のことばと分からない）
+ *   ・「動きません」は、動かないこと（「動き」は、政策の動きを聞くことば）
  * そのほか、前に付く呼びかけ（「すみません、」。only.ts の withoutLead）は外し、年の数は数字の書き方にそろえる（「二年前」「R5年度」。asks.ts の yearDigits。かぎかっこで引いた題は、そのまま）
  */
 const SAID_AS: readonly (readonly [RegExp, string])[] = [
@@ -350,7 +351,9 @@ const SAID_AS: readonly (readonly [RegExp, string])[] = [
   [/中小企業支援(?=費|の(?:予算|お金|動き|うごき|ニュース|法律|法案))/g, '中小企業'],
   [/地方交付税交付金(?:等|など)?/g, '地方交付税'],
   [/(?:私学|私立(?:大学|学校)への)助成[金費]?/g, '国立大学・私学などへの助成'],
-  [/おととし/g, '一昨年']
+  [/おととし/g, '一昨年'],
+  // 「体が動きません」は、政策の動きのことではない
+  [/動き(?=ませ)/g, '動いてい']
 ];
 
 export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w => heldOrUnsure(w, ctx), rs: RsReader = NO_RS): ChatReply {
@@ -375,7 +378,13 @@ export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w 
   if (inside) return ansSaid(inside, p, ctx, a.actions);
   // 1件を開いているときの、読み取れない質問（「浪人は？」）には、開いているもののことを聞くときの聞き方も
   const how = howToAsk(ctx);
-  return how ? { ...a, text: `${a.text}\n${how}` } : a;
+  // 困りごとの言い方は数えきれないので、困りごとかどうかまで読めなくても、何かを話している文なら、話を聞いてもらえる所を、終わりに1行（「冬なのに灯油を買えなくて、厚着しています」）
+  const talk = tellsAnything(question);
+  return {
+    ...a,
+    text: [a.text, how, talk ? TALK_SOS : ''].filter(Boolean).join('\n'),
+    ...(talk ? { sources: [...(a.sources ?? []), HELPLINES.life.pages[0]!] } : {})
+  };
 }
 
 /** 制度の説明の中の、聞かれたことばのある文（chat/said.ts）。shown（答え）に、もうある文は引かない。無ければ null */
@@ -1070,7 +1079,7 @@ function ansSite(q: string, age: boolean): ChatReply | null {
 }
 
 /** お金のことを聞いていると分かることば */
-const MONEY_ASK_RE = /予算|お金|いくら|税|円|費(?!や)|額|料|支出|兆|億|使(?:わ|っ|い|う|え)/;
+const MONEY_ASK_RE = /予算|お金(?!が?(?:も|すら|さえ)?(?:な|足り|ありませ))|いくら|税|円(?!しか|だけ)|(?<!学|生活|養育|食|教育|入院|通院|治療|交通|光熱|部|会)費(?!や)|額|料|支出|兆|億|使(?:わ|っ|い|う|え)/;
 /** 話しているのではなく、聞いている文の終わり */
 const ASKING_END_RE = /[?？]\s*$|(?:です|ます|でしょう|だろう|の|ん)か[。.]?\s*$/;
 
@@ -1477,7 +1486,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   if (rank) return ansRank(rank, '使いみち', rankedUses(ctx), ctx, { deeper: model.budget.use.flatMap(u => rankedItems(u, ctx)), share: x => `国の予算の${model.fmt.pct(choOf(x))}` });
   // 「税金はどう変わる？」は、税の動き（いまの税収の額では、答えにならない）
   if (taxQ && /変わ|かわ/.test(rest) && !/税収|財源/.test(rest)) return ansUpdates(undefined, false, ctx, 'tax');
-  if (taxQ || /税収|財源|発行/.test(rest) || (/どこから/.test(rest) && !FROM_WHERE_RE.test(q)) || (srcQ && BIGGEST_RE.test(rest))) {
+  if (taxQ || /税収|財源|発行/.test(rest) || (/どこから(?!も)/.test(rest) && !FROM_WHERE_RE.test(q) && !otherThanMoney(rest)) || (srcQ && BIGGEST_RE.test(rest))) {
     const a = ansRevenue(undefined, topTax, ctx);
     return beside ? { ...a, text: `${besideLine(beside, q)}\n${a.text}` } : a;
   }
@@ -1490,7 +1499,9 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   // 「ウォッチに入れた案件は？」のように、読み取れなくてもウォッチのことなら、ウォッチへ（「ウォッチ」でさがしても、何も出ない）
   if (/ウォッチ/.test(q)) return { text: UNKNOWN_LINE, actions: [{ label: 'ウォッチを開く', run: { kind: 'watch' } }] };
   if (shown && bitOf(q, shown)) return ansFollow(shown, q, ctx);
-  const words = nounWords(q);
+  // 「道徳の授業でいじめについて話し合う」：さがすことばは、題のほう
+  const lesson = lessonWord(q);
+  const words = lesson && hits(lesson) ? lesson : nounWords(q);
   // 「今日の天気は？」：手元のデータに無いことばなら、空の結果へのボタンを出さず、何なら答えられるかを言う
   return ansSearch(dayAsk(q) && !heldHits(words, ctx) ? '' : findable(words, hits));
 }

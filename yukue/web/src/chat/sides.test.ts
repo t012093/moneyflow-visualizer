@@ -233,6 +233,9 @@ describe('ならべて聞かれた制度の答え', () => {
       expect(ask(q).text, q).not.toContain('に名前が近いのは');
       expect(ask(q).action, q).toBeUndefined();
     }
+    // かなのことばの途中（「いつもの」「子どもの」）は、「もの補助」ではない。助詞のうしろなら、名前
+    for (const q of ['いつもの補助金はどうなった？', '子どもの補助金はどこ？', 'くだものの補助金は？']) expect(ask(q).text, q).not.toMatch(/「もの|に名前が近いのは/);
+    for (const q of ['もの補助金の締切は？', 'うちはもの補助金を使える？']) expect(ask(q).text, q).toContain('「もの補助金」に名前が近いのは');
     // 略した名前に予算のことば（「医療」）が入っていても、その制度（困りごとの答え。chat/needs.ts）のまま
     for (const q of ['高額医療費制度はいくら？', '高額医療費制度の対象は？']) expect(ask(q).action?.run, q).toEqual({ kind: 'program', id: 'kougaku' });
   });

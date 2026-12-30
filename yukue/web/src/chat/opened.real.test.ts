@@ -123,9 +123,10 @@ describe('制度を開いたまま聞かれたとき：答え（実際のデー�
       const home = ask(q);
       for (const id of ['jidou', 'it-dx']) {
         const a = ask(q, at(id));
-        const more = a.text.endsWith(hint(prog(id).name));
+        // 聞き方の例は、答えのあと（話を聞いてもらえる所の1行があれば、その前）
+        const more = a.text.includes(hint(prog(id).name));
         hints += more ? 1 : 0;
-        expect({ ...a, text: more ? a.text.slice(0, -hint(prog(id).name).length) : a.text }, `${id}：${q}`).toEqual(home);
+        expect({ ...a, text: a.text.replace(hint(prog(id).name), '') }, `${id}：${q}`).toEqual(home);
       }
       expect(ask(q, at(grant.id)), `${grant.title}：${q}`).toEqual(home);
     }
