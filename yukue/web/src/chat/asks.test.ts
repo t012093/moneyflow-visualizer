@@ -581,11 +581,16 @@ describe('市の名前：市区町村の制度は、ほとんど載せていな�
     expect(b.text.startsWith(`${CITY('港区')}\n${ask('省エネの補助金は？').text}`), b.text).toBe(true);
   });
   it('手当・商品券など、市区町村がよく行うもの：先に言ってから、どんなときのことかをたずねる', () => {
-    for (const q of ['横浜市の手当は？', '横浜市の奨学金は？', '横浜の商品券は？', '横浜市の出産祝い金は？']) {
+    for (const q of ['横浜市の手当は？', '横浜の商品券は？', '横浜市の出産祝い金は？']) {
       const a = ask(q);
       expect(a.text.startsWith(`${CITY('横浜市')}\nどんなときのことかを入れると、そのときに使える制度を答えます。`), `${q}：${a.text}`).toBe(true);
       expect(a.action, q).toBeUndefined();
     }
+  });
+  it('国の制度もあるもの（奨学金）：先に言ってから、国の制度の答え', () => {
+    const a = ask('横浜市の奨学金は？').text;
+    expect(a.startsWith(`${CITY('横浜市')}\n`), a).toBe(true);
+    expect(a).toContain(ask('奨学金は？').text);
   });
   it('ふだんの呼び名の制度と、困りごと', () => {
     expect(ask('札幌の子ども手当は？').text).toMatch(/^札幌市が独自に行う手当は、このサイトには載せていません。国の制度の児童手当は、次のとおりです。\n/);
