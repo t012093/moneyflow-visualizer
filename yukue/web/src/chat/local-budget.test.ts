@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CHAT_FOOTNOTE, CHAT_MODE_LABEL } from '../content.ts';
+import { pageLead } from '../lib/flowPage.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { makeModel } from '../test/fixtures.ts';
 import type { BudgetFile } from '../types.ts';
@@ -185,7 +186,8 @@ describe('かんたん応答：実際の予算データのとおりに答える'
         // 内訳のページでも、例は、その分野について
         expect(qs.slice(0, 2), where).toEqual([`${u.name}は何に使われているの？`, `${u.name}に関係する最近の動きは？`]);
         const a = ask(qs[0]!);
-        expect(a.text.startsWith(`${u.long}は`), where).toBe(true);
+        // 何のお金かの説明を先に、そのあとに額
+        expect(a.text.startsWith(`${pageLead({ kind: 'use', use: u }, '2026-12-03')}\n${u.long}は`), where).toBe(true);
         expect(a.action?.run, where).toEqual({ kind: 'flow', id: u.id, drill: true });
       }
     }

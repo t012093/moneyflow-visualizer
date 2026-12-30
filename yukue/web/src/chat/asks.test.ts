@@ -4,7 +4,7 @@ import { filterJGrants, nearArea } from '../lib/jgrants.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
-import { bareThing, cityIn, doItForMeAsk, grantRuleAsk, howAsk, localMoney, needAsk, notifyAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, watchHelpAsk, whoAsk } from './asks.ts';
+import { aboutMe, bareThing, cityIn, doItForMeAsk, grantRuleAsk, howAsk, localMoney, needAsk, notifyAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, watchHelpAsk, whoAsk } from './asks.ts';
 import { prefShort } from './grants.ts';
 import { ansSelf, nounWords } from './local.ts';
 
@@ -196,6 +196,20 @@ describe('市区町村の名前と、自分の希望の見分け', () => {
     expect(ask('補助金の審査は厳しい？').text).toBe(a.text.split('\n')[0]);
   });
 
+  it('立場を名前で言って聞かれたら（「個人事業主でも使える？」）、マイページの設定とくらべた判定は言わない。自分のことなら言う', () => {
+    const ME = ['使える？', '対象になる？', '私でも使える？', 'うちの会社は対象？', '個人事業主の私でも使える？', 'うちは対象になりますか？'];
+    const NOT = ['個人事業主でも使える？', '学生でも使える？', '会社員は対象？', 'NPOの場合は？', 'パートでももらえる？', '学生は？', '誰が使える？', '中小企業も対象になる？'];
+    expect(ME.map(aboutMe)).toEqual(ME.map(() => true));
+    expect(NOT.map(aboutMe)).toEqual(NOT.map(() => false));
+    const at = open('find/it-dx', 'person');
+    expect(ask('使える？', at).text).toMatch(/いまの設定（.+）とくらべると、「対象外の見込み」です/);
+    for (const q of ['個人事業主でも使える？', '学生でも使える？', '会社でも使える？']) {
+      const a = ask(q, open('find/it-dx', 'person')).text;
+      expect(a, q).not.toContain('いまの設定');
+      expect(a, q).toContain('公式ページに書かれている条件');
+    }
+  });
+
   it('自分の申請の結果や審査のことを、どの制度と言わずに聞かれたら、結果は届かないことと、確かめる所。制度の一覧で答えない', () => {
     const READ = ['申請が通ったら教えて', '申請の結果はいつわかる？', '審査の結果は？', '審査はどれくらいかかる？', '申請した補助金はどうなった？', '私の申請はどうなった？', '採択されたら教えて', '審査に落ちたらどうなる？', '申請が通ったか知りたい', '応募の合否はいつ？'];
     for (const q of READ) {
@@ -304,7 +318,7 @@ describe('税・国債の使いみち', () => {
     for (const [q, n] of [['所得税は何に使われる？', '所得税'], ['国債の使い道は？', '国債']] as const) expect(ask(q).text.startsWith(`${n}がどの使いみちに回ったかは、このサイトのデータでは分けられません。税金や国債などのお金は、合わせて国の予算の使いみちにあてられます。`), q).toBe(true);
     for (const t of ['たばこ税', '復興特別所得税']) expect(ask(`${t}は何に使われる？`).text, t).toBe(`「${t}」がどの使いみちに回ったかは、このサイトのデータでは分けられません。`);
     expect(ask('税金は何に使われてる？').text).toMatch(/^税金や国債などのお金は、合わせて国の予算の使いみちにあてられます。\n国の予算（/);
-    expect(ask('国債費は何に使われる？').text).toMatch(/^国債費は/);
+    expect(ask('国債費は何に使われる？').text).toMatch(/^過去に発行した国債の元本の返済と、利子の支払いです。[^\n]*\n国債費は/);
   });
 });
 

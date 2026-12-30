@@ -16,9 +16,10 @@ import { callProgram } from '../lib/callProgram.ts';
 import { dayText, daysBetween, fyLabel, fyOf, jstDayOf, parseYmd } from '../lib/dates.ts';
 import { rowAmt, rowWho } from '../lib/due.ts';
 import { confirmNow, cutNextText, cutoffOf, fitList, groupPrograms, isOpenNow, isOver, namesDate, programsFor, statusLine, statusWord, type ProgramGroups } from '../lib/find.ts';
-import { changeOf, changeSentence, changeText, type Change } from '../lib/flowDetail.ts';
+import { changeOf, changeSentence, changeText, sentences, type Change } from '../lib/flowDetail.ts';
 import { billShort } from '../lib/flow2/bills.ts';
 import { POOL_ID } from '../lib/flowModel.ts';
+import { flowPageOf, pageItem, pageLead, type FlowPage } from '../lib/flowPage.ts';
 import { amountText, choOf, fmtCho, pieces, sharePct, totalOf } from '../lib/format.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { changeWords } from '../lib/money/words.ts';
@@ -43,6 +44,7 @@ import { aboutMe, ANY_TOWN, bareThing, briefAsk, CHANNEL_RE, cityIn, dataAsk, DA
 import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
 import { billAnswer, enactedLine } from './bills.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
+import { flowAsk, lowAsk, perHeadAsk, recordAsk, trendAsk, whatAsk, whichYearAsk, whyAsk, withoutYears, yearsOnly } from './flowAsk.ts';
 import { findGrants, GRANT_WHO, grantLines, grantLinks, grantNote, grantsAct, ownGrants, prefAt, prefNote, prefOf, prefShort, topicParts, type GrantsFound } from './grants.ts';
 import { absentIn, needsIn, TAX, whichAsk, withoutNeeds, type Absent, wayAsk } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
@@ -58,7 +60,7 @@ import { vatNow, vatSays } from './vat.ts';
 import { ANYTHING, nameForms, nameSaid, nameScorer, progKey, watchAnswer } from './watch.ts';
 
 /** 国の借金の返済。「融資の返済」「住宅ローンの返済」「返済不要のお金」は、国の借金のことではない */
-const PAYBACK = '(?<!(?:公庫|銀行|信金|金融|融資|ローン|カード|奨学金|補助金|助成金).{0,6})返済(?!不要)|利払|償還';
+const PAYBACK = '(?<!(?:公庫|銀行|信金|金融|融資|ローン|カード|奨学金|補助金|助成金).{0,6})返済(?!不要)|利払|償還(?!払)';
 const PAYBACK_RE = new RegExp(PAYBACK);
 /**
  * 質問のことばから分野を当てる（上から順に見る）。予算の名前（分野・内訳・財源）が出てこない質問に使う。
@@ -210,7 +212,7 @@ function rankOf(rest: string): Rank | null {
  * 「発行」「今年度」のように、新しく借りる分を聞いているとき（NEW_DEBT_RE）は、残高のことを言わない
  * 「国の借金は増えている？」「1人あたりの借金は？」も、同じ
  */
-const WHOLE_DEBT_RE = /残高|総額|合計|全部|ぜんぶ|累積|累計|これまで|たまっ|(?:人|ひとり)(?:あたり|当たり|当り)|借金[はがも]?(?:増|減|ふえ|へっ)|借金(?:は|って)?(?:いま|今)?(?:いくら|どれくらい|どのくらい|どれだけ|何兆)/;
+const WHOLE_DEBT_RE = /残高|総額|合計|全部|ぜんぶ|累積|累計|これまで|たまっ|(?:人|ひとり)(?:あたり|当たり|当り)|借金[はがも]?(?:増|減|ふえ|へっ|過去|今まで|いままで|歴代|史上|年々|ずっと|どんどん)|借金(?:は|って)?(?:いま|今)?(?:いくら|どれくらい|どのくらい|どれだけ|何兆)/;
 const NEW_DEBT_RE = /発行|新し|今年|令和|年度/;
 
 const matchAud = (q: string): AudId =>
@@ -253,7 +255,7 @@ const NOT_IN_DATA = 'その条件に合う動きは、このサイトのデー�
 
 /**
  * 予算データの出典（budget.sources）のうち、id で指したものをリンクにする（重なりなし、https だけ）。
- * mof-stat19（各年度の当初予算の推移）・stat-pop（人口）・mof-point（税の内訳）は yukue/docs/budget-sources.md の id。
+ * mof-stat19（各年度の当初予算の推移）・mof-basic-bond（国債の推移）・stat-pop（人口）・mof-point（税の内訳）は yukue/docs/budget-sources.md の id。
  */
 function budgetLinks(ctx: ChatContext, ids: readonly (string | undefined)[]): SourceLink[] | undefined {
   const all = ctx.model.budget.sources ?? [];
@@ -355,9 +357,7 @@ export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w 
         // 「予算案はいくら？」「政府予算案の総額は？」：これから決まる、来年度の予算の額のこと
         .replace(/^(?:国の)?(?:政府)?予算案(?=(?:は|って)?、?(?:いくら|何兆円|どのくらい|どれくらい)|の(?:総額|規模|金額|額|内訳|中身|内容))/, '来年度の予算');
   const a = answerOf(question, ctx, hits, rs);
-  // 予算の額の答えは、いつも、予算データの年度の当初予算（「防衛費の補正予算は？」「来年度の防衛費は？」「去年の防衛費は？」の答えに見せない）
-  const lead = (isFlow(a.action) || isFlow(a.actions?.[0])) && !vatOf(question, ctx) ? otherYear(question, ctx) : '';
-  if (lead) return { ...a, text: `${lead}\n${a.text.replace(inYear(ctx), '')}` };
+  if ((isFlow(a.action) || isFlow(a.actions?.[0])) && !vatOf(question, ctx)) return flowReply(question, a, ctx);
   // 1件を開いているときの、読み取れない質問（「浪人は？」）には、開いているもののことを聞くときの聞き方も
   const how = a.text.startsWith(UNKNOWN_LINE) && !a.text.includes(ASIDE_SOS) && !a.text.includes(TALK_SOS) ? howToAsk(ctx) : '';
   return how ? { ...a, text: `${a.text}\n${how}` } : a;
@@ -367,6 +367,8 @@ export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w 
 function howToAsk(ctx: ChatContext): string {
   const p = openedProgram(ctx);
   if (p) return `いま開いている「${p.name}」のことは、「対象は？」「いくら？」「必要な書類は？」のように聞くと、答えられます。`;
+  const flow = currentFlow(ctx.model, ctx.state);
+  if (flow.kind !== 'whole') return `いま開いている「${pageItem(ctx.model.budget, flow).name}」のことは、「いくら？」「${flow.kind === 'use' ? '内訳は？' : '何に使われている？'}」「去年より増えた？」のように聞くと、答えられます。`;
   const at = openedRs(ctx.state);
   if (at) return `いま開いている${at.kind === 'project' ? '事業のことは、「何の事業？」「予算はいくら？」「どこに支払っている？」' : '支出先のことは、「いくら受け取った？」「何の事業で受け取った？」'}のように聞くと、答えられます。`;
   const open = openedMove(ctx);
@@ -383,6 +385,101 @@ function opensOne(ctx: ChatContext): SiteOpen {
 }
 
 const isFlow = (a: ReplyAction | undefined): boolean => a?.run.kind === 'flow' || (a?.run.kind === 'view' && a.run.view === 'flow');
+
+/**
+ * 予算の額の答えを、聞かれ方に合わせる。額は、いつも、予算データの年度の当初予算なので、ほかの年度や補正予算を聞かれたら、そう言う（「防衛費の補正予算は？」
+ * 「来年度の防衛費は？」の答えに見せない）。前の年度の額が、10年の推移にあれば、その額を先に（「令和5年度の防衛費は？」）。
+ * 「防衛費って何？」には、何のお金かの説明を先に。理由を聞かれたら載せていないこと、1人あたりを聞かれたら、その額も
+ */
+function flowReply(q: string, a: ChatReply, ctx: ChatContext): ChatReply {
+  const { budget, fmt, fy } = ctx.model;
+  const run = a.action?.run;
+  const page = run?.kind === 'flow' ? flowPageOf(budget, run.id) : a.text.startsWith(TOTAL_HEAD) ? ({ kind: 'whole' } as const) : null;
+  // その項目（総額なら、国の予算）のことだけを答えた文か。「いちばん増えたのは何？」（くらべた答え）には、年度や説明を足さない
+  const own = page && (page.kind === 'whole' || a.text.replace(inYear(ctx), '').startsWith(`${flowName(page)}は`)) ? page : null;
+  const past = own && pastAmount(q, own, ctx);
+  const other = past ? `${past}下の額は、${fy.label}の当初予算です。` : otherYear(q, ctx);
+  // 「令和5年度と比べて」には、その年度の額だけ（はじめと終わりの年度の額は、いらない）
+  const years = (own || a.text.includes('税収は')) && (!past || recordAsk(q)) ? yearsLine(q, own, ctx) : '';
+  const text = (other ? a.text.replace(inYear(ctx), '') : a.text).replace(years && `\n${years}`, '');
+  const lead = whatAsk(q) && (own?.kind === 'use' || own?.kind === 'item') ? pageLead(own, ctx.today) : '';
+  const head = page && page.kind !== 'whole' && perHeadAsk(q) && !text.includes('1人あたり') ? `人口1人あたりにすると${fmt.pc(pageItem(budget, page).cho)}です。` : '';
+  return {
+    ...a,
+    text: [
+      whyAsk(q) && !text.startsWith(UNKNOWN_LINE) ? '理由は、このサイトのデータにはありません。' : '',
+      other || (whichYearAsk(q) && !recordAsk(q) && !inYear(ctx) ? `${fy.label}の当初予算の額です。` : ''),
+      years,
+      lead,
+      (lead ? text.replace(`\n${lead}`, '') : text).replace(/円で、[^。\n]*。/, first => first + head)
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    // 前の年度の額をとった、推移の資料も
+    ...(past && { sources: [...(a.sources ?? []), ...(budgetLinks(ctx, [own.kind === 'src' ? 'mof-basic-bond' : 'mof-stat19']) ?? []).filter(s => !a.sources?.some(x => x.url === s.url))] })
+  };
+}
+
+/** 予算のページの項目の、文の中での名前（「防衛関係費」） */
+const flowName = (page: FlowPage): string => (page.kind === 'whole' ? '国の予算（一般会計）' : page.kind === 'use' ? page.use.long || page.use.name : page.kind === 'item' ? page.item.name : page.source.name);
+
+/** 10年分の当初予算（兆円。fy.years と同じ並び）。あるのは、総額・使いみち・国債だけ */
+function trendOf(page: FlowPage, { fy }: ChatContext['model']): readonly number[] {
+  const t = (page.kind === 'whole' ? fy.trend : page.kind === 'use' ? page.use.trend : page.kind === 'src' ? page.source.trend : undefined) ?? [];
+  return t.length === fy.years.length ? t : [];
+}
+
+/** その年度だけの事情（「令和5年度は、防衛力強化資金への繰入れを含む」）が、説明にあれば */
+const yearNote = (page: FlowPage, years: readonly number[]): string =>
+  page.kind === 'use' ? sentences(page.use.desc).filter(s => years.some(y => s.includes(fyLabel(y)))).join('') : '';
+
+/**
+ * 年度どうしをくらべて聞かれたときの1文：「過去最大？」には、10年の中でいちばん大きい年度の額。「増え続けている？」には、はじめと終わりの年度の額
+ * （使いみちの答えの、推移の文と同じ）。推移の無い項目（内訳・税）では、載せている年度を言う
+ */
+function yearsLine(q: string, page: FlowPage | null, ctx: ChatContext): string {
+  const { fy } = ctx.model;
+  const [y0, y1] = [fy.years[0], fy.years.at(-1)];
+  if ((!recordAsk(q) && !trendAsk(q)) || /補正|概算要求|決算/.test(q) || y0 == null || y1 == null) return '';
+  const t = page ? trendOf(page, ctx.model) : [];
+  if (t.length < 2) return `年度ごとの移り変わりは、載せていません。くらべられるのは、${fyLabel(y1 - 1)}と${fyLabel(y1)}の当初予算だけです。`;
+  if (!page) return '';
+  if (recordAsk(q)) {
+    const low = lowAsk(q);
+    const v = low ? Math.min(...t) : Math.max(...t);
+    const at = fy.years.filter((_, i) => t[i] === v);
+    const when = at.length > 2 ? `${fyLabel(at[0]!)}など` : at.map(y => fyLabel(y)).join('と');
+    return `${fyLabel(y0)}からの当初予算では、${flowName(page)}がいちばん${low ? '小さい' : '大きい'}のは、${when}の${amountText({ v })}です。それより前の額は、載せていません。${yearNote(page, at)}`;
+  }
+  return trendLine(ctx, t);
+}
+
+/** 10年の推移の、はじめと終わりの年度の額 */
+const trendLine = ({ model: { fy } }: ChatContext, t: readonly number[]): string =>
+  `当初予算の推移では、${fyLabel(fy.years[0]!)}が${amountText({ v: t[0]! })}、${fyLabel(fy.years.at(-1)!)}が${amountText({ v: t.at(-1)! })}です。`;
+
+/** 前の年度の当初予算の額（「令和5年度の当初予算では、防衛関係費は10.2兆円です。」）。聞かれた年度の額が、どれもデータにあるときだけ。なければ '' */
+function pastAmount(q: string, page: FlowPage, ctx: ChatContext): string {
+  const { budget, fy } = ctx.model;
+  const now = fy.years.at(-1) ?? 0;
+  // 「令和5年度と比べて」「3年前より増えた？」の年度も（去年との増減は、いつもの答えにある）
+  const named = q.normalize('NFKC').replace(/(\d{1,2}年前|(?:(?:令和|平成)(?:元|\d{1,2})|\d{4})年度?)(?=と比|とくら|より|から)/g, '$1の');
+  const all = yearsSaid(named, ctx.today);
+  const years = [...new Set(all.filter(y => y.fy < now && !y.loose).map(y => y.fy))];
+  // まだ無い年度もいっしょなら、そちらを言う（otherYear）
+  if (!years.length || all.some(y => y.fy > now) || /補正|概算要求|決算|残高/.test(q)) return '';
+  const item = pageItem(budget, page);
+  const trend = trendOf(page, ctx.model);
+  const last = changeOf(budget, item)?.prevOku;
+  const rows = years.map(y => {
+    const v = trend[fy.years.indexOf(y)];
+    return y === now - 1 && last != null ? amountText({ v: last / 10000, exact: { oku: last } }) : v != null ? amountText({ v }) : null;
+  });
+  if (rows.includes(null)) return '';
+  const name = flowName(page);
+  const said = years.length === 1 ? `${fyLabel(years[0]!)}の当初予算では、${name}は${rows[0]}です。` : `当初予算では、${name}は、${years.map((y, i) => `${fyLabel(y)}が${rows[i]}`).join('、')}です。`;
+  return `${said}${yearNote(page, years)}\n`;
+}
 
 /**
  * 質問が、予算データの年度の当初予算ではない額（ほかの年度・補正予算・概算要求）を聞いていれば、答えの額が何の額かを言う1文。そうでなければ ''。
@@ -531,7 +628,6 @@ const ansOpenGrant = (g: JGrant, ctx: ChatContext): ChatReply => ({ text: `${old
 
 /** 開いている画面のことを聞いた質問（上の BARE_… と asks.ts の決まり）の答え。どれでもなければ null */
 function ansHere(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply | null {
-  const { model, state } = ctx;
   // 「税金はかかりますか」「確定申告はいりますか」：制度の説明では、答えにならない
   const own = openedProgram(ctx) ?? openedGrant(ctx);
   if (own && taxedAsk(q, true) && aidFits(q, ctx)) return ansTaxed(own);
@@ -557,14 +653,18 @@ function ansHere(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Cha
     const g = openedGrant(ctx);
     if (g) return ansOpenGrant(g, ctx);
   }
-  if (BARE_FLOW_RE.test(q)) {
-    const page = currentFlow(model, state);
-    const name = page.kind === 'use' ? page.use.name : page.kind === 'item' ? page.item.name : page.kind === 'src' ? page.source.name : '';
-    const rate = /税率/.test(q);
-    const use = page.kind === 'src' && USE_RE.test(q);
-    if (name && (!rate || page.kind === 'src')) return answerOf(use ? `${name}は何に使われている？` : `${name}${rate ? 'の税率' : ''}について教えて`, ctx, hits, rs);
-  }
-  return null;
+  return ansFlowPage(q, ctx, hits, rs);
+}
+
+/** お金の流れのページで、名前を言わずに、開いている項目（全体の図なら、国の予算）のことを聞かれたとき（「内訳は？」「これって何？」「去年は？」）。ちがうページや、ほかの質問なら null */
+function ansFlowPage(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply | null {
+  const page = currentFlow(ctx.model, ctx.state);
+  if (page.kind === 'whole') return ctx.state.view === 'flow' && yearsOnly(q) ? ansTotal(ctx) : null;
+  if (!BARE_FLOW_RE.test(q) && !flowAsk(q)) return null;
+  const rate = /税率/.test(q);
+  if (page.kind === 'src' && (rate || USE_RE.test(q))) return answerOf(`${page.source.name}${rate ? 'の税率について教えて' : 'は何に使われている？'}`, ctx, hits, rs);
+  if (rate) return null;
+  return page.kind === 'src' ? ansRevenue(page.source, false, ctx) : page.kind === 'item' ? ansItem(page.use, page.item, ctx) : ansTheme(page.use.id, ctx);
 }
 
 /** 開いている法案や発表：「政策の動き」で開いた動きか、ウォッチでアドレスが指している案件（m）と、そのいちばん新しい動き（u。人が書いた記録のこともある） */
@@ -1089,6 +1189,8 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   }
   // 分野のことばが長い語の一部だけのとき（「大学無償化」「子ども手当」「こども家庭庁」）は、分野全体の額では答えにならない
   if (theme && (useName || !word || themeAlone(q, word))) return ansTheme(theme, ctx);
+  // 「今年の予算は過去最大？」「国の予算は増え続けている？」：使いみちどうしではなく、年度どうしをくらべている
+  if ((recordAsk(q) || trendAsk(q)) && isTotalQ(withoutYears(q), ctx)) return ansTotal(ctx);
   // 名前の出てこない財源の質問（「税収はどこから来ている？」「税金はいくら？」「一番多い税は？」）は、財源をすべて並べて答える。
   // 「税金が一番使われているのは？」のように使いみちを聞くときは、財源では答えない
   if (/税/.test(rest) && USE_RE.test(q) && !BIGGEST_RE.test(rest)) return ansTaxUse(q, ctx);
@@ -1616,9 +1718,11 @@ function ansBiggest(ctx: ChatContext): ChatReply {
 function isTotalQ(q: string, ctx: ChatContext): boolean {
   const { fy } = ctx.model;
   const rest = q.normalize('NFKC').replace(fy.label, '').replace(fy.west, '');
-  return /予算|歳出|一般会計/.test(rest) && !/[^\s?!。、]/.test(rest.replace(/(?:令和|平成)?\d+年度?|再?来年度?|去年度?|一?昨年度?|前年度?|本年度|補正|概算要求|一般会計|当初|予算|歳出|国家|国|日本|政府|今年度?|総額|合計|全体|全部|ぜんぶ|まとめ|今日|きょう|規模|金額|額|いくら|どれくらい|どのくらい|だいたい|何兆円?|教えて|おしえて|知りたい|増えた|何に|使われて|使って|ですか|です|いる|って|[のはがをでに]/g, ''));
+  return /予算|歳出|一般会計/.test(rest) && !/[^\s?!。、]/.test(rest.replace(/\d+年前|(?:令和|平成)?(?:\d+|元)年度?|再?来年度?|去年度?|一?昨年度?|前年度?|本年度|補正|概算要求|一般会計|当初|予算|歳出|国家|国|日本|政府|今年度?|総額|合計|全体|全部|ぜんぶ|まとめ|今日|きょう|規模|金額|額|いくら|どれくらい|どのくらい|だいたい|何兆円?|教えて|おしえて|知りたい|見せて|見たい|(?:と比べ|とくらべ)(?:て|ると|たら)?|より|から|(?:増え|ふえ)(?:た|て(?:い)?る|ています|ました)|(?:減っ|へっ)(?:た|て(?:い)?る|ています)|何に|使われて|使って|ですか|です|いる|って|[のはがをでに]/g, ''));
 }
 
+/** 国の予算の全体の答え（ansTotal）の、はじめのことば */
+const TOTAL_HEAD = '国の予算（';
 /** 国の予算の全体の額と、前年度からの増減、大きい使いみち3つ */
 function ansTotal(ctx: ChatContext): ChatReply {
   const { model } = ctx;
@@ -1626,7 +1730,7 @@ function ansTotal(ctx: ChatContext): ChatReply {
   const items = [...model.budget.use].sort((a, b) => choOf(b) - choOf(a));
   const change = changeOf(model.budget, { id: POOL_ID, kind: 'pool' });
   return {
-    text: `国の予算（${fy.label}の${fy.kind}）は${amountText({ v: fy.total, exact: fy.exact })}です。${changeLine(change)}\n使いみちで大きいのは、${items.slice(0, 3).map(u => `${u.name}（${amountText(u)}）`).join('、')}です。`,
+    text: `${TOTAL_HEAD}${fy.label}の${fy.kind}）は${amountText({ v: fy.total, exact: fy.exact })}です。${changeLine(change)}\n使いみちで大きいのは、${items.slice(0, 3).map(u => `${u.name}（${amountText(u)}）`).join('、')}です。`,
     action: { label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } },
     figure: { title: '使いみち（大きい順）', items: items.map(i => ({ name: i.name, v: choOf(i), theme: i.theme })) },
     source: `出典：${fy.srcChip}`,

@@ -113,7 +113,7 @@ describe('制度を開いたまま聞かれたとき：答え（実際のデー�
     expect(hints).toBeGreaterThan(0);
     // 添えるのは、読み取れなかったときだけ。制度を開いていなければ、添えない
     for (const id of ['jidou', 'it-dx']) expect(ask('あいうえお', at(id)).text).toBe(ask('あいうえお').text + hint(prog(id).name));
-    for (const hash of ['home', 'flow/defense', 'find', `find/${grant.id}`]) expect(ask('あいうえお', open(hash)).text, hash).not.toContain('いま開いている');
+    for (const hash of ['home', 'flow', 'find', `find/${grant.id}`]) expect(ask('あいうえお', open(hash)).text, hash).not.toContain('いま開いている');
   });
 
   it('その制度の名前を言って聞かれたら、名前で聞かれたときと同じ答え', () => {

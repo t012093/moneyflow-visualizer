@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest';
+import { fyLabel } from '../lib/dates.ts';
+import { flowPageOf, pageItem, pageLead } from '../lib/flowPage.ts';
+import { amountText } from '../lib/format.ts';
+import { ask, model, open, today } from '../test/realData.ts';
+import { flowAsk, perHeadAsk, recordAsk, trendAsk, whatAsk, whichYearAsk, whyAsk, yearsOnly } from './flowAsk.ts';
+
+const { budget, fy, fmt } = model;
+const use = (id: string) => budget.use.find(u => u.id === id)!;
+const at = (id: string) => open(id ? `flow/${id}` : 'flow');
+const lines = (q: string, id = '', on = today): string[] => ask(q, at(id), on).text.split('\n');
+const page = (id: string) => flowPageOf(budget, id)!;
+const lead = (id: string): string => {
+  const p = page(id);
+  return p.kind === 'whole' ? '' : pageLead(p, today);
+};
+const [FIRST, LAST] = [fy.years[0]!, fy.years.at(-1)!];
+const trillions = (v: number): string => amountText({ v });
+
+describe('お金の流れの項目のページを開いたまま、名前を言わずに聞いた質問', () => {
+  const READ = [
+    ...['これって何？', 'これは何のお金？', 'どういう意味？', 'どんな事業がある？', '中身を教えて', 'わかりやすく教えて', 'これについて教えて', '何が含まれている？', '何に使われているの？'],
+    ...['1人あたりいくら？', '国民一人あたりだといくら', '全体の何割？', '国の予算に占める割合は？', 'なんでこんなに多いの？', '増えた理由は？', '増えすぎじゃない？', '来年はいくら？', 'いつの数字？', 'グラフで見せて'],
+    ...['去年は？', '令和5年度はいくらだった？', '3年前は？', '過去最大？', 'いちばん多かった年は？', 'いつがいちばん多かった？', '推移は？', '増え続けている？', 'この10年でどう変わった？', '前年比は？', '昔はいくらだった？']
+  ];
+  const OTHER = ['年金はいつもらえる？', '税金はいくら払う？', '来年の予算はいつ決まる？', '国の借金はいくら？', '使える補助金は？', 'いつ決まる？', '締切はいつ？', '今年の動きは？', '去年成立した法律は？', '10年住んだらもらえる？', '3年前に会社を辞めた', '毎年もらえる？', 'こんにちは', 'なんで？', ''];
+
+  it('項目のことを聞いているものだけを読む', () => {
+    for (const q of READ) expect(flowAsk(q), q).toBe(true);
+    for (const q of OTHER) expect(flowAsk(q), q).toBe(false);
+  });
+  it('使いみち・内訳・財源のどのページでも、その項目の額で答える。ほかのことを聞いていれば、開いていないときと同じ', () => {
+    for (const [id, says] of [['defense', `${use('defense').long}は`], ['s-pension', '年金は'], ['income', '所得税は'], ['bond', '国債（借金）は']] as const) {
+      // 財源の「何に使われている？」は、使いみちの決まりで答える（chat/taxes.test.ts）
+      for (const q of READ.filter(x => id === 'defense' || id === 's-pension' || !/何に使/.test(x))) expect(lines(q, id).some(l => l.startsWith(says)), `${id}：${q} → ${ask(q, at(id)).text}`).toBe(true);
+      for (const q of OTHER.filter(x => x && x !== 'なんで？')) expect(lines(q, id)[0], `${id}：${q}`).toBe(ask(q).text.split('\n')[0]);
+    }
+  });
+  it('読み取れなければ、開いている項目の聞き方の例を添える（全体の図では、添えない）', () => {
+    expect(lines('あいうえお', 'defense').at(-1)).toBe('いま開いている「防衛」のことは、「いくら？」「内訳は？」「去年より増えた？」のように聞くと、答えられます。');
+    expect(lines('あいうえお').at(-1)).not.toContain('いま開いている');
+  });
+});
+
+describe('金額の答えに添えること', () => {
+  it('何のお金かを聞かれたら、説明を先に。額や、いちばん増えたものを聞かれたら、付けない', () => {
+    for (const q of ['これって何？', '何に使われているの？', '中身を教えて']) expect(whatAsk(q), q).toBe(true);
+    for (const q of ['いくら？', '去年より増えた？', '何割？', '何年度の額？']) expect(whatAsk(q), q).toBe(false);
+    for (const id of ['defense', 'social', 's-pension']) expect(lines('これって何？', id)[0], id).toBe(lead(id));
+    expect(ask('防衛費って何？').text.split('\n').slice(0, 2)).toEqual([lead('defense'), expect.stringContaining(`${use('defense').long}は`)]);
+    // 説明は、1回だけ
+    expect(ask('年金の予算って何？').text.split(lead('s-pension'))).toHaveLength(2);
+    expect(lines('いくら？', 'defense')[0]).toMatch(/^防衛関係費は/);
+    for (const q of ['予算がいちばん増えたのは何？', '予算がいちばん減ったのは何？', '一番お金使ってるのって何']) expect(ask(q).text, q).toMatch(/^使いみち/);
+  });
+  it('理由を聞かれたら、載せていないことを先に。「なんでも」「質問なんですけど」は、理由ではない', () => {
+    for (const q of ['なんでこんなに多いの？', '防衛費が増えたのはなぜ？', '増えた理由は？']) expect(whyAsk(q), q).toBe(true);
+    for (const q of ['質問なんですけど、防衛費はいくら？', 'なんでも教えて', '防衛費は何でしょう？', 'どうしても知りたい']) expect(whyAsk(q), q).toBe(false);
+    expect(ask('防衛費が増えたのはなぜ？').text.split('\n')[0]).toBe('理由は、このサイトのデータにはありません。');
+    // 読み取れなかった質問には、付けない
+    expect(ask('あいうえおが増えたのはなぜ？').text).toMatch(/^この質問には、決まった規則では答えられません。/);
+  });
+  it('1人あたりを聞かれたら、その額を額のすぐあとに（使いみちの答えには、いつもある）', () => {
+    expect(perHeadAsk('国民一人当たりいくら？')).toBe(true);
+    const pension = pageItem(budget, page('s-pension'));
+    expect(lines('1人あたりいくら？', 's-pension')[0]).toContain(`あたります。人口1人あたりにすると${fmt.pc(pension.cho)}です。`);
+    expect(ask('国の借金は1人あたりいくら？').text.split('\n')[1]).toContain(`です。人口1人あたりにすると${fmt.pc(pageItem(budget, page('bond')).cho)}です。`);
+    expect(ask('防衛費は1人あたりいくら？').text.match(/1人あたり/g)).toHaveLength(1);
+  });
+  it('いつの額かを聞かれたら、年度を先に', () => {
+    expect(whichYearAsk('いつの数字？')).toBe(true);
+    expect(lines('いつの数字？', 's-pension')[0]).toBe(`${fy.label}の当初予算の額です。`);
+  });
+});
+
+describe('年度をくらべる質問（10年分の当初予算から）', () => {
+  const D = use('defense');
+  const yearAt = (n: number): string => fyLabel(LAST - n);
+  const trendAt = (n: number): string => trillions(D.trend!.at(-1 - n)!);
+  const now = `下の額は、${fy.label}の当初予算です。`;
+
+  it('前の年度を聞かれたら、その年度の額を先に。そのあとの額が、いつのものかも言う', () => {
+    for (const q of [`${yearAt(5)}の防衛費は？`, '5年前の防衛費はいくら？', '防衛費は5年前と比べてどう？', `防衛費は${yearAt(5)}より増えた？`]) {
+      expect(ask(q).text.split('\n').slice(0, 2), q).toEqual([`${yearAt(5)}の当初予算では、${D.long}は${trendAt(5)}です。`, now]);
+    }
+    // 前の年度だけは、増減を出すのに使う正確な額から
+    expect(ask('去年の防衛費は？').text).toMatch(new RegExp(`^${yearAt(1)}の当初予算では、${D.long}は${trillions(D.exact!.okuPrev! / 10000)}です。\n`));
+    expect(ask('昨年度の消費税収は？').text).toMatch(new RegExp(`^${yearAt(1)}の当初予算では、消費税は`));
+    expect(ask('去年の予算は？').text.split('\n').slice(0, 2)).toEqual([`${yearAt(1)}の当初予算では、国の予算（一般会計）は${trillions(fy.exact!.okuPrev! / 10000)}です。`, now]);
+    expect(ask('5年前の国の予算はいくら？').text).toMatch(new RegExp(`^${yearAt(5)}の当初予算では、国の予算（一般会計）は${trillions(fy.trend!.at(-6)!)}です。\n`));
+    // 2つの年度
+    expect(ask(`${yearAt(3)}と${yearAt(2)}の防衛費は？`).text).toMatch(new RegExp(`^当初予算では、${D.long}は、${yearAt(3)}が${trendAt(3)}、${yearAt(2)}が${trendAt(2)}です。`));
+    // 額をとった資料も、出典に
+    const stat = budget.sources!.find(s => s.id === 'mof-stat19')!.url;
+    expect(ask('5年前の国の予算はいくら？').sources?.filter(s => s.url === stat)).toHaveLength(1);
+  });
+  it('その年度だけの事情が説明にあれば、添える（防衛力強化資金への繰入れ）', () => {
+    expect(ask('令和5年度の防衛費は？').text.split('\n')[0]).toMatch(/^令和5年度の当初予算では、防衛関係費は10\.2兆円です。令和5年度（2023年度）の当初予算は、.*「防衛力強化資金」への繰入れ3\.4兆円を含む/);
+    expect(ask('令和6年度の防衛費は？').text.split('\n')[0]).toBe('令和6年度の当初予算では、防衛関係費は7.9兆円です。');
+  });
+  it('データに無い年度・補正予算・まだ無い年度は、下の額がそれではないことだけを言う', () => {
+    const not = `${now}聞かれた年度や、補正予算の額ではありません。`;
+    for (const q of [`${fyLabel(FIRST - 1)}の防衛費は？`, `${yearAt(5)}の年金の予算は？`, '去年の補正予算は？', '令和5年度の防衛費の補正予算は？']) expect(ask(q).text.split('\n')[0], q).toBe(not);
+    expect(ask(`${yearAt(3)}と${fyLabel(LAST + 1)}の防衛費は？`).text.split('\n')[0]).toContain(`${fyLabel(LAST + 1)}の予算は、まだこのサイトに入っていません。`);
+    // 1〜3月の「去年」は、どの年度のことか決められない（chat/when.test.ts）
+    expect(ask('去年の防衛費は？', open(), `${LAST + 1}-02-01`).text.split('\n')[0]).toBe(now);
+  });
+  it('「過去最大？」「いちばん多かった年は？」には、10年の中でいちばん大きい年度の額。どこからの額かも言う', () => {
+    for (const q of ['防衛費は過去最大？', '予算がいちばん多かった年は？', 'いつがいちばん多かった？', 'これまでで一番大きい予算は？', '公共事業費は過去最低？']) expect(recordAsk(q), q).toBe(true);
+    for (const q of ['いちばん大きい使いみちは？', '一番多い税は？', '過去の予算は？', 'いちばん多かった税は？']) expect(recordAsk(q), q).toBe(false);
+    const top = Math.max(...D.trend!);
+    const when = fyLabel(fy.years[D.trend!.indexOf(top)]!);
+    expect(ask('防衛費は過去最大？').text).toMatch(new RegExp(`^${fyLabel(FIRST)}からの当初予算では、${D.long}がいちばん大きいのは、${when}の${trillions(top)}です。それより前の額は、載せていません。`));
+    const total = `${fyLabel(FIRST)}からの当初予算では、国の予算（一般会計）がいちばん大きいのは、${fyLabel(fy.years[fy.trend!.indexOf(Math.max(...fy.trend!))]!)}の${trillions(Math.max(...fy.trend!))}です。`;
+    for (const q of ['今年の予算は過去最大？', 'いつの予算が過去最大だった？', 'これまでで一番大きい予算は？', '予算がいちばん大きかった年は？']) expect(ask(q).text.startsWith(total), `${q} → ${ask(q).text}`).toBe(true);
+    // 全体の図を開いているときは、国の予算のこと
+    expect(lines('過去最大？')[0]!.startsWith(total)).toBe(true);
+    const low = use('infra');
+    expect(ask('公共事業費は過去最低？').text).toContain(`${low.long}がいちばん小さいのは、`);
+    expect(ask('過去最大の補正予算？').text).not.toContain('いちばん大きいのは、');
+  });
+  it('「推移は？」「増え続けている？」には、はじめと終わりの年度の額を先に。同じ文は、1回だけ', () => {
+    for (const q of ['予算の推移を教えて', '国の予算は増え続けている？', '予算は毎年増えてる？', '昔の防衛費は？', '10年でどれくらい増えた？']) expect(trendAsk(q), q).toBe(true);
+    for (const q of ['令和8年で終わる？', '4年間でいくら減る？', '3年前の予算は？', '防衛費はいくら？']) expect(trendAsk(q), q).toBe(false);
+    const line = (t: readonly number[]): string => `当初予算の推移では、${fyLabel(FIRST)}が${trillions(t[0]!)}、${fyLabel(LAST)}が${trillions(t.at(-1)!)}です。`;
+    for (const q of ['国の予算の推移は？', '予算の推移を教えて', '国の予算は増え続けている？', '予算は毎年増えてる？']) expect(ask(q).text.split('\n')[0], q).toBe(line(fy.trend!));
+    expect(ask('防衛費の推移は？').text.split(line(D.trend!))).toEqual(['', expect.stringContaining('防衛関係費は')]);
+    expect(ask('防衛費はいくら？').text.split('\n')[0]).not.toContain('推移');
+    expect(lines('増え続けている？', 'bond')[0]).toBe(line(budget.src.find(s => s.id === 'bond')!.trend!));
+  });
+  it('推移を載せていない項目（内訳・税）では、くらべられる年度を言う。国の借金は、残高が無いことを', () => {
+    const none = `年度ごとの移り変わりは、載せていません。くらべられるのは、${yearAt(1)}と${fy.label}の当初予算だけです。`;
+    for (const q of ['年金は過去最大？', '消費税の推移は？', '税収は過去最高？', '年金は10年前と比べて増えた？']) expect(ask(q).text.split('\n')[0], q).toBe(none);
+    for (const q of ['国の借金は過去最大？', '国の借金は増え続けている？', '借金は年々増えてる？']) expect(ask(q).text, q).toMatch(/^国の借金の総額（国債の残高）は、このサイトのデータにはありません。/);
+  });
+  it('年度のことばだけの質問か', () => {
+    for (const q of ['去年は？', '2023年度は？', '前の年度は？', '前年度との差は？', '昨年度との比較', 'どの年がいちばん多い？', 'これの推移を見たい', '年々増えているの？']) expect(yearsOnly(q), q).toBe(true);
+    for (const q of ['いくら？', '去年の補助金は？', '3年前に申請した', '来年は値上げされる？', '10年', '多い？']) expect(yearsOnly(q), q).toBe(q === '10年');
+  });
+});
+
+describe('国の借金の返済と、似たことば', () => {
+  it('「償還払い」（先に払って、あとで戻る）は、国債の返済ではない', () => {
+    for (const q of ['償還払いって何？', '償還払いの手続きは？']) expect(ask(q).text, q).not.toContain('国債費');
+    expect(ask('国債の償還はいくら？').text).toMatch(/^国債費は/);
+  });
+});
