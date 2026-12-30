@@ -841,4 +841,47 @@ async function menus(R) {
   }
 }
 
-module.exports = { grantCounts, newTab, hour, names, rows, phrases, rests, menus, squeezed };
+/**
+ * id も行き先も無いボタン（「受付中の補助金を見る」「合う制度を見る」）でほかの画面へ行き、「戻る」と、そのボタンにフォーカスがもどる
+ * （手前の要素に置くと、次の Tab で、もう通った所をもう一度通る）
+ */
+async function pressed(R) {
+  const saved = { ...savedOf(R), 'yukue.profile': SAVED.person };
+  for (const [width, phone] of [[1440, false], [390, true]]) {
+    const where = `ボタンから行って「戻る」/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { page, go, done } = await openSaved(R, where, { width, height: phone ? 844 : 900, phone, saved });
+    /** 名前の無いボタンのうち、ほかの画面へ行くことばのもの（「…を見る」「…を開く」） */
+    const plain = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('#main button')]
+          .map((b, i) => ({ i, b }))
+          .filter(({ b }) => !b.id && !b.closest('[data-act], a[href]') && !b.hasAttribute('aria-expanded') && !b.disabled && b.getClientRects().length && /(?:見る|開く)$/.test(b.textContent))
+          .map(({ i, b }) => ({ i, text: b.textContent }))
+      );
+    const bad = [];
+    let went = 0;
+    for (const view of ['home', 'me', 'watch', 'updates']) {
+      await go(view);
+      for (const { i, text } of await plain()) {
+        const btn = page.locator('#main button').nth(i);
+        await btn.evaluate(b => b.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await btn.focus();
+        await page.keyboard.press('Enter');
+        const moved = await page.waitForFunction(v => (location.hash.slice(1).split('/')[0] || 'home') !== v, view, { timeout: 700 }).then(() => true, () => false);
+        if (!moved) continue;
+        went++;
+        await page.goBack();
+        await page.waitForFunction(v => (location.hash.slice(1).split('/')[0] || 'home') === v, view);
+        const back = await page
+          .waitForFunction(n => document.activeElement === document.querySelectorAll('#main button')[n], i, { timeout: 3000 })
+          .then(() => null, () => page.evaluate(() => (document.activeElement || document.body).outerHTML.slice(0, 160)));
+        if (back) bad.push({ view, text, at: back });
+      }
+    }
+    check(where, 'id も行き先も無いボタンで行って「戻る」と、押したボタンにフォーカスがもどる', went >= 2 && bad.length === 0, { went, bad: bad.slice(0, 4) });
+    await done();
+  }
+}
+
+module.exports = { grantCounts, newTab, hour, names, rows, phrases, rests, menus, pressed, squeezed };

@@ -2,10 +2,12 @@
  * マイページの、準備している申請と、提出した申請（lib/me.ts の myApps で分けたもの）。
  * 行は、どの画面とも同じ形（Kit.tsx の Row）。「やめる」は、その場所に1行を残し、「もどす」で元の記録のままもどる（Undo.tsx）
  */
+import { hasDraft } from '../../lib/apply.ts';
+import { rowTodo } from '../../lib/applyPage.ts';
 import { cutoffOf } from '../../lib/find.ts';
 import { programDue, rowAmt, rowWho, shortName } from '../../lib/due.ts';
 import { myApps, type AppEntry } from '../../lib/me.ts';
-import { prepNextText, prepOf, prepProgress } from '../../lib/prep.ts';
+import { prepOf, prepProgress } from '../../lib/prep.ts';
 import { appsWith, type Removed } from '../../lib/removed.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
@@ -25,7 +27,8 @@ function Progress({ p, rec }: AppEntry) {
   const { pf, today } = useUi();
   const prep = prepOf(p, pf, rec, today);
   const at = prepProgress(prep);
-  const next = prep.next && prep.next.at !== 'need' ? prepNextText(prep.next) : '';
+  const draft = p.apply?.draft;
+  const next = rowTodo(prep, !!draft && hasDraft(draft, rec));
   if (!at) return next ? <P className="k-state">{next}</P> : null;
   return (
     <Prog done={at.done} all={at.all}>

@@ -463,4 +463,50 @@ async function stay(R) {
   await context.close();
 }
 
-module.exports = { walk, undo, wipe, states, stay };
+/**
+ * 準備している申請の行と、申請の準備の帯：次にすることを、同じ文で言う。「あてはまる人だけ、いるもの」に印の無いものがあるあいだは、
+ * どちらも「ぜんぶ終わりました」と言わない
+ */
+async function nextStep(R) {
+  const { data, today } = R;
+  const { isOverP } = progRules(today);
+  const where = 'マイページ・次にすること';
+  console.log(`\n== ${where} ==`);
+  const { page, go, done } = await openSaved(R, where, { width: 390, saved: { 'yukue.profile': SAVED.person } });
+  const flat = t => t.replace(/\s+/g, '');
+  const tick = async sel => {
+    const boxes = page.locator(sel);
+    for (let i = 0; i < (await boxes.count()); i++) {
+      if (await boxes.nth(i).isChecked()) continue;
+      await boxes.nth(i).focus();
+      await page.keyboard.press('Space');
+    }
+  };
+  let seen = 0;
+  for (const p of data.programs.filter(x => x.apply && !x.apply.draft && !isOverP(x))) {
+    if (seen >= 2) break;
+    const open = async () => {
+      await go(`apply/${encodeURIComponent(p.id)}`);
+      await page.waitForFunction(n => document.getElementById('ap-name')?.textContent === n, p.name);
+    };
+    const band = async () => (await page.locator('#v-apply .k-band .k-sup').allInnerTexts()).map(flat);
+    const row = async () => {
+      await go('me');
+      return flat(await page.locator(`#me-apps [data-app="${p.id}"] .k-prog`).innerText());
+    };
+    await open();
+    if (!(await page.locator('#ap-needs .k-ck.ap-some input').count())) continue;
+    seen++;
+    await tick('#ap-check .k-ck input, #ap-needs .k-ck:not(.ap-some) input');
+    const [most, mine] = [await band(), await row()];
+    check(where, `${p.id}：あてはまる人だけの書類が残っているとき、行も帯も「ぜんぶ終わりました」と言わず、同じ文`, !/ぜんぶ終わりました/.test(mine) && most.some(t => /あてはまる人だけ/.test(t) && mine.endsWith(t)), { most, mine });
+    await open();
+    await tick('#ap-needs .k-ck.ap-some input');
+    const [all, end] = [await band(), await row()];
+    check(where, `${p.id}：残りにも印を付けると、行も帯も「ぜんぶ終わりました」`, all.some(t => /^ぜんぶ終わりました/.test(t) && end.endsWith(t)), { all, end });
+  }
+  if (!seen) skip(where, '次にすること', 'あてはまる人だけの書類がある、受付中の制度が、データに無い');
+  await done();
+}
+
+module.exports = { walk, undo, wipe, states, stay, nextStep };

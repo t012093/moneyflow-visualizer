@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { program } from '../test/fixtures.ts';
 import type { Program, ProgramApply } from '../types.ts';
 import { newAppRecord, NO_DAY, type AppRecord } from './apply.ts';
-import { applyAnswer, applyMenu, applySupport, cutInBand, limitText, lineOf, otherText, startedPrograms, todoOf } from './applyPage.ts';
+import { applyAnswer, applyMenu, applySupport, cutInBand, limitText, lineOf, otherText, startedPrograms, rowTodo, todoOf } from './applyPage.ts';
 import { checkKey, prepOf } from './prep.ts';
 import { PF0 } from './profile.ts';
 
@@ -83,6 +83,20 @@ describe('次にすること', () => {
     const bare = program({ id: 'b', apply: applyOf() });
     expect(todoOf(prepOf(bare, PF0, undefined, TODAY), false)?.text).toBe('次は、提出です。');
     expect(todoOf(prepOf(bare, PF0, rec({ done: TODAY }), TODAY), false)).toBeNull();
+  });
+});
+
+describe('マイページの行に添える、次にすること', () => {
+  const p = program({ id: 'p', confirm: ['対象か'], apply: applyOf({ needs: [need('a', '納税証明書（その1）'), need('b', 'シート（該当する人だけ）')] }) });
+  const row = (checks: Record<string, boolean>, over: Partial<AppRecord> = {}) => rowTodo(prepOf(p, PF0, rec({ checks, ...over }), TODAY), false);
+  const c = checkKey('対象か');
+
+  it('帯と同じ文。書類の名前は、行の数が言うので出さない。あてはまる人だけのものが残っていれば「ぜんぶ終わりました」と言わない', () => {
+    expect(row({})).toBe('次は、対象になるかを確かめます。');
+    expect(row({ [c]: true })).toBe('');
+    expect(row({ [c]: true, a: true })).toBe('あとは、あてはまる人だけのものを確かめて、提出します。');
+    expect(row({ [c]: true, a: true, b: true })).toBe('ぜんぶ終わりました。あとは、提出するだけです。');
+    expect(row({ [c]: true, a: true, b: true }, { done: TODAY })).toBe('');
   });
 });
 

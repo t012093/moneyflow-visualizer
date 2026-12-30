@@ -432,6 +432,24 @@ function focusMark(el: Element): string | null {
   return el.id ? `#${CSS.escape(el.id)}` : null;
 }
 
+/** 本文の、同じことばのボタン（上から） */
+const sameButtons = (text: string): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('#main button')].filter(b => b.textContent === text);
+
+/** id も行き先も無いボタン（「受付中の補助金を見る」）の目印：ことばと、同じことばのボタンの中で何番めか */
+function buttonMark(el: Element): string | null {
+  const b = el.closest<HTMLElement>('button');
+  const text = b?.textContent;
+  return b && text ? `button:${sameButtons(text).indexOf(b)}:${text}` : null;
+}
+
+/** 目印（focusMark・buttonMark）の要素が、見えている所にあれば、それ */
+function markedInBand(mark: string): HTMLElement | undefined {
+  const band = readingBand();
+  const [, no, text] = /^button:(\d+):([^]*)$/.exec(mark) ?? [];
+  const els = text === undefined ? [...(document.getElementById('main')?.querySelectorAll<HTMLElement>(mark) ?? [])] : sameButtons(text).slice(Number(no), Number(no) + 1);
+  return els.find(el => inBand(el, band));
+}
+
 /** 見えている所にある、最初の sel（ふだんは、フォーカスを受ける要素）。本文から。本文がもう見えていなければ、ページの終わり（.foot）から */
 function firstInBand(sel = FOCUSABLE): HTMLElement | null {
   const band = readingBand();
@@ -533,14 +551,15 @@ function useViewArrival(page: string, route: string, name: string, reveal: Revea
   useEffect(() => {
     // 押した要素と、本文の中でフォーカスした要素を覚える（「戻る」で来たとき、そこへ戻す：scrollMemory.focusOf）
     const inMain = (t: EventTarget | null): t is Element => t instanceof Element && !!document.getElementById('main')?.contains(t);
-    const onFocus = (e: FocusEvent): void => {
-      if (inMain(e.target)) scrollMemory.noteFocus(focusMark(e.target));
+    const note = (t: EventTarget | null): void => {
+      if (inMain(t)) scrollMemory.noteFocus(focusMark(t) ?? buttonMark(t));
     };
+    const onFocus = (e: FocusEvent): void => note(e.target);
     // Safari は、クリックしたリンクにフォーカスを移さないので、押したときにも覚える
     const onClick = (e: MouseEvent): void => {
       if (!(e.target instanceof Element)) return;
       activated = { el: e.target.closest(FOCUSABLE) ?? e.target, inDock: !!e.target.closest('.dock') };
-      if (inMain(e.target)) scrollMemory.noteFocus(focusMark(e.target));
+      note(e.target);
     };
     // ほかの操作（キー・ポインター）が始まったら、前に押したものは忘れる（ブラウザーの「戻る」で来たときに、古いものを使わない）
     const onOther = (): void => {
@@ -579,8 +598,7 @@ function useViewArrival(page: string, route: string, name: string, reveal: Revea
     const choose = (byReader: boolean): { to: HTMLElement | null; best: boolean } => {
       if (traversed) {
         const mark = scrollMemory.focusOf();
-        const band = readingBand();
-        const marked = mark ? [...(document.getElementById('main')?.querySelectorAll<HTMLElement>(mark) ?? [])].find(el => inBand(el, band)) : undefined;
+        const marked = mark ? markedInBand(mark) : undefined;
         if (marked) return { to: marked, best: true };
         if (restored()) {
           // 押せるものが見えていない所（ページの終わりの、文だけの所）でも、離れた見出しには置かない（次の Tab で、ページがいちばん上へ動く）

@@ -87,6 +87,15 @@ export function todoOf(prep: Prep, drafted: boolean): Todo | null {
   return { at: 'submit', text: prepNextText(next), label };
 }
 
+/**
+ * マイページの「準備している申請」の行に添える、次にすること。帯（todoOf）と同じ文なので、2つの画面で言うことが食いちがわない。
+ * 書類は、行の数（prepProgress）が言うので ''
+ */
+export function rowTodo(prep: Prep, drafted: boolean): string {
+  const todo = todoOf(prep, drafted);
+  return todo && todo.at !== 'need' ? todo.text : '';
+}
+
 /* ---------- 縦の線 ---------- */
 
 export interface Line {
