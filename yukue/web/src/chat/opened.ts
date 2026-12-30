@@ -125,9 +125,12 @@ const HOW_RE =
 /** 進み具合のことばがあっても、中身を聞いている（「これが通ると何が変わるの？」「施行までに準備することは？」） */
 const WHAT_RE = /(?:何|なに|どう|どこ|どんなこと)[がは]?(?:変わ|かわ|違|ちが)|変わる(?:こと|の|点|所|ところ)|(?:影響|関係|対象|準備|手続き?|申請)(?!者)/;
 const VOTES_RE = /賛成|反対|賛否|票|会派|[与野]党|政党|どの党|質疑|答弁|議論|(?:どんな|どういう|何の)質問|質問(?:が|は)(?:出|あ)|修正|帯決議|会議録|議事録/;
-const TEXT_RE = /罰則|罰金|違反|条文|全文|本文|原文/;
+const TEXT_RE = /罰則|罰金|違反|条文|全文|本文|原文|新旧対照/;
 const OUTLOOK_RE =
   /(?:通り|決まり|成立し|可決され|否決され|廃案になり)そう|^(?:本当に|ほんとに|もう|ちゃんと)?通(?:る|ります)(?:の|か|かな|と思う|でしょう)*$|見通し|(?:成立|可決|決ま|通).{0,6}(?:見込み|可能性)|(?:間に合わ|成立し|通ら|決まら|可決され)な(?:かったら|いと|ければ)|(?:否決|廃案)(?:され|に)?(?:たら|なったら|なる|なり)/;
+
+/** 聞かれたことのうち、載せていないと分かっているもの（条文の中身・見通し・賛否） */
+export const lacksIn = (q: string): OpenedAsk['lacks'] => (TEXT_RE.test(q) ? 'text' : OUTLOOK_RE.test(q) ? 'outlook' : VOTES_RE.test(q) ? 'votes' : null);
 
 /** 質問から、空白・句読点・終わりの記号と、はじめのつなぎのことばを除く */
 const strip = (typed: string): string =>
@@ -193,6 +196,6 @@ export function openedAsk(typed: string, known: string): OpenedAsk | null {
   if (!q || LIST_RE.test(q) || !ASK_RE.test(q)) return null;
   // 国の予算の話（「国のお金はどこに使われている？」「前年度から増えたのは？」「国にはいくら入る？」）
   if (/使(?:わ|っ|い|う)|(?:前|昨)年|去年|国に(?:は|も)?いくら/.test(q) && !/^(?:この|その|これ|それ)/.test(q)) return null;
-  const lacks = TEXT_RE.test(q) ? 'text' : OUTLOOK_RE.test(q) ? 'outlook' : VOTES_RE.test(q) ? 'votes' : null;
+  const lacks = lacksIn(q);
   return { want: lacks === 'votes' || lacks === 'outlook' || (!lacks && HOW_RE.test(q) && !WHAT_RE.test(q)) ? 'how' : 'what', lacks };
 }

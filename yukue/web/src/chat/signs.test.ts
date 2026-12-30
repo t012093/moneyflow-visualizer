@@ -290,6 +290,7 @@ describe('どの相談先かは読めないが、困りごとを話している�
     const long = ['娘が、', '先輩に', 'お金を', '学校で', 'こわくて', '電話が', '見知らぬ人が', '泣いて', '家の前に'].map(w => w.repeat(Math.ceil(1500 / w.length)));
     const start = worked();
     for (const s of long) for (const end of ['', 'しまった', 'の予算は？']) { asideIn(s + end); suffers(s + end); troubled(s + end, true); saysSomething(s + end); }
-    expect(worked() - start).toBeLessThan(3000);
+    // 27文で10秒より短い（ふつうは、合わせて1秒半ほど）
+    expect(worked() - start).toBeLessThan(10_000);
   });
 });

@@ -9,6 +9,8 @@
  *     同じ答え（chat/watch.ts）、2件以上なら、どれも段階といっしょに。法律の名前なのに無ければ、記録に無いと言う。ほかの話題なら、ここでは答えない
  *   ・「国籍法は？」「公職選挙法は成立した？」：法律の名前だけ・名前と進み具合だけなら、その名前の法案か法律が記録にあるときだけ、上と同じ
  *   ・「国籍法の改正案は何が変わるの？」「参議院議員が出した水俣病の法案の中身は？」：中身を聞いていれば、その法案を開いて聞いたときと同じ答え（local.ts）
+ *   ・決まった形で読めなくても、法律の名前のすぐあとが改正や審議のことばなら（「国籍法の審議、いまどこ？」：billMentioned）、上と同じ。
+ *     法律の名前が前置きの文（「国籍法の改正のニュースを見て思ったのですが、児童手当は…」）は、聞いているほうを、ほかの規則が読む（lawAside）
  *   ・「先月成立した法律は？」「今年公布された法律は何件？」：時期を言っていれば（chat/past.ts）、その間に成立・公布した法律の数と日
  *   ・「審議中の法案はどうなる？」「来年成立する法律は？」：この先の見通しは載せていないことと、審議中の法案
  * 時期を言わない「成立した法律は？」は、ここでは答えない（せまく読む：only.ts）。
@@ -114,9 +116,13 @@ const PROGRESS = [NOW, PASSED, STOPPED, STATE, HOW];
 /** 話題ではないことば：どの法律の題にもあることば（「制度」「特別措置法」）と、出し手（「議員の法案」） */
 const FORM = '(?:法律?|法令|税|[こそあ]の|制度|措置|特別|特例|臨時|規制|規則|関係|利用|支給|推進|確保|整備|創設|実施|見直し|一部|状況|等|国|議員|議会|政府|内閣|[与野]党|立法)';
 /** 法律の名前（「道路交通法」「憲法」）。「申請方法」は、ちがう */
-const LAW_NAME = /(?<![方手技療作製司立違合適])(?<=[\p{Script=Han}\p{Script=Katakana}ー])法$/u;
+const LAW_NAME = /(?:(?<=医療)|(?<![方手技療作製司立違合適]))(?<=[\p{Script=Han}\p{Script=Katakana}ー])法$/u;
 /** どの法律のことでもない「…法」（「現行法」「関係法案」「重要法案」「特別措置法」） */
 export const anyLaw = (law: string): boolean => only(law.slice(0, -1), FORM, KEY, '現行|新|旧|改正|同|本|当|関連|基本|一般|時限|共通');
+/** 名前の前の、いつのことか（「今年の国籍法の改正」「2022年の国籍法改正」「前回の国籍法の改正」）。名前には入れない（前の改正のことなら、答えの前にそう言う：askedAgo） */
+const TIME = new RegExp(
+  '^(?:(?:(?:今|来|再来|去|昨|一昨|本)年度?|ことし|おととし|(?:19|20)\\d\\d年度?|(?:明治|大正|昭和|平成|令和)(?:\\d{1,2}|元)年度?)(?:\\d{1,2}月)?|\\d{1,2}月|(?:今|来|先|先々)[月週]|今度|こんど|今回|前回|次回?|以?前|この(?:前|間|あいだ))の'
+);
 /** 話題の前の、段階や院のことば（「参議院で審議中の選挙の法案は？」） */
 const LEAD = new RegExp(`^(?:${[WHERE, HOUSE, ...PROGRESS].join('|')}|[にでの])+`);
 
@@ -125,33 +131,37 @@ const LEAD = new RegExp(`^(?:${[WHERE, HOUSE, ...PROGRESS].join('|')}|[にでの
  * 税の法律（「消費税法は変わった？」）は、税の答え（chat/taxes.ts）。「地方交付税法」は、税の法律ではない
  */
 const CHANGED =
-  /^([^はがをにで]{1,20}(?:(?<![方手技療作製司立違合適税])|(?<=交付税))法)(?:(?:は|が|って|も)(?:いつ|何が|なにが|どこが|どう|もう|本当に)*変わ(?:る|った|ります|りました)|の?改正(?:で|によって)[^、。]{1,16}(?:は|が)?(?:どう(?:なる|変わる)|変わる))(?:って)?(?:本当|ほんとう?)?(?:なの|ですか|んですか|の|か)*$/;
+  /^([^はがをにで]{1,20}(?:(?<![方手技療作製司立違合適税])|(?<=交付税|医療))法)(?:(?:は|が|って|も)(?:いつ|何が|なにが|どこが|どう|もう|本当に)*変わ(?:る|った|ります|りました)|の?改正(?:で|によって)[^、。]{1,16}(?:は|が)?(?:どう(?:なる|変わる)|変わる))(?:って)?(?:本当|ほんとう?)?(?:なの|ですか|んですか|の|か)*$/;
 
 /** 話題や名前を言った法案・法律の質問（「国籍法の改正は？」「選挙の法案は？」）の、そのことば。段階だけの質問・ウォッチの頼み・ほかのことなら null */
 export function billTopic(typed: string): string | null {
-  const q = plain(typed).replace(/[「」]/g, '').replace(CHANGED, '$1の改正は');
+  const q = plain(typed).replace(/[「」]/g, '').replace(TIME, '').replace(CHANGED, '$1の改正は');
   const m = NAMED.exec(q);
   return m && !/どうなった|その後/.test(q) && only(m[4]!, ...PROGRESS) ? topicOf(m) : null;
 }
 
 /** 議員という人のこと（「国会議員の給与の法律は？」）。「参議院議員の国籍法の改正案」の「参議院議員の」は、出し手 */
-const OF_MEMBERS = 'の(?:選挙|定数|人?数|給[与料]|手当|報酬|歳費|ボーナス|賞与|年金|任期|秘書|不正|汚職|裏金|待遇|身分|資産|経費|仕事|活動|情報|特権|処分)';
+const OF_MEMBERS = 'の(?:選挙|定数|人?数|給(?:[与料]|付金?)|負担|手当|報酬|歳費|ボーナス|賞与|年金|任期|秘書|不正|汚職|裏金|待遇|身分|資産|経費|仕事|活動|情報|特権|処分)';
 /** だれが出したか（「参議院議員が出した」「野党の衆議院議員が提出した」「内閣提出の」「議員立法の」）。「内閣府設置法」「議員歳費法」の「内閣」「議員」は、ちがう */
 const SPONSOR = new RegExp(
-  `^(?:(?:[与野]党|[\\p{L}ー]{2,8}党)の)?(?:(?:衆議院|参議院|衆院|参院|国会)の?議員(?!${OF_MEMBERS})|議員立法|議員(?!${OF_MEMBERS})|内閣|政府|[与野]党|[\\p{L}ー]{2,8}党)` +
+  `^(?:(?:[与野]党|[\\p{L}ー]{2,8}党)の)?(?:(?:衆議院|参議院|衆院|参院|国会)の?議員(?!${OF_MEMBERS})|議員立法|議員(?!${OF_MEMBERS})|内閣|政府|[与野]党|[\\p{L}ー]{2,8}党)(?![がはもの](?:反対|賛成|批判|否定))` +
     '(?:[がので](?:国会に)?(?:提出(?:した|して(?:い)?[るた]|の)?|出した|出して(?:い)?[るた])?|(?:国会に)?提出(?:した|の)?)',
   'u'
 );
 const sponsorOf = (typed: string): string => SPONSOR.exec(plain(typed).replace(/[「」]/g, ''))?.[0] ?? '';
 /** 言われた出し手の、議案の番号のはじめ（「参議院議員が出した」なら gian:san-。「野党」なら、どちらの院の議員でも）。言っていなければ null。「与党」と、党の名前だけのときは、内閣と議員のどちらもあるので null */
-function saidSponsor(typed: string): RegExp | null {
+export function saidSponsor(typed: string): RegExp | null {
   const who = sponsorOf(typed);
   return /衆議?院/.test(who) ? /^gian:shu-/ : /参議?院/.test(who) ? /^gian:san-/ : /内閣|政府/.test(who) ? /^gian:kaku-/ : /野党|議員/.test(who) ? /^gian:(?:shu|san)-/ : null;
 }
 /** 出した党を言っていれば、はじめに言う1行 */
 const partyLine = (typed: string): string[] => (/党/.test(sponsorOf(typed)) ? ['どの党が出した法案かは、記録にありません。'] : []);
-/** 言われた出し手の法案が、名前の合うものの中に無いとき */
-const OTHER_SPONSOR = 'その出し手の法案は、記録にありません。';
+/** 言われた出し手の言い方。記録で分かるのは、内閣か、どちらの院の議員かまで（「野党が出した」なら、「議員が出した」） */
+const saidAs = (by: RegExp): string => (by.test('gian:kaku-') ? '内閣' : !by.test('gian:shu-') ? '参議院議員' : by.test('gian:san-') ? '議員' : '衆議院議員');
+/** 言われた出し手の法案が、名前の合うものの中に無いとき（その人たちが出した、ほかの法案は、記録にあるかもしれない） */
+const otherSponsor = (topic: string, by: RegExp): string => `${saidAs(by)}が出した法案で、名前に「${topic}」が入ったものは、記録にありません。`;
+/** 議案の番号から、だれが出したか */
+export const sponsorName = (id: string): string => (/^gian:kaku-/.test(id) ? '内閣' : /^gian:shu-/.test(id) ? '衆議院議員' : '参議院議員');
 
 const NAMED = /^(.{2,40}?)(の|に関する|をめぐる)?(法|一部)?(?:改正(?:法?案)?|法律?案|法律)(.*)$/;
 /** NAMED で読んだ質問の、話題や名前のことば（前に付く出し手や段階のことばは除く）。段階だけ・どの法律の題にもあることばだけなら null */
@@ -169,8 +179,10 @@ const DEBATE = /(?<=[法案正])の(?:国会での?)?審議(?:の?(?:状況|予�
 
 /** 名前や話題を言って、その法案の中身を聞いているとき（「国籍法の改正案は何が変わるの？」「水俣病の法案の中身は？」）の、そのことば */
 export function billContent(typed: string): string | null {
-  const m = NAMED.exec(plain(typed).replace(/[「」]/g, ''));
-  return m && new RegExp(CONTENT).test(m[4]!) && only(m[4]!, CONTENT, ...PROGRESS) ? topicOf(m) : null;
+  const m = NAMED.exec(plain(typed).replace(/[「」]/g, '').replace(TIME, ''));
+  const topic = m && new RegExp(CONTENT).test(m[4]!) && only(m[4]!, CONTENT, ...PROGRESS) ? topicOf(m) : null;
+  // 「税率の改正で何が変わる？」は、税の答え
+  return topic === '税率' ? null : topic;
 }
 
 /** 法律の名前だけの質問（「国籍法は？」「公職選挙法について教えて」）や、名前と進み具合だけの質問（「国籍法は成立した？」）の、その名前。ほかのことばがあれば null */
@@ -178,7 +190,7 @@ export function lawOnly(typed: string): string | null {
   const q = plain(typed).replace(/(?:って|は|について|のこと)*(?:を?(?:教えて|知りたい)(?:ください|です)?)?$/, '');
   const step = /^([^のをがはで]+法)(?:は|が|って)(.+)$/.exec(q);
   const name = step && only(step[2]!, ...PROGRESS) ? step[1]! : q;
-  return LAW_NAME.test(name) && !/[のをがはで]/.test(name) && !anyLaw(name) ? name : null;
+  return LAW_NAME.test(name) && !/[のをがはで]/.test(name) && (!anyLaw(name) || name === '特別措置法') ? name : null;
 }
 
 /* ---------- 答え ---------- */
@@ -198,8 +210,18 @@ function billsOf(ctx: ChatContext): Bill[] {
     .map(l => ({ m: byId.get(l.id)!, l }))
     .sort((a, b) => (a.l.movedAt < b.l.movedAt ? 1 : a.l.movedAt > b.l.movedAt ? -1 : 0));
 }
-/** 名前にそのことばがある法案。法律の名前なら、その法律のものだけ（「水道法」に「下水道法」を入れない） */
-const holding = (all: readonly Bill[], word: string): Bill[] => all.filter(b => (LAW_NAME.test(word) ? lawIn(b.l.title, word) : plain(b.l.title).includes(word)));
+/** 名前にそのことばがある法案。法律の名前なら、その法律のものだけ（「水道法」に「下水道法」を入れない）。1件も無ければ、その名前で終わる、もっと長い名前の法律のもの（「選挙法」に「公職選挙法」） */
+function holding(all: readonly Bill[], word: string): Bill[] {
+  // 「特別措置法」のように、どの法律にも付くことばなら、名前のどこにあっても
+  if (!LAW_NAME.test(word) || anyLaw(word)) return all.filter(b => plain(b.l.title).includes(word));
+  const own = all.filter(b => lawIn(b.l.title, word));
+  return own.length ? own : all.filter(b => lawIn(b.l.title, word, true));
+}
+/** 改正する法律の、題のとおりの名前（「特別児童扶養手当等の支給に関する法律の改正の内容は？」）か、題そのままで始まる質問なら、その名前。more は、改正と進み具合のほかに、続けて言ってよいことば */
+function wholeName(q: string, all: readonly Bill[], ...more: string[]): string | null {
+  const names = all.flatMap(({ l }) => [plain(l.title), /^(.+?)の一部を改正する/.exec(plain(l.title))?.[1] ?? '']).filter(x => x.length > 3 && q.startsWith(x));
+  return names.find(x => only(q.slice(x.length), '(?:の一部)?の?を?改正(?:法?案)?', ...PROGRESS, ...more)) ?? null;
+}
 /** 審議中：成立・公布に着いていなくて、審議が止まってもいない */
 const isOpen = (b: Bill): boolean => !b.l.stop && b.l.gate < 2;
 
@@ -239,34 +261,138 @@ const cutName = (name: string): string => name.replace(/に関する法律$/, '�
 /** ふつうの縮め方をしただけの名前か：近い名前ではなく、その法律 */
 const isShort = (short: string, name: string): boolean => cutName(short) === cutName(name);
 
-/** 題の中に、その名前の法律が出ているか。「水道法」は「下水道法」ではなく、「国立大学法」は「国立大学法人」ではない */
-function lawIn(title: string, law: string): boolean {
+/** 題の中に、その名前の法律が出ているか。「水道法」は「下水道法」ではなく、「国立大学法」は「国立大学法人」ではない。tail なら、その名前で終わる、もっと長い名前の法律（前に2字以上：「選挙法」と「公職選挙法」） */
+function lawIn(title: string, law: string, tail = false): boolean {
   const t = plain(title);
+  const before = tail ? /[\p{Script=Han}\p{Script=Katakana}ー]{2}$/u : /(?:^|[^\p{Script=Han}\p{Script=Katakana}ー]|改正|新|旧)$/u;
   for (let i = t.indexOf(law); i >= 0; i = t.indexOf(law, i + 1)) {
-    if (/(?:^|[^\p{Script=Han}\p{Script=Katakana}ー]|改正|新|旧)$/u.test(t.slice(0, i)) && !/^[律令人典規制務廷学的定]/.test(t.slice(i + law.length))) return true;
+    if (before.test(t.slice(0, i)) && !/^[律令人典規制務廷学的定]/.test(t.slice(i + law.length))) return true;
   }
   return false;
 }
 
-/** 法律の名前のすぐあとの、改正や国会のこと（「国籍法の改正案」「国籍法の審議」「公職選挙法改正」）。「施行令」「施行規則」は、ほかの決まり */
-const ON_BILL = '(?:の?(?:一部を?)?の?(?:改正|見直し?|変更|審議|審査|成立|可決|否決|採決|公布|施行(?!令|規則|細則)|廃案|行方|ゆくえ)(?:法?案|法)?|の?法?(?:律)?案)';
+/** その名前の法律の法案か。ふつうの縮め方をした名前（「特別児童扶養手当法」と「特別児童扶養手当等の支給に関する法律」）でも */
+const named = (title: string, law: string): boolean => lawIn(title, law) || isShort(law, plain(title).split('の一部を改正する')[0]!);
+
+/** 法律の名前のすぐあとの、改正や国会のこと（「国籍法の改正案」「国籍法の審議」「公職選挙法改正」）。「施行令」「施行規則」と、「審議会」「審査請求」「変更届」は、ほかのこと */
+const ON_BILL = '(?:の?(?:一部を?)?の?(?:改正|見直し?|変更(?!の?(?:届|手続|申請))|審議(?!会)|審査(?!会|請求)|成立|可決|否決|採決|公布|施行(?!令|規則|細則)|廃案|行方(?!不明)|ゆくえ)(?:法?案|法)?|の?法?(?:律)?案(?![内件]))';
 /** 「国籍法が改正されたら」「商法が変わると」 */
 const IF_CHANGED = 'が(?:改正|見直|成立|可決|施行|変わ|変え)[^、。?!]{0,5}?(?:たら|ると|れば|た場合|たとき|た時)';
 /** 文のどこかに出ている、法律の名前（「国籍法の審議、いまどこ？」の「国籍法」）。「申請方法」「司法」「憲法」と「公職選挙法違反」は、ちがう */
-const LAW_SAID = new RegExp(`(?<![\\p{Script=Han}\\p{Script=Katakana}ー])([\\p{Script=Han}\\p{Script=Katakana}ー]{1,20}?(?<![方手技療作製司立違合適憲])法)(?=${ON_BILL}|[^\\p{Script=Han}\\p{Script=Katakana}ー]|$)`, 'gu');
+const LAW_SAID = new RegExp(`(?<![\\p{Script=Han}\\p{Script=Katakana}ー])([\\p{Script=Han}\\p{Script=Katakana}ー]{1,20}?(?:(?<=医療)|(?<![方手技療作製司立違合適憲]))法)(?=${ON_BILL}|以外|[^\\p{Script=Han}\\p{Script=Katakana}ー]|$)`, 'gu');
 /** ほかのことも並べて聞いている（「児童手当の金額と、国籍法の改正と、電気代の補助は？」「消費税はいつ1%になる？あと公職選挙法の改正は？」）：名前の前と、改正のことばのあと */
 const LISTED_BEFORE = /(?:(?<!もっ|きっ|ちょっ|ずっ|やっ)と|や|とか|も|あと|それから|ついでに|[?!。])[、\s]*$/;
-const LISTED_AFTER = /^[^、。?!]{0,20}(?:と|や|とか)、|^(?:と|や|とか)(?!は|いう|言う|って|聞|思)|[?!。][^?!。]*(?:あと|それと|それから|ついでに|[\p{Script=Han}\p{Script=Katakana}ー]{3,}(?:は|って|の))/u;
+const LISTED_AFTER = /^[^、。?!]{0,20}(?:と|や|とか)、|^(?:と|や|とか)(?!は|いう|言う|って|聞|思)|[?!。][^?!。]*(?:あと|それと|それから|ついでに|(?<![\p{Script=Han}\p{Script=Katakana}ー])[\p{Script=Han}\p{Script=Katakana}ー]{3,}(?:は(?!対象|関係)|って|の))/u;
 /** 法律のことを言う形（「国籍法って」「国籍法は」「国籍法のこと」）。「商法で決まっている帳簿」「児童扶養手当法にもとづく手当」は、その法律が変わる話ではない */
 const NAMED_ALONE = /^(?:って(?:いう(?:の|法律))?|とは|は|が|を|も|の(?:こと|件|話)|について|[、\s?!。]|$)/;
 const DIET = /改正|法案|法律案|審議|可決|否決|採決|廃案|公布|国会(?!議員)/;
 const CHANGES = /^(?:って(?:いう(?:の|法律))?|は|が|を|も|について)?(?:は|が)?(?:いつ(?:ごろ|頃|から)?|何が|なにが|どこが|どう|もう|本当に|ほんとに|実際|これから|今度|こんど|今年|来年|近いうちに|全部|また|結局|[、\s])*(?:変わ|変え|見直|成立|施行)/;
+/** 外国の法律（「ドイツの国籍法改正」） */
+const ABROAD = /(?:外国|海外|他国|米国|アメリカ|英国|イギリス|ドイツ|フランス|イタリア|スペイン|オランダ|スイス|スウェーデン|デンマーク|カナダ|ブラジル|オーストラリア|ロシア|インド|韓国|中国|台湾|フィリピン|ベトナム|EU|欧州)(?:の|では)$/;
+/** 名前の前が、文の切れ目か、名前にはつかない形（「ひとり親です。」「テレビで見た」「あの」）。「いじめ防止対策推進法」「子どもの貧困対策法」の「いじめ」「子どもの」は、名前のうち */
+const NOT_NAME = /(?:[。、!?\s]|です|ます|[でま]した|ません|けど|けれど|ので|から|のに|[しなたて]い|た|る|く|ば|(?:例|話題|問題|注目|うわさ|噂|[あそこ])の|(?<=[\p{Script=Han}\p{Script=Katakana}])[でにがはをとや])$/u;
+/**
+ * 読み取った名前 name の前に、ほかの文やことばが付いているとき（「ひとり親です。児童扶養手当法の改正で何が変わる？」「議員定数を減らす公職選挙法の改正案は？」）の、法律の名前だけ。
+ * 記録に無い法律なら、前が文の切れ目などのときだけ除く（「名前に『大家です民法』が入った…」と言わないように）
+ */
+function lawAlone(typed: string, name: string, all: readonly Bill[]): string {
+  if (!/法$/.test(name) || holding(all, name).length) return name;
+  const text = typed.normalize('NFKC');
+  const at = [...text.matchAll(LAW_SAID)].filter(m => name !== m[1] && name.endsWith(m[1]!)).at(-1);
+  if (!at || anyLaw(at[1]!) || ABROAD.test(text.slice(0, at.index)) || (at[1] === '商法' && SELLS.test(text.slice(0, at.index)))) return name;
+  if (all.some(b => named(b.l.title, at[1]!))) return at[1]!;
+  // 「育児・介護休業法」は、「・」の前から
+  const start = at.index - /[\p{Script=Han}\p{Script=Katakana}ー・]*$/u.exec(text.slice(0, at.index))![0].length;
+  return NOT_NAME.test(text.slice(0, start)) ? text.slice(start, at.index + at[1]!.length) : name;
+}
+/** 「商法」の前の、売り方のことば（「送り付け商法」「だまし商法」「悪質な商法」） */
+const SELLS = /(?:(?:だま|騙|ごまか|まやか|おど|脅|貸)[しす]|[付つ]け|(?:あお|煽|かた)[りる]|合わせ|逃げ|囲い込み|(?:悪質|悪徳|強引|巧妙)な|(?:悪|ひど|あくど|ずる|怪し|あやし)い)$/;
+/** 「悪質な商法」「お年寄りをだます商法」の「商法」は、売り方のこと（「今年の商法の改正」は、法律） */
+const wayOfSelling = (law: string, before: string, after: string): boolean => law === '商法' && (SELLS.test(before) || (/[なのいたるうくすつぬむぐぶ]$/.test(before) && !/^の?(?:一部を?)?の?改正/.test(after)));
+/** その法律ができたときのこと、前の改正のこと（「商法の成立は明治何年？」「前回の国籍法の改正は？」） */
+const LONG_AGO = /(?<!この)(?:前回|前)の(?:[^、。?!]{2,16}法の?)?(?:改正|見直し)|(?:明治|大正|昭和|平成)(?:\d|元|何|の)|何回|(?:以?前|最後)に(?:改正され|変わっ)た|法が(?:でき|作られ|つくられ|制定され)たのは|法の(?:成立|制定|公布|施行)の年|(?:(?:成立|制定|公布)(?:(?:した)?の?は|した年|日は)?|法の施行日?は)[^、。?!]{0,3}(?:何年|年は)/;
+/** もう変わったあとのこと（「18歳から投票できるようになったのはいつ？」「改正のお知らせが届いた」） */
+const DONE =
+  /(?:(?:ように|ことに|に)なった|できた|始まった|解禁された)のは|もう始まっ|(?:いくら|何円)に(?:なった|変わった)|改正前の(?:金額|額)|改正(?:で|によって|により)[^。?!]*?(?:始ま|変わ|なくな|増え|減|上が|下が)っ?た(?!ら)|(?:お知らせ|通知|案内)[^、。?!]{0,10}(?:届い|来|もらっ)[たて](?!ら)/;
 /** 手続きや違反、その法律ができたときのこと */
 const NOT_BILL = /違反|届け?出|申請|手続|書類|窓口|(?:成立|制定|公布|施行)(?:した|された)(?:法律|のは)|[こそあ]の(?:法律|法?案|改正)/;
 /** 出した人と、わけ（「国籍法改正案を出したのは誰？」「国籍法の改正はなぜ？」）：法案の説明（「参議院議員提出の法案です」）と、中身のこと */
 const WHO_WHY = /提出者|(?:誰|だれ)(?:が|の|なの|[?]|$)|なぜ|なんで|どうして/;
 /** 変わったあとのことを聞くことば（「国籍法が変わったら、二重国籍はどうなる？」「警職法の改正でクマは撃てる？」）：法案の中身のこと */
 const AFTER = /(?:変わ(?:った|る)|(?:改正|成立|施行|可決)(?:(?:さ?れ|し)(?:た|る)|する)?)(?:ら|と|なら|で(?!す))(?!.*(?:教え|知らせ|メール|連絡|通知))/;
+/** 前の改正や、その法律ができたときのことを聞いているか。bills は、名前の合う、いまの法案と法律 */
+function oldLaw(text: string, bills: readonly Bill[], today: string): boolean {
+  if (LONG_AGO.test(text) || (DONE.test(text) && bills.every(isOpen))) return true;
+  const first = Number(bills.flatMap(b => b.m.events.map(e => e.date.slice(0, 4))).sort()[0]);
+  const ago = { 去年: 1, 昨年: 1, 一昨年: 2, おととし: 2 };
+  return [...text.matchAll(/((?:19|20)\d\d)年|令和(\d{1,2})年|(去年|一昨年|昨年|おととし)/g)].some(
+    ([, year, reiwa, word]) => (year ? Number(year) : reiwa ? 2018 + Number(reiwa) : Number(today.slice(0, 4)) - ago[word as keyof typeof ago]) < first
+  );
+}
+/** 前の改正や、その法律ができたときのことを聞かれて、いまの法案のことを答えるときの、はじめの1行 */
+export const AGO = 'その法律ができたときや、前の改正のことは、載せていません。載せているのは、次のことです。';
+/** 法案の答え（billAnswer・billMentioned）の前に、AGO を置くか */
+export function askedAgo(typed: string, ctx: ChatContext): boolean {
+  const text = typed.normalize('NFKC');
+  const bills = billsOf(ctx).filter(b => [...text.matchAll(LAW_SAID)].some(m => named(b.l.title, m[1]!)));
+  return bills.length > 0 && oldLaw(text, bills, ctx.today);
+}
+
+/** 法律のことは置いておいて、と言う形（「国籍法の改正より、」「国籍法はもういいから、」「国籍法の改正とは別の話だけど、」）。「国籍法の改正はいいこと？」「国籍法の改正より公職選挙法の改正のほうが…」は、ちがう */
+const PUT_ASIDE =
+  /^[^、。?!]{0,12}?(?:とは(?:別|関係|違)|(?:では|じゃ)な[くい]|[はも](?:もう)?(?:どうでも)?いい(?!こと|と|です[ねよか])|[はも](?:もう)?(?:結構|十分|不要|[要い]らない)|より[もは]?(?![先早前]|[^、。?!]{0,14}(?:改正|法案))|で(?:忙し|大変)|以外|の(?:ほか|他|ついで)に|ばかり|は(?:(?:置|お)い(?:といて|ておいて|て)|さておき|ともかく|別として))[^、。?!]*[、。?!]+/;
+/** 「国籍法の改正以外の、」「国籍法以外で」：ほかの法案の並びを聞いている */
+const EXCEPT = /^(?:の?(?:改正|見直し)(?:法?案)?|の?法案)?(?:以外|の(?:ほか|他))(?:の|に|で)(?:も|は)?、?/;
+/** 法案や法律の並び（「いま審議中の法案は？」「最近の法案の動きは？」「ほかの法案は？」） */
+const OTHER_BILLS = /(?:ほか|他|次|全部|ぜんぶ|一覧|最近|新しい|審議中|国会|成立した|可決された|否決された|決まった)[^、。?!]*(?<![こそあ]の)(?:法律?案|法律)/;
+/** 「国籍法はもう分かった。」：続きが、お金や制度のことか、ほかの法案のことなら */
+const GOT_IT = /^[^、。?!]{0,12}?[はも](?:もう)?(?:分か|わか|知って|見た|聞いた)[^、。?!]*[、。?!]+/;
+/** 法律のことを言い終えるところ（「…のニュースを見ました。」「…が話題ですが、」「…を待たずに、」）。「…が改正されたら、」は、その法律が変わる話の続き */
+const SAID_SO = /^[^。?!]*?(?:[。!]+|(?:です|ます|ました|でした|[だたいるうのん])(?:が|けれども?|けど|ので|のに|から)、|(?:(?<!(?:改正|成立|可決|施行|公布|見直し|変更)(?:され|し)?|[決変][まわ]っ|通っ)たら|(?<!改正|見直し|変更|案)[てで]も?|ずに|し)、)/;
+/** お金や制度のこと */
+const MONEY = /手当|給付|補助|助成|支援金|一時金|お金|年金|税|保険|給[料与]|補償|奨学金|予算|インボイス|\p{Script=Han}費[はがをの]|この(?:制度|事業|予算)|ここの/u;
+/** 制度の名前の法律（「児童扶養手当法」）のあとなら、その制度のこと */
+const PRACTICE = /もら[えっ]|受け取|いくら(?!に)|金額|支給|申請|書類|支払|対象|手当|条件/;
+/** その法律が変わる話の続き */
+const STILL = /改正|法案|法律|成立|施行|公布|可決|採決|審議|変わ|変え|増え|減[るり]|上が|下が|なくな|いくらに|いつから|決ま|[こそあ]の法|国会(?!議員)/;
+/**
+ * 法律の名前は前置きで、ほかのことを聞いている文か（「国籍法の改正のニュースを見て思ったのですが、児童手当はいくらですか？」「国籍法の改正より、物価高の給付金が知りたい」）。
+ * rest は、聞いているほう。制度の名前の法律のことを言ったあとの、その制度のこと（「児童扶養手当法の改正の話を聞きました。子どもが19歳でも、もらえますか？」）なら null（文のまま、ほかの規則が読む）。
+ * 前置きでなければ null
+ */
+export function lawAside(typed: string, ctx: ChatContext): { rest: string | null } | null {
+  const text = typed.normalize('NFKC');
+  if (text.includes('「')) return null;
+  const all = billsOf(ctx);
+  for (const m of text.matchAll(LAW_SAID)) {
+    const law = m[1]!;
+    if (anyLaw(law) || !all.some(b => named(b.l.title, law))) continue;
+    const after = text.slice(m.index + m[0].length);
+    const others = after.replace(EXCEPT, '');
+    if (others !== after && OTHER_BILLS.test(others)) return { rest: others };
+    const program = ctx.model.programs.some(p => plain(p.name) === law.slice(0, -1));
+    const put = PUT_ASIDE.exec(after);
+    const got = put ? null : GOT_IT.exec(after);
+    const on = put || got ? null : new RegExp(`^(?:${IF_CHANGED}、?)?`).exec(after)![0].length;
+    const said = on === null ? (put ?? got) : SAID_SO.exec(after.slice(on));
+    const rest = said && after.slice((on ?? 0) + said[0].length).trim();
+    if (!rest || rest.length < 4) continue;
+    const own = MONEY.test(rest) || (program && PRACTICE.test(rest));
+    // 「国籍法の改正は要らないと思う。いつ成立する？」「国籍法の改正は結構大きな話だけど、誰が出したの？」は、まだ、その法案のこと
+    const elsewhere = own || OTHER_BILLS.test(rest) || [...rest.matchAll(LAW_SAID)].some(r => r[1] !== law && !anyLaw(r[1]!));
+    if ((put && (elsewhere || !(STILL.test(rest) || WHO_WHY.test(rest)))) || (own && !STILL.test(rest)) || (got && OTHER_BILLS.test(rest))) return { rest: program ? null : rest };
+  }
+  return null;
+}
+
+/** その法案と比べた、ほかの法案や法律のこと（「国籍法の改正の前に成立した法律は？」「国籍法改正と同じ日に出た法案は？」「国籍法の改正より大事な法案は？」） */
+const COMPARED = /^(?:以外|の(?:ほか|他|(?:すぐ)?(?:前|次|あと|後)に)|より|と(?:同じ|似た|いっしょ|一緒|並)|みたい|のよう|に似|くらい|ぐらい)[^。?!]*(?<![こそあ]の)(?:法律?案|法律|議案)/;
+/** 使える補助金や給付金のこと（「商法改正に対応するための補助金は？」）。題に給付金とある法律なら、その法律のこと */
+const GRANT = /(?:補助|助成|給付|支援)金|補助|助成/;
+const GRANT_ASKED = new RegExp(`(?:${GRANT.source})(?:は|が|を|って|も|に|の(?!見直|改正|法)|[、。?!]|$)`);
+/** 手続きや窓口のこと。制度の名前の法律なら、その制度の答え（「児童扶養手当法の改正のことで、市役所の窓口はどこ？」） */
+const PROCEDURE = /届け?出|申請|手続|書類|窓口|問い?合わせ|連絡先|電話/;
+
 /**
  * 決まった形では読めないが、法律の名前と、国会や改正のことばがある質問を、同じことを聞く決まった形にする：「国籍法の改正は？」か、中身のことなら「国籍法の改正案の内容は？」。
  * 名前のすぐあとが改正や審議のことばで（「国籍法の改正案は、いつ成立しそう？」）、ほかのことを並べて聞いていなければ、ほかの規則より先に見る。
@@ -275,19 +401,44 @@ const AFTER = /(?:変わ(?:った|る)|(?:改正|成立|施行|可決)(?:(?:さ?
  */
 export function billMentioned(typed: string, ctx: ChatContext, last = false): string | null {
   const text = typed.normalize('NFKC');
-  const said = [...text.matchAll(LAW_SAID)].map(m => ({ law: m[1]!, before: text.slice(0, m.index), after: text.slice(m.index + m[0].length) })).filter(s => !anyLaw(s.law));
+  const said = [...text.matchAll(LAW_SAID)].map(m => ({ law: m[1]!, before: text.slice(0, m.index), after: text.slice(m.index + m[0].length) })).filter(s => !anyLaw(s.law) && !wayOfSelling(s.law, s.before, s.after));
   const all = said.length ? billsOf(ctx) : [];
-  const held = said.filter(s => all.some(b => lawIn(b.l.title, s.law)));
+  const held = said.filter(s => all.some(b => named(b.l.title, s.law)));
   const [law, more] = new Set(held.map(s => s.law));
-  if (!law || more) return null;
-  const sure = held.some(({ before, after }) => {
-    const on = new RegExp(`^(?:${ON_BILL}|${IF_CHANGED})`).exec(after);
-    return !!on && (last || !(LISTED_BEFORE.test(before) || LISTED_AFTER.test(after.slice(on[0].length))));
-  });
+  if (!law || more || lawAside(typed, ctx) || held.every(s => ABROAD.test(s.before))) return null;
+  // 「会社法の改正はいつ？商法は関係ある？」：改正のことを聞いているのは、記録に無い、ほかの法律
+  const changes = (s: { after: string }): boolean => new RegExp(`^${ON_BILL}`).test(s.after);
+  if (!held.some(changes) && said.some(s => !held.includes(s) && changes(s))) return null;
+  // 「児童扶養手当法の改正のお知らせが届いた。何をすればいい？」：前の改正のことなら、いまの法案ではなく、その制度のこと
+  const mine = all.filter(b => named(b.l.title, law));
+  if (ctx.model.programs.some(p => plain(p.name) === law.slice(0, -1)) && (PROCEDURE.test(text) || oldLaw(text, mine, ctx.today))) return null;
+  if (GRANT_ASKED.test(text) && !mine.some(b => GRANT.test(b.l.title))) return null;
+  const past = (after: string): string => after.replace(new RegExp(`^(?:${ON_BILL}|${IF_CHANGED})`), '');
+  if (held.some(({ after }) => COMPARED.test(past(after)))) return null;
+  const sure = held.some(({ before, after }) => past(after) !== after && (last || !(LISTED_BEFORE.test(before) || LISTED_AFTER.test(past(after)))));
   if (!sure && !(last && !NOT_BILL.test(text) && held.some(s => NAMED_ALONE.test(s.after) && (DIET.test(text) || CHANGES.test(s.after))))) return null;
   const q = plain(typed);
   const inner = new RegExp(CONTENT).test(q) || WHO_WHY.test(q) || AFTER.test(q);
   return `${sponsorOf(typed)}${law}の${inner ? '改正案の内容' : '改正'}は？`;
+}
+
+/** 制度を開いたまま、その制度を「手当」「給付金」と呼んで、改正のことを聞いているか（「手当の改正で何が変わる？」）。その制度の名前の法律を変える法案が記録にあれば（児童扶養手当）、そちらの答え */
+export function onOpened(typed: string, opened: string, ctx: ChatContext): boolean {
+  const [, word, law] = /^(手当|給付金?|補助金|助成金|支援金|保険|年金)の(法?)改正(?!法?案)/.exec(plain(typed)) ?? [];
+  if (!word) return false;
+  return plain(opened).includes(word) ? !(law && word === '手当') && !billsOf(ctx).some(b => plain(b.l.title).includes(plain(opened))) : /^(?:給付金?|支援金)$/.test(word);
+}
+
+/** 同じ法律を改正する法案が2つ以上審議中で、院を言っていれば（「参議院で審議中の公職選挙法の改正はどうなった？」「公職選挙法の改正、参議院のほうをウォッチして」）、その院の1件の題で聞いた質問。決まらなければ null */
+export function billInHouse(typed: string, ctx: ChatContext, watch: boolean): string | null {
+  const text = typed.normalize('NFKC');
+  const houses = new Set([...text.matchAll(/([衆参])議?院(?:で(?:の|いま|今)?審議|のほう|の方|にある)/g)].map(m => (m[1] === '衆' ? '衆議院' : '参議院')));
+  const [house, both] = houses;
+  if (!house || both || text.includes('「')) return null;
+  const laws = [...text.matchAll(LAW_SAID)].map(m => m[1]!);
+  const open = billsOf(ctx).filter(b => isOpen(b) && laws.some(law => named(b.l.title, law)));
+  const here = open.filter(b => matterStageWord(b.m, ctx.model.upById)?.startsWith(house));
+  return open.length > 1 && here.length === 1 ? `「${here[0]!.m.title}」${watch ? 'をウォッチして' : 'は、その後どうなった？'}` : null;
 }
 
 /**
@@ -312,9 +463,10 @@ function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | 
   const q = plain(typed).replace(/^「(.+)」/, '$1');
   // 題そのままか、段階で聞いた答えの行の名前（「スポーツ競技不正対策の推進は？」）
   const says = (name: string): boolean => q.startsWith(plain(name)) && only(q.slice(plain(name).length), ...PROGRESS);
-  const titled = all.find(b => says(b.l.title));
-  const said = titled ? null : billTopic(typed);
-  const asked = titled ? null : (said ?? lawOnly(typed));
+  const titled = same ? undefined : all.find(b => says(b.l.title));
+  const said = titled || same ? null : (wholeName(q, all) ?? billTopic(typed));
+  const name = titled || same ? null : (said ?? lawOnly(typed));
+  const asked = name && lawAlone(typed, name, all);
   const having = (word: string): Bill[] => holding(all, word);
   // その名前の法案が無ければ、略した名前とみて、「エネルギー法」なら「エネルギー」で
   const none = !!asked && !having(asked).length;
@@ -322,14 +474,14 @@ function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | 
   const law = none && /^[\p{Script=Han}\p{Script=Katakana}ー]+(?<!法)$/u.test(asked) && (q.includes(`${asked}法案`) || q.includes(`${asked}法律案`)) ? `${asked}法` : asked;
   const full = none && /法$/.test(law!) ? fullName(law!, all, ctx, !said) : null;
   const near = !!full && !isShort(law!, full);
-  const topic = full ?? (none && said && /法$/.test(asked) && asked.length > 3 ? asked.slice(0, -1) : asked);
+  const topic = same ? quoted! : (full ?? (none && said && /法$/.test(asked) && asked.length > 3 ? asked.slice(0, -1) : asked));
   const row = titled ?? (topic ? undefined : all.find(b => says(nameOf(b.l))));
-  const found = topic ? having(topic) : row ? [row] : [];
-  // 出し手も言っていて、その出し手のものが1件なら、それ（「参議院議員が出した手当の法案は？」）
+  const found = same ? all.filter(b => b.l.title === quoted) : topic ? having(topic) : row ? [row] : [];
+  // 出し手も言っていれば、その出し手のものだけ（「参議院議員が出した手当の法案は？」）。1件も無ければ、そう言って、ほかの出し手のものを
   const by = titled ? null : saidSponsor(typed);
   const his = by ? found.filter(b => by.test(b.m.id)) : found;
-  const hit = his.length === 1 ? his : found;
-  const other = [...(found.length ? partyLine(typed) : []), ...(found.length && !his.length ? [OTHER_SPONSOR] : [])];
+  const hit = his.length ? his : found;
+  const other = [...(found.length ? partyLine(typed) : []), ...(by && found.length && !his.length ? [otherSponsor(topic!, by)] : [])];
   // 法律の名前なのに、法案にも、ほかの動き（政令案の意見募集など）の題にも無ければ、無いと言う（「道路交通法の改正は？」に、道路の予算で答えない）
   const { old, day, till } = asOf(ctx);
   if (!hit.length && said && asked && all.length && LAW_NAME.test(asked)) {
@@ -341,15 +493,19 @@ function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | 
   }
   // 「医療の法案はいつ成立する？」は、その分野の動き（local.ts）。法律の名前なら、どれも段階といっしょに並べる
   if (hit.length > 1 && new RegExp(WHEN).test(q) && !(asked && LAW_NAME.test(asked))) return null;
-  const passed = hit.filter(b => !b.l.stop && !isOpen(b)).length;
+  // 言われた出し手のものだけを数えるときも、ことばは、名前の合うもの全体のもの
+  const some = hit.length < found.length;
+  const passed = found.filter(b => !b.l.stop && !isOpen(b)).length;
   // 略した名前とみたときは、近いだけだと言う（「警察法」は、「警察官職務執行法」とは別の法律）
-  const count = `${near ? `名前が「${law}」に近い` : `名前に「${topic}」が入った`}${passed === hit.length ? '法律' : passed ? '法案と法律' : '法案'}は、${hit.length}件です。`;
+  const kind = passed === found.length ? '法律' : passed ? '法案と法律' : '法案';
+  const count = `${near ? `名前が「${law}」に近い` : `名前に「${topic}」が入った`}${kind}${by && some ? `のうち、${saidAs(by)}が出したもの` : ''}は、${hit.length}件です。`;
   if (hit.length < 2) {
     // 同じ題の法案がほかにもあれば、言われた出し手を付けて聞く（題だけでは、どちらか決まらない）
-    const pin = by && his.length === 1 && all.filter(b => b.l.title === hit[0]!.l.title).length > 1 ? `${/^gian:kaku-/.test(hit[0]!.m.id) ? '内閣' : /^gian:shu-/.test(hit[0]!.m.id) ? '衆議院議員' : '参議院議員'}提出の` : '';
+    const pin = by && his.length === 1 && all.filter(b => b.l.title === hit[0]!.l.title).length > 1 ? `${sponsorName(hit[0]!.m.id)}提出の` : '';
     const a = hit[0] ? watchAnswer(`${pin}「${hit[0].m.title}」は、その後どうなった？`, ctx) : null;
     // 題のはじめの、法律の名前（「国籍法」「豪雪地帯」）なら、そのまま。ほかのことば（「水俣病」「警察」）なら、何でさがしたかを先に
-    const own = !topic || (!near && found.length > 1) || (!near && plain(hit[0]?.l.title ?? '').startsWith(topic) && (topic.length > 3 || topic.endsWith('法')));
+    const twins = found.length > 1 && (LAW_NAME.test(topic!) || found.every(b => b.l.title === hit[0]!.l.title));
+    const own = !topic || (!near && twins) || (!near && plain(hit[0]?.l.title ?? '').startsWith(topic) && (topic.length > 3 || topic.endsWith('法')));
     // 古いデータなら、その答えが、いつまでの記録かを言う（chat/watch.ts）ので、ここでは言わない
     return a && { ...a, text: [...other, ...(own ? [] : [`${old.length ? '' : till}${count}`]), a.text].join('\n') };
   }
@@ -368,20 +524,26 @@ function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | 
 
 /** 中身を聞かれた法案の答え：1本なら inside（その法案を開いて聞いたときと同じ答え）。2本以上なら並べ、法律の名前なのに無ければ、記録に無いと言う */
 function ansContent(typed: string, ctx: ChatContext, hits: SiteHits, inside: (m: Matter) => ChatReply): ChatReply | null {
-  const topic = billContent(typed);
-  const all = topic ? billsOf(ctx) : [];
-  if (!topic || !all.length) return null;
+  const all = billsOf(ctx);
+  const quoted = /「(.+)」/.exec(typed)?.[1];
+  // かぎかっこの題の動きがあれば、local.ts（quotedTitle）が答える。無ければ、案件の題（「「防衛省の職員の給与等に関する法律の一部を改正する法律」の内容は？」）
+  const name = billContent(typed) ?? (quoted && ctx.model.updates.some(u => u.title === quoted) ? null : wholeName(plain(typed).replace(/[「」]/g, ''), all, CONTENT));
+  if (!name || !all.length) return null;
+  const topic = lawAlone(typed, name, all);
   const full = /法$/.test(topic) && !holding(all, topic).length ? fullName(topic, all, ctx, false) : null;
   const near = !!full && !isShort(topic, full);
   const found = holding(all, full ?? topic);
   const by = saidSponsor(typed);
   const his = by ? found.filter(b => by.test(b.m.id)) : found;
-  const [one, more] = his.length === 1 ? his : found;
+  const [one, more] = his.length ? his : found;
   // だれが出したかは、すぐあとの説明が言う（「参議院議員提出の法案です」）。言われた出し手のとおりだとは言わない（党の名前は、記録に無い）
   if (!one || more) return one || LAW_NAME.test(topic) ? ansNamed(`${sponsorOf(typed)}${topic}の改正は？`, ctx, hits) : null;
   const a = inside(one.m);
-  const which = `名前の${near ? '近い' : '合う'}${/案$/.test(one.l.title) ? '法案' : '法律'}は、「${one.l.title}」です。`;
-  return { ...a, text: [...partyLine(typed), ...(his.length ? [] : [OTHER_SPONSOR]), which, a.text].join('\n') };
+  // 法律の名前でなければ、何でさがしたかを言う（「職員」「被害者」の字が、題にあるだけかもしれない）
+  const kind = /案$/.test(one.l.title) ? '法案' : '法律';
+  const [own, alone] = [near || (/法律?案?$/.test(topic) ? !full || isShort(topic, full) : plain(one.l.title).startsWith(topic)), found.length === 1];
+  const which = own ? `名前の${near ? '近い' : '合う'}${kind}は、「${one.l.title}」です。` : `名前に「${topic}」が入った${by && !alone ? `法案と法律のうち、${saidAs(by)}が出したもの` : kind}は、「${one.l.title}」です。`;
+  return { ...a, text: [...partyLine(typed), ...(by && !his.length ? [otherSponsor(topic, by)] : []), which, a.text].join('\n') };
 }
 
 /** いつまでの記録か（day は、その日のことば。1週間より前のデータなら、はじめに言う1行も） */
@@ -472,14 +634,17 @@ export function billAnswer(typed: string, ctx: ChatContext, laws: () => ChatRepl
   const timed = time && time !== 'ahead' && ansLawTime(time, ctx);
   if (timed) return timed;
   const ask = billAsk(time === 'ahead' ? 'これから成立する法律は？' : typed);
-  if (!ask) return ansNamed(typed.replace(DEBATE, ''), ctx, hits) ?? (inside ? ansContent(typed, ctx, hits, inside) : null);
   const { model } = ctx;
   const list = LAWS;
   const late = fileUnsure(model.data, 'matters');
-  if (late && ask.want !== 'passed')
+  const byName = ask ? null : (ansNamed(typed.replace(DEBATE, ''), ctx, hits) ?? (inside ? ansContent(typed, ctx, hits, inside) : null));
+  if (!ask && !byName) return null;
+  // 案件のファイルがまだ無ければ、手元にあるのは一部だけなので、「1件です」「記録にありません」とは言わない
+  if (late && (!ask || ask.want !== 'passed'))
     return late === 'waiting'
       ? { text: '法案と予算の案件は、まだ読み込んでいるところです。読み込めたら、もう一度聞いてください。', actions: [list] }
       : { text: '法案と予算の案件を読み込めませんでした。下のボタンで、もう一度読み込めます。', actions: [list, retryAct('matters')] };
+  if (!ask) return byName;
   const all = billsOf(ctx);
   // 国会の議案の案件が1つも無いファイルでは、「ありません」と言わない（ほかの規則が、政策の動きから答える）
   if (!all.length && ask.want !== 'passed') return null;

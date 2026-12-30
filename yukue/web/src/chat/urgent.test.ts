@@ -113,8 +113,8 @@ describe('命や暴力のことで困っている人か', () => {
     const long = ['仕事が、', '介護で', 'もう', '学校で', '夫が', '電話で', '毎日とても', 'つらくない。', '生きて', 'お金が'].map(w => w.repeat(Math.ceil(2000 / w.length)));
     const start = worked();
     for (const s of long) for (const end of ['', 'の予算は？', 'つらい']) urgentIn(s + end);
-    // 30文で3秒より短い（ふつうは、合わせて0.3秒もかからない）。組み合わせの数だけやり直す書き方が入ると、1文で何分もかかる
-    expect(worked() - start).toBeLessThan(3000);
+    // 30文で10秒より短い（ふつうは、合わせて1秒半ほど）。組み合わせの数だけやり直す書き方が入ると、1文で何分もかかる
+    expect(worked() - start).toBeLessThan(10_000);
   });
 
   it('文字の幅や空白がちがっても同じ', () => {

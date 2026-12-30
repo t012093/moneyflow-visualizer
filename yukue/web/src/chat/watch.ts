@@ -741,12 +741,25 @@ const ASKS = new RegExp(`ウォッチ|待ち受け|(?:${WHEN_SET.source}|${WHEN_
 export const asksToWatch = (q: string): boolean => /(?:ウォッチ|待ち受け)(?:(?:に|へ)(?:入れ|足し|追加し)|し)?(?:て(?![いる]|ま[すせ])|たい)/.test(q) && !/って|とは|方法|やり方|しかた|仕方|どうやって|できる/.test(q);
 
 /**
+ * 自分のことを言い終えてから頼む文なら、頼みの文だけ（「母子家庭です。児童扶養手当法の改正をウォッチして」）。頼みの文に、法律や制度の名前があるときだけ
+ * （「国籍法が気になります。ウォッチして」「公職選挙法の改正は2つあります。参議院のほうをウォッチして」は、文のまま）
+ */
+function afterIntro(said: string): string | null {
+  const [, intro, rest] = /^([^「」]*(?:です|ます|ました|でした|いる|ある|った)[。!\n])([^。!\n「」]+[。!]?)$/.exec(said) ?? [];
+  if (!intro || !rest || !ASKS.test(rest)) return null;
+  const p = standPhrase(rest).replace(LEAD_IN, '');
+  return NAMED_RE.test(p) && !NOT_NAMED.test(p) && !/^(?:これ|それ|あれ|この|その|あの|同じ)|の(?:ほう|方)$/.test(p) ? rest : null;
+}
+
+/**
  * 別の案件のことを言ってから頼む文なら、頼んでいるほうだけ。「…は否決されたけど、また出たら教えて」は、はじめに言ったものの次の回の頼み。
  * 頼んでいるほうに名前も「これ」も無ければ（「商法の改正案はまだ成立していないので、成立したら教えて」）、文のまま。かぎかっこの題のあとなら、「これ」のときだけ
  * （「衆議院議員提出の「…」は否決されたので、参議院議員提出のほうを」は、pickTwin が読む）
  */
 function askedPart(q: string): string {
   const said = q.normalize('NFKC');
+  const own = afterIntro(said);
+  if (own) return own;
   const n = ASIDE.exec(said)?.[0].length ?? 0;
   const rest = said.slice(n);
   if (!n || !ASKS.test(rest)) return q;
