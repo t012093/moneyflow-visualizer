@@ -56,6 +56,7 @@ import type { Past } from './past.ts';
 import { ansRsPage, loadRsPage, openedRs, type OpenedRs, type RsPageData } from './rsPage.ts';
 import { onlySaid, saidIn, statementsOf, type Said } from './said.ts';
 import { kindsAsk, MORE, nameIn, sidesAsk, type Side } from './sides.ts';
+import { CLOSE, ELDER, HOME, ME } from './signs.ts';
 import { siteAnswer, type SiteOpen } from './site.ts';
 import { besideLine, besideTax, taxFirst, taxLawAsk } from './taxes.ts';
 import { BOTH_HOUSES, DIET_RECORD, DIET_RECORD_SAY, differAsk, SESSIONS, termAsk, termBare, termHowAsk, termSources, TERMS, type Term } from './terms.ts';
@@ -1081,6 +1082,8 @@ function ansSite(q: string, age: boolean): ChatReply | null {
 
 /** お金のことを聞いていると分かることば */
 const MONEY_ASK_RE = /予算|お金(?!が?(?:も|すら|さえ)?(?:な|足り|ありませ))|いくら|税|円(?!しか|だけ)|(?<!学|生活|養育|食|教育|入院|通院|治療|交通|光熱|部|会)費(?!や)|額|料|支出|兆|億|使(?:わ|っ|い|う|え)/;
+/** 自分や、身近な人のことを言っている */
+const PERSON_RE = new RegExp(`${ME}|${CLOSE}|${HOME}|${ELDER}|お?(?:ばあ|じい|にい|ねえ|兄|姉)(?:ちゃん|さん)`, 'u');
 /** 話しているのではなく、聞いている文の終わり */
 const ASKING_END_RE = /[?？]\s*$|(?:です|ます|でしょう|だろう|の|ん)か[。.]?\s*$/;
 
@@ -1092,7 +1095,8 @@ const ASKING_END_RE = /[?？]\s*$|(?:です|ます|でしょう|だろう|の|�
 function withAside(a: ChatReply, q: string): ChatReply {
   const unread = a.text.startsWith(UNKNOWN_LINE);
   const beside = isFlow(a.action) && !MONEY_ASK_RE.test(q);
-  const aside = asideIn(q, !unread && !beside);
+  // 身近な人や自分のことを話している文（「おばあちゃんのトイレと弟のごはんで毎日0時すぎる」）も、予算の額では答えない
+  const aside = asideIn(q, !unread && !beside) ?? (beside && PERSON_RE.test(q) && tellsAnything(q) ? 'talk' : null);
   if (!aside) return a;
   const page = HELPLINES.life.pages[0]!;
   const line = aside === 'danger' ? ASIDE_SOS : TALK_SOS;
