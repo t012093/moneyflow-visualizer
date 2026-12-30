@@ -913,9 +913,14 @@ async function runOne(browser, c, size, scheme, where) {
       /** 今日（画面の時計の日。日本時間） */
       const pinDay = new Date(NOW + 9 * HOUR_MS).toISOString().slice(0, 10);
       const rules = progRules(pinDay);
-      /** 行のいちばん左（いつまで）の文と、データから、その制度の状態のことば */
-      const wordOf = (p, when) =>
-        /^受付終了|^締切を過ぎました/.exec(when)?.[0] ?? (rules.isCutPastP(p) ? '依頼済みの人だけ' : p.status === 'soon' ? 'これから' : p.status === 'always' ? '通年' : '受付中');
+      /** 行のいちばん左（いつまで）の文と、データから、その制度の状態のことば。締切の無い制度は、行のいちばん左にあることば（「通年」「春と秋」「入学時など」）のまま */
+      const wordOf = (p, when) => {
+        const year = p.short?.when ?? '通年';
+        return (
+          /^受付終了|^締切を過ぎました/.exec(when)?.[0] ??
+          (rules.isCutPastP(p) ? '依頼済みの人だけ' : p.status === 'soon' ? 'これから' : p.status !== 'always' ? '受付中' : when.startsWith(year) ? year : `（行に「${year}」が無い）`)
+        );
+      };
       /** 「制度をさがす」の一覧の制度の行（対象外の見込みを除く。「ほかN件を見る」は開いてから）：名前・段階・状態のことば・残りの日数・締切の日 */
       const cards = async () => {
         // 狭い画面では「AIに聞く」が本文にかぶさって、うしろは押せない。閉じてから読む
@@ -926,7 +931,7 @@ async function runOne(browser, c, size, scheme, where) {
           .map(r => {
             const p = progs.find(x => x.id === r.id);
             const left = /^(?:きょう|あした|あと\d+日)/.exec(r.when)?.[0] ?? '';
-            return { name: p.name, lv: LV_WORD[r.lv] ?? '', word: wordOf(p, r.when), left, day: left ? r.when.slice(left.length) : '' };
+            return { name: p.name, lv: LV_WORD[r.lv] ?? '', word: wordOf(p, r.when), always: p.status === 'always', left, day: left ? r.when.slice(left.length) : '' };
           });
       };
       /** 答えの行が、そのカードと同じ（状態のことば。段階のあるカードは段階も。受付中で締切の札があれば、その日付と「あとN日」も） */
@@ -973,12 +978,14 @@ async function runOne(browser, c, size, scheme, where) {
           (await pressedMode()) === 'すべての制度',
         { t: calls.t, openCards, hash: calls.hash }
       );
-      // 受付中でない制度（通年を除く）は、カードと同じ状態のことばのあとに名前。通年は数だけ
-      const others = all.filter(x => x.word !== '受付中' && x.word !== '通年');
+      // 受付中でない制度（締切の無いものを除く）は、カードと同じ状態のことばのあとに名前。締切の無い制度は数だけ（「春と秋」などの行が混ざれば「通年など」）
+      const others = all.filter(x => x.word !== '受付中' && !x.always);
+      const yearly = all.filter(x => x.always);
+      const yearWord = yearly.some(x => x.word !== '通年') ? '通年など' : '通年';
       check(
         where,
         'かんたん応答「いま受付中の補助金は？」：これから・依頼済みの人だけ・受付終了などは、カードと同じ状態のことばで名前を。通年は数',
-        others.every(x => calls.t.split('\n').some(l => l.startsWith(`${x.word}：`) && l.includes(x.name))) && calls.t.includes(`通年で受け付ける制度が${all.filter(x => x.word === '通年').length}件あります。`),
+        others.every(x => calls.t.split('\n').some(l => l.startsWith(`${x.word}：`) && l.includes(x.name))) && calls.t.includes(`このほか、${yearWord}で受け付ける制度が${yearly.length}件あります。`),
         { others, t: calls.t }
       );
       // 受付中の補助金（Jグランツ）が無ければ、実際の補助金を2つ写して受付中にし（cases.cjs の openGrant。地域とことばで絞れるように2つ）、

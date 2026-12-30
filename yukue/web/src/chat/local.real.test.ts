@@ -112,7 +112,7 @@ describe('かんたん応答：制度の受付（実際のデータ。「制度�
     expect(listed(a.text)).toEqual(open.map(p => p.name));
     // 受付中でないものは、状態のことばのあとに名前（「受付終了：…」）。どの名前も、その制度のきょうの状態の行にある
     for (const p of rounds.filter(x => !open.includes(x))) expect(lines.find(l => l.startsWith(`${statusWord(p, today)}：`)) ?? '', p.name).toContain(p.name);
-    expect(a.text).toContain(`通年で受け付ける制度が${m.programs.length - rounds.length}件あります。`);
+    expect(a.text).toContain(`このほか、通年などで受け付ける制度が${m.programs.length - rounds.length}件あります。`);
     expect(jgOpen).toBeGreaterThan(0);
     expect(lines.at(-1)).toBe(`受付中の補助金（Jグランツ）は${jgOpen}件です。`);
     expect(a.actions?.[0]?.run).toEqual({ kind: 'programs', aud: 'jgrants' });
@@ -674,6 +674,8 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   const WORDS: readonly (readonly [RegExp, string])[] = [
     [/で、一般会計の([\d.]+%)にあたります。/g, 'で、国の予算の$1にあたります。'],
     [/で、一般会計の財源の([\d.]+%)です。/g, 'で、国の予算の財源の$1です。'],
+    // 締切の無い制度には「春と秋」「入学時など」のものもあるので、数は「通年など」（行のことばは、画面の行と同じ）
+    [/\nこのほか、通年で受け付ける制度が/, '\nこのほか、通年などで受け付ける制度が'],
     [
       /入力は任意で、この端末に保存されます。$/,
       '入力は任意で、このブラウザーの中にだけ保存します。\n「仕事を辞めた」「家賃が払えない」のように、どんなときのことかを聞いても、使える制度を答えます。'

@@ -2565,13 +2565,16 @@ const KIND_OF_AUD: Record<Exclude<AudId, 'all'>, KindId> = { family: 'person', p
 /** 受付の状態の言い方の順（lib/find.ts の statusWord のことば。受け付けているものから） */
 const STATE_ORDER = ['受付中', 'これから', '通年', '依頼済みの人だけ', '締切を過ぎました', '受付終了'];
 
+/** 締切の無い制度の数に付けることば。行では「春と秋」「入学時など」と言う制度（programState）が混ざれば「通年など」 */
+const alwaysWord = (ps: readonly Program[]): string => (ps.some(p => p.status === 'always' && p.short && p.short.when !== '通年') ? '通年など' : '通年');
+
 /** 状態ごとの数（「受付中 3件・通年 6件・受付終了 1件」。statusWord のことばで） */
 function stateCounts(ps: readonly Program[], today: string): string {
   const n = new Map<string, number>();
   for (const p of ps) n.set(statusWord(p, today), (n.get(statusWord(p, today)) ?? 0) + 1);
   return [...n.keys()]
     .sort((a, b) => STATE_ORDER.indexOf(a) - STATE_ORDER.indexOf(b))
-    .map(w => `${w} ${n.get(w)}件`)
+    .map(w => `${w === '通年' ? alwaysWord(ps) : w} ${n.get(w)}件`)
     .join('・');
 }
 
@@ -2709,7 +2712,7 @@ function ansCalls(ctx: ChatContext): ChatReply {
       `制度の一覧で、期間を決めて受け付けている制度は${rounds.length}件で、いま受付中は${open.length}件です${open.length ? '（締切の近い順）' : ''}。`,
       ...open.map(p => `・${p.name}：${programState(p, ctx).replace(/^受付中。/, '')}`),
       ...rest,
-      ...(always ? [`このほか、通年で受け付ける制度が${always}件あります。`] : []),
+      ...(always ? [`このほか、${alwaysWord(model.programs)}で受け付ける制度が${always}件あります。`] : []),
       ...(jg ? [jg.line] : [])
     ].join('\n'),
     action: { label: '「制度をさがす」を表示', run: { kind: 'programs', aud: 'all' } },
