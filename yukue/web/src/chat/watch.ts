@@ -1280,8 +1280,8 @@ const usualWords = (q: string, { today }: ChatContext): string =>
 /** 題が、国の予算・補正予算・決算（「令和9年度予算」「令和8年度 補正予算（第1号）」「令和7年度の決算を国会に提出、…」）。「…予算編成の基本方針」「…予算使用の状況」は、ちがう */
 const BUDGET_TITLE = /^令和(元|\d+)年度[の\s]*(?:第(\d)次\s*)?(補正)?(予算|決算)(?!編成|使用)(?:\(第(\d)号\))?/;
 
-/** 国の予算・決算の案件。新しい年度・新しい回から */
-function budgetRows(ctx: ChatContext): (Pick<BudgetSaid, 'kind' | 'nth'> & { m: Matter; fy: number })[] {
+/** 国の予算・決算の案件。新しい年度・新しい回から（「補正予算は？」の答え：local.ts の ansExtra も使う） */
+export function budgetRows(ctx: ChatContext): (Pick<BudgetSaid, 'kind' | 'nth'> & { m: Matter; fy: number })[] {
   return matterPool(ctx)
     .flatMap(m => {
       const t = m.type === 'budget' ? BUDGET_TITLE.exec(m.title.normalize('NFKC')) : null;

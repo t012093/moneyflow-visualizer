@@ -6,7 +6,7 @@ import { anyMatch, excerptOf, hasAllWords, hasTerm, makeDoc, markQuery, officeSa
 import { BONUS, W, type Corpus, type FieldSpec, type SearchKind } from './types.ts';
 import { rowsMaxYen } from './view.ts';
 import type { RsIndexFile } from '../../types.ts';
-import { fullNames, holdsWord, otherSpellings, wordAt } from '../../../../shared/spellings.ts';
+import { fromKana, fullNames, holdsWord, otherSpellings, wordAt } from '../../../../shared/spellings.ts';
 import { foldText } from '../text.ts';
 
 const FIELDS: readonly FieldSpec[] = [
@@ -673,6 +673,15 @@ describe('同じことばの、ほかの書き方（yukue/shared/spellings.ts）
     const q = parseQuery('子供');
     expect(markQuery('子ども・こども・子供', q).filter(p => p.hit).map(p => p.text)).toEqual(['子ども', 'こども', '子供']);
     expect(searchCorpus(c, parseQuery('子供手当'), 20).hits[0]?.excerpt).toContain('こども手当');
+  });
+  it('ひらがなで打った、制度と予算のことばは、漢字の書き方でもさがす。ほかのことばの一部は、そのまま', () => {
+    expect(['じどうてあて', 'こうこうむしょうか', 'ほじょきんのしんせい', 'くにのよさん'].map(otherSpellings)).toEqual([['児童手当'], ['高校無償化'], ['補助金の申請'], ['国の予算']]);
+    expect(titles(c, 'じどうてあて')).toEqual(['児童手当の支給']);
+    expect(titles(c, 'こうこうむしょうか')).toEqual(['高校無償化の動き']);
+    expect(['しごとをやめた', 'かいごがたいへん', 'きょうのよさん', 'こどものてあて', 'ぜいきんがさがる', 'でんきだいのねあがり'].map(fromKana)).toEqual(['仕事をやめた', '介護がたいへん', 'きょうの予算', 'こどもの手当', '税金が下がる', '電気代の値上がり']);
+    // 語の途中や、うしろに続く字でちがうことばになるもの・かなで書く名前
+    const KEEP = ['もりこんで', 'みよさん', 'しんせいかつ', 'かいごう', 'かいしゃく', 'せいふく', 'せいどく', 'いりょうひん', 'おみせて', 'おやこうこうしたい', 'とくにのうぎょう', 'あんしんせいかつ', 'ものをさがす', 'いたさがひどい', 'おさがり', 'まち・ひと・しごと創生', 'ねんきんネット', 'ねんきん定期便', '児童手当'];
+    for (const q of KEEP) expect(fromKana(q), q).toBe(q);
   });
 });
 

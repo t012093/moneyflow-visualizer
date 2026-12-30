@@ -248,7 +248,7 @@ function lawDay({ m }: Bill, promulgated: boolean): { from: string; to: string }
 }
 
 /** 時期を言って聞かれた、成立・公布した法律の答え。国会の議案の案件が1つも無いファイルなら null */
-function ansLawTime({ past, promulgated, passed }: { past: Past; promulgated: boolean; passed: boolean }, ctx: ChatContext): ChatReply | null {
+export function ansLawTime({ past, promulgated, passed }: { past: Past; promulgated: boolean; passed: boolean }, ctx: ChatContext): ChatReply | null {
   const all = billsOf(ctx);
   if (!all.length) return null;
   const { today, model } = ctx;

@@ -100,7 +100,7 @@ describe('年度をくらべる質問（10年分の当初予算から）', () =>
   });
   it('データに無い年度・補正予算・まだ無い年度は、下の額がそれではないことだけを言う', () => {
     const not = `${now}聞かれた年度や、補正予算の額ではありません。`;
-    for (const q of [`${fyLabel(FIRST - 1)}の防衛費は？`, `${yearAt(5)}の年金の予算は？`, '去年の補正予算は？', '令和5年度の防衛費の補正予算は？']) expect(ask(q).text.split('\n')[0], q).toBe(not);
+    for (const q of [`${fyLabel(FIRST - 1)}の防衛費は？`, `${yearAt(5)}の年金の予算は？`, '令和5年度の防衛費の補正予算は？']) expect(ask(q).text.split('\n')[0], q).toBe(not);
     expect(ask(`${yearAt(3)}と${fyLabel(LAST + 1)}の防衛費は？`).text.split('\n')[0]).toContain(`${fyLabel(LAST + 1)}の予算は、まだこのサイトに入っていません。`);
     // 1〜3月の「去年」は、どの年度のことか決められない（chat/when.test.ts）
     expect(ask('去年の防衛費は？', open(), `${LAST + 1}-02-01`).text.split('\n')[0]).toBe(now);
@@ -130,8 +130,26 @@ describe('年度をくらべる質問（10年分の当初予算から）', () =>
   });
   it('推移を載せていない項目（内訳・税）では、くらべられる年度を言う。国の借金は、残高が無いことを', () => {
     const none = `年度ごとの移り変わりは、載せていません。くらべられるのは、${yearAt(1)}と${fy.label}の当初予算だけです。`;
-    for (const q of ['年金は過去最大？', '消費税の推移は？', '税収は過去最高？', '年金は10年前と比べて増えた？']) expect(ask(q).text.split('\n')[0], q).toBe(none);
+    for (const q of ['年金は過去最大？', '消費税の推移は？', '所得税は過去最高？', '年金は10年前と比べて増えた？']) expect(ask(q).text.split('\n')[0], q).toBe(none);
     for (const q of ['国の借金は過去最大？', '国の借金は増え続けている？', '借金は年々増えてる？']) expect(ask(q).text, q).toMatch(/^国の借金の総額（国債の残高）は、このサイトのデータにはありません。/);
+  });
+  it('税収の合計は、項目のページが無くても、10年分の額から', () => {
+    const t = budget.tiles.find(x => x.label === '税収')!.series;
+    const top = Math.max(...t);
+    const first = (q: string): string => ask(q).text.split('\n')[0]!;
+    for (const q of ['税収は過去最高？', '税収がいちばん多かった年は？']) {
+      expect(first(q), q).toBe(`${fyLabel(FIRST)}からの当初予算では、税収がいちばん大きいのは、${fyLabel(fy.years[t.indexOf(top)]!)}の${trillions(top)}です。それより前の額は、載せていません。`);
+    }
+    for (const q of ['税収の推移は？', '税収は増え続けている？']) expect(first(q), q).toBe(`当初予算の推移では、税収は、${fyLabel(FIRST)}が${trillions(t[0]!)}、${fyLabel(LAST)}が${trillions(t.at(-1)!)}です。`);
+    expect(ask(`${yearAt(3)}の税収は？`).text.split('\n').slice(0, 2)).toEqual([`${yearAt(3)}の当初予算では、税収は${trillions(t.at(-4)!)}です。`, now]);
+  });
+  it('出典には、その額をとった資料だけを足す', () => {
+    const cited = (q: string): string[] => (ask(q).sources ?? []).map(s => budget.sources!.find(x => x.url === s.url)?.id ?? s.name);
+    expect(cited('予算は過去最大？')).toContain('mof-stat19');
+    expect(cited('国債の発行は去年いくら？')).toContain('mof-basic-bond');
+    expect(cited('去年の税収は？')).toContain('mof-basic-tax');
+    // 税目と内訳の前年度の額は、その項目の資料にある（推移の資料には無い）
+    for (const q of ['去年の消費税収は？', '去年の年金の予算は？', '年金は過去最大？']) expect(cited(q).filter(id => /stat19|basic/.test(id)), q).toEqual([]);
   });
   it('年度のことばだけの質問か', () => {
     for (const q of ['去年は？', '2023年度は？', '前の年度は？', '前年度との差は？', '昨年度との比較', 'どの年がいちばん多い？', 'これの推移を見たい', '年々増えているの？']) expect(yearsOnly(q), q).toBe(true);
