@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { HELPLINES, helplineText, type HelpKind } from '../../../shared/helplines.ts';
 import { acts, ask, model, open, prog, rsIndex, today } from '../test/realData.ts';
+import { worked } from '../test/worked.ts';
 import { createLocalProvider } from './local.ts';
 import { absentIn } from './needs.ts';
 import { screenLabel } from './screen.ts';
@@ -110,10 +111,10 @@ describe('命や暴力のことで困っている人か', () => {
 
   it('長い文でも、すぐに見分ける', () => {
     const long = ['仕事が、', '介護で', 'もう', '学校で', '夫が', '電話で', '毎日とても', 'つらくない。', '生きて', 'お金が'].map(w => w.repeat(Math.ceil(2000 / w.length)));
-    const start = performance.now();
+    const start = worked();
     for (const s of long) for (const end of ['', 'の予算は？', 'つらい']) urgentIn(s + end);
     // 30文で3秒より短い（ふつうは、合わせて0.3秒もかからない）。組み合わせの数だけやり直す書き方が入ると、1文で何分もかかる
-    expect(performance.now() - start).toBeLessThan(3000);
+    expect(worked() - start).toBeLessThan(3000);
   });
 
   it('文字の幅や空白がちがっても同じ', () => {

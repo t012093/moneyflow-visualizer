@@ -3,6 +3,7 @@ import { fyLabel } from '../lib/dates.ts';
 import { flowPageOf, pageItem, pageLead } from '../lib/flowPage.ts';
 import { amountText } from '../lib/format.ts';
 import { ask, model, open, today } from '../test/realData.ts';
+import { worked } from '../test/worked.ts';
 import { flowAsk, landsAsk, landsOnly, paidToAsk, partOnlyAsk, partsAsk, perHeadAsk, recordAsk, spentAsk, trendAsk, whatAsk, whichYearAsk, whyAsk, withoutLands, withoutYears, yearsOnly } from './flowAsk.ts';
 
 const { budget, fy, fmt } = model;
@@ -220,9 +221,9 @@ describe('読むのにかかる時間', () => {
     const PARTS = ['5年前より', '令和5年度の', '去年より', 'おととしの', '10年前と比べて', '推移は', '過去最大', '1人あたり', '他の国と比べて', '3年前の', '内訳を大きい順に', '使い残し', 'ミサイルに', 'お金が余って'];
     for (const p of PARTS) {
       const q = `${p.repeat(30)}猫`;
-      const start = performance.now();
+      const start = worked();
       for (const read of [yearsOnly, flowAsk, trendAsk, recordAsk, withoutYears, landsAsk, landsOnly, withoutLands, paidToAsk, perHeadAsk, partsAsk, spentAsk, partOnlyAsk]) read(q);
-      expect(performance.now() - start, p).toBeLessThan(400);
+      expect(worked() - start, p).toBeLessThan(400);
     }
   });
 });

@@ -44,7 +44,7 @@ import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
 import { aboutMe, ANY_TOWN, bareThing, boughtFirst, briefAsk, CHANNEL_RE, cityIn, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, dueAsk, firmKindAsk, followAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, homeThing, howAsk, isNounLike, judgeAsk, latestAsk, listAsk, localMoney, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, paidAsk, plainNews, resultAsk, saysPlace, saysThing, sentAsk, spanSaid, stateAsk, taxedAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, WAGE_FLOOR_RE, type Follow, type VatAsk, type YearSaid, USE_RE, vatAsk, wasteAsk, watchHelpAsk, whoAsk, yearDigits, yearName, yearsSaid } from './asks.ts';
 import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
 import { basicAsk, saysNation, type BasicAsk } from './basics.ts';
-import { ansLawTime, billAnswer, enactedLine, lawsPassedIn } from './bills.ts';
+import { ansLawTime, billAnswer, billMentioned, enactedLine, lawsPassedIn } from './bills.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
 import { flowAsk, landsAsk, landsOnly, lowAsk, paidToAsk, partOnlyAsk, partsAsk, perHeadAsk, recordAsk, spentAsk, trendAsk, type PartsAsk, whatAsk, whichYearAsk, whyAsk, withoutLands, withoutYears, yearsOnly } from './flowAsk.ts';
 import { findGrants, GRANT_WHO, grantLines, grantLinks, grantNote, grantsAct, ownGrants, prefAt, prefNote, prefOf, prefShort, topicParts, type GrantsFound } from './grants.ts';
@@ -1235,6 +1235,9 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   const age = dataAsk(q);
   const page = ansNotJudged(q) ?? ansHere(q, ctx, hits, rs) ?? (age && ansDataAge(age, ctx)) ?? ansSite(q, !!age) ?? (basic && ansBasic(basic, ctx)) ?? (latestAsk(q) ? ansUpdates(undefined, false, ctx) : null);
   if (page) return page;
+  // 決まった形では読めなくても、法律の名前と、国会や改正のことばがあれば、その法案のこと（「国籍法の改正案は、いつ成立しそう？」「国籍法の審議、いまどこ？」）
+  const mentioned = quoted ? null : billMentioned(q, ctx);
+  if (mentioned && mentioned !== q) return usualAnswer(mentioned, ctx, hits, rs);
   // 制度（補助金）を開いたままの、続きの質問（「引っ越したらまた手続きがいる？」「落ちた理由は教えてもらえる？」）。申請の準備で、出し方や書類だけを聞かれたとき（「提出のしかたは？」）は、下で、その制度の申請のしかた
   const papers = state.view === 'apply' && /申請|書類|そろえ|提出/.test(q);
   if (!(quoted && /法|案|予算|補助|助成|給付|事業|計画|について/.test(quoted)) && !(papers && only(plain(q), '申請', '書類', 'そろえ', '提出', '必要', 'しかた', '仕方', '方法', 'やり方', '手順', 'どう', '何', 'なに', 'これ', 'この')) && ofOpened(q, ctx)) {

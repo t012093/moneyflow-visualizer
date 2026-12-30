@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HELPLINES, type HelpKind } from '../../../shared/helplines.ts';
 import { ask, open } from '../test/realData.ts';
+import { worked } from '../test/worked.ts';
 import { saysSomething, suffers, troubled } from './signs.ts';
 import { givesHelp } from './texts.ts';
 import { asideIn, urgentIn } from './urgent.ts';
@@ -287,8 +288,8 @@ describe('どの相談先かは読めないが、困りごとを話している�
 
   it('長い文でも、すぐに見分ける', () => {
     const long = ['娘が、', '先輩に', 'お金を', '学校で', 'こわくて', '電話が', '見知らぬ人が', '泣いて', '家の前に'].map(w => w.repeat(Math.ceil(1500 / w.length)));
-    const start = performance.now();
+    const start = worked();
     for (const s of long) for (const end of ['', 'しまった', 'の予算は？']) { asideIn(s + end); suffers(s + end); troubled(s + end, true); saysSomething(s + end); }
-    expect(performance.now() - start).toBeLessThan(3000);
+    expect(worked() - start).toBeLessThan(3000);
   });
 });

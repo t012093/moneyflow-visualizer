@@ -220,6 +220,30 @@ function fullName(short: string, bills: readonly Bill[], { model }: ChatContext,
   return names.size === 1 ? [...names][0]! : null;
 }
 
+/** 国会や改正のことを聞くことば */
+const ABOUT_BILL = /改正|法案|法律案|審議|成立|可決|否決|採決|国会|委員会|施行|公布|提出|廃案|見直|変わ|変え/;
+/** 文のどこかに出ている、法律の名前（「国籍法の審議、いまどこ？」の「国籍法」）。「申請方法」「司法」「憲法」は、ちがう */
+const LAW_SAID =
+  /(?<![\p{Script=Han}\p{Script=Katakana}ー])[\p{Script=Han}\p{Script=Katakana}ー]{1,20}(?<![方手技療作製司立違合適憲])法(?=の?(?:一部|改正|見直|審議|成立|施行|公布|可決|否決|採決|提出)|の?法?案|[ぁ-ん、。,\s?!]|$)/gu;
+/** 出した人と、わけ（「国籍法改正案を出したのは誰？」「国籍法の改正はなぜ？」）：法案の説明（「参議院議員提出の法案です」）と、中身のこと */
+const WHO_WHY = /提出者|(?:誰|だれ)(?:が|の|なの|[?]|$)|なぜ|なんで|どうして/;
+/** 変わったあとのことを聞くことば（「国籍法が変わったら、二重国籍はどうなる？」「警職法の改正でクマは撃てる？」）：法案の中身のこと */
+const AFTER = /(?:変わ(?:った|る)|(?:改正|成立|施行|可決)(?:(?:さ?れ|し)(?:た|る)|する)?)(?:ら|と|なら|で(?!す))(?!.*(?:教え|知らせ|メール|連絡|通知))/;
+/**
+ * 決まった形では読めないが、法律の名前と、国会や改正のことばがある質問（「国籍法の改正案は、いつ成立しそう？」「国籍法の審議、いまどこ？」）を、同じことを聞く決まった形にする：
+ * 「国籍法の改正は？」か、中身のことなら「国籍法の改正案の内容は？」。題にその法律の名前がある法案が記録に無いか、そういう法律を2つ以上言っていれば null
+ */
+export function billMentioned(typed: string, ctx: ChatContext): string | null {
+  const q = plain(typed);
+  const laws = ABOUT_BILL.test(q) ? (q.match(LAW_SAID) ?? []) : [];
+  const all = laws.length ? billsOf(ctx) : [];
+  // 「水道法」は「下水道法」ではない。「消費税法」を、「消費税の税率を…引き下げる…法律案」の略とみない
+  const held = (w: string): boolean => all.some(b => new RegExp(`(?<![\\p{Script=Han}\\p{Script=Katakana}ー])${w}`, 'u').test(plain(b.l.title))) || (!w.endsWith('税法') && !!fullName(w, all, ctx, false));
+  const [law, more] = new Set(laws.filter(held));
+  const inner = new RegExp(CONTENT).test(q) || WHO_WHY.test(q) || AFTER.test(q);
+  return law && !more ? `${SPONSOR.exec(q)?.[0] ?? ''}${law}の${inner ? '改正案の内容' : '改正'}は？` : null;
+}
+
 /** 話題や名前を言った法案の答え。題に当たる法案が無ければ null（法律の名前を言っていれば、無いこと） */
 function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | null {
   const quoted = /「(.+)」/.exec(typed)?.[1];

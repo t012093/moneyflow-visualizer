@@ -9,7 +9,7 @@ import { appData, matter, update } from '../test/fixtures.ts';
 import { data as realData, today as realDay } from '../test/realData.ts';
 import type { AppData } from '../data/load.ts';
 import type { Matter } from '../types.ts';
-import { billAsk, billContent, billTopic, lawOnly, lawTimeAsk } from './bills.ts';
+import { billAsk, billContent, billMentioned, billTopic, lawOnly, lawTimeAsk } from './bills.ts';
 import { localAnswer } from './local.ts';
 import { screenLabel } from './screen.ts';
 import type { ChatReply } from './types.ts';
@@ -509,6 +509,29 @@ describe('名前や話題を言って、中身・出し手・審議を聞かれ�
       expect(inside.text, law).not.toContain('見つかりませんでした');
       for (const q of [`${who}が出した${law}の改正案の内容は？`, `${who}が提出した${law}の改正案は何を変えるの？`, `${law}の改正案のポイントは？`]) expect(real(q), q).toEqual(inside);
     }
+  });
+
+  it('決まった形では読めなくても、法律の名前と、国会や改正のことばがあれば、その法案の答え', () => {
+    const bills = [bill('san-222-21', '港湾法の一部を改正する法律案', '参議院で審議中', { events: [{ date: '2026-12-04', at: 0, text: '提出' }] }), bill('kaku-222-22', '下水道法の一部を改正する法律案', '衆議院で審議中', { events: [{ date: '2026-12-08', at: 0, text: '提出' }] })];
+    const data = appData({ matters: { ...DATA.matters, items: [...DATA.matters.items, ...bills.map(b => b.m)] }, updates: { ...DATA.updates, items: [...DATA.updates.items, ...bills.map(b => b.u)] } });
+    const a = asker(data, DAY);
+    for (const q of ['港湾法の改正案は、いつ成立しそう？', '港湾法の改正案の審議は進んでる？', '港湾法の審議、いまどこ？', 'ニュースで見たけど港湾法って変わるの？', '参議院で港湾法の改正案はいつ採決される？', '港湾法の改正が成立したらメールして']) expect(a(q), q).toEqual(a('港湾法の改正は？'));
+    expect(a('港湾法の改正は？').text).toContain('「港湾法の一部を改正する法律案」は、いま「参議院で審議中」の段階です');
+    // 変わったあとのことは、中身の答え（説明は載せていない、と言う）
+    for (const q of ['港湾法が変わったら、うちの倉庫はどうなる？', '港湾法の改正で船は止められる？', '港湾法の改正の中身を小学生にも分かるように教えて', '港湾法の改正案って私に影響ある？', '港湾法改正案を出したのは誰？', '港湾法改正案の提出者は？', '港湾法の改正はなぜ？']) expect(a(q), q).toEqual(a('港湾法の改正案の内容は？'));
+    expect(a('港湾法の改正案の内容は？').text).toContain('の説明は、載せていません');
+    // 記録に無い法律・ほかの法律の名前の一部・2つの法律・国会のことを聞いていないとき・「憲法」は、読みかえない
+    const reader = (from: AppData, today: string): ((q: string) => string | null) => {
+      const now = new Date(`${today}T10:00:00+09:00`);
+      const model = buildModel(from, undefined, now.getTime());
+      const state = new AppStore(model, { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => now }).getState();
+      return q => billMentioned(q, { model, state, screen: '', today });
+    };
+    const read = reader(data, DAY);
+    for (const q of ['水道法の改正は進んでる？', '民法の改正はいつ成立しそう？', '港湾法と下水道法の改正はどっちが先？', '港湾法に違反するとどうなる？', '港湾法違反で捕まった人は？', '憲法改正の審議は進んでる？', '申請方法は変わる？']) expect(read(q), q).toBeNull();
+    expect(read('参議院議員が出した港湾法の改正案は、いつ成立しそう？')).toBe('参議院議員が出した港湾法の改正は？');
+    // 「消費税法」は、「消費税の税率を…引き下げる…法律案」の略ではない（税の答え：taxes.ts）
+    expect(reader(realData, realDay)('消費税法は変わった？')).toBeNull();
   });
 
   it('法案は無くても、題にその法律の名前がある動きがあれば、その数と、さがすボタン。「地方交付税法」は、税金の法律として読まない', () => {

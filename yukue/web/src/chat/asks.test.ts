@@ -4,6 +4,7 @@ import { filterJGrants, nearArea } from '../lib/jgrants.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
+import { worked } from '../test/worked.ts';
 import { aboutMe, bareThing, cityIn, doItForMeAsk, firmKindAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, howAsk, localMoney, needAsk, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, wasteAsk, watchHelpAsk, whoAsk, yearDigits } from './asks.ts';
 import { prefShort } from './grants.ts';
 import { ansSelf, nounWords } from './local.ts';
@@ -474,9 +475,9 @@ describe('制度の受付と、申請のしかたを聞かれたら、そのこ�
       expect([stateAsk(q), howAsk(q)], q).toEqual([false, false]);
   });
   it('同じことばをくり返した長い文でも、すぐに読み終わる', () => {
-    const start = performance.now();
+    const start = worked();
     for (const head of ['申請できる', 'まだ申請できる', '次の回', '手順', '何がいる']) for (const f of [whoAsk, needAsk, stateAsk, howAsk]) expect(f(`${head}${'のです'.repeat(60)}x`)).toBe(false);
-    expect(performance.now() - start).toBeLessThan(500);
+    expect(worked() - start).toBeLessThan(500);
   });
   it('制度を開いているとき：その制度の、受付の状態。提出先とそろえるもの（ほかの制度の一覧で答えない）', () => {
     for (const hash of ['find/gyomu', 'find/it-dx', 'find/jidou', 'apply/it-dx', 'apply/gyomu']) {

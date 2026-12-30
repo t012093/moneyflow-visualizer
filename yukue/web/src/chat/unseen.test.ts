@@ -115,14 +115,16 @@ describe('はじめて見る言い方の質問（実際のデータ）', () => {
     expect(acts(at('基金の残高が大きい順に10本', ['基金', '残高', '10本'])).map(a => a.run)).toEqual([{ kind: 'search', query: '基金' }]);
   });
 
-  it('さがすことばだけの答えでも、質問の中の法律の名前を落とさない（「議員が出した国籍法」）。議員・内閣・改正案だけで、さがさせない', () => {
+  it('質問の中の法律の名前を落とさない（「議員が出した国籍法」）：法案があればその法案、無ければ、その名前でさがすボタン。議員・内閣・改正案だけで、さがさせない', () => {
     // 制度の名前の法律（「児童扶養手当法」）は、その制度の答え
     const laws = data.matters.items.flatMap(m => (m.id.startsWith('gian:') && /^([^のに及]{1,9}法)の一部を改正する/.exec(m.title)?.[1]) || []).filter(law => !data.programs.some(p => law.startsWith(p.name)));
     expect(laws.length).toBeGreaterThan(0);
     for (const law of laws.slice(0, 3)) {
-      const a = ask(`参議院議員が出した${law}の改正案と内閣の案のちがいは？`);
-      expect(acts(a), law).toContainEqual({ label: `「${law}」でさがす`, run: { kind: 'search', query: law } });
+      expect(ask(`参議院議員が出した${law}の改正案と内閣の案のちがいは？`), law).toEqual(ask(`参議院議員が出した${law}の改正案は？`));
+      expect(text(`参議院議員が出した${law}の改正案と内閣の案のちがいは？`), law).toContain(law);
     }
+    const other = data.updates.items.map(u => /([\p{Script=Han}ー]{3,}法)(?:施行|第)/u.exec(u.title)?.[1]).find(law => law && !law.endsWith('税法') && !data.matters.items.some(m => m.title.includes(law)));
+    if (other) expect(acts(ask(`参議院議員が出した${other}の改正案と内閣の案のちがいは？`)), other).toContainEqual({ label: `「${other}」でさがす`, run: { kind: 'search', query: other } });
     for (const q of ['衆議院の優越って何？', '参議院議員の任期は何年？', '国会議員の給料は上がるの？']) for (const x of acts(ask(q))) expect(x.label, q).not.toMatch(/^「(?:衆議院|参議院|国会)(?:議員)?」/);
   });
 
