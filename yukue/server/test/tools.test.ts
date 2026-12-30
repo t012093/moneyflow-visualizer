@@ -604,6 +604,19 @@ describe('公募・意見募集の、きょうの状態', () => {
     assert.equal('status' in call('get_matter', { id: 'm:fy27' }), false);
   });
 
+  test('動きの段階のことば：案件が「政府案」に着いたら、前の動きも「政府案を編成中」とは言わない（画面と同じことば）', () => {
+    const steps = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
+    const said = (cur: number, own = steps): string[] =>
+      withData(
+        file => file('matters.json', o => Object.assign(o.items.find(x => x.id === 'm:fy27')!, { cur, steps: own })),
+        d => [String(listed('curated:fy27', '2026-12-02', d).stage), call('get_update', { id: 'curated:fy27' }, d).stage.now]
+      );
+    assert.deepEqual(said(0), ['政府案を編成中', '政府案を編成中'], 'まだ着いていない');
+    assert.deepEqual(said(1), ['政府案', '政府案'], '着いた');
+    assert.deepEqual(said(3), ['政府案', '政府案'], '先に進んだ');
+    assert.deepEqual(said(3, ['案', '決定', '審議', '成立', '執行', '決算']), ['政府案を編成中', '政府案を編成中'], '並びのちがう案件の番号では、言いかえない');
+  });
+
   test('案件：着いた段階（cur）より先の段階に出来事があれば、そこへ向けて進めているところと言う（画面と同じことば）', () => {
     withData(
       file =>

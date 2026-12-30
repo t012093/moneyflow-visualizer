@@ -227,6 +227,35 @@ test('案件：集めた動きで先の段階に進んだら、着いた段階�
   assert.deepEqual([see(built(enacted))[0], mattersAhead([enacted], [built(enacted)])], [4, []]);
 });
 
+test('案件：同じ日の関係する動きは、人が書いたもの・重要度の高いものを先に', () => {
+  const day = (id: string, over: Partial<UpdateItem> = {}) => item({ id, title: `第2次補正予算 ${id}`, date: '2026-12-10', ...over });
+  const items = [day('kantei:a'), day('mof:big', { importance: 80 }), day('curated:z', { sourceId: 'curated', enriched: 'curated', importance: 40 }), day('mof:old', { date: '2026-12-01', importance: 99 })];
+  const [m] = buildMatters({ items, hidden: [], defs: [hosei], gian: {}, prev: [] }).matters;
+  assert.deepEqual(m?.updateIds, ['curated:z', 'mof:big', 'kantei:a', 'mof:old', 'curated:hosei2'], '画面は、はじめの動きを「いちばん新しい動き」として出す');
+});
+
+test('案件：人が書いた動きは、題で決まりに当てる（説明で触れているだけの案件には、ひも付けない）', () => {
+  const hand = (title: string, summary: string) => item({ id: 'curated:x', sourceId: 'curated', enriched: 'curated', title, summary, date: '2026-12-10' });
+  const linked = (u: UpdateItem): boolean => !!buildMatters({ items: [u], hidden: [], defs: [hosei], gian: {}, prev: [] }).matters[0]?.updateIds.includes(u.id);
+  assert.equal(linked(hand('令和9年度予算、基本方針を決定', '第2次補正予算と合わせて編成します。')), false);
+  assert.equal(linked(hand('第2次補正予算、規模を公表', '金額を公表しました。')), true);
+  assert.equal(linked(item({ id: 'mof:x', title: '大臣談話', summary: '第2次補正予算を国会に提出しました。', date: '2026-12-10' })), true, '集めた動きは、説明も見る');
+});
+
+test('案件：段階へ向けた出来事は、その段階に着いたら、1つ前の段階に置く（着いた日が、前の発表の日と読まれないように）', () => {
+  const def: CuratedMatterDef = {
+    ...hosei, id: 'm:r9', title: '令和9年度予算', steps: ['概算要求', '政府案', '国会審議', '成立'], cur: 0, open: [],
+    events: [{ date: '2026-09-04', at: 0, text: '概算要求' }, { date: '2026-12-04', at: 1, text: '「予算編成の基本方針」を閣議決定' }],
+    match: { any: ['令和9年度予算'] }, stageRules: [{ when: '予算政府案', at: 1, advance: true }, { when: '基本方針|建議', at: 1 }]
+  };
+  const built = (...items: UpdateItem[]) => buildMatters({ items, hidden: [], defs: [def], gian: {}, prev: [] }).matters[0]!;
+  const see = (m: Matter) => [m.cur, m.events.map(e => [e.date, e.at])];
+  const advice = item({ id: 'mof:kengi', title: '令和9年度予算の編成等に関する建議', date: '2026-11-20' });
+  const decided = item({ id: 'mof:seifuan', title: '令和9年度予算政府案', date: '2026-12-24' });
+  assert.deepEqual(see(built(advice)), [0, [['2026-09-04', 0], ['2026-11-20', 1], ['2026-12-04', 1]]], '着くまでは、次の段階へ向けた出来事');
+  assert.deepEqual(see(built(advice, decided)), [1, [['2026-09-04', 0], ['2026-11-20', 0], ['2026-12-04', 0], ['2026-12-24', 1]]], '着いた日は、政府案の日');
+});
+
 test('案件：出来事のない案件は出さず、並びは新しい順・IDの順', () => {
   const quiet: CuratedMatterDef = { ...hosei, id: 'm:quiet', events: [], match: { any: ['当てはまらない言葉'] } };
   const a: CuratedMatterDef = { ...hosei, id: 'm:b', events: [{ date: '2026-11-01', at: 0, text: 'x' }], match: { any: ['当てはまらない言葉'] } };

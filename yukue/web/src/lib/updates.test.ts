@@ -728,6 +728,10 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
     const steps = u.stage!.steps;
     // 令和9年度予算：案件は「概算要求」に着いたところ。動きは「政府案」の段階で、ことばは「政府案を編成中」
     expect(updateStage(u, { steps, cur: 0 })).toEqual({ n: 4, reached: 0, at: 1, word: '政府案を編成中' });
+    // 案件が「政府案」に着いたら、前の動きの行も「編成中」とは言わない。並びのちがう案件・国会の議案の案件では、データの呼び名のまま
+    for (const cur of [1, 2, 3]) expect(updateStage(u, { steps, cur }), String(cur)).toEqual({ n: 4, reached: 1, at: 1, word: '政府案' });
+    expect(updateStage(u, { steps: ['a', 'b', 'c', 'd'], cur: 2 })?.word).toBe('政府案を編成中');
+    expect(updateStage(u, { steps, cur: 2, origin: 'bill' })?.word).toBe('政府案を編成中');
     // 呼び名が段階の名前だけなら「…に向けて進行中」（着いたように読ませない）
     const bare = update({ id: 'b', stage: { steps, index: 1, label: '' } });
     expect(updateStage(bare, { steps, cur: 0 })).toEqual({ n: 4, reached: 0, at: 1, word: '政府案に向けて進行中' });

@@ -772,7 +772,8 @@ async function rests(R) {
 
 /**
  * 1件や条件を指すアドレスを開いて下まで読んだあと、メニューで同じ画面を押したとき：どの画面も、いちばん上（見出し）から。
- * 「戻る」と、離れたときの所。制度をさがすは find.lists が、くわしく見る。お金の流れは、項目ごとに別のページ
+ * 「戻る」と、離れたときの所。フォーカスも、見えている所に（見出しに残ると、次の Tab でページがいちばん上へ動いてしまう）。
+ * 制度をさがすは find.lists が、くわしく見る。お金の流れは、項目ごとに別のページ
  */
 async function menus(R) {
   const { data } = R;
@@ -804,7 +805,14 @@ async function menus(R) {
         w.ykLast = scrollY;
         return w.ykSame > 20;
       });
-      return page.evaluate(() => ({ hash: decodeURIComponent(location.hash.slice(1)), y: Math.round(scrollY), focus: document.activeElement ? document.activeElement.tagName : '', h1: document.querySelector('#main h1')?.getBoundingClientRect().top > 0 }));
+      return page.evaluate(() => {
+        const el = document.activeElement;
+        const r = el && el !== document.body ? el.getBoundingClientRect() : null;
+        const fixed = s => [...document.querySelectorAll(s)].filter(e => /^(?:sticky|fixed)$/.test(getComputedStyle(e).position) && e.getClientRects().length).map(e => e.getBoundingClientRect())[0];
+        const [hdr, tab] = [fixed('.hdr'), fixed('.tabbar')];
+        const seen = !!r && r.bottom > (hdr ? hdr.bottom : 0) && r.top < (tab ? tab.top : innerHeight);
+        return { hash: decodeURIComponent(location.hash.slice(1)), y: Math.round(scrollY), focus: el ? el.tagName : '', seen, h1: document.querySelector('#main h1')?.getBoundingClientRect().top > 0 };
+      });
     };
     let pressed = 0;
     for (const [name, view, hash] of OPEN) {
@@ -826,6 +834,7 @@ async function menus(R) {
       await page.waitForFunction(h => decodeURIComponent(location.hash.slice(1)) === decodeURIComponent(h), hash);
       const back = await now();
       check(where, `${name}：そこで「戻る」と、離れたときの所`, Math.abs(back.y - left.y) <= 2, { left, back });
+      check(where, `${name}：「戻る」のあとのフォーカスは、見えている所に`, back.seen, back);
     }
     check(where, '確かめの前提：メニューから押せた画面がある', pressed >= 4, pressed);
     await done();

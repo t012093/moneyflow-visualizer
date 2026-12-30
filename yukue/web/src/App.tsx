@@ -432,12 +432,10 @@ function focusMark(el: Element): string | null {
   return el.id ? `#${CSS.escape(el.id)}` : null;
 }
 
-/** 本文のうち、見えている所にある、最初にフォーカスを受ける要素 */
-function firstInBand(): HTMLElement | null {
-  const main = document.getElementById('main');
-  if (!main) return null;
+/** 見えている所にある、最初の sel（ふだんは、フォーカスを受ける要素）。本文から。本文がもう見えていなければ、ページの終わり（.foot）から */
+function firstInBand(sel = FOCUSABLE): HTMLElement | null {
   const band = readingBand();
-  for (const el of main.querySelectorAll<HTMLElement>(FOCUSABLE)) {
+  for (const el of document.querySelectorAll<HTMLElement>(`:is(#main, .foot) :is(${sel})`)) {
     if (el.closest(FIXED_PARTS) || !el.getClientRects().length || el.checkVisibility?.() === false) continue;
     const r = el.getBoundingClientRect();
     if (r.top >= band.top && r.bottom <= band.bottom) return el;
@@ -514,7 +512,7 @@ let activated: { el: Element; inDock: boolean } | null = null;
  *     　新しく来た画面：画面の見出し（h1）。1件を指して開いた（reveal）ときは、その1件。
  *     　　画面が自分で動かして、見出しが見えている所の外に出たとき（節を指すアドレスなど）は、見せている所（shownTarget）
  *     　「戻る」「進む」で来た画面：前にその画面で開いた・フォーカスしていた要素（見えている所にあれば）、
- *     　　なければ、戻した位置で見えている最初の要素。位置がいちばん上なら見出し
+ *     　　なければ、戻した位置で見えている最初の要素（押せるものが無ければ、見出しや行）。位置がいちばん上なら見出し
  *   同じ画面の中の「戻る」「進む」（1件・条件のちがうアドレスへ）も、「戻る」「進む」で来た画面と同じに置く（名前は読み上げない。
  *     フォーカスが、見えている所にあれば、動かさない）。申請の準備の段階のあいだは、画面が自分で決める（components/apply/place.ts）
  *   画面が自分でフォーカスを置いたとき（入力欄・節・ウォッチの1件など）や、「AIに聞く」の欄で押したとき・打っているときは、動かさない。
@@ -585,7 +583,8 @@ function useViewArrival(page: string, route: string, name: string, reveal: Revea
         const marked = mark ? [...(document.getElementById('main')?.querySelectorAll<HTMLElement>(mark) ?? [])].find(el => inBand(el, band)) : undefined;
         if (marked) return { to: marked, best: true };
         if (restored()) {
-          const first = firstInBand();
+          // 押せるものが見えていない所（ページの終わりの、文だけの所）でも、離れた見出しには置かない（次の Tab で、ページがいちばん上へ動く）
+          const first = firstInBand() ?? firstInBand('h2, h3, h4, li, p, dd, td');
           if (first) return { to: first, best: !mark };
         }
       } else if (reveal && !restored()) {

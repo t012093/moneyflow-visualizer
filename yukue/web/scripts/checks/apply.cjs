@@ -9,6 +9,7 @@ const { SAVED } = require('../lib/visit.cjs');
 const { FRAMES, openNotHere } = require('./shared/nothere.cjs');
 const { LV_WORD, openAllRows, readRows } = require('./shared/programs.cjs');
 const { focusIs, headCount, openSaved, people, sureYes, tsu } = require('./shared/records.cjs');
+const { savedOf } = require('./shared/pages.cjs');
 /** 申請の準備の4つの段階（対象を確かめる → 書類をそろえる → 下書きをつくる → 提出する）と、マイページに残る記録 */
 async function walk(v) {
   const { where, data, today, go, noOverflow, text, count, shot, caseOf, hashNow } = v;
@@ -418,4 +419,30 @@ async function sent(R) {
   }
 }
 
-module.exports = { walk, notHere, order, sent };
+/** 準備の記録の一覧（#apply）：1件を開いて「戻る」と、また一覧（前に開いた1件を、一覧の代わりに出さない）。フォーカスは、開いた行に */
+async function list(R) {
+  const saved = savedOf(R);
+  for (const [width, phone] of [[390, true], [1440, false]]) {
+    const where = `準備の記録の一覧/${width}`;
+    console.log(`\n== ${where} ==`);
+    const { page, go, done } = await openSaved(R, where, { width, phone, saved });
+    const rows = page.locator('#v-apply [data-act]:visible');
+    await go('apply');
+    await rows.first().waitFor();
+    const n = await rows.count();
+    const to = await rows.last().getAttribute('data-act');
+    check(where, '制度を指していないアドレスでは、準備の記録の一覧', n >= 2 && (await page.locator('#ap-name').count()) === 0, { n, to });
+    await rows.last().click();
+    await page.waitForSelector('#ap-name');
+    check(where, '行を押すと、その制度の準備', decodeURIComponent(await page.evaluate(() => location.hash)).startsWith(`#apply/${to}`), to);
+    await page.goBack();
+    await page.waitForFunction(() => location.hash === '#apply');
+    await rows.first().waitFor();
+    await page.waitForFunction(id => document.activeElement?.getAttribute('data-act') === id, to, { timeout: 3000 }).catch(() => undefined);
+    const back = { n: await rows.count(), name: await page.locator('#ap-name').count(), at: await page.evaluate(() => document.activeElement?.getAttribute('data-act') ?? document.activeElement?.tagName) };
+    check(where, '「戻る」と、また一覧。フォーカスは、開いた行に', back.n === n && back.name === 0 && back.at === to, back);
+    await done();
+  }
+}
+
+module.exports = { walk, notHere, order, sent, list };

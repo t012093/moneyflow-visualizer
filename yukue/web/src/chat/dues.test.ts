@@ -13,7 +13,7 @@ import { appData, jgrant, matter, program, update } from '../test/fixtures.ts';
 import { data as realData, readData, today as realDay } from '../test/realData.ts';
 import type { AppData } from '../data/load.ts';
 import type { CalendarEntry } from '../types.ts';
-import { budgetWhenAsk, calendarLine, calendarSaid, dueAsk, nearAsk, planAsk } from './dues.ts';
+import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAsk, nearAsk, planAsk } from './dues.ts';
 import { localAnswer } from './local.ts';
 import { screenLabel } from './screen.ts';
 import type { ChatReply } from './types.ts';
@@ -120,7 +120,18 @@ describe('いつの締切を聞いているか', () => {
     expect(when('予算の日程は？')).toBe('来年度の予算はどうなった？');
     expect(when('補正予算の予定を教えて')).toBe('補正予算はどうなった？');
     expect(when('補正予算はいつ成立した？')).toBe('「令和8年度 補正予算（第1号）」はどうなった？');
-    for (const q of ['令和9年度予算はいくら？', '防衛予算はいつ決まる？', '予算はいつから使える？', '税制改正大綱はいつ？']) expect(when(q), q).toBe('');
+    // 「来年の」「新年度」「2027年度」も、来年度の予算
+    for (const q of ['来年の予算はいつ決まる？', '新年度予算はいつ成立する？', '次の予算はいつ決まる？', '予算案の成立時期は？']) expect(when(q), q).toBe('来年度の予算はどうなった？');
+    expect(when('2027年度予算はいつ成立？')).toBe('令和9年度の予算はどうなった？');
+    for (const q of ['令和9年度予算はいくら？', '防衛予算はいつ決まる？', '予算はいつから使える？', '税制改正大綱はいつ？', '東京都の予算はいつ決まる？', '暫定予算はいつ決まる？', '予算委員会はいつ？']) expect(when(q), q).toBe('');
+  });
+
+  it('予算の成立を、ほかの言い方で聞いているとき。国の予算のことでなければ、読まない', () => {
+    for (const q of ['予算が成立するのはいつ？', '予算が成立したらどうなる？', '予算成立の見通しは？']) expect(budgetPassAsk(q, '予算'), q).toBe('来年度の予算はどうなった？');
+    // 年を言わない「当初予算はいつ成立した？」は、もう成立した今年度のもの
+    expect(budgetPassAsk('当初予算はいつ成立した？', '当初予算')).toBe('今年度の予算はどうなった？');
+    expect(budgetPassAsk('補正予算が成立するのはいつ？', '補正予算')).toBe('補正予算はどうなった？');
+    for (const [q, topic] of [['東京都の予算が成立するのはいつ？', '東京都 予算'], ['暫定予算が成立するのはいつ？', '暫定予算'], ['予算委員会で成立したのは？', '予算委員会'], ['予算関連法案はいつ成立する？', '予算関連法案'], ['防衛の予算が成立するのはいつ？', '防衛']] as const) expect(budgetPassAsk(q, topic), q).toBe('');
   });
 });
 
@@ -309,6 +320,25 @@ describe('実際のデータで', () => {
     const near = ask('締切が近いものは？');
     for (const q of ['一番早い締切は？', '締切の早い順に並べて', '締切が早い順に見せて', '締切が近い順に見せて', '締切が一番早いものは？']) expect(ask(q), q).toEqual(near);
     for (const q of ['一番遅い締切は？', '一番近い窓口は？', '期限がいちばん長いのは？']) expect(ask(q).text, q).toMatch(/^この質問には、決まった規則では答えられません。/);
+  });
+
+  it('もう過ぎた日・月を言っていれば、そのことと、これからのものを答える', () => {
+    const near = addDays(realDay, -6);
+    const ask = asker(real, `${realDay}T10:00`);
+    const said = `${Number(near.slice(5, 7))}月${Number(near.slice(8))}日`;
+    for (const q of [`${said}までの補助金は？`, `${said}までの予定は？`]) expect(ask(q).text.split('\n')[0], q).toBe(`${dayText(near, realDay)}は、もう過ぎています。`);
+    expect(ask(`${said}までの補助金は？`).text.split('\n')[1]).toMatch(/^いちばん近い締切は、/);
+    expect(ask(`${said}までの予定は？`).text.split('\n')[1]).toBe('これからの締切と予定です。');
+    // 次の月の1日に、前の月の終わりまでを聞かれても（1年先のことにしない）
+    const first = `${addDays(`${realDay.slice(0, 7)}-28`, 4).slice(0, 7)}-01`;
+    const last = addDays(first, -1);
+    expect(asker(real, `${first}T10:00`)(`${Number(last.slice(5, 7))}月${Number(last.slice(8))}日までの予定は？`).text).toContain(`${Number(last.slice(5, 7))}月は、もう過ぎています。`);
+  });
+
+  it('「当初予算はいつ成立した？」：今年度の当初予算の、成立した日。来年度のことにしない', () => {
+    const { text } = asker(real, `${realDay}T10:00`)('当初予算はいつ成立した？');
+    expect(text.split('\n')[0]).toMatch(/^令和\d+年度の当初予算は、.*に成立しました。$/);
+    for (const q of ['来年の予算はいつ決まる？', '新年度予算はいつ成立する？', '予算が成立するのはいつ？']) expect(asker(real, `${realDay}T10:00`)(q), q).toEqual(asker(real, `${realDay}T10:00`)('来年度の予算はどうなった？'));
   });
 
   it('予定にあることばを、データに無いとは言わない', () => {

@@ -109,6 +109,15 @@ describe('かんたん応答：暮らしの中の聞き方（実際のデータ�
       expect(ask(q, open(`updates/${law.id}`)).action?.run, q).toEqual({ kind: 'update', id: law.id });
       expect(ask(q).action?.run.kind, q).toBe('updates');
     }
+    for (const q of ['この件について', 'この動きについて教えて', 'この件はいつから？']) expect(ask(q, open(`updates/${law.id}`)).action?.run, q).toEqual({ kind: 'update', id: law.id });
+  });
+
+  it('制度の名前だけが当たる「…の法律は？」では、その制度のこととして答えず、「さがす」のボタン。ことばのまちがい（失業保健）は、制度として読む', () => {
+    const law = ask('奨学金の返済を減らす法律は？');
+    for (const p of model.programs) expect(law.text, p.name).not.toContain(p.name);
+    expect([law.action, ...(law.actions ?? [])].filter(Boolean).map(a => a!.run)).toContainEqual({ kind: 'search', query: '奨学金' });
+    const typo = ask('失業保健は何日分もらえるの？');
+    expect(typo.text).toMatch(/^「失業保険」にあたる国の制度は、雇用保険の基本手当（失業給付）です。/);
   });
 
   it('任意団体のことを聞かれたら、一覧の中で、法人格のない団体が対象外の制度を言う', () => {

@@ -284,6 +284,12 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     const other = setup(ms, [update({ id: 'kakugi:1', date: '2026-11-30', type: 'system', title: '第221回国会の衆議院及び参議院において採択された請願の処理について' })]);
     other.ask('参議院で審議中の国籍法の改正案をウォッチして');
     expect(other.store.getState().watch.matters.map(m => m.id)).toEqual(['gian:san-222-12']);
+    // 「可決されたら」「通ったら」「決定されたら」も、「決まったら」と同じ頼み
+    for (const q of ['国籍法が可決されたら教えて', '国籍法の改正案が通ったら教えて', '国籍法の改正案が参議院を通過したら知らせて', '国籍法の改正が決定されたら教えて']) {
+      const one = setup(ms);
+      expect(one.ask(q).text, q).toMatch(/^ウォッチに足しました：「国籍法の一部を改正する法律案」/);
+      expect(one.store.getState().watch.matters.map(m => m.id), q).toEqual(['gian:san-222-12']);
+    }
     // 同じだけ似ていれば、名前のはじめの語から始まる題のほう（「特別児童扶養手当」ではない）。「法安」は「法案」の打ちまちがい
     ask('児童扶養手当の法安をウォッチして');
     expect(store.getState().watch.matters.map(m => m.id)).toEqual(['gian:kaku-222-21', 'gian:san-222-11']);
@@ -1619,7 +1625,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(law.split('\n')).toContain(`ほかの条件に合う${n('補助金')}件の題には、「商法」がありません。`);
     expect(law).toContain(`「${wordMissDropName(['商法'])}」を押すと`);
     // 合わないわけになっていることばが2つなら、1つずつのボタンがあることを言う
-    const two = ask('省エネの補助金の受付が始まったら教えて').text;
+    const two = ask('省エネの「受付」の補助金が出たら教えて').text;
     expect(two).toContain(`ウォッチのこの待ち受けの「${wordMissDropName(['…'])}」のボタンで、ことばを1つずつ外せます。`);
     // ことばのほかに条件が無ければ、数もはずし方も言わない
     const b = ask('コーヒー豆が出たら教えて').text;
@@ -1699,7 +1705,22 @@ describe('AIに聞く：ウォッチの聞き方', () => {
       expect(a.action?.run, q).toEqual({ kind: 'watch', target: 'w-stand' });
     }
     for (const q of ['次の公募をウォッチして', 'この給付金をウォッチして', 'この制度の次の募集をウォッチして', 'この手当の額が変わったら教えて']) expect(ask(q).text, q).toMatch(/^どの案件のことか、分かりませんでした。/);
+    // 何の締切かを言っていなければ、案件のことか分からない
+    expect(ask('次の締切が決まったら教えて').text).toMatch(/^どの案件のことか、分かりませんでした。/);
     expect([store.getState().watch.matters, store.getState().watch.conds]).toEqual([[], []]);
+  });
+
+  it('待つものの名前に付いた「次の」「締切」「受付」「公募」は、題には出てこないので、条件のことばにしない', () => {
+    for (const [q, name, words] of [
+      ['補助金の締切をウォッチして', '補助金の締切', []],
+      ['省力化補助金の次の公募が始まったら教えて', '省力化補助金の公募', ['省力化']],
+      ['省エネの補助金の受付が始まったら教えて', '省エネの補助金の受付', ['省エネ']],
+      ['省エネの補助金がでたらおしえて', '省エネの補助金', ['省エネ']]
+    ] as const) {
+      const { ask, store } = setup();
+      expect(ask(q).text, q).toMatch(new RegExp(`^待ち受けに足しました：「${name}」`));
+      expect(store.getState().watch.conds.map(c => c.words), q).toEqual([words]);
+    }
   });
 
   it('「出たら」を含むだけの質問は、頼みごととして受け取らない', () => {

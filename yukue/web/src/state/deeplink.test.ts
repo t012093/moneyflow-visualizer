@@ -432,6 +432,20 @@ describe('1件を指すアドレス', () => {
       expect(env.writes).toEqual([]);
     });
 
+    it('制度を指していないアドレス（#apply。「戻る」で一覧へ）では、前に開いた制度を残さない。画面の中のボタンで来たときは、前に開いた制度', () => {
+      const { store } = setup('apply');
+      expect(store.getState()).toMatchObject({ view: 'apply', applyId: null });
+      store.openApply('jidou');
+      expect(store.getState().applyId).toBe('jidou');
+      store.show('#apply');
+      expect(store.getState()).toMatchObject({ view: 'apply', arg: '', applyId: null });
+      store.show('#apply/jidou/needs');
+      store.show('#home');
+      expect(store.getState()).toMatchObject({ view: 'home', applyId: 'jidou' });
+      store.go('apply');
+      expect(store.getState()).toMatchObject({ view: 'apply', applyId: 'jidou' });
+    });
+
     it('画面の中から始めると、アドレスが #apply/制度 になる', () => {
       const { store, env } = setup('find');
       store.startApply('jidou');
