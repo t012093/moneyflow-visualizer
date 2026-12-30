@@ -9,7 +9,7 @@ import { appData, matter, update } from '../test/fixtures.ts';
 import { data as realData, today as realDay } from '../test/realData.ts';
 import type { AppData } from '../data/load.ts';
 import type { Matter } from '../types.ts';
-import { billAsk, billTopic, lawOnly } from './bills.ts';
+import { billAsk, billTopic, lawOnly, lawTimeAsk } from './bills.ts';
 import { localAnswer } from './local.ts';
 import { screenLabel } from './screen.ts';
 import type { ChatReply } from './types.ts';
@@ -112,11 +112,9 @@ describe('答え', () => {
       expect([count, head], q).toEqual(['12月17日（木）までの記録で、成立した法律は5件です。', '最近、成立・公布された法律のうち、新しい4件です。']);
       expect(rows.filter(r => r.startsWith('・')).slice(0, 4), q).toHaveLength(4);
     }
-    // 時期や「注目の」を言っていれば、ぜんぶの数は言わない（その時期のものの数ではない）
-    for (const q of ['去年成立した法律は？', '先月成立した法律は？', '2025年の法律は？', '注目の法律は？']) {
-      expect(five(q).text.split('\n')[0], q).toBe('最近、成立・公布された法律のうち、新しい4件です。');
-      expect(five(q).text, q).not.toContain('成立した法律は5件');
-    }
+    // 「注目の」を言っていれば、ぜんぶの数は言わない（注目のものの数ではない）。時期を言っていれば、その時期の数（下の「時期を言って聞かれた法律」）
+    expect(five('注目の法律は？').text.split('\n')[0]).toBe('最近、成立・公布された法律のうち、新しい4件です。');
+    for (const q of ['去年成立した法律は？', '先月成立した法律は？', '2025年の法律は？', '注目の法律は？']) expect(five(q).text, q).not.toContain('成立した法律は5件');
     // 見つからない話題のかわりに並べるときは、見出しを重ねない
     expect(five('宇宙人の法律は？').text.split('\n').slice(0, 2)).toEqual(['「宇宙人」ということばは、このサイトのデータには見つかりませんでした。かわりに、最近、成立・公布された法律を並べます。', '・12月15日（火） 港の法律（法律・成立）']);
     const lost = asker(appData({ updates, missing: [{ path: DATA_FILES.matters, kind: 'failed', reason: LOAD_TEXT.slow }] }), DAY);
@@ -124,6 +122,30 @@ describe('答え', () => {
     // 実際のデータでも、案件の数と同じ
     const n = realData.matters.items.filter(m => m.origin === 'bill' && !m.stop && m.cur >= m.steps.indexOf('成立')).length;
     expect(asker(realData, realDay)('成立した法律は何件？').text).toContain(`成立した法律は${n}件です。`);
+  });
+
+  it('この先を聞かれたら（「どうなる？」「いつ成立する？」）、見通しは載せていないと言ってから、審議中の法案。成立した法律を並べない', () => {
+    for (const q of ['審議中の法案はどうなる？', '法案はどうなる？', '国会審議中の法案はこの先どうなる？', '審議中の法案はいつ成立する？', '審議中の法案の今後の見通しは？']) {
+      const [head, count, ...rows] = ask(q).text.split('\n');
+      expect([head, count], q).toEqual(['この先の見通しは、載せていません。', '12月17日（木）までの記録で、審議中の法案は3件です。']);
+      expect(rows.join('\n'), q).toContain('・選挙の法律案：衆議院で審議中');
+      expect(rows.join('\n'), q).not.toContain('港の法律');
+    }
+    // いまのこと・止まった法案なら、言わない
+    for (const q of ['審議中の法案はどうなった？', '審議中の法案は？', '廃案になった法案はどうなる？']) expect(ask(q).text, q).not.toContain('見通し');
+    expect(ask('廃案になった法案はどうなる？').text).toBe(ask('廃案になった法案は？').text);
+  });
+
+  it('継続審議：国会が閉じているあいだの、閉会中審査の法案。無ければ、無いことと、審議中の法案', () => {
+    const none = ask('継続審議の法案は？').text.split('\n');
+    expect(none.slice(0, 2)).toEqual(['12月17日（木）までの記録で、継続審議となった法案はありません。', '審議中の法案は3件です。']);
+    expect(none).toContain('・国籍の法律案：参議院で審議中');
+    const kept = [...BILLS, bill('san-222-7', '森の法律案', '参議院で閉会中審査', { events: [{ date: '2026-12-10', at: 0, text: '提出' }] })];
+    const later = asker(appData({ matters: { generatedAt: '2026-12-16T19:30:00.000Z', items: kept.map(x => x.m) }, updates: { generatedAt: '2026-12-16T19:30:00.000Z', items: kept.map(x => x.u) } }), DAY);
+    for (const q of ['継続審議の法案は？', '継続審議になった法案は？', '閉会中審査の法案は？', '継続審査になっている法案は？'])
+      expect(later(q).text, q).toBe('12月17日（木）までの記録で、継続審議の法案は1件です。\n・森の法律案：参議院で閉会中審査');
+    // 審議中のうちなので、審議中の法案にも入る
+    expect(later('審議中の法案は？').text).toContain('審議中の法案は4件です。');
   });
 
   it('「法案は？」：審議中のものと、ほかの法案の数', () => {
@@ -167,6 +189,90 @@ describe('答え', () => {
       for (const m of [...passed, ...open]) expect(no).not.toContain(row(m));
       for (const m of stopped.filter(x => /否決/.test(text(x)))) expect(no).toContain(row(m));
     }
+  });
+});
+
+describe('時期を言って聞かれた法律（「先月成立した法律は？」）', () => {
+  const past = [1, 2, 3, 4].map(n => bill(`kaku-223-${n}`, `${n}番めの法律`, '公布', { cur: 2, events: [{ date: `2026-11-0${n}`, at: 1, text: '参議院で可決し、成立' }, { date: `2026-11-1${n}`, at: 2, text: '公布（法律第1号）' }] }));
+  // 成立した日の記録が無いもの：前と後の出来事のあいだ
+  const between = bill('shu-223-5', '雪の法律', '成立', { cur: 1, events: [{ date: '2026-11-24', at: 0, text: '衆議院で可決' }, { date: '2026-12-04', at: 1, text: '閣議で公布を決定' }] });
+  const files = (bs: readonly { m: Matter; u: ReturnType<typeof update> }[]): AppData => appData({ matters: { generatedAt: '2026-12-16T19:30:00.000Z', items: bs.map(x => x.m) }, updates: { generatedAt: '2026-12-16T19:30:00.000Z', items: bs.map(x => x.u) } });
+  const ALL = files([...BILLS, ...past, between]);
+  const ask = asker(ALL, DAY);
+  const TO = '12月17日（木）までの記録で、';
+  const START = 'このサイトに載せているのは、11月11日（水）からの動きです。それより前のものは、入っていないことがあります。';
+
+  it('見分け：時期と、成立・公布した法律だけのとき。これからのこと・ほかの話題・法案は、読まない', () => {
+    const read = (q: string): unknown => {
+      const a = lawTimeAsk(q, DAY);
+      return a && [a.past.from, a.past.to, a.promulgated];
+    };
+    for (const q of ['先月成立した法律は？', '先月の法律は？', '先月、国会で成立した法律は何件？', '11月に決まった法律は？', '11月中に成立した法案は？', '先月できた法律を教えて', '先月新しくできた法律は？', '先月に成立した法律の数は？']) expect(read(q), q).toEqual(['2026-11-01', '2026-11-30', false]);
+    for (const q of ['今年公布された法律は？', '今年公布された法律は何件？']) expect(read(q), q).toEqual(['2026-01-01', DAY, true]);
+    for (const q of ['成立した法律は？', '最近成立した法律は？', '法律は？', '今年成立する法律は？', '今月成立しそうな法律は？', '来年成立する法律は？', '今年の法案は？', '11月の動きは？', '去年の予算は？', '去年の消費税の法律は？', '先月成立した防衛の法律は？', '先月成立した法律をウォッチして', '法律が成立したら教えて', '13月に成立した法律は？', '2027年の法律は？'])
+      expect(lawTimeAsk(q, DAY), q).toBeNull();
+  });
+
+  it('その間に成立した数と、新しいものから、日といっしょに。記録より前の時期が入っていれば、そう言う', () => {
+    expect(ask('先月成立した法律は？').text).toBe([`${TO}先月（11月）に成立した法律は4件です。`, ...[4, 3, 2, 1].map(n => `・${n}番めの法律：11月${n}日（${'日月火水'[n - 1]}）に成立`), START].join('\n'));
+    expect(ask('12月に成立した法律は何件？').text).toBe(`${TO}12月に成立した法律は1件です。\n・港の法律：12月15日（火）に成立`);
+    // 日の記録が無いものは、いつからいつまでのあいだかを言う。その間がおさまる時期にだけ数える
+    const year = ask('今年成立した法律は？').text.split('\n');
+    expect(year[0]).toBe(`${TO}今年（2026年）に成立した法律は6件です。`);
+    expect(year).toContain('・雪の法律：11月24日（火）から12月4日（金）までのあいだに成立');
+    expect(ask('11月までに成立した法律は？').text.split('\n')[0]).toBe(`${TO}11月までに成立した法律は4件です。`);
+    expect(ask('11月から成立した法律は？').text.split('\n')[0]).toBe(`${TO}11月からきょうまでに成立した法律は6件です。`);
+    expect(ask('今年成立した法律は？').actions?.map(a => a.run)).toEqual([{ kind: 'updates', type: 'law', theme: 'all' }]);
+  });
+
+  it('無ければ、無いことと、いちばん新しいもの。多ければ、残りの数', () => {
+    expect(ask('去年成立した法律は？').text).toBe([`${TO}去年（2025年）に成立した法律はありません。`, 'いちばん新しく成立したのは、次の法律です。', '・港の法律：12月15日（火）に成立', START].join('\n'));
+    // 年が明ければ、「今年」は新しい年
+    expect(asker(ALL, '2027-01-01')('今年成立した法律は？').text).toContain('今年（2027年）に成立した法律はありません。');
+    expect(asker(ALL, '2027-01-01')('去年成立した法律は？').text).toContain('去年（2026年）に成立した法律は6件です。');
+    const many = Array.from({ length: 10 }, (_, i) => bill(`kaku-224-${i + 1}`, `法律その${i + 1}`, '成立', { cur: 1, events: [{ date: `2026-12-${String(i + 1).padStart(2, '0')}`, at: 1, text: '成立' }] }));
+    const lines = asker(files(many), DAY)('今月成立した法律は？').text.split('\n');
+    expect(lines[0]).toBe(`${TO}今月（12月）に成立した法律は10件です。`);
+    expect(lines.filter(l => l.startsWith('・'))).toHaveLength(8);
+    expect(lines[1]).toBe('・法律その10：12月10日（木）に成立');
+    expect(lines).toContain('ほかに2件あります。');
+  });
+
+  it('公布：公布の日で数え、公布された日の記録がまだない法律の数も。可決：一方の院で可決された法案も', () => {
+    const p = ask('先月公布された法律は？').text.split('\n');
+    expect(p[0]).toBe(`${TO}先月（11月）に公布された法律は4件です。`);
+    expect(p[1]).toBe('・4番めの法律：11月14日（土）に公布');
+    expect(p).toContain('成立していて、公布された日の記録がまだない法律が、ほかに2件あります。');
+    const half = ask('12月に可決された法案は？').text;
+    expect(half).toContain('12月に成立した法律は1件です。');
+    expect(half).toContain('このほか、一方の院で可決され、成立していない法案が1件あります。\n・スポーツの法律案：参議院で審議中。衆議院では12月2日（水）に可決');
+    expect(ask('先月可決された法案は？').text).not.toContain('一方の院で可決');
+  });
+
+  it('古いデータなら、いつまでの情報かを先に。成立した日が1つも分からないファイルなら、無いとは言わず、政策の動きから', () => {
+    const old = asker(ALL, '2026-12-30')('先月成立した法律は？').text.split('\n');
+    expect(old[0]).toMatch(/^載せている情報は、12月17日（木）までのものです/);
+    expect(old[1]).toBe('この記録で、先月（11月）に成立した法律は4件です。');
+    // 日の記録が無いものだけが残っていれば、その数
+    const lost = bill('shu-223-6', '日の無い法律', '成立', { cur: 1, events: [{ date: '2026-12-10', at: 1, text: '閣議の案件' }] });
+    expect(asker(files([...past, lost]), DAY)('先月成立した法律は？').text).toContain('\n成立した日の記録がない法律が、ほかに1件あります。');
+    const none = asker(appData({ matters: { generatedAt: '2026-12-16T19:30:00.000Z', items: [] }, updates: { generatedAt: '2026-12-16T19:30:00.000Z', items: past.map(x => x.u) } }), DAY);
+    expect(none('先月成立した法律は？').text).toMatch(/^最近、成立・公布された法律/);
+  });
+
+  it('実際のデータで：年と月の数は、案件の記録と同じ', () => {
+    const real = asker(realData, realDay);
+    const laws = realData.matters.items.filter(m => m.origin === 'bill' && !m.stop && m.cur >= m.steps.indexOf('成立'));
+    const days = laws.flatMap(m => m.events.filter(e => /し、成立$|^成立/.test(e.text)).slice(0, 1).map(e => e.date));
+    const [newest = ''] = [...days].sort().reverse();
+    const ym = newest.slice(0, 7);
+    const said = `${Number(ym.slice(0, 4))}年${Number(ym.slice(5))}月`;
+    // 日の記録が無いものは、前と後の出来事がその月におさまれば、入る
+    const n = Number(/に成立した法律は(\d+)件です。/.exec(real(`${said}に成立した法律は？`).text)?.[1]);
+    const exact = days.filter(d => d.startsWith(ym)).length;
+    expect(n).toBeGreaterThanOrEqual(exact);
+    expect(n).toBeLessThanOrEqual(exact + laws.length - days.length);
+    expect(real('2019年に成立した法律は？').text).toMatch(/2019年に成立した法律はありません。\nいちばん新しく成立したのは、次の法律です。\n・.+に成立/);
   });
 });
 
@@ -299,8 +405,10 @@ describe('話題や名前を言った法案', () => {
     expect(real('生活保護法は？').text).toMatch(/^生活保護は、/);
     expect(real('消費税法は？').text).toMatch(/^消費税は26\.7兆円/);
     for (const q of ['民法は？', '憲法']) expect(real(q).text, q).not.toContain('にはありません');
-    for (const q of ['補助金の申請方法は？', '司法', '方法は？', '国籍法はいつできた']) expect(lawOnly(q), q).toBeNull();
-    expect(['国籍法のことを教えてください', '民法'].map(lawOnly)).toEqual(['国籍法', '民法']);
+    for (const q of ['補助金の申請方法は？', '司法', '方法は？', '国籍法はいつできた', '国籍法は憲法に反する？', '方法は成立した？']) expect(lawOnly(q), q).toBeNull();
+    // 進み具合を聞くことばが付いても、名前だけの質問と同じ
+    expect(['国籍法のことを教えてください', '民法', '国籍法は成立した？', '国籍法はいつ成立しましたか？', '国籍法はどうなった？'].map(lawOnly)).toEqual(['国籍法', '民法', '国籍法', '国籍法', null]);
+    for (const q of ['公職選挙法は成立した？', '公選法はいつ成立した？', '公職選挙法の改正はいつ？']) expect(real(q), q).toEqual(real('公職選挙法の改正は？'));
   });
 
   it('実際のデータで：分野の法案は、その分野の法律と法案だけ（府省の発表を並べない）。分野の法律は、これまでどおり成立した法律の並び', () => {

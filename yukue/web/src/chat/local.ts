@@ -39,7 +39,7 @@ import { argText, textArg } from '../state/route.ts';
 import { applyProgramOf, currentFlow } from '../state/store.ts';
 import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, JGrant, Matter, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
-import { aboutMe, ANY_TOWN, bareThing, briefAsk, CHANNEL_RE, cityIn, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, dueAsk, followAsk, grantRuleAsk, homeThing, howAsk, isNounLike, latestAsk, listAsk, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, ownCase, ownDataAsk, ownWish, plainNews, saysPlace, saysThing, sentAsk, stateAsk, taxedAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, USE_RE, vatAsk, watchHelpAsk, whoAsk, yearName, yearsSaid, type Follow, type VatAsk } from './asks.ts';
+import { aboutMe, ANY_TOWN, bareThing, briefAsk, CHANNEL_RE, cityIn, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, dueAsk, followAsk, grantRuleAsk, homeThing, howAsk, isNounLike, judgeAsk, latestAsk, listAsk, localMoney, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, ownCase, ownDataAsk, ownWish, paidAsk, plainNews, resultAsk, saysPlace, saysThing, sentAsk, stateAsk, taxedAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, USE_RE, vatAsk, watchHelpAsk, whoAsk, yearName, yearsSaid, type Follow, type VatAsk } from './asks.ts';
 import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
 import { billAnswer, enactedLine } from './bills.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
@@ -331,6 +331,7 @@ const NO_RS: RsReader = { index: () => undefined, page: () => undefined };
  *   ・「消費税の地方分」は、地方消費税のこと
  *   ・「少子化対策」は、予算の書類の「少子化対策費」が子ども・子育てのことなので、予算を聞いているときだけ。「少子化対策の動きは？」は、そのことばのままさがす
  *   ・予算の書類の「地方交付税交付金等」と、「私学助成」（予算の内訳の「国立大学・私学などへの助成」に入っている）は、国のお金の額のこと
+ *   ・「おととし」は「一昨年」のこと（かなのままだと、時のことばと分からない）
  */
 const SAID_AS: readonly (readonly [RegExp, string])[] = [
   [/住宅確保給付金/g, '住居確保給付金'],
@@ -340,11 +341,19 @@ const SAID_AS: readonly (readonly [RegExp, string])[] = [
   [/少子化対策(?=費|の(?:予算|お金))/g, '子ども・子育て'],
   [/中小企業支援(?=費|の(?:予算|お金|動き|うごき|ニュース|法律|法案))/g, '中小企業'],
   [/地方交付税交付金(?:等|など)?/g, '地方交付税'],
-  [/(?:私学|私立(?:大学|学校)への)助成[金費]?/g, '国立大学・私学などへの助成']
+  [/(?:私学|私立(?:大学|学校)への)助成[金費]?/g, '国立大学・私学などへの助成'],
+  [/おととし/g, '一昨年']
 ];
 
 export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w => heldOrUnsure(w, ctx), rs: RsReader = NO_RS): ChatReply {
-  const question = SAID_AS.reduce((q, [re, name]) => q.replace(re, name), fullNames(typed));
+  const said = SAID_AS.reduce((q, [re, name]) => q.replace(re, name), fullNames(typed));
+  // 「政府案はいつ決まる？」「政府案が決まったら教えて」は、国の予算の政府案（法案を開いていれば、その法案のこと）
+  const question = openedMove(ctx)
+    ? said
+    : said
+        .replace(/^(?:国の)?政府案(?=(?:は|が|って|を|について|の(?:閣議)?(?:決定|発表))|[、。？?！!\s]|$)/, '予算の政府案')
+        // 「予算案はいくら？」「政府予算案の総額は？」：これから決まる、来年度の予算の額のこと
+        .replace(/^(?:国の)?(?:政府)?予算案(?=(?:は|って)?、?(?:いくら|何兆円|どのくらい|どれくらい)|の(?:総額|規模|金額|額|内訳|中身|内容))/, '来年度の予算');
   const a = answerOf(question, ctx, hits, rs);
   // 予算の額の答えは、いつも、予算データの年度の当初予算（「防衛費の補正予算は？」「来年度の防衛費は？」「去年の防衛費は？」の答えに見せない）
   const lead = (isFlow(a.action) || isFlow(a.actions?.[0])) && !vatOf(question, ctx) ? otherYear(question, ctx) : '';
@@ -794,11 +803,14 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   // 1つの名前をさがす規則（下の quotedTitle・calledProgram・ansNeed・namedPrograms）は、片方しか答えないので、先に見る
   const both = ansSides(q, ctx, hits);
   if (both) return both;
+  // 「市の予算はいつ成立する？」「県の税金は何に使われている？」：国の予算や、成立した法律で答えない
+  const local = localMoney(q);
+  if (local) return ansLocalMoney(q, local, ctx);
   // 「令和9年度予算はいつ決まる？」は、その予算の案件の答え（いまの段階と、次の節目の時期）
   const when = budgetWhenAsk(q, model.matters);
   // 制度を開いていて、名前を言わずに「この補助金をウォッチして」「次の公募が始まったら教えて」なら、その制度のこと
   const shown = openedProgram(ctx);
-  const w = (when && watchAnswer(when, ctx)) || watchAnswer(shown ? namedWatch(q, shown) : q, ctx);
+  const w = (when && passedDay(q, watchAnswer(when, ctx))) || watchAnswer(shown ? namedWatch(q, shown) : q, ctx);
   // 「省エネの補助金が出たらメールで教えて」：待ち受けに足して、メールは届かないことも言う
   if (w) return w.effects && CHANNEL_RE.test(q) ? { ...w, text: `${w.text}\n${NO_MAIL}`, ...(w.unstored ? { unstored: `${w.unstored}\n${NO_MAIL}` } : {}) } : w;
   if (doItForMeAsk(q)) {
@@ -955,6 +967,9 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
     const runs = wholeRuns(q);
     return (name || words.split(' ').every(w => runs.includes(w) && topicRun(w))) && words && hits(words) ? ansSearch(words, one.action ?? FIND_ALL) : one;
   }
+  // 「申請が通ったら教えて」「審査の結果はいつわかる？」：制度の一覧を答えにしない。「申請が通る確率は？」「補助金の採択結果は？」は、審査や採択の答え。「採択されたらいつお金が入る？」は、しくみの答え
+  const judged = judgeAsk(q);
+  if (!quoted && (judged || resultAsk(q)) && !topicWords(q.replace(JUDGED_WORDS_RE, ''), model.programs)) return paidAsk(q) ? GRANT_RULE : judged || grantRuleAsk(q) || /確率|割合|倍率|基準/.test(q) ? ansPicked(q, ctx) : ansResult(q, ctx);
   // 制度の名前に似たことばはあったが、その制度のことではなかったとき（「年金給付金は私ももらえますか。年金は月6万です」）
   if (mine) return ansMatched(ctx);
   // 「消費税の軽減税率制度は？」の「制度」は、税率のこと
@@ -1007,7 +1022,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
     if (outline) return ansUpdate(outline, ctx);
     // 「予算が成立するのはいつ？」「今年の予算はいつ成立した？」：予算のことを、成立した法律の一覧で答えない。その予算の案件の答え
     const passing = budgetPassAsk(q, topic);
-    const spent = passing && watchAnswer(passing, ctx);
+    const spent = passing && passedDay(q, watchAnswer(passing, ctx));
     if (spent) return spent;
     // 「消費税減税の動きは？」：税率を変える法律が一覧にあれば、それ（「消費税減税」ということばでは見つからない）
     if (rateLaw && /(?<!軽)減税|増税/.test(topic)) return ansUpdate(rateLaw, ctx);
@@ -1207,7 +1222,7 @@ const SPEND_TAIL = /(?:の|に|へ|への|に対する)(?:予算|支出|いく�
  */
 const NOT_TOPIC: readonly string[] = [
   // 時
-  '今日|本日|昨日|明日|今朝|今夜|今週|先週|来週|今月|先月|来月|今年度|来年度|前年度|昨年度|本年度|年度末|今年|来年|昨年|去年|年内|年末|年始|年明|月末|月内|月初|年初|週末|年度|最近|直近|最新|現在|今後|今回|前回|次回|初回|当面|近日|先日|今期|期間|時期|当初|毎年|毎月|毎週|毎日|先々週|先々月|再来週|再来月|再来年|一昨年|一昨日|上半期|下半期|四半期|半期|上期|下期|前半|後半|年間|月間|週間|期末|数年|数日|数週|数カ月|数ヶ月|過去|以前|以降|以内|将来|現状|現行|通年|平日|休日|祝日|上旬|中旬|下旬|春|夏|秋|冬|内|中|来|昨|末|初',
+  '今日|本日|昨日|明日|今朝|今夜|今週|先週|来週|今月|先月|来月|今年度|来年度|前年度|昨年度|本年度|年度末|今年|来年|昨年|去年|年内|年末|年始|年明|月末|月内|月初|年初|週末|年度|最近|直近|最新|現在|今後|今回|前回|次回|初回|当面|近日|先日|今期|期間|時期|当初|毎年|毎月|毎週|毎日|先々週|先々月|再来週|再来月|再来年|一昨年度|一昨年|一昨日|上半期|下半期|四半期|半期|上期|下期|前半|後半|年間|月間|週間|期末|数年|数日|数週|数カ月|数ヶ月|過去|以前|以降|以内|将来|現状|現行|通年|平日|休日|祝日|上旬|中旬|下旬|春|夏|秋|冬|内|中|来|昨|末|初',
   // 時（その2：この回の確かめで見つかった語。形（N・C）で決まらないもの）
   '例年|近年|昨今|現時点|時点|現段階|目下|先頃|最初|最後|最終日|最終|長期|中期|短期|直前|直後|戦前|戦後|当分|常時|随時|定期|早期|初期|後期|末期|午前|午後|早朝|夜間|深夜|新年|元日|元旦|正月|半年|半月|夏季|冬季|春季|秋季|土日祝|土日|連休|途中|間近',
   // ようす
@@ -2867,6 +2882,31 @@ function ansPicked(q: string, ctx: ChatContext): ChatReply {
     text: ['審査のしかたや、採択される割合は、このサイトには載せていません。それぞれの制度の公式ページや公募要領で確かめてください。', ...rows].join('\n'),
     actions: [...(rows.length ? [{ label: '政策の動きを表示', run: { kind: 'updates' as const, type: 'grant' as const, theme: 'all' as const } }] : []), FIND_ALL]
   };
+}
+
+/** 審査や結果を聞くことば（話題のことばから外す） */
+const JUDGED_WORDS_RE = /審査|採択|結果|合否|選考|どうなった|確率|割合|倍率|基準|項目|観点|ポイント|しかた|仕方|流れ|[厳難]し[いく]|きびし[いく]|むずかし[いく]|甘[いく]/g;
+
+/** 自分の申請の結果や審査のことを、どの制度と言わずに聞かれたとき（asks.ts の resultAsk）。採択と言っていて、採択の発表が動きの中にあれば、それも並べる */
+function ansResult(q: string, ctx: ChatContext): ChatReply {
+  const picked = /採択/.test(q) ? ansPicked(q, ctx) : null;
+  const rows = picked?.text.split('\n').slice(1) ?? [];
+  return {
+    text: ['申請や審査の結果は、このサイトには届きません。結果の知らせ方や、かかる日数は、申請した制度の公式ページや窓口で確かめてください。', ...rows].join('\n'),
+    actions: rows.length ? picked!.actions : [FIND_ALL]
+  };
+}
+
+/** 「去年の予算はいつ成立した？」に、決算の案件しか記録が無いとき（成立したことを言っていない答え a）は、その日を載せていないことを先に */
+const passedDay = (q: string, a: ChatReply | null): ChatReply | null =>
+  a && /いつ.*成立した|成立した.*いつ/.test(plain(q)) && !/成立|記録に?は?、?(?:ありません|まだ)/.test(a.text) && !a.effects ? { ...a, text: `その予算が成立した日は、載せていません。\n${a.text}` } : a;
+
+/** 市区町村や都道府県の予算・税金の使いみちを聞かれたとき（asks.ts の localMoney）。「自治体の予算は？」なら、国から地方へ配るお金も */
+function ansLocalMoney(q: string, what: string, ctx: ChatContext): ChatReply {
+  const none = `市区町村や都道府県の${what === '税金' ? '税金のこと' : what}は、載せていません。載せているのは、国の予算です。${ASK_CITY.replace('市区町村', '市区町村や都道府県')}`;
+  const local = /自治体|地方|都道府県|市区?町村/.test(q) && ctx.model.useById.has('local') ? ansTheme('local', ctx) : null;
+  if (local) return { ...local, text: `${none}\n国から地方へ配るお金は、次のとおりです。\n${local.text}` };
+  return { text: none, actions: [{ label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } }] };
 }
 
 /** 補助金のしくみを、どの制度と言わずに聞かれたとき（asks.ts の grantRuleAsk） */

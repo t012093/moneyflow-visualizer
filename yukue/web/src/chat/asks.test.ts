@@ -4,7 +4,7 @@ import { filterJGrants, nearArea } from '../lib/jgrants.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
-import { bareThing, cityIn, doItForMeAsk, grantRuleAsk, howAsk, needAsk, notifyAsk, ownCase, ownDataAsk, ownWish, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, watchHelpAsk, whoAsk } from './asks.ts';
+import { bareThing, cityIn, doItForMeAsk, grantRuleAsk, howAsk, localMoney, needAsk, notifyAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, watchHelpAsk, whoAsk } from './asks.ts';
 import { prefShort } from './grants.ts';
 import { ansSelf, nounWords } from './local.ts';
 
@@ -194,6 +194,25 @@ describe('市区町村の名前と、自分の希望の見分け', () => {
     expect(a.text.split('\n').filter(l => l.startsWith('・'))).toHaveLength(Math.min(4, seen.length));
     if (seen.length) expect(a.text).toContain(`\n「政策の動き」には、採択の発表が${seen.length}件あります。\n・`);
     expect(ask('補助金の審査は厳しい？').text).toBe(a.text.split('\n')[0]);
+  });
+
+  it('自分の申請の結果や審査のことを、どの制度と言わずに聞かれたら、結果は届かないことと、確かめる所。制度の一覧で答えない', () => {
+    const READ = ['申請が通ったら教えて', '申請の結果はいつわかる？', '審査の結果は？', '審査はどれくらいかかる？', '申請した補助金はどうなった？', '私の申請はどうなった？', '採択されたら教えて', '審査に落ちたらどうなる？', '申請が通ったか知りたい', '応募の合否はいつ？'];
+    for (const q of READ) {
+      expect(resultAsk(q), q).toBe(true);
+      const r = ask(q);
+      expect(r.text, q).toMatch(/^申請や審査の結果は、このサイトには届きません。/);
+      expect(r.text, q).not.toContain('いま受付中は');
+      expect((r.actions ?? []).map(x => x.run), q).toContainEqual({ kind: 'programs', aud: 'all' });
+    }
+    for (const q of ['審査に通りやすい補助金は？', '国民審査の結果は？', '入国審査の結果は？', '予算の審査はどうなった？', '法案の審査の結果は？', '難民申請の結果は？', '申請の方法は？', '申請者数は？', '選挙の結果は？', '児童手当は申請が必要？']) expect(resultAsk(q), q).toBe(false);
+    // お金がいつ入るか・いくらかなら、補助金のしくみの答え
+    for (const q of ['採択されたらいつお金が入る？', '審査に通ったら、いつもらえるか教えて', '採択されたらいくらもらえる？', '申請が通ったら、いつ振り込まれる？']) expect(ask(q).text, q).toMatch(/^返す必要があるか、いつ振り込まれるか、/);
+    // 通る割合や基準なら、審査の答え（載せていないこと）
+    for (const q of ['申請が通る確率は？', '審査の基準は？', '審査は厳しい？', '審査ってむずかしい？', '審査のポイントは？']) expect(ask(q).text, q).toMatch(/^審査のしかたや、採択される割合は、このサイトには載せていません。/);
+    for (const q of ['住宅ローンの審査は厳しい？', '入国審査は厳しい？', '憲法審査会の流れは？', '予算の審査の流れは？', '国会の審査の方法は？']) expect(ask(q).text, q).not.toMatch(/審査のしかたや、採択される割合/);
+    // 制度を開いていれば、その制度のこと
+    expect(ask('審査の結果はいつわかる？', open('find/it-dx')).text).toContain(`いま開いている「${prog('it-dx').name}」のことで`);
   });
 
   it('制度の名前といっしょに買いたいものを言っていれば、その制度の説明にある、そのもののことを先に', () => {
@@ -568,5 +587,50 @@ describe('市の名前：市区町村の制度は、ほとんど載せていな�
     const a = ask('うちの市の補助金は？', open('home', 'biz'));
     expect(a.text.startsWith(`${CITY('市区町村')}\nいまの設定（`), a.text).toBe(true);
     expect(ask('うちの市の補助金は？').text.startsWith(`${CITY('市区町村')}\n`)).toBe(true);
+  });
+});
+
+describe('市区町村や都道府県の予算・税金の使いみち', () => {
+  it('見分け：国や府省の予算・ほかの話題は、読まない', () => {
+    for (const q of ['市の予算は？', 'うちの市の予算はいくら？', '東京都の予算はいくら？', '大阪市の予算はいつ成立する？', '県の予算はどこで見られる？', '町の予算', '自治体の予算はいつ決まる？', '地元の予算は？', '市の令和8年度の予算は？', '市の予算が決まったら教えて', '東京都の予算が成立するのはいつ？', '横浜の予算は？', '市の予算案は？', '市の子育ての予算は？']) expect(localMoney(q), q).toBe('予算');
+    expect(['市の税金は何に使われている？', '県の税金の使い道は？', '市の決算は？'].map(localMoney)).toEqual(['税金', '税金', '決算']);
+    for (const q of ['国の予算は？', '政府の予算は？', '内閣府の予算はいくら？', '防衛省の予算は？', '都市の予算は？', '農村の予算は？', '水道の予算は？', '北方領土の予算は？', '予算は？', '国の税金は何に使われている？', '市の補助金の予算を増やしてほしい', '市長が決めた予算は？', '県の予算はなぜ足りない？']) expect(localMoney(q), q).toBe('');
+  });
+
+  it('載せていないことと、確かめる所。国の予算や、成立した法律で答えない。「自治体の予算は？」なら、国から地方へ配るお金も', () => {
+    const NONE = '市区町村や都道府県の予算は、載せていません。載せているのは、国の予算です。お住まいの市区町村や都道府県のページで確かめてください。';
+    for (const q of ['市の予算はいくら？', '東京都の予算はいつ成立する？', '市の予算が決まったら教えて']) {
+      expect(ask(q).text, q).toBe(NONE);
+      expect(ask(q).effects, q).toBeUndefined();
+      expect(acts(ask(q)).map(x => x.run), q).toEqual([{ kind: 'view', view: 'flow' }]);
+    }
+    for (const q of ['市の税金は何に使われている？', '地方の税金は？']) expect(ask(q).text, q).toMatch(/^市区町村や都道府県の税金のことは、載せていません。/);
+    const local = ask('自治体の予算はいくら？');
+    expect(local.text.startsWith(`${NONE}\n国から地方へ配るお金は、次のとおりです。\n地方交付税`)).toBe(true);
+    expect(local.action?.run).toMatchObject({ kind: 'flow', id: 'local' });
+    // 国の予算は、これまでどおり
+    expect(ask('国の予算はいくら？').text).toMatch(/^国の予算（/);
+  });
+});
+
+describe('予算の政府案', () => {
+  it('「政府案」「予算案」は、これから決まる来年度の予算のこと。額なら、まだ入っていないことを先に', () => {
+    const now = ask('来年度の予算案はどうなった？').text;
+    expect(now).toMatch(/^「令和\d+年度予算」は、/);
+    for (const q of ['予算案は？', '予算案について教えて', '予算案はどうなった？']) expect(ask(q).text, q).toBe(now);
+    for (const q of ['政府案は？', '政府案はいつ決まる？', '国の政府案はいつ決まる？', '政府案', '政府予算案は？']) expect(ask(q).text, q).toBe(ask('予算の政府案は？').text);
+    expect(ask('政府案が決まったら教えて').effects).toEqual(ask('予算案が決まったら教えて').effects);
+    expect(ask('予算案はいくら？').text).toMatch(/^来年度（令和\d+年度）の予算は、まだこのサイトに入っていません。/);
+    // 法案を開いていれば、その法案のこと
+    const bill = model.matters.find(m => m.id.startsWith('gian:') && !m.stop);
+    if (bill) expect(ask('政府案はいつ決まる？', open(`watch/${bill.id}`)).text).toMatch(new RegExp(`^「${bill.title.slice(0, 8)}`));
+  });
+
+  it('「おととしの予算」は「一昨年の予算」と同じ。成立した日の記録が無ければ、そう言う', () => {
+    for (const [q, same] of [['おととしの予算はいくら？', '一昨年の予算はいくら？'], ['おととしの予算は？', '一昨年の予算は？'], ['一昨年度の予算はいつ成立した？', '一昨年の予算はいつ成立した？']] as const) expect(ask(q).text, q).toBe(ask(same).text);
+    const old = ask('去年の予算はいつ成立した？').text;
+    if (!/成立(?:し|$)|記録に/.test(old.split('\n').slice(1).join('\n'))) expect(old).toMatch(/^その予算が成立した日は、載せていません。\n/);
+    // 成立した記録があれば、言わない
+    for (const q of ['補正予算はいつ成立した？', '今年度の予算はいつ成立した？']) expect(ask(q).text, q).not.toContain('成立した日は、載せていません');
   });
 });

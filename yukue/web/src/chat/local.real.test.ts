@@ -17,7 +17,7 @@ import type { Corpus } from '../lib/search/types.ts';
 import { isHttps, resolveBriefing } from '../lib/updates.ts';
 import { AppStore, findModeOf, type Env } from '../state/store.ts';
 import { runViewAction, searchLabel } from './actions.ts';
-import { billAsk } from './bills.ts';
+import { billAsk, lawTimeAsk } from './bills.ts';
 import { budgetWhenAsk, dueAsk } from './dues.ts';
 import { budgetNamesIn, localAnswer, wholeRuns } from './local.ts';
 import { localAnswer as round1Answer } from './local.round1.ts';
@@ -712,8 +712,6 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     // 年や「規模」「公募」だけが名前の一部と同じ制度（「デジタル化・AI導入補助金2026」）のことにしていた
     [/^(?:2026年度?の補助金|補助金の(?:補助率|公募要領|規模))は？$/, '制度の一覧で、期間を決めて受け付けている制度は'],
     [/^2026年の動きは？$/, '最近の動きです。'],
-    // 年を言って聞かれたら、記録にある法律の数は言わない（その年の数に見える）
-    [/^2025年の法律は？$/, '最近、成立・公布された法律のうち、新しい4件です。'],
     // 分野で絞った法律の並びは、どの分野かを言う（年金の法律だけに見せない）
     [/^年金の法律は？$/, '最近、成立・公布された、社会保障に関係する法律です。'],
     // 市区町村の制度は、ほとんど載せていないのに、国の制度の一覧だけで答えていた
@@ -761,6 +759,8 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
       if (FALLBACK.has(q) || TOPIC.has(q)) continue;
       // 日・期間の締切と、予算がいつ決まるかは、あとの回から、聞かれたことに答える（chat/dues.ts。答えは dues.test.ts が確かめる）
       if (dueAsk(q, today) || budgetWhenAsk(q, model.matters)) continue;
+      // 時期を言って聞かれた法律（「先月成立した法律は？」）は、あとの回から、その間に成立した数と日（chat/bills.ts。答えは bills.test.ts が確かめる）
+      if (lawTimeAsk(q, today)) continue;
       // 「税」だけの動きは、あとの回から、種類が「税」の動きだけを並べる
       const tax = TAX_ONLY.get(q);
       if (tax) {

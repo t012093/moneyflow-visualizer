@@ -144,11 +144,16 @@ const NEAR = `(?:${FIRST}|近い|近く|ちかい|近づいて|もうすぐ|そ�
 /** 近づいたら知らせてほしい頼み（「締切が近づいたら教えて」） */
 const NEARING = '(?:近づいたら|ちかづいたら|近くなったら|間近になったら|(?:迫|せま)ったら)(?:教えて|おしえて|知らせて|しらせて)(?:ほしい|欲しい|くれる|もらえる)?';
 const NEAR_RE = new RegExp(NEAR);
+/** 「1月末までに申請できる補助金」「今月中に申し込めるもの」：締切ということばが無くても、締切のこと */
+const DOABLE = '(?:(?:申請|応募|提出|手続き?)(?:が)?(?:でき(?:る|ます)|可能な?)|申し?込(?:みでき(?:る|ます)|め(?:る|ます))|出せ(?:る|ます)|間に合(?:う|います))';
+const DOABLE_RE = new RegExp(`^(?:まで|中)?に(?:も|まだ)?${DOABLE}`);
 
 export interface DueAsk {
   what: 'grants' | 'all' | 'comments';
   /** 聞かれた日・期間。言っていなければ null（「締切が近い補助金は？」「意見募集は？」） */
   span: Span | null;
+  /** その日までに申請できるもの、と聞いている（締切がもっと先のものも、受付中なら申請できる） */
+  doable?: true;
 }
 
 /**
@@ -161,16 +166,17 @@ export function dueAsk(typed: string, today: string): DueAsk | null {
   const what = COMMENT_RE.test(q) ? 'comments' : GRANT_RE.test(q.replace(DUE_RE, '')) ? 'grants' : 'all';
   const m = SPAN_RE.exec(q);
   // 「もうすぐ終わる補助金は？」「今日までの補助金はある？」「今月で終わる補助金は？」は、締切ということばが無くても、締切のこと
-  const due = (until: string): boolean => DUE_RE.test(q) || (what !== 'all' && /^までの|(?:終わる|おわる|終了)/.test(until));
+  const due = (until: string): boolean => DUE_RE.test(q) || (what !== 'all' && (/^までの|(?:終わる|おわる|終了)/.test(until) || DOABLE_RE.test(until)));
   if (!m) {
     const near = due(q) && NEAR_RE.test(q);
     return (what === 'comments' && only(q, COMMENT, DUE, NEAR)) || (what === 'grants' && near && only(q, DUE, NEAR, GRANT)) ? { what, span: null } : null;
   }
   const after = q.slice(m.index + m[0].length);
   if (!due(after)) return null;
-  if (!only(q.slice(0, m.index) + after, COMMENT, DUE, GRANT)) return null;
-  const span = spanOf(m[0], after.startsWith('まで'), today);
-  return span && { what, span };
+  if (!only(q.slice(0, m.index) + after, COMMENT, DUE, DOABLE, GRANT)) return null;
+  const doable = !DUE_RE.test(q) && DOABLE_RE.test(after);
+  const span = spanOf(m[0], doable || after.startsWith('まで'), today);
+  return span && { what, span, ...(doable ? { doable } : {}) };
 }
 
 /**
@@ -316,7 +322,7 @@ export function nearDues(ctx: ChatContext, lead?: string): ChatReply {
 }
 
 /** 聞かれた日・期間に締切が来るもの。無ければ、そのあとで締切がいちばん近いもの */
-function ansDues({ what, span }: DueAsk, ctx: ChatContext): ChatReply {
+function ansDues({ what, span, doable }: DueAsk, ctx: ChatContext): ChatReply {
   if (!span && what !== 'comments') return nearDues(ctx);
   const { model, today } = ctx;
   const comments = what === 'comments';
@@ -353,6 +359,8 @@ function ansDues({ what, span }: DueAsk, ctx: ChatContext): ChatReply {
           : hit.length
             ? [`${span.head}${noun}は、${count(hit, comments)}です。`]
             : [`${span.head}${noun}は、${late.text.length ? '人が確かめた制度の' : ''}一覧にはありません。`]),
+      // 「1月末までに申請できる補助金は？」：締切がもっと先のものも、受付中なら、その日までに申請できる
+      ...(doable && !past && all.some(r => r.act > span!.to) ? ['締切がそれより先の補助金も、受付中なら、いまから申請できます。'] : []),
       ...(hit.length ? lines(hit, !!span && span.from === span.to) : nearText),
       ...shut.map(p => `「${p.name}」は、きょう${deadlineTime(p)}で締め切られました。`),
       ...(comments ? [] : noHour(shown, today)),
@@ -493,8 +501,8 @@ function ansCalendar(typed: string, ctx: ChatContext): ChatReply | null {
  */
 export function budgetPassAsk(typed: string, topic: string): string {
   const q = plain(typed);
-  if (!/成立/.test(q) || /法律|法案|条例|決算|暫定|委員会|[都道府県市区町村]の予算/.test(q) || topic.split(' ').some(w => w && !/予算案?$|^成立/.test(w))) return '';
-  const m = /(?:(令和\d+年度?|\d{4}年度?|(?<!一)[来今昨]年度?|去年|前年度?)の?)?(?:国の|当初|本)*((?:第[\d一二三]次)?(?:補正)?予算)/.exec(q);
+  if (!/成立/.test(q) || /法律|法案|条例|決算|暫定|委員会|[都道府県市区町村]の予算/.test(q) || topic.split(' ').some(w => w && !/予算案?$|^成立|^一昨年度?$/.test(w))) return '';
+  const m = /(?:(令和\d+年度?|\d{4}年度?|一昨年度?|おととし|[来今昨]年度?|去年|前年度?)の?)?(?:国の|当初|本)*((?:第[\d一二三]次)?(?:補正)?予算)/.exec(q);
   if (!m) return '';
   // 年を言わない「当初予算はいつ成立した？」は、今年度のもの。ほかは、これから決まる来年度
   const year = m[1] ?? (m[2] !== '予算' ? '' : /当初/.test(q) && /成立した/.test(q) ? '今年度' : '来年度');
@@ -518,6 +526,9 @@ export function dueAnswer(q: string, ctx: ChatContext): ChatReply | null {
  * 年度を言わなければ、これから決まる来年度の予算。「いつ成立した？」は、成立した予算の案件があれば、その案件（「令和8年度 補正予算（第1号）」）
  */
 export function budgetWhenAsk(q: string, matters: readonly Matter[]): string {
+  // 「予算案は？」「政府予算案について教えて」「予算の政府案はどうなった？」：案といえば、その予算がいまどこまで進んだか
+  const draft = /^((?:(?:令和\d+|\d{4}|[来次]|新)年度?の?)?)(?:国の)?(補正予算案|政府予算案|予算の?政府案|予算案)(.*)$/.exec(plain(q));
+  if (draft && only(draft[3]!, 'について', '(?:閣議)?決定|発表|公表', 'どう(?:なった|なって(?:い)?る|なる)', '状況|段階|進み具合|その後')) return `${draft[2] === '補正予算案' ? `${draft[1]}補正予算` : `${draft[1] || '来年度の'}予算`}はどうなった？`;
   const m = /^((?:(?:令和\d+|来|今)年度の?)?(?:国の)?(?:第[\d一二三]次)?(?:補正)?予算)案?(?:の(?:政府案|成立))?(?:(?:は|って|が)?(?:いつ(?:ごろ|頃)?|何月(?:に|ごろ)?)(?:(?:決|き)ま|成立|でき|出来|固ま|出|です|なの|に?なる|か?$)|の(?:予定|日程|時期|スケジュール)(?=(?:は|を|って|教えて|知りたい|ですか?)*$))(.*)$/.exec(
     plain(q)
       .replace(/^(?:政府予算案|予算政府案)/, '予算案')
