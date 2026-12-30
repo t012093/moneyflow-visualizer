@@ -125,11 +125,15 @@ const RULES: readonly Rule[] = [
   { kind: 'thanks', key: /^(?:ありがと|どうもありがと|サンキュー|助かり|助かった|わかりました|分かりました|了解|なるほど)/, words: 'どうも|ありがとう?(?:ございま(?:す|した))?|サンキュー|助かり(?:ました|ます)|助かった|わかりました|分かりました|了解(?:です|しました)?|なるほど|とても' }
 ];
 
-/** このサイトのことを聞いているか。open は、制度を1つ開いているか（「問い合わせ先は？」は、その制度のことかもしれない） */
-export function siteAsk(typed: string, open = false): SiteAsk | null {
+/** 1件を開いているか：制度・補助金（program）／法案や発表・国の事業・支出先・予算の項目（item） */
+export type SiteOpen = 'program' | 'item' | null;
+
+/** このサイトのことを聞いているか。open は、何を1つ開いているか（制度なら、「問い合わせ先は？」はその制度のこと。どれでも、「これって何？」は開いているもののこと） */
+export function siteAsk(typed: string, open: SiteOpen = null): SiteAsk | null {
   const q = plain(typed).toLowerCase();
   const own = /サイト|サービス|ログイン|アカウント|会員|ゆくえ/.test(q);
-  return RULES.find(r => r.key.test(q) && (!r.loose || !open || own) && only(q, HERE, r.words, DO))?.kind ?? null;
+  const it = !!open && !own && /^(?:これ|それ|こちら)/.test(q);
+  return RULES.find(r => r.key.test(q) && (!r.loose || open !== 'program' || own) && !(it && (r.kind === 'what' || r.kind === 'who')) && only(q, HERE, r.words, DO))?.kind ?? null;
 }
 
 const about = (arg?: string): ReplyAction => ({ label: `「${VIEW_NAMES.about}」を開く`, run: { kind: 'view', view: 'about', ...(arg ? { arg } : {}) } });
@@ -153,7 +157,7 @@ const bot = (server: string | null): string =>
     : 'いまの「AIに聞く」は、AIではなく、決まった規則で答える「かんたん応答」です。このサイトに載せているデータだけから答えます。';
 
 /** このサイトのことを聞かれたとき・あいさつの答え。どちらでもなければ null。画面は動かさず、ボタンだけ */
-export function siteAnswer(typed: string, open = false, server: string | null = apiBase()): ChatReply | null {
+export function siteAnswer(typed: string, open: SiteOpen = null, server: string | null = apiBase()): ChatReply | null {
   switch (siteAsk(typed, open)) {
     case 'what':
       return {

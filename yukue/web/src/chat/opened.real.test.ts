@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isOver } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { ask, data, model, open, prog, today } from '../test/realData.ts';
 import { followAsk, listAsk } from './asks.ts';
@@ -173,5 +174,129 @@ describe('ウォッチの案件を開いたまま聞かれたとき（実際の�
 
   it('案件を開いていなければ、どれのことか決めない', () => {
     for (const hash of ['watch', 'home', 'watch/ない案件']) expect(ask('この件について', open(hash)).text.startsWith(unknown), hash).toBe(true);
+  });
+});
+
+describe('政策の動き・ウォッチで開いている1件の、続きの質問（実際のデータ。読み方は opened.ts）', () => {
+  const unknown = 'この質問には、決まった規則では答えられません。';
+  const upd = (id: string) => open(`updates/${id}`);
+  /** 国会で審議中の法案（自動で作った記録だけで、中身の要点は無い） */
+  const bill = model.matters.find(m => m.id.startsWith('gian:') && /審議中/.test(model.upById.get(m.updateIds[0] ?? '')?.stage?.label ?? '') && m.updateIds.some(id => !model.upById.get(id)?.qa));
+
+  it('どの発表・法案でも、名前を言わずに聞ける。画面は動かさない', () => {
+    for (const u of model.visibleUpdates) {
+      for (const q of ['何が変わるの', 'その後は？', '誰が出したの']) {
+        const a = ask(q, upd(u.id));
+        expect(a.text.startsWith(unknown), `${u.id}：${q}`).toBe(false);
+        expect(a.action, `${u.id}：${q}`).toBeUndefined();
+      }
+    }
+    for (const m of model.matters) {
+      for (const q of ['何が変わるの', 'いつ決まりますか', '次はどうなる？']) {
+        const a = ask(q, open(`watch/${m.id}`));
+        expect(a.text.startsWith(unknown), `${m.id}：${q}`).toBe(false);
+        expect(a.action, `${m.id}：${q}`).toBeUndefined();
+      }
+    }
+  });
+
+  it('進み具合は「その後どうなった？」と同じ文。中身の要点が無い法案は、載せていないと先に言う', () => {
+    if (!bill) return;
+    const store = open(`watch/${bill.id}`);
+    const how = ask('この件は、その後どうなった？', store).text;
+    for (const q of ['いつ成立しますか', 'いまどうなっている？', '次はどうなる？', 'いつから？']) expect(ask(q, store).text, q).toBe(how);
+    for (const q of ['何が変わるの', '私にも関係ある？', 'この法案の内容は？']) expect(first(ask(q, store).text), q).toMatch(/^この法案で何が変わるか、だれに関係するかの説明は、載せていません。/);
+    expect(first(ask('反対した党は？', store).text)).toMatch(/^賛否や、議論の中身は、載せていません。/);
+    expect(first(ask('罰則はありますか', store).text)).toMatch(/^条文や罰則などのくわしい中身は、載せていません。/);
+    expect(first(ask('通りそう？', store).text)).toBe('成立するかどうかの見通しは、載せていません。');
+  });
+
+  it('人が書いた記録には、要点がある。そこに答えがあるとは限らないことを聞かれたら、先にそう言う', () => {
+    for (const u of model.visibleUpdates.filter(x => x.qa)) {
+      const about = ask('何が変わるの', upd(u.id)).text;
+      expect(about, u.id).toContain(u.qa!.what);
+      expect(about, u.id).not.toContain('のことで、載せているのは次のとおりです。');
+      expect(first(ask('財源は？', upd(u.id)).text), u.id).toMatch(/^いま開いている.+のことで、載せているのは次のとおりです。ここにないことは、公式ページで確かめてください。$/);
+    }
+  });
+
+  it('意見募集・公募なら、締切と、出す所。どちらでもない1件なら、締切は無いことを言ってから、受付中の制度', () => {
+    const call = model.visibleUpdates.find(u => u.sourceId === 'pubcomment' && u.deadline && u.deadline >= today);
+    if (call) {
+      expect(first(ask('締切は？', upd(call.id)).text)).toMatch(/^意見募集は.+まで（/);
+      expect(first(ask('意見はどこに出しますか', upd(call.id)).text)).toBe('出し方と送り先は、下の「出典」の公式ページにあります。');
+    }
+    for (const u of model.visibleUpdates) expect(ask('誰が出したの', upd(u.id)).text, u.id).not.toContain('出し方と送り先');
+    // 金額のある発表でも、もらえる額とは限らない（「被害額は約3,100億円」）
+    for (const u of model.visibleUpdates.filter(x => x.amount && !x.qa && !x.deadline)) {
+      expect(ask('いくらもらえるの', upd(u.id)).text, u.id).not.toContain('金額：');
+      expect(ask('金額は？', upd(u.id)).text, u.id).toContain(`金額：${u.amount}`);
+    }
+    if (bill) expect(ask('締切は？', open(`watch/${bill.id}`)).text).toMatch(/^いま開いている「.+」の、締切や申し込み方は、載せていません。ほかのものは、次のとおりです。\n/);
+  });
+
+  it('ほかのことを聞かれたら、開いていないときと同じ答え。読み取れなければ、この1件の聞き方の例を添える', () => {
+    if (!bill) return;
+    const store = open(`watch/${bill.id}`);
+    for (const q of ['防衛費はいくら？', '児童手当はいくら？', '審議中の法案は？', '消費税はいつ下がる？', '家賃が払えない', '死にたい', 'だれか助けて', 'ウォッチって何？', '最近の動きは？', '今月の締切は？']) expect(ask(q, store).text, q).toBe(ask(q).text);
+    expect(ask('今日の天気は？', store).text).toMatch(/\nいま開いている「.+」のことは、「何が変わる？」.*「いまの段階は？」のように聞くと、答えられます。$/);
+  });
+
+  it('知らせを頼まれたら、届かないことと、ウォッチの使い方', () => {
+    for (const store of [open(), ...(bill ? [open(`watch/${bill.id}`)] : [])]) expect(first(ask('動きがあったときにメールか何かで通知を受け取ることはできますか', store).text)).toBe('メールやアプリへのお知らせはありません。');
+  });
+});
+
+describe('制度・お金の流れのページを開いたまま聞かれたとき：点検で見つかった取りちがえ（実際のデータ）', () => {
+  it('ほかの制度をさがす頼みは、開いている制度の説明で答えない', () => {
+    for (const hash of ['find/it-dx', `find/${grant.id}`]) {
+      for (const q of ['ほかの補助金を探して', '使える補助金を探して', '補助金をさがして', '自分が使える制度を探して', '制度をさがしたい', '返さなくていい給付金をさがして']) expect(ask(q, open(hash)).text, `${hash}：${q}`).toBe(ask(q).text);
+    }
+  });
+
+  it('「税金について教えて」は、国の税収のこと。「税金はかかりますか」は、載せていないことと、国税庁のページ', () => {
+    for (const hash of ['find/it-dx', 'find/seiho', `find/${grant.id}`]) expect(ask('税金について教えて', open(hash)).text, hash).toBe(ask('税金について教えて').text);
+    for (const [id, q] of [['jidou', '税金はかかりますか'], ['it-dx', '補助金に税金はかかりますか'], ['kihon', '税金はかかる？']] as const) {
+      const a = ask(q, at(id));
+      expect(a.text, `${id}：${q}`).toMatch(/載せていません/);
+      expect(a.sources?.some(s => /nta\.go\.jp/.test(s.url ?? '')), `${id}：${q}`).toBe(true);
+    }
+  });
+
+  it('いつまでに申請するかを聞かれたら、提出先と書類ではなく、受付の締切', () => {
+    for (const id of ['jidou', 'it-dx', 'kunren', 'shussan']) {
+      for (const q of ['いつまでに申請すればいい', '申請の期限はいつですか', '申請はいつまで？']) expect(ask(q, at(id)).text, `${id}：${q}`).toBe(ask('締切は？', at(id)).text);
+    }
+    // 受付が終わった制度の、次の回
+    const closed = model.programs.find(p => isOver(p, today) && /次の回/.test(p.statusText));
+    if (closed) for (const q of ['次はいつですか', '次はいつ', '次回はいつ']) expect(ask(q, at(closed.id)).text, q).toContain('次の回');
+  });
+
+  it('自分の年金のことや、離婚したときのことは、開いている制度のこと（年金の予算の額にしない）', () => {
+    for (const q of ['年金が年100万円ですがもらえますか', '障害年金の人は？']) {
+      const a = ask(q, at('nenkin-shien'));
+      expect(a.text, q).toContain(prog('nenkin-shien').name);
+      expect(a.action, q).toBeUndefined();
+    }
+    // 児童手当を開いて「離婚したら」：ひとり親の児童扶養手当も
+    expect(ask('離婚したらどうなりますか', at('jidou')).text).toContain(prog('jifu').name);
+  });
+
+  it('「これはひどい」：聞いていないことに、制度の説明だけを返さない', () => {
+    for (const q of ['これはひどい', 'それは無理じゃない？']) expect(ask(q, at('it-dx')).text, q).toMatch(/^(?:いま開いている|この質問には、決まった規則では答えられません。)/);
+  });
+
+  it('お金の流れのページで「去年より増えましたか」「去年と比べて」：その項目の増減', () => {
+    const said = ask('前年度と比べて増えた？', open('flow/social')).text;
+    expect(said).toContain('前年度の当初予算と比べると');
+    for (const q of ['去年より増えましたか', '去年と比べて', '前の年より減った？']) expect(ask(q, open('flow/social')).text, q).toBe(said);
+  });
+
+  it('設定が無くても、「うちの会社」「うちの店」と言っていれば、事業者の制度の一覧。会社員の人は、個人', () => {
+    for (const q of ['うちの会社で使える補助金は？', 'うちの店で使える補助金ある？']) expect(first(ask(q).text), q).toMatch(/^事業者・中小企業が対象の制度は\d+件です/);
+    expect(first(ask('会社員が使える制度は？').text)).not.toMatch(/^事業者/);
+    // 何の補助金かも言っていれば、そのことばのある補助金（「うちの店が使える」は、だれのことかを言っているだけ）
+    const eco = ask('省エネの補助金は？').text;
+    if (/^受付中の補助金/.test(eco)) for (const q of ['うちの店が使える省エネの補助金は？', 'うちの会社で使える省エネの補助金は？', '私が使える省エネの補助金は？']) expect(first(ask(q).text), q).toBe(first(eco));
   });
 });

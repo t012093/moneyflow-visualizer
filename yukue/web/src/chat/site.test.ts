@@ -46,10 +46,10 @@ describe('このサイトのことの見分け', () => {
   });
   it('制度を1つ開いているとき、「問い合わせ先は？」「登録は必要？」「お金はかかる？」は、このサイトのことだと決めない', () => {
     for (const q of ['問い合わせ先は？', '連絡先を教えて', '電話番号は？', '登録は必要？', 'お金はかかりますか？', '無料？']) {
-      expect(siteAsk(q, true), q).toBeNull();
+      expect(siteAsk(q, 'program'), q).toBeNull();
       expect(siteAsk(q), q).not.toBeNull();
     }
-    for (const q of ['このサイトの問い合わせ先は？', 'ログインはどこ？', '会員登録は必要？', 'このサイトは無料？', 'アプリはある？', '使い方は？']) expect(siteAsk(q, true), q).not.toBeNull();
+    for (const q of ['このサイトの問い合わせ先は？', 'ログインはどこ？', '会員登録は必要？', 'このサイトは無料？', 'アプリはある？', '使い方は？']) expect(siteAsk(q, 'program'), q).not.toBeNull();
   });
 });
 
@@ -72,8 +72,8 @@ describe('このサイトのことの答え', () => {
     for (const q of [...eg, .../「([^「」]+)」/.exec(ask('こんにちは').text)!.slice(1)]) expect(ask(q).text, q).not.toMatch(/決まった規則では答えられません|見つかりませんでした/);
   });
   it('AIかどうかは、本当のことを言う（この端末の中で答える作りと、AIのサーバーにつなぐ作り）', () => {
-    expect(siteAnswer('AIなの？', false, null)!.text).toMatch(/^いまの「AIに聞く」は、AIではなく/);
-    expect(siteAnswer('AIなの？', false, 'https://example.com')!.text).toMatch(/^この答えは、AIではなく/);
+    expect(siteAnswer('AIなの？', null, null)!.text).toMatch(/^いまの「AIに聞く」は、AIではなく/);
+    expect(siteAnswer('AIなの？', null, 'https://example.com')!.text).toMatch(/^この答えは、AIではなく/);
   });
   it('「このサイトについて」のボタンの行き先は、ある節', () => {
     for (const qs of Object.values(SITE))
