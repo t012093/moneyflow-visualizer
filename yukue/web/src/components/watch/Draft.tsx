@@ -3,11 +3,12 @@
  * 読み方は lib/watch.ts の readCond、ことばは lib/standText.ts
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { chipName, condValue, draftCapText, orWithPrev, wordRelNote } from '../../lib/standText.ts';
-import { COND_FIELDS, COND_LABELS, dropFromCond, dropWords, hitsOf, isSavable, swapOf, wordMissesOf, type CondField, type Condition } from '../../lib/watch.ts';
+import { chipName, condValue, draftCapText, draftMatterText, orWithPrev, wordRelNote } from '../../lib/standText.ts';
+import { COND_FIELDS, COND_LABELS, dropFromCond, dropWords, hitsOf, isSavable, mattersFor, swapOf, wordMissesOf, type CondField, type Condition } from '../../lib/watch.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { Ic } from '../Icons.tsx';
-import { P } from '../Kit.tsx';
+import { P, Rows } from '../Kit.tsx';
+import { CandidateRow } from './Start.tsx';
 import type { GrantsUnsure } from './types.ts';
 import { WordMissRows } from './WordMissRows.tsx';
 
@@ -17,9 +18,14 @@ interface Props {
   onChange: (c: Condition) => void;
   onSave: () => void;
   onCancel: () => void;
+  /** 条件を保存する代わりに、もう記録のある案件をウォッチする */
+  onMatter: (id: string) => void;
 }
 
-export function Draft({ draft, grants, onChange, onSave, onCancel }: Props) {
+/** 案件の行を並べる数（ほかは数で言う） */
+const MATTER_ROWS = 3;
+
+export function Draft({ draft, grants, onChange, onSave, onCancel, onMatter }: Props) {
   const { model } = useApp();
   const { today, watch } = useUi();
   const box = useRef<HTMLDivElement>(null);
@@ -35,10 +41,14 @@ export function Draft({ draft, grants, onChange, onSave, onCancel }: Props) {
     };
   }, [draft, model, today]);
   const savable = isSavable(draft);
-  // 何にも合わないときの、わけになっていることば。受付中の補助金を待っている・読めなかったときは、「題にない」と言い切れないので出さない
+  // もう記録のある案件（「国籍法が可決されたら教えて」の国籍法）。待ち受けでは、次の段階に進んだことは分からない
+  const named = useMemo(() => mattersFor(draft, model.matters), [draft, model]);
+  const fresh = named.filter(m => !watch.matters.some(w => w.id === m.id));
+  // 何にも合わないときの、わけになっていることば。受付中の補助金を待っている・読めなかったときは、「題にない」と言い切れないので出さない。
+  // 題にそのことばがある案件を上に出しているときも（「1件あります」と「いまはありません」を並べない）
   const miss = useMemo(
-    () => (draft.words.length && savable && !hits && !grants ? wordMissesOf(draft, model.watchIndex, today, model.themeName) : null),
-    [draft, savable, hits, grants, model, today]
+    () => (draft.words.length && savable && !hits && !grants && !named.length ? wordMissesOf(draft, model.watchIndex, today, model.themeName) : null),
+    [draft, savable, hits, grants, named, model, today]
   );
 
   // 条件をはずしたら、残りの条件（無ければ「やめる」）へ、フォーカスを移す
@@ -65,6 +75,19 @@ export function Draft({ draft, grants, onChange, onSave, onCancel }: Props) {
   const rel = wordRelNote(draft);
   return (
     <div className="w-draft" ref={box}>
+      {named.length > 0 && (
+        <div className="w-draft-m">
+          <P className="k-text">{draftMatterText(draft.words, fresh.length, named.length - fresh.length)}</P>
+          {fresh.length > 0 && (
+            <Rows label="もう記録のある案件">
+              {fresh.slice(0, MATTER_ROWS).map(m => (
+                <CandidateRow key={m.id} m={m} onAdd={onMatter} idPre="wd" />
+              ))}
+            </Rows>
+          )}
+          {fresh.length > MATTER_ROWS && <P className="k-hint">{`ほか${fresh.length - MATTER_ROWS}件は、「さがす」で見られます。`}</P>}
+        </div>
+      )}
       {/* 地域のほかに何も残っていなければ、名前も数も出さず、条件が要ることを言う（保存はできない） */}
       <P className="k-h3">{savable ? `「${draft.q}」を、この条件で待ち受けます` : '待ち受ける条件がありません'}</P>
       {savable && <P className="k-hint">いらない条件は、押すと外せます</P>}

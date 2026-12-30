@@ -94,6 +94,8 @@ button.qchip:hover{text-decoration-thickness:3px}
 .k-text+.w-form{padding-top:20px}
 .w-draft{margin-top:26px;padding-top:22px;border-top:1px solid var(--rule)}
 .w-draft .chips{margin:14px 0 10px}
+.w-draft-m{margin-bottom:26px}
+.w-draft-m .k-rows>.k-row.w-cand:first-child{padding-top:16px}
 .chip small{color:var(--quiet)}
 .w-draft-n{margin-top:6px}
 .w-ex .chips{margin-top:12px}

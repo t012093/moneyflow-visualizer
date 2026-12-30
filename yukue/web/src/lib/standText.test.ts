@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readCond } from './watch.ts';
-import { chipName, condParts, draftCapText, wordMissDropAllName, wordMissDropName, wordRelNote } from './standText.ts';
+import { chipName, condParts, draftCapText, draftMatterText, wordMissDropAllName, wordMissDropName, wordRelNote } from './standText.ts';
 
 describe('待ち受けの下書き：いまのデータで合うものの一言（draftCapText）', () => {
   it('受付中の補助金が読めていれば、これまでどおり言い切る', () => {
@@ -100,5 +100,17 @@ describe('行の、条件の書き方（condParts）', () => {
     const parts = condParts(readCond('東京都の省エネの補助金'), t => t);
     expect(parts).toEqual(expect.arrayContaining([['種類', '補助金・助成金'], ['地域', '東京都']]));
     expect(parts.filter(([k]) => k === 'ことば').map(([, v]) => v)).toEqual(['省エネ']);
+  });
+});
+
+describe('待ち受けの下書き：もう記録のある案件のこと（draftMatterText）', () => {
+  it('何件あるかと、案件のウォッチならいつ知らせるかを言う', () => {
+    expect(draftMatterText(['国籍法'], 1, 0)).toBe('題に「国籍法」がある案件が、いまのデータに1件あります。可決や決定を待つなら、案件をウォッチしてください。次の段階に進んだときに、ウォッチとホームに出します。');
+    // もうウォッチしているものも、数に入れる
+    expect(draftMatterText(['選挙'], 2, 1)).toContain('いまのデータに3件あります。');
+  });
+
+  it('どれもウォッチしていれば、そう言う', () => {
+    expect(draftMatterText(['国籍法'], 0, 1)).toBe('題に「国籍法」がある案件は、もうウォッチしています。次の段階に進んだときに、ウォッチとホームに出します。');
   });
 });

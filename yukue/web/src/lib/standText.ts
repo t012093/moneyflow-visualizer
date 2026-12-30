@@ -28,6 +28,16 @@ export function draftCapText(hits: number, withoutArea: number, grants: 'waiting
     : `読み込めたデータには、この条件に合うものはありません。${late}`;
 }
 
+/**
+ * 下書きのことばが題にある、もう記録のある案件のこと（lib/watch.ts の mattersFor。rows は、まだウォッチしていないもの、kept は、もうウォッチしているものの数）。
+ * 待ち受けでは、案件が次の段階へ進んだことは分からないので、案件のウォッチをすすめる
+ */
+export function draftMatterText(words: readonly string[], rows: number, kept: number): string {
+  const q = words.map(w => `「${w}」`).join('');
+  if (!rows) return `題に${q}がある案件は、もうウォッチしています。次の段階に進んだときに、ウォッチとホームに出します。`;
+  return `題に${q}がある案件が、いまのデータに${rows + kept}件あります。可決や決定を待つなら、案件をウォッチしてください。次の段階に進んだときに、ウォッチとホームに出します。`;
+}
+
 export function condValue(k: CondField, v: string, themeName: (t: ThemeId) => string): string {
   return k === 'theme' && isThemeId(v) ? themeName(v) : v;
 }

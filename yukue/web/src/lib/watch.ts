@@ -11,7 +11,7 @@ import { dayText, daysBetween, eventDateLabel, isUsableIso, jstDayOf, leftText, 
 import { cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, withDeadline } from './find.ts';
 import { fmtYen, pieces } from './format.ts';
 import { areaParts } from './jgrants.ts';
-import { NEXT_PAST_SHORT, nextWord } from './matters.ts';
+import { isMoving, NEXT_PAST_SHORT, nextWord } from './matters.ts';
 import { aiTitle, callKind, eventAi, isHttps, matterStage, matterStepName, matterStop, pageProgram, twinOf, type AiSpot } from './updates.ts';
 
 /* ---------- 保存する形 ---------- */
@@ -437,6 +437,14 @@ const FROM_PROFILE = '（マイページから）';
 /** 「事業者（マイページから）」→「事業者」 */
 export const baseLabel = (s: string): string => s.replace(/（.*$/, '');
 
+/** 頼みの終わり（「…たら」のあとの「教えて」「すぐに知らせてほしい」） */
+const TELL_ME = '、?(?:すぐに?|また|ぜひ|必ず|メールで|ここで)?、?(?:教え|おしえ|お?知らせ|お?しらせ|連絡|通知|伝え)';
+/** 頼みの前置き（「できたら、」「時間があったら」「すみませんが、」）。待つことばではない。あとに、頼みの文が続くときだけ */
+const POLITE =
+  /^(?:(?:もし)?(?:できたら|出来たら|できれば|出来れば|よかったら|良かったら|よければ|良ければ|可能なら(?:ば)?|可能であれば|(?:お?時間|余裕|ひま|暇)(?:が|の)?(?:あったら|あれば|ある(?:とき|時)に?)|お?手(?:が)?(?:すき|空き)(?:の(?:とき|時)に?|でしたら|なら)|(?:すみません|すいません|恐れ入ります)(?:が|けど)?|お願い(?:です|します)?(?:が|けど)?)[、。,\s]*)+(?=.*(?:たら|ウォッチ|待ち受け))/;
+/** 「子ども」「ものづくり」「もう」の「も」は、つなぎのことばではない */
+const ALSO = '(?<!子ど|こど|と|で|ど)も(?![のうしっ])';
+
 /**
  * 頼みごとの文から、待ち受けることばだけを取り出す
  * （「AIの補助金が出たら教えて」→「AIの補助金」、「待ち受けに、「省エネ」」→「省エネ」）。
@@ -448,6 +456,7 @@ export function standPhrase(q: string): string {
   const said = String(q)
     .normalize('NFKC')
     .trim()
+    .replace(POLITE, '')
     .replace(/^もし(?!も)、?/, '')
     .replace(/^(?:次回?|今度)の(?=[^。、]{0,20}(?:(?:補助|助成|給付|支援|奨励|交付)金|手当))/, '')
     .replace(/^(?!この|その|こちら)(.*(?:金|手当|制度))の(?:次回?|今度)の?(?=(?:公募|募集|受付|受け付け)(?:が|を|は|の|に|も|、)*(?:新しく|また|もう一度|いつか)?(?:出|で|始ま|はじま|再開|決ま|開始|あっ))/, '$1の')
@@ -456,14 +465,24 @@ export function standPhrase(q: string): string {
   // 「ウォッチに、…を入れて」の「入れて」は、頼みのことば
   const p = (bare === said ? bare : bare.replace(/[をも、]*(入れて|入れたい|足したい|追加したい).*$/, ''))
     .replace(
-      /(について|が|を|は|に|も|、)*(?:(?:新しく|新たに|また|再び|ふたたび|もう(?:一度|一回|1度|1回)|もし|今度|次に|いつか)、?)*(出たら|でたら|始まったら|発表されたら|公表されたら|発表になったら|公開されたら|決まったら|きまったら|分かったら|わかったら|進んだら|動いたら|動きがあったら|あったら|見つかったら|できたら|成立したら|通ったら|通過したら|可決(?:され|し)たら|決定(?:され|し)たら|(?:公募|募集|受け?付け?)?開始(?:され|し|になっ)たら|施行されたら|変わったら|変更されたら|改正されたら|再開したら|再開されたら|待ち受け|ウォッチして|追って|追いかけて|足して|追加して).*$/,
+      new RegExp(
+        // 何が起きたらか。「閣議で」「国会で」「正式に」は、そのことばの一部
+        `(?:について|(?<!なん|何|いつ|どこ|誰|だれ)でも|が|を|は|に|${ALSO}|、)*(?:(?:新しく|新たに|また|再び|ふたたび|もう(?:一度|一回|1度|1回)|もし|今度|次に|いつか|正式に|無事に?|ついに|実際に|(?:国会|[衆参]議?院|本会議|委員会|閣議)(?:で|にて|を)?)、?)*` +
+          '(?:出たら|でたら|始まったら|発表されたら|公表されたら|発表になったら|公開されたら|決まったら|きまったら|分かったら|わかったら|進んだら|動いたら|動きがあったら|' +
+          `(?:あったら|見つかったら|できたら|出来たら)(?=${TELL_ME}|$)|` +
+          '成立したら|通ったら|通過したら|可決(?:され|し)たら|決定(?:され|し)たら|(?:公募|募集|受け?付け?)?開始(?:され|し|になっ)たら|施行されたら|変わったら|変更されたら|改正されたら|再開したら|再開されたら|待ち受け|ウォッチして|追って|追いかけて|足して|追加して).*$'
+      ),
       ''
     )
     // ほかの「…たら教えて」（「省エネの補助金があったら教えて」「住宅の補助金が復活したら知らせて」）も、待つのは「が」「を」の前まで
-    .replace(/(?:について|が|を|は|も|、)+[^がをはも、。]{0,14}たら、?(?:すぐに?|また|ぜひ|必ず)?(?:教え|おしえ|お?知らせ|お?しらせ|連絡|通知|伝え).*$/, '')
+    // （「子どもの手当増えたら教えて」のように、「が」を書かないときは、「手当」「補助金」などの名前の終わりまで）
+    .replace(new RegExp(`((?:補助|助成|給付|支援|奨励|交付)金|手当|制度|減税|無償化|法案|法律)[^がをはも、。の「」]{1,12}たら${TELL_ME}.*$`), '$1')
+    .replace(new RegExp(`(?:について|が|を|は|${ALSO}|、)+[^がをはも、。]{0,14}たら${TELL_ME}.*$`), '')
     // 「…をウォッチしたい」「…をウォッチに入れて」（「…をウォッチしたいのではなく、…」は、ちがう）
     .replace(/[をも]、?ウォッチ((したい|[にへ])[^、。]*)?$/, '')
     .replace(/((?:補助|助成|給付|支援|奨励|交付)金|手当)の(?:中身|内容|詳細|日程|規模|総額|金額|額)$/, '$1')
+    // 「補助金でも助成金でも」は、どちらか
+    .replace(/((?:補助|助成|給付|支援|奨励|交付)金|手当|制度)でも(?=(?:補助|助成|給付|支援|奨励|交付)金|手当|制度)/g, '$1か')
     .trim()
     .slice(0, 60);
   const inner = /^「([^「」『』]+)」$/.exec(p)?.[1]?.trim();
@@ -815,12 +834,14 @@ function reading(q: string, pf?: Parameters<typeof readCond>[1]): { c: Condition
   const prefs = prefsIn(bare);
   const any = AREA_ANY.test(bare);
   const nation = NATION.test(forAud);
-  const area = prefs.length ? prefs : any ? [] : nation ? ['全国'] : pf?.pref ? [pf.pref + FROM_PROFILE] : ['全国'];
   const beside: string[] = [];
   const sets = restWords(marked, prefs, quoted, beside);
+  // 法律・計画・予算を待つ条件には、だれ向けか・どこの地域かが無いので、マイページの設定は使わない
+  const official = officialOnly(kind, sets.flat());
+  const area = prefs.length ? prefs : any ? [] : nation || official ? ['全国'] : pf?.pref ? [pf.pref + FROM_PROFILE] : ['全国'];
   const none = !kind.length && !sets.length && !aud.length && !prefs.length && !any && !nation;
   if (none) sets.push([t]);
-  if (!aud.length && pf?.kind) aud.push(KIND[pf.kind] + FROM_PROFILE);
+  if (!aud.length && pf?.kind && !official) aud.push(KIND[pf.kind] + FROM_PROFILE);
   return { c: { id: condIdOf(t), q: t, kind, words: sets.flat(), group: sets.flatMap((g, i) => g.map(() => i)), aud, theme: [], area }, beside, none };
 }
 
@@ -1155,7 +1176,18 @@ function fillGaps(into: Candidate, from: Candidate): void {
 /** 同じものを1つに数えるためのキー（索引に無いキーは、そのまま） */
 export const canonicalKey = (index: Pick<WatchIndex, 'byKey'>, key: string): string => index.byKey.get(key)?.key ?? key;
 
-const UPDATE_KIND: Partial<Record<UpdateItem['type'], string>> = { grant: '補助金・助成金', system: '制度', law: '法律', tax: '税' };
+const UPDATE_KIND: Record<UpdateItem['type'], string> = { grant: '補助金・助成金', system: '制度', law: '法律', tax: '税', budget: '予算', news: '発表' };
+
+/**
+ * 法律・計画・予算の名前で終わることば（「国籍法」「税制改正大綱」「令和9年度予算」「国債発行計画」）。補助金や制度の名前ではないので、
+ * 種類を言っていなくても、政策の動きのどの種類からもさがす（もう記録にあるものを「ありません」と言わないように）。
+ * 「方法」「療法」「事業計画」のような、名前ではないことばは入れない
+ */
+const OFFICIAL_NAME =
+  /(?:(?<=\p{Script=Han}{1,20})(?<![方手作療文工製用寸技話語書画便魔司違合不適無立農漁解算])法|法案|法律案|条約|協定|大綱|(?:基本|整備|行動|発行|総合|実施|推進)計画|方針|予算案?|政府案|(?:三|3)文書)$/u;
+/** 条件のことばが、どれも法律・計画・予算の名前か（種類は、言っていないか、法律か税） */
+const officialOnly = (kind: readonly string[], words: readonly string[]): boolean =>
+  kind.every(k => k === '法律' || k === '税') && (kind.length > 0 || words.length > 0) && words.every(w => kind.length > 0 || OFFICIAL_NAME.test(w));
 
 const programKind = (p: Program): string =>
   /補助|助成/.test(p.kind) ? '補助金・助成金' : /給付|手当/.test(p.kind) ? '給付' : p.kind || '制度';
@@ -1256,7 +1288,7 @@ export function buildWatchIndex(src: {
       src: 'update',
       id: u.id,
       title: u.title,
-      kind: UPDATE_KIND[u.type] ?? (u.type === 'budget' ? '予算' : '発表'),
+      kind: UPDATE_KIND[u.type],
       theme: u.theme,
       area: null,
       aud: null,
@@ -1285,7 +1317,7 @@ export function buildWatchIndex(src: {
     }
     byKey.set(key, c);
     byKey.set(own, c);
-    if (UPDATE_KIND[u.type]) candidates.push(c);
+    candidates.push(c);
   }
   const checkedAt = [src.updatesAt, src.jgrantsAt].filter(Boolean).sort().pop() ?? '';
   return { candidates, byKey, shut, updateSeen, aiTitles, upById, checkedAt };
@@ -1332,8 +1364,12 @@ const endTimeUp = (c: Pick<Candidate, 'prog' | 'round'> | null, end: string, tod
 const isOpenNow = (c: Pick<Candidate, 'src' | 'end' | 'prog' | 'round'>, today: string): boolean =>
   !(c.end && (c.end < today || endTimeUp(c, c.end, today))) && !(c.src === 'program' && c.prog?.status === 'closed');
 
+/** 補助金でも制度でもない、政策の動き（法律・税・予算・発表） */
+const isRecord = (c: Pick<Candidate, 'src' | 'kind'>): boolean => c.src === 'update' && c.kind !== '補助金・助成金' && c.kind !== '制度';
+
 /**
- * 条件に合うもの。種類を言っていなければ、補助金・制度・Jグランツ・人が整えた制度から（法律と税は、種類を言ったときだけ）。
+ * 条件に合うもの。種類を言っていなければ、補助金・制度・Jグランツ・人が整えた制度から（法律・税・予算・発表は、種類を言ったときと、
+ * ことばが法律・計画・予算の名前のときだけ：OFFICIAL_NAME）。
  * ことばは題で（ことばの組のどれも。組の中はどれか1つ）、地域はJグランツの対象地域で（「全国」か、名前を出した都道府県）、
  * 対象は制度の対象で見る（対象を書いていないもの、たとえばJグランツや動きは、対象では外さず、noAud にする）。
  * 並びは、対象が合うもの（対象を条件にしていなければ、すべて）が先、だれ向けかが書かれていないものが後。それぞれ新しい順（制度は最後）。
@@ -1349,9 +1385,10 @@ export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeN
   const out: Hit[] = [];
   for (const c of index.candidates) {
     if (!isOpenNow(c, today)) continue;
-    if (kinds.size ? !kinds.has(c.kind) : c.src === 'update' && c.kind !== '補助金・助成金' && c.kind !== '制度') continue;
+    if (kinds.size && !kinds.has(c.kind)) continue;
     const title = fold(c.title);
     const hitWords = words.filter(([, w]) => titled(title, w)).map(([w]) => w);
+    if (!kinds.size && isRecord(c) && !hitWords.some(w => OFFICIAL_NAME.test(w))) continue;
     const audOk = !!c.aud && c.aud.some(a => auds.includes(a));
     if (auds.length && c.aud && !audOk) continue;
     // 「子育て」のように対象としても読んだことばは、制度の対象がその人たちだけなら、題に無くてもよい（児童手当など）。
@@ -1393,6 +1430,17 @@ export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeN
 }
 
 /**
+ * 条件のことばが、題にどれもある案件（法案・予算）。待ち受けは、まだ記録の無いものを待つしくみで、もう記録のあるものが次の段階へ
+ * 進んだことは知らせない（合うものの数が増えない）。「国籍法が可決されたら教えて」と入れた人には、その案件のウォッチをすすめる。
+ * 補助金や制度を待つ条件（種類を言ったもの）と、もう動かない案件（最後の段階まで進んだもの・審議が止まったもの）は入れない
+ */
+export function mattersFor(c: Pick<Condition, 'kind' | 'words' | 'group'>, matters: readonly Matter[]): Matter[] {
+  if (!c.words.length || c.kind.some(k => k !== '法律' && k !== '税')) return [];
+  const sets = wordSets(c).map(g => g.map(fold));
+  return matters.filter(m => isMoving(m) && sets.every(g => g.some(w => titled(fold(m.title), w))));
+}
+
+/**
  * 合うもののうち、だれ向けかがデータに書かれていないもの（Hit.noAud）の一言。無ければ null。
  * listed なら、並びのどこにあるかも言う（待ち受けの札では、対象が合うものの後ろ）
  */
@@ -1422,10 +1470,10 @@ export interface WordGroupFact {
  * 読みきれなかった言い方の見張り。ことばの組ごとに、いまのデータの題にあるかと、その組をはずした条件（dropWords）に合うものの数。
  * 決まりの外の言い方（「中小企業ならば使える」の「中小企業ならば」、対象と並べた「農家」）は、捨てずにことばとして残す（readCond）。
  * そのことばが、ほかの条件に合うものの題に無ければ、条件は何にも合わない。下書きとチャットで、どのことばのせいか、はずせば何件かを、数で見せるのに使う。
- * seen の題は、待ち受けが照合するものすべて（締切を過ぎたもの・受付が終わった制度は除く）で見る。種類・対象・地域では外さない（「いまは、どの題にも無い」と言えるように）
+ * seen の題は、待ち受けが照合するものすべて（締切を過ぎたもの・受付が終わった制度と、名前を言ったときだけ見る予算・発表は除く）で見る。種類・対象・地域では外さない（「いまは、どの題にも無い」と言えるように）
  */
 export function wordGroupFacts(c: Condition, index: WatchIndex, today: string, themeName: (t: ThemeId) => string): WordGroupFact[] {
-  const titles = index.candidates.filter(x => isOpenNow(x, today)).map(x => fold(x.title));
+  const titles = index.candidates.filter(x => isOpenNow(x, today) && x.kind !== '予算' && x.kind !== '発表').map(x => fold(x.title));
   return wordSets(c).map(words => {
     const seen = words.some(w => titles.some(t => titled(t, fold(w))));
     const rest = dropWords(c, words);

@@ -21,6 +21,7 @@ import {
   exampleConditions,
   gapNote,
   hitsOf,
+  mattersFor,
   isAfterDay,
   canonicalKey,
   changeMeta,
@@ -104,6 +105,35 @@ describe('ことばを条件に読みかえる', () => {
     expect(standPhrase('省エネの補助金の公募が開始されたら教えて')).toBe('省エネの補助金の公募');
     // 「次世代」「もしもの時」の一部や、補助金のことではない「規模」は、名前のうち
     for (const [q, said] of [['次世代の補助金が出たら教えて', '次世代の補助金'], ['もしもの時の手当が出たら教えて', 'もしもの時の手当'], ['児童手当の額が決まったら教えて', '児童手当'], ['次の国会の法案が出たら教えて', '次の国会の法案']] as const) expect(standPhrase(q), q).toBe(said);
+  });
+
+  it('閣議・国会の言い方や、頼みの前置きを、待つことばに入れない', () => {
+    for (const [q, said] of [
+      ['防衛三文書が閣議決定されたら教えて', '防衛三文書'],
+      ['税制改正大綱が閣議で決定されたら教えて', '税制改正大綱'],
+      ['国籍法が参議院で可決されたら教えて', '国籍法'],
+      ['国籍法が参院を通過したら教えて', '国籍法'],
+      ['国籍法が本会議で可決したら知らせて', '国籍法'],
+      ['年金改革の法案が正式に決まったら教えて', '年金改革の法案'],
+      ['できたら、省エネの補助金が出たら教えて', '省エネの補助金'],
+      ['もしできたら、住宅の補助金が出たら知らせてほしい', '住宅の補助金'],
+      ['時間があったら防災の補助金を待ち受けに入れて', '防災の補助金'],
+      ['すみませんが、省エネの補助金が出たら教えてください', '省エネの補助金'],
+      ['補助金でも助成金でも出たら教えて', '補助金か助成金']
+    ] as const) expect(standPhrase(q), q).toBe(said);
+    // 「できたら使える」は、待つもののことばのうち
+    expect(standPhrase('子どもができたら使える給付金')).toBe('子どもができたら使える給付金');
+  });
+
+  it('「子ども」「ものづくり」の「も」で切らない', () => {
+    for (const [q, said] of [
+      ['子どもの手当増えたら教えて', '子どもの手当'],
+      ['子どもの手当が増えたら教えて', '子どもの手当'],
+      ['こどもの補助金復活したら教えて', 'こどもの補助金'],
+      ['ものづくり補助金復活したら教えて', 'ものづくり補助金'],
+      ['子どもも使える補助金が出たら教えて', '子どもも使える補助金'],
+      ['子どもの給付金も出たら教えて', '子どもの給付金']
+    ] as const) expect(standPhrase(q), q).toBe(said);
   });
 
   it('何を待つかを、何も言っていないか。「公募」「募集」は、題にあることば', () => {
@@ -1836,5 +1866,60 @@ describe('ウォッチの行のための決まり', () => {
     expect(matterMoved({ w: { ...w, cur: 0, step: m.steps[0] }, m }, index, SEEN)).toBe(true);
     expect(matterMoved({ w, m: { ...m, events: [...m.events, { date: '2026-11-28', at: 1, text: '公表' }] } }, index, SEEN)).toBe(true);
     expect(matterMoved({ w, m: null }, index, SEEN)).toBe(false);
+  });
+});
+
+/* 法律・計画・予算の名前で待つとき */
+describe('法律・計画・予算の名前で待つ', () => {
+  const ups = [
+    update({ id: 'gian:kokuseki', type: 'law', theme: 'other', title: '国籍法の一部を改正する法律案' }),
+    update({ id: 'mof:plan', type: 'news', theme: 'whole', title: '令和9年度国債発行計画を公表しました' }),
+    update({ id: 'cas:three', type: 'news', theme: 'defense', title: '防衛三文書の改定に向けた有識者会議' }),
+    update({ id: 'mof:fy27', type: 'budget', theme: 'whole', title: '令和9年度予算の政府案' }),
+    update({ id: 'meti:news', type: 'news', theme: 'industry', title: '省エネ大賞の受賞者を発表' }),
+    update({ id: 'meti:law', type: 'law', theme: 'industry', title: '省エネ法の一部を改正する法律案' })
+  ];
+  const ix = buildWatchIndex({ updates: ups, updatesAt: '2026-12-01T21:00:00.000Z', jgrants: grants, jgrantsAt: '2026-12-01T22:00:00.000Z', programs: progs });
+  const hit = (q: string, pf?: Parameters<typeof readCond>[1]) => hitsOf(readCond(q, pf), ix, TODAY, themeName).map(h => h.c.id);
+
+  it('種類を言わなくても、法律・予算・発表の題からもさがす', () => {
+    expect(hit('国籍法')).toEqual(['gian:kokuseki']);
+    expect(hit('国債発行計画')).toEqual(['mof:plan']);
+    expect(hit('防衛三文書')).toEqual(['cas:three']);
+    expect(hit('令和9年度予算')).toEqual(['mof:fy27']);
+  });
+
+  it('名前でないことば（「省エネ」）では、法律や発表を数えない', () => {
+    const got = hit('省エネ');
+    expect(got).toContain('shoene');
+    for (const id of ['meti:news', 'meti:law']) expect(got, id).not.toContain(id);
+  });
+
+  it('マイページの対象と地域を、条件に入れない（法律や計画には無いので）', () => {
+    const pf = { kind: 'biz', pref: '東京都' } as const;
+    for (const q of ['国籍法', '防衛三文書', '税制改正大綱', '令和9年度予算', '年金の法案']) {
+      const c = readCond(q, pf);
+      expect(c.aud, q).toEqual([]);
+      expect(c.area, q).toEqual(['全国']);
+    }
+    // 補助金は、これまでどおり
+    expect(readCond('省エネの補助金', pf).aud).toEqual(['事業者（マイページから）']);
+    expect(readCond('省エネの補助金', pf).area).toEqual(['東京都（マイページから）']);
+    // 「方法」「計画」だけでは、法律や計画の名前ではない
+    for (const q of ['申請方法', '介護の計画']) expect(readCond(q, pf).aud, q).toEqual(['事業者（マイページから）']);
+  });
+
+  it('もう記録のある案件（mattersFor）：題に、ことばがどれもあるもの。補助金を待つ条件と、もう動かない案件は入れない', () => {
+    const kokuseki = matter({ id: 'gian:kokuseki', title: '国籍法の一部を改正する法律案', type: 'law', steps: ['提出', '衆議院', '参議院', '成立'], cur: 0 });
+    const fy27 = matter({ id: 'm:fy27', title: '令和9年度予算' });
+    const done = matter({ id: 'gian:done', title: '国籍法の特例に関する法律', type: 'law', steps: ['提出', '成立'], cur: 1 });
+    const all = [kokuseki, fy27, done];
+    const ids = (q: string) => mattersFor(readCond(q), all).map(m => m.id);
+    expect(ids('国籍法')).toEqual(['gian:kokuseki']);
+    expect(ids('国籍法の法案')).toEqual(['gian:kokuseki']);
+    expect(ids('令和9年度予算')).toEqual(['m:fy27']);
+    expect(ids('省エネの補助金')).toEqual([]);
+    expect(ids('国籍法の補助金')).toEqual([]);
+    expect(ids('骨太の方針')).toEqual([]);
   });
 });

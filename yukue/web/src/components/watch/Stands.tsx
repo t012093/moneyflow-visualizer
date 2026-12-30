@@ -33,11 +33,12 @@ export function Stands({ views, n, examples, showExamples, undo, focusLater }: P
   const grants = fileUnsure(model.data, 'jgrants');
   const placeholder = examples[0]?.phrase ?? exampleConditions(model.watchIndex, st.today, model.themeName, undefined, [], 1)[0]?.phrase ?? 'AIの補助金';
 
-  // 下書きができたら「保存する」（押せなければ、条件の札か「やめる」）へ
+  // 下書きができたら「保存する」（押せなければ、条件の札か「やめる」）へ。
   useEffect(() => {
     if (!asked) return;
     const find = (q: string): HTMLElement | null | undefined => boxRef.current?.querySelector<HTMLElement>(q);
-    (find('.w-draft-ok:not(:disabled)') ?? find('.chips button') ?? find('.w-draft-no'))?.focus();
+    // もう記録のある案件を言った頼みなら、その案件へ（待ち受けにしても、可決や決定のことは分からない）
+    (find('.w-draft-m button') ?? find('.w-draft-ok:not(:disabled)') ?? find('.chips button') ?? find('.w-draft-no'))?.focus();
   }, [asked]);
   const read = (): void => {
     const v = input.trim();
@@ -114,6 +115,12 @@ export function Stands({ views, n, examples, showExamples, undo, focusLater }: P
             onCancel={() => {
               setDraft(null);
               inputRef.current?.focus();
+            }}
+            onMatter={id => {
+              store.watchMatter(id);
+              setDraft(null);
+              setInput('');
+              focusLater('wm-' + id);
             }}
           />
         )}

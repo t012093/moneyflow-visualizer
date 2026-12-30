@@ -22,8 +22,11 @@ export interface Example {
   hits: number;
 }
 
-/** 1回押すとウォッチに足せる案件。行のどこを押してもよい。左は、いまの段階か、公募・意見募集のきょうの状態 */
-export function CandidateRow({ m, onAdd }: { m: Matter; onAdd: (id: string) => void }) {
+/**
+ * 1回押すとウォッチに足せる案件。行のどこを押してもよい。左は、いまの段階か、公募・意見募集のきょうの状態。
+ * idPre は、押すところの id の前（同じ案件が、待ち受けの下書きと「ほかに動いている案件」の両方に並ぶことがある）
+ */
+export function CandidateRow({ m, onAdd, idPre = 'wa' }: { m: Matter; onAdd: (id: string) => void; idPre?: string }) {
   const { model } = useApp();
   const { today } = useUi();
   // 同じ公募の制度に、締切より前の手順の期限があれば、そのことも（政策の動きの行と同じ。lib/callProgram.ts）
@@ -46,7 +49,7 @@ export function CandidateRow({ m, onAdd }: { m: Matter; onAdd: (id: string) => v
         </div>
       }
       name={
-        <button className="k-go" type="button" id={`wa-${m.id}`} onClick={() => onAdd(m.id)}>
+        <button className="k-go" type="button" id={`${idPre}-${m.id}`} onClick={() => onAdd(m.id)}>
           <span className="sr">ウォッチに足す：</span>
           <Ja text={m.title} title />
           {matterAiTitle(m, model.upById) && <AiTag />}

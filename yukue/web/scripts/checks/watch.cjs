@@ -4119,4 +4119,53 @@ async function wait(R) {
   }
 }
 
-module.exports = { walk, sizes, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, unread, laws, tabOrder, pressWords, others, news, wait };
+/**
+ * 待ち受けの欄に、もう記録のある法案の名前で頼んだとき（「藍染工芸振興法が可決されたら教えて」）：待ち受けは、まだ記録の無いものを待つしくみなので、
+ * その案件をウォッチする行を、下書きの前に出す。行を押すと案件をウォッチして、欄は空に。もうウォッチしていれば、そう言う
+ */
+async function offer(R) {
+  const { data, NOW_MS } = R;
+  const law = '藍染工芸振興法';
+  const bill = {
+    id: 'yk-bill', title: `${law}の一部を改正する法律案`, type: 'law', theme: 'other', steps: ['国会審議', '成立', '公布', '施行'], cur: 0,
+    summary: '参議院議員提出の法案です。', events: [{ date: '2026-12-04', at: 0, text: '提出' }], links: [], updateIds: [], origin: 'bill', updatedAt: '2026-12-04'
+  };
+  const files = { 'matters.json': { ...data.matters, items: [...((data.matters && data.matters.items) || []), bill] } };
+  for (const frame of PROMISE_FRAMES) {
+    const { where, page, fits, done } = await openPromise(R, '記録のある法案の頼み', frame, { seen: new Date(NOW_MS).toISOString() }, files);
+    const flat = async sel => ((await page.locator(sel).count()) ? (await page.locator(sel).first().textContent()).replace(/\s+/g, '') : null);
+    const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('yukue.watch')));
+    const focusId = () => page.evaluate(() => document.activeElement && document.activeElement.id);
+    const say = async phrase => {
+      await page.fill('#standInput', phrase);
+      await page.press('#standInput', 'Enter');
+      await page.waitForSelector('#v-watch .w-draft');
+    };
+    await say(`${law}が可決されたら教えて`);
+    check(
+      where,
+      '下書きの前に、題にその名前がある案件と、案件のウォッチならいつ知らせるかを言う',
+      (await flat('#v-watch .w-draft-m .k-text')) === `題に「${law}」がある案件が、いまのデータに1件あります。可決や決定を待つなら、案件をウォッチしてください。次の段階に進んだときに、ウォッチとホームに出します。`,
+      await flat('#v-watch .w-draft-m .k-text')
+    );
+    check(where, '「1件あります」の下で、「題にあるものは、いまはありません」とは言わない', (await page.locator('#v-watch .w-draft .w-miss').count()) === 0, await flat('#v-watch .w-draft'));
+    check(where, 'フォーカスは、案件の行のボタン', (await focusId()) === `wd-${bill.id}`, await focusId());
+    await fits('記録のある法案の下書き');
+    if (SHOTS) await page.locator('#w-stand').screenshot({ path: path.join(SHOTS, `watch-offer-${frame.width}.png`) });
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(`[id="wm-${bill.id}"]`);
+    await page.waitForTimeout(300);
+    const w = await saved();
+    check(where, '押すと案件をウォッチし、待ち受けは足さない', w.matters.length === 1 && w.matters[0].id === bill.id && w.conds.length === 0, w);
+    check(where, '下書きを閉じ、欄を空にして、案件の行へ動く', (await page.locator('#v-watch .w-draft').count()) === 0 && (await page.inputValue('#standInput')) === '' && (await focusId()) === `wm-${bill.id}`, await focusId());
+
+    await say(law);
+    check(where, 'もうウォッチしている案件は、行を出さずに、そう言う', (await flat('#v-watch .w-draft-m')) === `題に「${law}」がある案件は、もうウォッチしています。次の段階に進んだときに、ウォッチとホームに出します。`, await flat('#v-watch .w-draft-m'));
+    await page.click('#v-watch .w-draft button:has-text("やめる")');
+    await say(`${law}の補助金が出たら教えて`);
+    check(where, '補助金を待つ頼みでは、案件を出さない', (await page.locator('#v-watch .w-draft-m').count()) === 0, undefined);
+    await done();
+  }
+}
+
+module.exports = { walk, sizes, offer, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, unread, laws, tabOrder, pressWords, others, news, wait };
