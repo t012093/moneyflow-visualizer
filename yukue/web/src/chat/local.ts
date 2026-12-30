@@ -1083,20 +1083,23 @@ function ansSite(q: string, age: boolean): ChatReply | null {
 /** お金のことを聞いていると分かることば */
 const MONEY_ASK_RE = /予算|お金(?!が?(?:も|すら|さえ)?(?:な|足り|ありませ))|いくら|税|円(?!しか|だけ)|(?<!学|生活|養育|食|教育|入院|通院|治療|交通|光熱|部|会)費(?!や)|額|料|支出|兆|億|使(?:わ|っ|い|う|え)/;
 /** 自分や、身近な人のことを言っている */
-const PERSON_RE = new RegExp(`${ME}|${CLOSE}|${HOME}|${ELDER}|お?(?:ばあ|じい|にい|ねえ|兄|姉)(?:ちゃん|さん)`, 'u');
+const PERSON_RE = new RegExp(`(?<!大丈|工|農|漁|水)(?!私[立学鉄有費])(?:${ME}|${CLOSE}|${HOME}|${ELDER}|お?(?:ばあ|じい|にい|ねえ|兄|姉)(?:ちゃん|さん))`, 'u');
+/** 遊びや作品の中の借金・返し終えた借金の話（「モノポリーで借金まみれになった」「借金300万円を返し終えた」）。国の借金のことではない */
+const OTHER_DEBT_RE = /^(?!.*(?:国|日本|政府|財政|自治体|[市県町村]の)).*(?:(?:ゲーム|モノポリー|桃鉄|すごろく|映画|ドラマ|漫画|マンガ|小説)[^?？]*借金|(?:俳優|女優|芸能人|タレント|アイドル|歌手|選手|社長|有名人|あの人|知り合い|知人|友達|友だち|親戚)[^?？]{0,16}借金|(?:住宅|マイカー|教育)ローン|借金[^。?？]{0,12}(?:返し終|返済し終|完済))/;
 /** 話しているのではなく、聞いている文の終わり */
 const ASKING_END_RE = /[?？]\s*$|(?:です|ます|でしょう|だろう|の|ん)か[。.]?\s*$/;
 
 /**
  * 困りごとを話しているらしいが、どの相談先かは読めない文（chat/urgent.ts の asideIn）には、話を聞いてもらえる所を1行添える。
  * 答えられないときと、文の中のことば（「学校」「介護」）だけを拾って予算の額を答えてしまうとき（お金のことは聞いていない）は、答えの先に。
- * 使える制度などを答えられて、いやなことも起きていると言っているときは、答えのあとに
+ * 使える制度などを答えられて、いやなことも起きていると言っているときは、答えのあとに。heavy は、制度や手続きのことばの中で、つらさをはっきり言っているとき（urgentIn の after）
  */
-function withAside(a: ChatReply, q: string): ChatReply {
+function withAside(a: ChatReply, q: string, heavy = false): ChatReply {
+  if ([a.action, ...(a.actions ?? [])].some(isFlow) && OTHER_DEBT_RE.test(q)) return { text: `${UNKNOWN_LINE}${CAN_ANSWER}` };
   const unread = a.text.startsWith(UNKNOWN_LINE);
   const beside = isFlow(a.action) && !MONEY_ASK_RE.test(q);
   // 身近な人や自分のことを話している文（「おばあちゃんのトイレと弟のごはんで毎日0時すぎる」）も、予算の額では答えない
-  const aside = asideIn(q, !unread && !beside) ?? (beside && PERSON_RE.test(q) && tellsAnything(q) ? 'talk' : null);
+  const aside = heavy ? 'danger' : asideIn(q, !unread && !beside) ?? (beside && PERSON_RE.test(q) && tellsAnything(q) ? 'talk' : null);
   if (!aside) return a;
   const page = HELPLINES.life.pages[0]!;
   const line = aside === 'danger' ? ASIDE_SOS : TALK_SOS;
@@ -1120,7 +1123,8 @@ function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): Ch
   const iffy = urgent.kind === 'life' && !!openedProgram(ctx) && DIED_IF_RE.test(plain(q));
   const opened = iffy || ((urgent.soft || urgent.kind === 'school') && /もら[えっいう]|貰|受け(?:ら|と|取)|支給|受給|対象|申請|使え|書類|診断書/.test(q) && !!ofOpened(q, ctx));
   // 制度や手続きのことを聞きながら、つらさも言っているとき（「給付金の書類を書こうとしても、泣いてばかりいます」）も
-  if (!opened && !urgent.after && !(urgent.soft && (needsIn(q).length > 0 || absentIn(q)))) return ansUrgent(urgentReply(urgent), q, ctx);
+  if (!opened && urgent.after) return lateReply(withAside(usualAnswer(q, ctx, hits, rs), q, true));
+  if (!opened && !(urgent.soft && (needsIn(q).length > 0 || absentIn(q)))) return ansUrgent(urgentReply(urgent), q, ctx);
   const a = lateReply(usualAnswer(q, ctx, hits, rs));
   const line = urgent.kind === 'school' ? SCHOOL_SOS : SOFT_SOS;
   return { ...a, text: `${a.text}\n${line}`, sources: [...(a.sources ?? []), HELPLINES[urgent.kind === 'school' ? 'school' : 'life'].pages[0]!] };

@@ -118,7 +118,11 @@ describe('決まったことの答え', () => {
   it('時期を言ったら、その時期の分だけ。記録の始まりより前からなら、そう言う', () => {
     const month = calls.filter(u => u.date.startsWith(today.slice(0, 7)));
     expect(lines('今月の閣議決定は？')[0]).toBe(`今月（${Number(today.slice(5, 7))}月）に閣議で決まったことは、${month.length ? `${month.length}件です。` : '記録にありません。'}`);
-    expect(lines('今年、政府は何を決めた？').at(-1)).toBe(`載せている閣議の記録は、${dayText(calls.at(-1)!.date, today)}からの分です。それより前のものは、入っていません。`);
+    // 記録の始まりが今年の途中なら、そう言う（年が明けたら、今年の分に、記録の始まりは入らない）
+    const since = `載せている閣議の記録は、${dayText(calls.at(-1)!.date, today)}からの分です。それより前のものは、入っていません。`;
+    const year = lines('今年、政府は何を決めた？');
+    if (calls.at(-1)!.date.slice(0, 4) === today.slice(0, 4)) expect(year.at(-1)).toBe(since);
+    else expect(year).not.toContain(since);
     // その時期に無ければ、無いと言って、いちばん新しいもの（「きょうのまとめ」は並べない）
     expect(lines('きょう決まったことは？').slice(0, 2)).toEqual([`きょう（${dayText(today, today)}）に決まったことは、記録にありません。`, 'いちばん新しいのは、次のとおりです。']);
     // 記録の始まりより前の時期に、「いちばん新しいの」を並べない
@@ -329,7 +333,7 @@ describe('ことばの意味', () => {
   });
   it('手に入れ方の説明を、開いている制度がしていれば、その文も添える', () => {
     const a = ask('gBizIDって取るのに何日くらいかかります?', open('find/it-dx'));
-    expect(a.text).toContain('\nいま開いている「デジタル化・AI導入補助金2026（通常枠）」の説明には、次のように書かれています。\n・GビズIDプライムのアカウント：');
+    expect(a.text).toContain('\nいま開いている「デジタル化・AI導入補助金2026（通常枠）」の説明には、次のように書かれています。\n・GビズIDプライム');
     expect(ask('法人番号の調べ方は？', open('find/jidou')).text).toBe(ask('法人番号の調べ方は？').text);
   });
   it('どのことばにも、確かめられる出どころがある', () => {

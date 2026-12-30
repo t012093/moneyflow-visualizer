@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { statusLine } from '../lib/find.ts';
+import { isOver, statusLine } from '../lib/find.ts';
 import { ask, model, open, prog, today } from '../test/realData.ts';
 import { onlySaid, saidIn, statementsOf } from './said.ts';
 
@@ -116,7 +116,9 @@ describe('一覧の名前には無いが、制度の説明にあることば（�
     expect(row).toMatch(new RegExp(`^・${prog('koutou-shugaku').name.slice(0, 12)}`));
     expect(line).toContain('私立大学');
     expect(a.actions?.[0]?.run).toEqual({ kind: 'program', id: 'koutou-shugaku' });
-    expect(ask('GビズIDが必要な補助金は？').text).toContain(`・${prog('it-dx').name}：`);
+    // 受付が終わった制度は、使えるものとしては並べず、名前だけを言う
+    const { name } = prog('it-dx');
+    expect(ask('GビズIDが必要な補助金は？').text).toContain(isOver(prog('it-dx'), today) ? `「${name}」の説明に出てきます。` : `・${name}：`);
   });
 
   it('書類の説明にだけあることばの制度は、並べない。「名前や説明に」とは言わない', () => {
