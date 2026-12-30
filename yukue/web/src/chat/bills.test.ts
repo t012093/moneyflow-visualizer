@@ -9,7 +9,7 @@ import { appData, matter, update } from '../test/fixtures.ts';
 import { data as realData, today as realDay } from '../test/realData.ts';
 import type { AppData } from '../data/load.ts';
 import type { Matter } from '../types.ts';
-import { billAsk, billTopic, lawOnly, lawTimeAsk } from './bills.ts';
+import { billAsk, billContent, billTopic, lawOnly, lawTimeAsk } from './bills.ts';
 import { localAnswer } from './local.ts';
 import { screenLabel } from './screen.ts';
 import type { ChatReply } from './types.ts';
@@ -404,7 +404,7 @@ describe('話題や名前を言った法案', () => {
     const real = asker(realData, realDay);
     expect(real('公選法の改正は？')).toEqual(real('公職選挙法の改正は？'));
     const has = (name: string): boolean => realData.matters.items.some(m => m.title.includes(name));
-    if (has('警察官職務執行法')) expect(real('警職法の改正は？')).toEqual(real('警察官職務執行法の改正は？'));
+    if (has('警察官職務執行法')) for (const rest of ['の改正は？', 'の改正の内容は？', 'はその後どうなった？', 'をウォッチして']) expect(real(`警職法${rest}`), rest).toEqual(real(`警察官職務執行法${rest}`));
     // 制度の名前の法律は、略した名前ではない（「児童手当法」は、題にある「児童扶養手当法」のことではない）
     if (!has('児童手当法')) expect(real('児童手当法の改正は？').text).toMatch(/^名前に「児童手当法」が入った法案と法律は、このサイトの記録/);
     const own = [
@@ -444,5 +444,70 @@ describe('話題や名前を言った法案', () => {
     const laws = realData.updates.items.filter(u => u.type === 'law' && u.theme === 'defense' && /^(?:成立|公布)$/.test(u.stage?.label ?? '')).length;
     if (laws) expect(real('防衛の法律は？').text).toMatch(laws > 1 ? /^最近、成立・公布された、防衛に関係する法律(?:のうち、新しい4件)?です。\n・.+\n・/ : /^最近、成立・公布された、防衛に関係する法律です。\n・/);
     if (realData.matters.items.some(m => m.id.startsWith('gian:') && m.title.includes('防衛'))) expect(real('防衛の法案は？').text.startsWith(`${upTo(realDay)}までの記録で、名前に「防衛」が入った`)).toBe(true);
+  });
+});
+
+describe('名前や話題を言って、中身・出し手・審議を聞かれた法案', () => {
+  it('見分け：中身を聞くことばだけが続くときの、名前や話題。出し手のことばは、名前に入れない', () => {
+    for (const [q, w] of [
+      ['国籍法の改正案の内容は？', '国籍法'], ['国籍法の改正案は何が変わるの？', '国籍法'], ['商法の改正案は何を変えるの？', '商法'], ['国籍法の改正案のポイントは？', '国籍法'], ['選挙の法案は誰に関係ある？', '選挙'],
+      ['参議院議員が出した国籍法の改正案の内容は？', '国籍法'], ['野党の衆議院議員が提出した豪雪地帯の法案の中身は？', '豪雪地帯'], ['内閣提出の警察官職務執行法の改正の内容は？', '警察官職務執行法'], ['議員立法の水俣病の法律は何が変わる？', '水俣病']
+    ] as const) expect(billContent(q), q).toBe(w);
+    // 名前が無い・ほかのことも聞いている
+    for (const q of ['法案の中身は？', '参議院議員が出した法案の内容は？', '成立した法律の内容は？', '国籍法の改正案の内容と予算は？', '国籍法の改正案をウォッチして', '国籍法の改正案はどうなった？', '補助金の申請の内容は？']) expect(billContent(q), q).toBeNull();
+    // 進み具合の質問でも、出し手のことばは名前に入れない。「内閣府設置法」の「内閣」は、名前の一部
+    for (const [q, w] of [['参議院議員が出した国籍法の改正案は？', '国籍法'], ['立憲民主党が出した国籍法の改正は？', '国籍法'], ['内閣府設置法の改正は？', '内閣府設置法'], ['政党助成法の改正は？', '政党助成法'], ['国会議員の歳費の法律は？', '歳費']] as const) expect(billTopic(q), q).toBe(w);
+    for (const q of ['参議院議員が出した法案は？', '内閣提出の法案は？']) expect(billTopic(q), q).toBeNull();
+  });
+
+  const ask = asker(DATA, DAY);
+  it('中身は、その法案を開いて聞いたときと同じ答え。どの法案かと、載せていないことを先に言う', () => {
+    const [name, lack] = ask('スポーツの法案は何が変わるの？').text.split('\n');
+    expect(name).toBe('名前の合う法案は、「スポーツの法律案」です。');
+    expect(lack).toMatch(/^この法案で何が変わるか、だれに関係するかの説明は、載せていません。/);
+    for (const q of ['スポーツの法案の内容は？', 'スポーツの法案のポイントは？', '衆議院議員が出したスポーツの法案の中身は？']) expect(ask(q), q).toEqual(ask('スポーツの法案は何が変わるの？'));
+    // 2件以上なら、並べる
+    const two = asker(appData({ matters: { ...DATA.matters, items: [...DATA.matters.items, matter({ id: 'gian:shu-222-9', title: 'スポーツの場所の法律案', type: 'law', steps: STEPS, cur: 0, origin: 'bill', updateIds: [] })] }, updates: DATA.updates }), DAY);
+    expect(two('スポーツの法案は何が変わるの？').text).toMatch(/名前に「スポーツ」が入った法案は、2件です。/);
+    expect(two('内閣が出したスポーツの法案は何が変わるの？').text).toMatch(/^その出し手の法案は、記録にありません。\n.*名前に「スポーツ」が入った法案は、2件です。/s);
+  });
+
+  it('言われた出し手のものが無ければ、そう言ってから、名前の合うもの。党の名前は、記録に無いので、そのとおりだとは言わない', () => {
+    const other = 'その出し手の法案は、記録にありません。';
+    expect(ask('内閣が出したスポーツの法案の内容は？').text.split('\n').slice(0, 2)).toEqual([other, '名前の合う法案は、「スポーツの法律案」です。']);
+    const state = ask('内閣が出したスポーツの法案は？').text.split('\n');
+    expect(state[0]).toBe(other);
+    expect(state.slice(1).join('\n')).toBe(ask('スポーツの法案は？').text);
+    // 「参政党」の「参」は、参議院のことではない
+    for (const q of ['衆議院議員が出したスポーツの法案は？', '議員立法のスポーツの法案は？', '国民民主党が出したスポーツの法案は？', '参政党が出したスポーツの法案は？']) expect(ask(q), q).toEqual(ask('スポーツの法案は？'));
+  });
+
+  it('実際のデータで：法律の短い名前と、出し手・審議のことばで聞いても、同じ法案の答え', () => {
+    const real = asker(realData, realDay);
+    const items = realData.matters.items.filter(m => m.id.startsWith('gian:'));
+    const mine = items.filter(m => /^[^のに及]{1,9}法の一部を改正する法律案?$/.test(m.title) && items.filter(x => x.title.includes(m.title.split('の一部')[0]!)).length === 1);
+    expect(mine.length).toBeGreaterThan(0);
+    for (const m of mine) {
+      const law = m.title.split('の一部')[0]!;
+      const who = m.id.startsWith('gian:kaku-') ? '内閣' : m.id.startsWith('gian:san-') ? '参議院議員' : '衆議院議員';
+      const state = real(`${law}の改正は？`);
+      for (const q of [`${who}が出した${law}の改正案は？`, `${law}の審議は？`, `${law}の改正案の審議はいつ？`, `${law}の改正案の審議状況は？`, `${law}の改正の審議はどうなってる？`]) expect(real(q), q).toEqual(state);
+      const inside = real(`${law}の改正案は何が変わるの？`);
+      expect(inside.text, law).toContain(`「${m.title}」です。`);
+      expect(inside.text, law).not.toContain('見つかりませんでした');
+      for (const q of [`${who}が出した${law}の改正案の内容は？`, `${who}が提出した${law}の改正案は何を変えるの？`, `${law}の改正案のポイントは？`]) expect(real(q), q).toEqual(inside);
+    }
+  });
+
+  it('実際のデータで：法案は無くても、題にその法律の名前がある動きがあれば、その数と、さがすボタン', () => {
+    const real = asker(realData, realDay);
+    const known = realData.updates.items.map(u => /([\p{Script=Han}ー]{3,}法)(?:施行|第)/u.exec(u.title)?.[1]).find(n => n && !realData.matters.items.some(m => m.title.includes(n)));
+    if (!known) return;
+    const n = realData.updates.items.filter(u => u.title.includes(known)).length;
+    for (const q of [`${known}の改正は？`, `${known}の改正の内容は？`, `${known}は変わる？`]) {
+      const a = real(q);
+      expect(a.text, q).toBe(`題に「${known}」がある動きは、${n}件です。下のボタンで見られます。`);
+      expect(a.actions?.[0]?.run, q).toEqual({ kind: 'search', query: known });
+    }
   });
 });

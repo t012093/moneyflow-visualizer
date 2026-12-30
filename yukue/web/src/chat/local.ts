@@ -346,6 +346,7 @@ const NO_RS: RsReader = { index: () => undefined, page: () => undefined };
  *   ・予算の書類の「地方交付税交付金等」と、「私学助成」（予算の内訳の「国立大学・私学などへの助成」に入っている）は、国のお金の額のこと
  *   ・「おととし」は「一昨年」のこと（かなのままだと、時のことばと分からない）
  *   ・「動きません」は、動かないこと（「動き」は、政策の動きを聞くことば）
+ *   ・「ウォッチしといて」は、「ウォッチしておいて」
  * そのほか、前に付く呼びかけ（「すみません、」。only.ts の withoutLead）は外し、年の数は数字の書き方にそろえる（「二年前」「R5年度」。asks.ts の yearDigits。かぎかっこで引いた題は、そのまま）
  */
 const SAID_AS: readonly (readonly [RegExp, string])[] = [
@@ -365,6 +366,8 @@ const SAID_AS: readonly (readonly [RegExp, string])[] = [
   [/年金生活者(?:なんとか|何とか|なんちゃら|ナントカ|なんたら)給付金/g, '年金生活者支援給付金'],
   [/しょうぼうしゃ/g, '消防車'],
   [/とうゆ(?:だい|代)/g, '灯油代'],
+  // 「ウォッチしといて」「教えといて」
+  [/(?<=[しれえ])とい(?=て)/g, 'ておい'],
   // 「体が動きません」は、政策の動きのことではない
   [/動き(?=ませ)/g, '動いてい']
 ];
@@ -965,7 +968,8 @@ const MOVE_QA_RE = /変わ|違[いう]|ちが[いう]|関係|対象|影響|だ�
  */
 function ansOpenedMove(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply | null {
   const open = openedMove(ctx);
-  if (!open) return null;
+  // 「これ、参議院議員が出したほうだよね？ウォッチして」は、ウォッチに足す頼み（下の watchAnswer）
+  if (!open || asksToWatch(q)) return null;
   const ask = openedAsk(q, moveText(open));
   // 「この件の…」（動き・案件の「AIに聞く」の聞き方）は、下の規則（usualAnswer の thisOne）。載せていないことを聞かれたときだけ、ここで
   if (!ask || (!ask.lacks && THIS_MOVE_RE.test(q)) || asksElse(q, ctx)) return null;
@@ -1190,7 +1194,9 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   // 段階で聞かれた国会の法案（「審議中の法案は？」「否決された法案は？」：chat/bills.ts）。どちらもせまく読むので、ウォッチの規則より先に見る
   // （「防衛の法律は？」は、その分野の、成立した法律の並び：下の theme の規則）
   const field = /^(.+?)の法律(?!案)/.exec(q)?.[1];
-  const due = dueAnswer(q, ctx) ?? (field && themeWord(field) === field ? null : billAnswer(q, ctx, () => ansUpdates(undefined, true, ctx), hits));
+  // 名前を言って中身を聞かれた法案（「国籍法の改正案は何が変わるの？」）は、その法案を開いて聞いたときと同じ答え
+  const inside = (m: Matter): ChatReply => usualAnswer('この法案の内容は？', { ...ctx, state: { ...state, view: 'watch', arg: m.id, openUp: null } }, hits, rs);
+  const due = dueAnswer(q, ctx) ?? (field && themeWord(field) === field ? null : billAnswer(q, ctx, () => ansUpdates(undefined, true, ctx), hits, inside));
   if (due) return due;
   // 2つ以上の制度を、名前で言っているとき（「児童手当と児童扶養手当のちがいは？」「児童手当と児童扶養手当はいくら出る？」：chat/sides.ts）。
   // 1つの名前をさがす規則（下の quotedTitle・calledProgram・ansNeed・namedPrograms）は、片方しか答えないので、先に見る
@@ -1251,7 +1257,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   const here = thisOne || aids.some(u => u.id === opened?.id) ? opened : undefined;
   if (here) {
     const a = ansUpdate(here, ctx);
-    return move && isBillMove(move) && !here.qa && /内容|中身|変わ|関係|対象|影響/.test(q) ? { ...a, text: `${lackLine('content', move)}\n${a.text}` } : a;
+    return move && isBillMove(move) && !here.qa && /内容|中身|概要|変[わえ]|関係|対象|影響|ポイント|要[点約旨]|目的|ねらい|狙い|趣旨|背景|理由|問題点|説明|くわしく|詳しく|どんな/.test(q) ? { ...a, text: `${lackLine('content', move)}\n${a.text}` } : a;
   }
   if (aids.length === 1) {
     const a = ansUpdate(aids[0]!, ctx);
@@ -1549,7 +1555,10 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
 
 /** それだけでは、何のことかしぼれないことば（いくつものことばの中から、1つだけでさがすときは、選ばない） */
 const VAGUE_RE =
-  /^(?:レポート|数字|単位|先生(?:たち)?|友達|様子|夜中|職場|機械|相手|写真|名前|電話|場所|時間|作文|宿題|問題|原因|感想|意見|家内|子供|息子|娘|母|父|妻|夫|会社名|仕事|学校|前年度?比|合計|残高|所管|出典|出し方|更新|件名|原文|資料|本人|担当|勧告|不明|写し|番号|連絡|最後|笑|AI|事業|対策|方針|維持費?|育成|開発|計画|管理|調査|整備|安全|活動|運営|割合|順番|順位|推移|歴史|課題|効果|役割|見直し|改革|強化|推進|促進|普及|利用|使用|処理|処分|解体|撤去|建設|工事|修理|修繕|交換|購入|導入|設置|派遣|駆除|観測|検査|点検|補償|回収|案内|サイト|データ|状態|項目|段階|ホーム|設定|練習|画面|ページ|ボタン|費|数|量|[0-9０-９一二三四五六七八九十]+.{0,2}|(?:an?|the|and|or|of|for|to|in|on|at|by|is|are|do|does|can|my|your|not|but|with|from|about|what|how|when|where|who|why|which)|.)$/iu;
+  /^(?:レポート|数字|単位|先生(?:たち)?|友達|様子|夜中|職場|機械|相手|写真|名前|電話|場所|時間|作文|宿題|問題|原因|感想|意見|家内|子供|息子|娘|母|父|妻|夫|会社名|仕事|学校|前年度?比|合計|残高|所管|出典|出し方|更新|件名|原文|資料|本人|担当|勧告|不明|写し|番号|連絡|最後|笑|AI|事業|対策|方針|維持費?|育成|開発|計画|管理|調査|整備|安全|活動|運営|割合|順番|順位|推移|歴史|課題|効果|役割|見直し|改革|強化|推進|促進|普及|利用|使用|処理|処分|解体|撤去|建設|工事|修理|修繕|交換|購入|導入|設置|派遣|駆除|観測|検査|点検|補償|回収|案内|サイト|データ|状態|項目|段階|ホーム|設定|練習|画面|ページ|ボタン|(?:衆|参)議?院(?:議員)?|国会(?:議員)?|議員(?:立法)?|内閣(?:提出)?|政府|与党|野党|大臣|首相|総理|改正案?|法案|法律案?|審議|内容|費|数|量|[0-9０-９一二三四五六七八九十]+.{0,2}|(?:an?|the|and|or|of|for|to|in|on|at|by|is|are|do|does|can|my|your|not|but|with|from|about|what|how|when|where|who|why|which)|.)$/iu;
+
+/** 質問の中の、法律の名前（「国籍法の改正案」「商法が変わる」の「国籍法」「商法」）。「申請方法」「作法」「司法」は、ちがう */
+const LAW_IN_RE = /[\p{Script=Han}\p{Script=Katakana}ー]+(?<![方手技療作製司立違合適])法(?=の?(?:一部)?(?:改正|見直し)|の?法?案|[はがをも]|って|について|$)/u;
 
 /**
  * 決まった規則で答えられず、さがすことばだけがあるとき。いくつものことばを入れて当たるものが無ければ、1つずつさがして、当たるもの（「水道管」は「水道」でも）だけでさがすボタンを出す。
@@ -1557,6 +1566,9 @@ const VAGUE_RE =
  */
 function ansSeek(words: string, q: string, hits: SiteHits, ctx: ChatContext): ChatReply {
   const ws = words.split(' ').map(w => w.replace(/^[「『]+|[」』]+$/g, '')).filter(w => /[\p{L}\p{N}]/u.test(w));
+  // 「参議院議員が出した国籍法の改正案」の「国籍法」は、「出した」につながっていて、さがすことば（nounWords）から落ちる
+  const law = LAW_IN_RE.exec(q)?.[0];
+  if (law && !words.includes(law) && hits(law) !== false) return ansSeek([...ws, law].join(' '), q, hits, ctx);
   const told = tellsAnything(q);
   if (told && ws.every(w => VAGUE_RE.test(w) || onlyNotTopic(w))) return ansSearch('');
   if (ws.length < 2) return ansSearch(words);

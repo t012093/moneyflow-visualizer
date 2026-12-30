@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acts, ask, ctxOf, open, prog } from '../test/realData.ts';
+import { acts, ask, ctxOf, data, open, prog } from '../test/realData.ts';
 import { localAnswer } from './local.ts';
 import { TALK_SOS, UNKNOWN_LINE, givesHelp } from './texts.ts';
 
@@ -113,5 +113,23 @@ describe('はじめて見る言い方の質問（実際のデータ）', () => {
     expect(acts(none)).toEqual([]);
     // 「大きい順」「所管」のような、しぼれないことばは、ボタンにしない
     expect(acts(at('基金の残高が大きい順に10本', ['基金', '残高', '10本'])).map(a => a.run)).toEqual([{ kind: 'search', query: '基金' }]);
+  });
+
+  it('さがすことばだけの答えでも、質問の中の法律の名前を落とさない（「議員が出した国籍法」）。議員・内閣・改正案だけで、さがさせない', () => {
+    // 制度の名前の法律（「児童扶養手当法」）は、その制度の答え
+    const laws = data.matters.items.flatMap(m => (m.id.startsWith('gian:') && /^([^のに及]{1,9}法)の一部を改正する/.exec(m.title)?.[1]) || []).filter(law => !data.programs.some(p => law.startsWith(p.name)));
+    expect(laws.length).toBeGreaterThan(0);
+    for (const law of laws.slice(0, 3)) {
+      const a = ask(`参議院議員が出した${law}の改正案と内閣の案のちがいは？`);
+      expect(acts(a), law).toContainEqual({ label: `「${law}」でさがす`, run: { kind: 'search', query: law } });
+    }
+    for (const q of ['衆議院の優越って何？', '参議院議員の任期は何年？', '国会議員の給料は上がるの？']) for (const x of acts(ask(q))) expect(x.label, q).not.toMatch(/^「(?:衆議院|参議院|国会)(?:議員)?」/);
+  });
+
+  it('「ウォッチしといて」「教えといて」も、頼み', () => {
+    const m = data.matters.items.find(x => x.id.startsWith('gian:') && !x.stop)!;
+    expect(ask(`「${m.title}」をウォッチしといて`)).toEqual(ask(`「${m.title}」をウォッチしておいて`));
+    expect(text(`「${m.title}」をウォッチしといて`)).toMatch(/^ウォッチに足しました：/);
+    expect(text('省エネの補助金が出たら教えといて')).toMatch(/^待ち受けに足しました：/);
   });
 });
