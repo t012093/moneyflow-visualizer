@@ -482,6 +482,18 @@ describe('名前や話題を言って、中身・出し手・審議を聞かれ�
     for (const q of ['衆議院議員が出したスポーツの法案は？', '議員立法のスポーツの法案は？', '国民民主党が出したスポーツの法案は？', '参政党が出したスポーツの法案は？']) expect(ask(q), q).toEqual(ask('スポーツの法案は？'));
   });
 
+  it('同じ題の法案が2件あって、出し手を言っていれば、その出し手のもの', () => {
+    const twins = [
+      bill('shu-222-11', '森の税の法律案', '衆議院で否決', { stop: '本院議了', events: [{ date: '2026-12-08', at: 0, text: '提出' }, { date: '2026-12-11', at: 0, text: '衆議院で否決' }] }),
+      bill('san-222-12', '森の税の法律案', '参議院で審議中', { events: [{ date: '2026-12-09', at: 0, text: '提出' }] })
+    ];
+    const two = asker(appData({ matters: { generatedAt: DATA.matters.generatedAt, items: twins.map(b => b.m) }, updates: { generatedAt: DATA.updates.generatedAt, items: twins.map(b => ({ ...b.u, ministry: b.m.id.startsWith('gian:shu-') ? '衆議院議員提出の法案' : '参議院議員提出の法案' })) } }), DAY);
+    for (const q of ['参議院議員が出した森の税の法案は？', '参議院議員提出の「森の税の法律案」はどこまで進んだ？', '参議院議員提出の「森の税の法律案」について教えて']) expect(two(q).text, q).toContain('いま「参議院で審議中」の段階です');
+    for (const q of ['衆議院議員が出した森の税の法案は？', '衆議院議員提出の「森の税の法律案」はいつ否決された？']) expect(two(q).text, q).toContain('12月11日（金）に衆議院で否決されました');
+    // 出し手を言っていなければ、どちらかに決めない
+    expect(two('森の税の法案は？').text).toContain('2件');
+  });
+
   it('実際のデータで：法律の短い名前と、出し手・審議のことばで聞いても、同じ法案の答え', () => {
     const real = asker(realData, realDay);
     const items = realData.matters.items.filter(m => m.id.startsWith('gian:'));

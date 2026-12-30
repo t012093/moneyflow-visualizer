@@ -223,8 +223,9 @@ function fullName(short: string, bills: readonly Bill[], { model }: ChatContext,
 /** 話題や名前を言った法案の答え。題に当たる法案が無ければ null（法律の名前を言っていれば、無いこと） */
 function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | null {
   const quoted = /「(.+)」/.exec(typed)?.[1];
-  // かぎかっこで引いた動きの題には、local.ts（quotedTitle）がくわしく答える
-  if (quoted && ctx.model.updates.some(u => u.title === quoted)) return null;
+  // かぎかっこで引いた動きの題には、local.ts（quotedTitle）がくわしく答える。同じ題の動きが2件以上あって、出し手を言っていれば、ここで、その出し手のものを
+  const same = quoted ? ctx.model.updates.filter(u => u.title === quoted).length : 0;
+  if (same === 1 || (same && !saidSponsor(typed))) return null;
   const all = billsOf(ctx);
   const q = plain(typed).replace(/^「(.+)」/, '$1');
   // 題そのままか、段階で聞いた答えの行の名前（「スポーツ競技不正対策の推進は？」）
@@ -256,7 +257,9 @@ function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | 
   const passed = hit.filter(b => !b.l.stop && !isOpen(b)).length;
   const count = `名前に「${topic}」が入った${passed === hit.length ? '法律' : passed ? '法案と法律' : '法案'}は、${hit.length}件です。`;
   if (hit.length < 2) {
-    const a = hit[0] ? watchAnswer(`「${hit[0].m.title}」は、その後どうなった？`, ctx) : null;
+    // 同じ題の法案がほかにもあれば、言われた出し手を付けて聞く（題だけでは、どちらか決まらない）
+    const pin = by && his.length === 1 && all.filter(b => b.l.title === hit[0]!.l.title).length > 1 ? `${/^gian:kaku-/.test(hit[0]!.m.id) ? '内閣' : /^gian:shu-/.test(hit[0]!.m.id) ? '衆議院議員' : '参議院議員'}提出の` : '';
+    const a = hit[0] ? watchAnswer(`${pin}「${hit[0].m.title}」は、その後どうなった？`, ctx) : null;
     // 題のはじめの、法律の名前（「国籍法」「豪雪地帯」）なら、そのまま。ほかのことば（「水俣病」「警察」）なら、何でさがしたかを先に
     const own = !topic || found.length > 1 || (plain(hit[0]?.l.title ?? '').startsWith(topic) && (topic.length > 3 || topic.endsWith('法')));
     // 古いデータなら、その答えが、いつまでの記録かを言う（chat/watch.ts）ので、ここでは言わない
