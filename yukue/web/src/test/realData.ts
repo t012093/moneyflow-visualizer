@@ -5,13 +5,15 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { localAnswer } from '../chat/local.ts';
+import { openedRs, type RsPageData } from '../chat/rsPage.ts';
 import { screenLabel } from '../chat/screen.ts';
 import type { ChatContext, ChatReply, ReplyAction } from '../chat/types.ts';
 import files from '../data/files.json';
-import { cleanRsIndex } from '../data/lazy.ts';
+import { cleanRsDetail, cleanRsIndex, cleanRsPayees, shardName } from '../data/lazy.ts';
 import { cleanCalendar, cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
 import { AppStore, type Env } from '../state/store.ts';
+import type { RsCorp, RsProject } from '../types.ts';
 
 export const readData = (p: string): unknown => JSON.parse(readFileSync(fileURLToPath(new URL(`../../../data/${p}`, import.meta.url)), 'utf8'));
 
@@ -35,6 +37,22 @@ const index = cleanRsIndex(readData('rs/index.json'));
 if (!index) throw new Error('事業の一覧が読めません');
 export const rsIndex = index;
 
+/** 1つの事業のくわしい記録（data/lazy.ts の loadRsProject と同じ場所から） */
+export function rsProject(id: string): RsProject | null {
+  const at = rsIndex.projects.findIndex(p => p.id === id);
+  return at < 0 ? null : (cleanRsDetail(readData(`rs/detail/${shardName(Math.floor(at / rsIndex.shardSize))}.json`))?.items.find(p => p.id === id) ?? null);
+}
+let corps: readonly RsCorp[] | null = null;
+export const rsCorps = (): readonly RsCorp[] => (corps ??= cleanRsPayees(readData('rs/payees.json'))?.items ?? []);
+/** 「事業と支出先」で1件を開いているときの、その画面のデータ */
+function rsPage(store: AppStore): RsPageData | undefined {
+  const at = openedRs(store.getState());
+  if (!at) return undefined;
+  if (at.kind === 'project') return { kind: 'project', index: rsIndex, project: rsProject(at.id) };
+  const corp = rsCorps().find(c => c.id === at.id) ?? null;
+  return { kind: 'payee', index: rsIndex, corp, projects: (corp?.p ?? []).map(rsProject).filter(p => p !== null) };
+}
+
 /** 確かめの「いま」：集めた動きの日時の1分あと。「きょう」は、その日本時間の日 */
 export const now = new Date(Date.parse(data.updates.generatedAt) + 60 * 1000);
 export const today = new Date(now.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
@@ -50,7 +68,7 @@ export const open = (hash = 'home', preset?: 'person' | 'biz'): AppStore => {
   return store;
 };
 export const ctxOf = (store: AppStore, on = today): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today: on });
-export const ask = (q: string, store = open(), on = today): ChatReply => localAnswer(q, ctxOf(store, on), undefined, () => rsIndex);
+export const ask = (q: string, store = open(), on = today): ChatReply => localAnswer(q, ctxOf(store, on), undefined, { index: () => rsIndex, page: () => rsPage(store) });
 export const prog = (id: string) => model.programs.find(p => p.id === id)!;
 /** 答えのボタン（1つめから） */
 export const acts = (a: ChatReply): ReplyAction[] => [...(a.action ? [a.action] : []), ...(a.actions ?? [])];

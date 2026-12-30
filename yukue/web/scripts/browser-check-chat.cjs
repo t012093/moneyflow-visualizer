@@ -87,6 +87,9 @@ const PAYEE = { id: '7010005013337', name: '全国健康保険協会' };
  */
 const useHash = id => '#flow/' + id;
 const PROJECT = { id: '002304', name: '保険料等交付金に必要な経費（年金特別会計健康勘定）' };
+/** 「AIに聞く」の「いま見ている画面」の1行（chat/screen.ts の screenLabel）。AIにも送る（番号で、その1件を調べられるように） */
+const PROJECT_AT = `事業 › ${PROJECT.name}（予算事業ID ${PROJECT.id}）`;
+const PAYEE_AT = `支出先 › ${PAYEE.name}（法人番号 ${PAYEE.id}）`;
 
 /** 3つの作り方（ビルドのときの環境変数） */
 const CONFIGS = [
@@ -876,7 +879,7 @@ async function runOne(browser, c, size, scheme, where) {
      *   手元のデータに当たらない話題で、事業の一覧（rs/index.json）を待っているあいだ：「止める」で待つのをやめ、短い知らせ「止めました。」だけ
      *     （答えの文は出ていないので「ここまでの答えです」とは言わない）。届かないままなら、決まった長さで待つのをやめ、いままでどおりの答え（制度の一覧）。
      *     ただし、待ったあとの答えは画面を動かさず、一覧はボタンで開く（フォーカスは「AIに聞く」の中のまま）
-     *   質問の例：事業・支出先・事業の一覧・さがすでは出さない（線だけの空の帯も出さない）。「このサイトについて」は、答えられる1つだけで、答えても画面は動かさない
+     *   質問の例：事業の一覧・さがすでは出さない（線だけの空の帯も出さない）。1つの事業・支出先では、その1件のこと（名前を言わずに聞ける）。「このサイトについて」は、答えられる1つだけで、答えても画面は動かさない
      */
     {
       const progs = dataJson('programs/curated.json') || [];
@@ -1427,15 +1430,17 @@ async function runOne(browser, c, size, scheme, where) {
         await shot('chat-followup');
       }
 
-      // 質問の例：その画面のデータから答えない画面では出さない。「このサイトについて」は入れた情報の扱いだけ（答えられる）
+      // 質問の例：その画面のデータから答えない画面では出さない。「このサイトについて」は入れた情報の扱いだけ（答えられる）。
+      // 1つの事業・支出先を開いているときは、その1件のこと（「いま見ている画面」の1行も、その名前と番号）
       for (const [h, name, want] of [
-        [`project/${PROJECT.id}`, '事業', []],
-        [`payee/${PAYEE.id}`, '支出先', []],
+        [`project/${PROJECT.id}`, PROJECT_AT, ['この事業は何をしているの？', '予算はいくら？', 'どこに支払っている？']],
+        [`payee/${PAYEE.id}`, PAYEE_AT, ['いくら受け取った？', '何の事業で受け取った？']],
         ['projects', '事業と支出先', []],
         [`search/${encodeURIComponent('物価高')}`, 'さがす', []],
         ['about', 'このサイトについて', ['入れた情報は何に使われるの？']]
       ]) {
         await visit(h, name);
+        check(where, `「いま見ている画面」の1行：${name}`, (await page.locator('.dock .ctx b').textContent()) === name, await page.locator('.dock .ctx b').textContent());
         const sugg = await page.locator('.dock .sugg button').allInnerTexts();
         check(where, `質問の例：「${name}」の画面では${want.length ? `「${want.join('」「')}」` : '出さない'}`, JSON.stringify(sugg) === JSON.stringify(want), sugg);
         // 質問の例が無い画面では、列そのものを出さない（入力欄の上に、線だけの空の帯を残さない）
@@ -1446,7 +1451,23 @@ async function runOne(browser, c, size, scheme, where) {
           check(where, `質問の例「${q}」に、決まった規則で答える（答えられない、と言わない）`, a.t.length > 0 && !a.t.startsWith('この質問には、決まった規則では答えられません。'), a.t.slice(0, 80));
           // 「このサイトについて」の質問の例は、その画面の「設定とプライバシー」と同じことなので、画面を動かさずに答える（マイページへ連れて行かない）
           if (h === 'about') check(where, `質問の例「${q}」（このサイトについて）：画面は動かさず、マイページへのボタンも出さない`, a.hash === '#about' && a.acts.length === 0, { hash: a.hash, acts: a.acts });
+          // 事業・支出先：名前を言わなくても、開いている1件のことを答える。画面は動かさない
+          const one = h.startsWith('project/') ? PROJECT : h.startsWith('payee/') ? PAYEE : null;
+          if (one) check(where, `質問の例「${q}」（${name}）：開いている1件のことを答え、画面は動かさない`, a.hash === `#${h}` && a.t.includes(q === 'どこに支払っている？' ? '支出先は、' : q === '何の事業で受け取った？' ? '支払った事業は、' : one.name), { hash: a.hash, t: a.t.slice(0, 200) });
         }
+      }
+      // 答えのボタンで支出先を開くと、続けて聞いた「いくら受け取った？」は、その支出先のこと
+      {
+        await visit(`project/${PROJECT.id}`, PROJECT_AT);
+        const paid = await asked('支出先は？');
+        const first = page.locator('.dock .msg.ai').last().locator('.ch-acts .act').first();
+        const opens = /^「(.+)」を開く$/.exec(paid.acts[0] || '')?.[1] ?? '';
+        await first.click().catch(() => undefined);
+        await page.waitForSelector('#v-payee .pj-title', { timeout: 10000 }).catch(() => undefined);
+        await openDock();
+        const got = await asked('いくら受け取った？');
+        check(where, 'かんたん応答「支出先は？」のボタンで支出先を開き、続けて「いくら受け取った？」と聞くと、その支出先のことを答える', !!opens && /^#payee\/\d{13}$/.test(got.hash) && got.t.includes(`「${opens}」への支出額として、`), { opens, ...got, t: got.t.slice(0, 200) });
+        await shot('chat-payee');
       }
 
       // 制度を開いた中の「条件を「AIに聞く」で見る」：サーバーが無いので「AIに確認」とは言わない。条件の行で答え、開いている制度の画面は動かさない
@@ -1693,6 +1714,10 @@ async function runOne(browser, c, size, scheme, where) {
     await page.waitForSelector('#v-project .pj-title', { timeout: 10000 }).catch(() => undefined);
     check(where, '届いた操作で、事業の画面が開く。その事業の名前が出る', (await hash()) === `#project/${PROJECT.id}` && (await count('#v-project .pj-title')) === 1 && (await text('#v-project .pj-title')).includes(PROJECT.name), await hash());
     check(where, '事業を開くボタンが残る', (await inLast('.ch-acts .act').allInnerTexts()).join() === 'この事業を開く', await inLast('.ch-acts .act').allInnerTexts());
+    // 支出先の画面で聞いた質問には、その名前と法人番号を、いま見ている画面として送る
+    sent = await fakeRequests();
+    lastReq = sent[sent.length - 1];
+    check(where, '支出先の画面で聞いた質問には、その名前と法人番号を、いま見ている画面として送る', lastReq.screen?.label === PAYEE_AT, lastReq.screen);
 
     // その次の答えで、さがす画面を開く
     await ask(Q.actionSearch);

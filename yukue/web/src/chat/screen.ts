@@ -1,13 +1,19 @@
 /** 「いま見ている画面」の言い方と、画面に合わせた質問の例。 */
 import { AUD, VIEW_NAMES } from '../content.ts';
 import type { Model } from '../data/model.ts';
-import { exampleConditions } from '../lib/watch.ts';
+import { rsNameNow } from '../data/lazy.ts';
 import { todayJst } from '../lib/dates.ts';
+import { tidyText } from '../lib/text.ts';
 import { aiTitle, matterAiTitle } from '../lib/updates.ts';
+import { exampleConditions } from '../lib/watch.ts';
 import { argText } from '../state/route.ts';
 import { applyProgramOf, currentFlow, findModeOf, type UiState } from '../state/store.ts';
 import type { Matter } from '../types.ts';
+import { openedRs, shortTo } from './rsPage.ts';
 import { ptName } from './watch.ts';
+
+/** 事業の名前は200字のこともあるので、画面の1行と、AIに送る情報では、ここまで */
+const NAME_MAX = 60;
 
 /** 例：「お金の流れ › 防衛 › 装備品の購入・開発」 */
 export function screenLabel(model: Model, st: UiState): string {
@@ -25,6 +31,13 @@ export function screenLabel(model: Model, st: UiState): string {
   // ウォッチの画面でアドレスが指している案件（#watch/案件。案件の「その後は？」が「この件」で聞く相手）
   const m = watchMatterOf(model, st);
   if (m) t += ' › ' + m.title;
+  // 事業・支出先：名前は、あとから読む一覧の中なので、読み終わっていれば言う。番号は、AIがその1件を調べるのに使う（サーバーの get_project・search_payees）
+  const rs = openedRs(st);
+  if (rs) {
+    const no = `${rs.kind === 'project' ? '予算事業ID' : '法人番号'} ${rs.id}`;
+    const name = rsNameNow(rs.kind, rs.id);
+    t += name ? ` › ${shortTo(tidyText(name), NAME_MAX)}（${no}）` : ` › ${no}`;
+  }
   if (st.view === 'find') {
     const mode = findModeOf(st);
     if (mode === 'jgrants') t += ' › 受付中の補助金';
@@ -132,7 +145,9 @@ export function suggestions(model: Model, st: UiState, today: string = todayJst(
   if (st.view === 'connect') return ['防衛費は何に使われているの？', '社会保障の内訳を見せて'];
   // このサイトについて：入れた情報の扱い（答え：chat/local.ts の ansPrivacy。この画面の「情報の扱い」と同じこと）
   if (st.view === 'about') return ['入れた情報は何に使われるの？'];
-  // 事業・支出先・事業の一覧・さがす：かんたん応答は、その画面のデータ（事業・支出先・さがした結果）からは答えないので、質問の例を出さない
+  const rs = openedRs(st);
+  if (rs) return rs.kind === 'project' ? ['この事業は何をしているの？', '予算はいくら？', 'どこに支払っている？'] : ['いくら受け取った？', '何の事業で受け取った？'];
+  // 事業の一覧・さがす：かんたん応答は、その画面のデータ（事業の一覧・さがした結果）からは答えないので、質問の例を出さない
   if (st.view === 'project' || st.view === 'payee' || st.view === 'projects' || st.view === 'search') return [];
   return [LIFE_QUESTION, BRIEF_QUESTION, '国の借金の返済にいくら使っている？'];
 }

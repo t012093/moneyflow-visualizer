@@ -48,6 +48,7 @@ import { absentIn, needsIn, TAX, whichAsk, withoutNeeds, type Absent, wayAsk } f
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
 import { only, plain } from './only.ts';
 import { openedAsk, type OpenedAsk } from './opened.ts';
+import { ansRsPage, loadRsPage, openedRs, type OpenedRs, type RsPageData } from './rsPage.ts';
 import { kindsAsk, MORE, nameIn, sidesAsk, type Side } from './sides.ts';
 import { siteAnswer, type SiteOpen } from './site.ts';
 import { besideLine, besideTax, taxFirst, taxLawAsk } from './taxes.ts';
@@ -310,10 +311,15 @@ export function quotedTitle(q: string): string | undefined {
 export type SiteHits = (words: string) => boolean | null;
 
 /**
- * 行政事業レビューの一覧（事業の数と、府省ごとの額）。あとから読む大きなファイルなので、まだ読んでいなければ undefined、読めなければ null
- * （どちらでも、額を言わずに、一覧の画面へ案内する：ansOffice）
+ * 行政事業レビューのデータの読み方。あとから読む大きなファイルなので、まだ読んでいなければ undefined、読めなければ null
+ *   ・index：一覧（事業の数と、府省ごとの額）。無ければ、額を言わずに、一覧の画面へ案内する（ansOffice）
+ *   ・page：「事業と支出先」で開いている1件の、その画面のデータ（chat/rsPage.ts）
  */
-export type RsReader = () => RsIndexFile | null | undefined;
+export interface RsReader {
+  index: () => RsIndexFile | null | undefined;
+  page: () => RsPageData | null | undefined;
+}
+const NO_RS: RsReader = { index: () => undefined, page: () => undefined };
 
 /**
  * 同じものの、ほかの言い方。答える前に、名前のほうにそろえる（略した呼び名の「もの補助」「公選法」は、shared/spellings.ts の fullNames）
@@ -334,7 +340,7 @@ const SAID_AS: readonly (readonly [RegExp, string])[] = [
   [/(?:私学|私立(?:大学|学校)への)助成[金費]?/g, '国立大学・私学などへの助成']
 ];
 
-export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w => heldOrUnsure(w, ctx), rs: RsReader = () => undefined): ChatReply {
+export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w => heldOrUnsure(w, ctx), rs: RsReader = NO_RS): ChatReply {
   const question = SAID_AS.reduce((q, [re, name]) => q.replace(re, name), fullNames(typed));
   const a = answerOf(question, ctx, hits, rs);
   // 予算の額の答えは、いつも、予算データの年度の当初予算（「防衛費の補正予算は？」「来年度の防衛費は？」「去年の防衛費は？」の答えに見せない）
@@ -349,6 +355,8 @@ export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w 
 function howToAsk(ctx: ChatContext): string {
   const p = openedProgram(ctx);
   if (p) return `いま開いている「${p.name}」のことは、「対象は？」「いくら？」「必要な書類は？」のように聞くと、答えられます。`;
+  const at = openedRs(ctx.state);
+  if (at) return `いま開いている${at.kind === 'project' ? '事業のことは、「何の事業？」「予算はいくら？」「どこに支払っている？」' : '支出先のことは、「いくら受け取った？」「何の事業で受け取った？」'}のように聞くと、答えられます。`;
   const open = openedMove(ctx);
   if (!open || openedGrant(ctx) || !(open.u?.summary || (open.m && hasStages(open.m)))) return '';
   const eg = [...(open.u?.summary ? ['何が変わる？', 'いつから？'] : []), ...(open.m && hasStages(open.m) ? ['いまの段階は？'] : [])];
@@ -741,6 +749,10 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   // 開いている法案や発表の、続きの質問（「いつ成立しますか」「何が変わるの」）。同じことばで、全体のことを聞く規則（予定・法案の並び）より先に見る
   const about1 = ansOpenedMove(q, ctx, hits, rs);
   if (about1) return about1;
+  // 「事業と支出先」で開いている、1つの事業・支出先のこと（chat/rsPage.ts）
+  const rsAt = openedRs(state);
+  const onPage = rsAt && !asksElse(q, ctx) ? ansRsPage(q, rsAt, rs.page(), ctx.today) : null;
+  if (onPage) return onPage;
   // 「消費税の改正は？」：税率を変える、成立した法律が一覧にあれば、その説明（いつから・何が変わる）。法案の進み具合（下の billAnswer）より先に見る
   const taxed = taxLawAsk(q);
   const taxLaw = taxed && rateLawOf(model.budget.src.find(s => s.name === taxed)?.id ?? '', ctx);
@@ -2474,7 +2486,7 @@ function ansOffice({ name, said, want, body }: OfficeAsk, ctx: ChatContext, hits
     const shown = news.slice(0, 4);
     return { text: oldLead(ctx) + [`${name}の動きは、${news.length}件を載せています。新しいものから、次のとおりです。`, ...shown.map(u => updateRow(u, ctx))].join('\n'), actions: [search], sources: updateLinks(shown) };
   }
-  const index = rs();
+  const index = rs.index();
   const projects: ReplyAction = { label: `「${VIEW_NAMES.projects}」を表示`, run: { kind: 'view', view: 'projects' } };
   // 一覧をまだ読んでいない・読めなかったとき：数や額は言わず、見られる所を言う
   if (!index) return { text: `${index === null ? '事業の一覧を読み込めませんでした。' : ''}府省ごとの事業と予算は、「${VIEW_NAMES.projects}」で見られます。`, actions: [projects, ...(news.length ? [search] : [])] };
@@ -2975,9 +2987,13 @@ function ansPrivacy(here = false, server: string | null = apiBase()): ChatReply 
 
 /**
  * 手元の規則で答える provider。答えは一度に決まるので、逐次の表示（onText）は使わない（大きなデータでたしかめるときは、読み込みを
- * LATER_WAIT_MS まで待ってから答える。待つあいだは、いま調べていること（onActivity）で、何を待っているかを言う）。later は、大きな3種類の読み方、readIndex は、府省の事業や予算を答えるときの、事業の一覧の読み方（どちらも、テストで、届かないファイルを作るため）
+ * LATER_WAIT_MS まで待ってから答える。待つあいだは、いま調べていること（onActivity）で、何を待っているかを言う）。later は、大きな3種類の読み方、readIndex と readPage は、府省の事業や予算と、開いている事業・支出先のことを答えるときの、事業の一覧の読み方（どちらも、テストで、届かないファイルを作るため）
  */
-export function createLocalProvider(later: readonly LaterCorpus[] = LATER, readIndex: () => Promise<RsIndexFile> = loadRsIndex): ChatProvider {
+export function createLocalProvider(
+  later: readonly LaterCorpus[] = LATER,
+  readIndex: () => Promise<RsIndexFile> = loadRsIndex,
+  readPage: (at: OpenedRs) => Promise<RsPageData> = loadRsPage
+): ChatProvider {
   return {
     kind: 'local',
     modeLabel: CHAT_MODE_LABEL,
@@ -2986,13 +3002,17 @@ export function createLocalProvider(later: readonly LaterCorpus[] = LATER, readI
     // 待っているあいだに「止める」が押されたら、待つのをやめて止めたことにする（画面は動かさない）
     ask: async (question, context, options) => {
       const missed: string[] = [];
-      // 府省の事業や予算を聞かれたときは、事業の一覧も要る（読むまで undefined、読めなければ null）
+      // 府省の事業や予算を聞かれたときは、事業の一覧も要る。事業・支出先を開いていれば、その画面のデータも（読むまで undefined、読めなければ null）
       let index: RsIndexFile | null | undefined;
-      let wanted = false;
-      const first = localAnswer(question, context, w => heldHits(w, context) || (missed.push(w), false), () => ((wanted = true), undefined));
-      if (!missed.length && !wanted) return first;
+      let page: RsPageData | null | undefined;
+      const wanted = new Set<'index' | 'page'>();
+      const want = (what: 'index' | 'page') => (): undefined => void wanted.add(what);
+      const first = localAnswer(question, context, w => heldHits(w, context) || (missed.push(w), false), { index: want('index'), page: want('page') });
+      if (!missed.length && !wanted.size) return first;
+      const at = openedRs(context.state);
       const look = async (): Promise<Map<string, boolean | null>> => {
-        if (wanted) index = await readIndex().catch(() => null);
+        if (wanted.has('page') && at) page = await readPage(at).catch(() => null);
+        if (wanted.has('index')) index = await readIndex().catch(() => null);
         const found = new Map<string, boolean | null>();
         for (const w of new Set(missed)) found.set(w, await laterHits(w, later));
         return found;
@@ -3012,7 +3032,7 @@ export function createLocalProvider(later: readonly LaterCorpus[] = LATER, readI
         const held = heldOrUnsure(w, context);
         const rest = seen ? (seen.get(w) ?? null) : null;
         return held || rest || (held === null || rest === null ? null : false);
-      }, () => index);
+      }, { index: () => index, page: () => page });
       return seen ? answer : lateReply(answer);
     }
   };

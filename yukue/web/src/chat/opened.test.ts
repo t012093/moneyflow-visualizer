@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { openedAsk } from './opened.ts';
+import { bareQuestion, openedAsk } from './opened.ts';
 
 /**
  * 開いている1件（法案・発表・事業・支出先）のことを、名前を言わずに聞いているかの読み方。答えは local.ts の ansOpenedMove
- * （実際のデータでの答えは opened.real.test.ts）
+ * （実際のデータでの答えは opened.real.test.ts）と、rsPage.ts（事業・支出先。rsPage.test.ts・rsPage.real.test.ts）
  */
 const BILL = '児童扶養手当法の一部を改正する等の法律案　参議院議員提出の法案です。12月4日に提出されました。いまは参議院で審議中です。';
 const VAT = '飲食料品の消費税率を1%に下げる法律が成立　2027年4月から2年間、飲食料品の消費税率を8%から1%に下げ、中低所得の就業者に支援金を出す法律です。';
@@ -59,11 +59,15 @@ describe('開いている法案・発表のことを聞く質問（opened.ts）'
     for (const q of ['ありがとう', 'すごい', '']) expect(want(q), q).toBeNull();
   });
 
-  it('事業・支出先では、お金のことばも、開いているもののこと', () => {
-    for (const q of ['予算はいくら？', 'どこに払っているの？', '去年より増えた？', '成果は出ているの？', '何に使っているの？', '入札で決めているの？']) {
-      expect(openedAsk(q, PROJECT, 'project'), q).toEqual({ want: 'what', lacks: null });
+  it('事業・支出先では、お金と契約のことばも、開いているもののことばに数える。ほかの話題のことばが1つでもあれば、数えない', () => {
+    for (const q of ['予算はいくら？', 'どこに払っているの？', '去年より増えた？', '何に使っているの？', '入札で決めているの？', '令和5年度はいくら？', '何社に払ってる？', '推移を教えて', 'シートを見せて', 'グラフにして']) {
+      expect(bareQuestion(q, PROJECT, 'rs'), q).not.toBeNull();
     }
-    for (const q of ['いくら受け取った？', 'どの事業から？', '何をしている会社？', '住所は？']) expect(openedAsk(q, '株式会社エヌ・ティ・ティ・データ', 'payee'), q).toEqual({ want: 'what', lacks: null });
-    for (const q of ['児童手当はいくら？', '防衛費は？', 'ほかの事業は？']) expect(openedAsk(q, PROJECT, 'project'), q).toBeNull();
+    // 法案や発表を開いているときは、契約やグラフのことばは、ほかの話題
+    for (const q of ['入札で決めているの？', 'グラフにして', 'シートを見せて']) expect(openedAsk(q, PROJECT), q).toBeNull();
+    for (const q of ['児童手当はいくら？', '防衛費は？', 'トヨタはいくら受け取った？', 'マイナンバーの予算は？', '死にたい', 'ありがとう']) expect(bareQuestion(q, PROJECT, 'rs'), q).toBeNull();
+    // 名前の中のことばは、ほかの話題と数えない
+    expect(bareQuestion('データベースの予算は？', PROJECT, 'rs')).not.toBeNull();
+    expect(bareQuestion('診療情報の予算は？', '', 'rs')).toBeNull();
   });
 });

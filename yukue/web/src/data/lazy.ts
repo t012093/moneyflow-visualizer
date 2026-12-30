@@ -42,6 +42,8 @@ const isAmountOrNone = (v: unknown): boolean => v == null || isNum(v);
 /* ---------- 一度読んだものを覚えておく ---------- */
 
 const cache = new Map<string, Promise<unknown>>();
+/** 読み終わったもの。読み込みを始めずに、いま分かっていることだけを見るため（rsNameNow） */
+const held = new Map<string, unknown>();
 
 /** 同じ key なら、前に始めた読み込みをそのまま返す。失敗したものは覚えない（もう一度ためせるように） */
 function once<T>(key: string, load: () => Promise<T>): Promise<T> {
@@ -49,21 +51,30 @@ function once<T>(key: string, load: () => Promise<T>): Promise<T> {
   if (hit) return hit as Promise<T>;
   const p = load();
   cache.set(key, p);
-  p.catch(() => {
-    if (cache.get(key) === p) cache.delete(key);
-  });
+  p.then(
+    value => {
+      if (cache.get(key) === p) held.set(key, value);
+    },
+    () => {
+      if (cache.get(key) === p) cache.delete(key);
+    }
+  );
   return p;
 }
 
 /** 覚えているものが value なら捨てる（次に呼ぶと読み直す）。ほかの呼び出しがもう読み直していれば、そのままにする */
 async function forget(key: string, value: unknown): Promise<void> {
   const p = cache.get(key);
-  if (p && (await p.catch(() => null)) === value && cache.get(key) === p) cache.delete(key);
+  if (p && (await p.catch(() => null)) === value && cache.get(key) === p) {
+    cache.delete(key);
+    held.delete(key);
+  }
 }
 
 /** テスト用：覚えているものを捨てる */
 export function resetLazyCache(): void {
   cache.clear();
+  held.clear();
 }
 
 /* ---------- 形の確認 ---------- */
@@ -249,6 +260,12 @@ export const loadRsIndex = (): Promise<RsIndexFile> => once('rs/index', () => re
 
 /** 支出先（法人）の一覧 */
 export const loadRsPayees = (): Promise<RsPayeesFile> => once('rs/payees', () => read('rs/payees.json', cleanRsPayees));
+
+/** 事業（予算事業ID）・支出先（法人番号）の名前。一覧をもう読み終わっているときだけ（読み込みは始めない）。まだ・載っていないときは null */
+export function rsNameNow(kind: 'project' | 'payee', id: string): string | null {
+  if (kind === 'project') return (held.get('rs/index') as RsIndexFile | undefined)?.projects.find(p => p.id === id)?.n ?? null;
+  return (held.get('rs/payees') as RsPayeesFile | undefined)?.items.find(c => c.id === id)?.n ?? null;
+}
 
 /** 国のデータの目録 */
 export const loadCatalog = (): Promise<CatalogFile> => once('catalog', () => read('catalog/datasets.json', cleanCatalog));

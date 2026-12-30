@@ -7,9 +7,11 @@ import {
   cleanRsPayees,
   loadCatalog,
   loadRsIndex,
+  loadRsPayees,
   loadRsProject,
   loadRsProjects,
   resetLazyCache,
+  rsNameNow,
   shardName
 } from './lazy.ts';
 
@@ -216,5 +218,34 @@ describe('読み込み', () => {
     await expect(loadRsIndex()).rejects.toMatchObject({ kind: 'failed' });
     serve({ 'rs/index.json': ix([lite('000001')]) });
     expect((await loadRsIndex()).projects).toHaveLength(1);
+  });
+});
+
+describe('事業・支出先の名前（rsNameNow：いま分かっていることだけ）', () => {
+  it('一覧を読み終わるまでは null で、読み込みも始めない。読み終わったら、名前を返す', async () => {
+    const calls = serve({
+      'rs/index.json': ix([lite('000001', '研修の事業')]),
+      'rs/payees.json': { generatedAt: '', items: [{ id: '1000000000001', n: '株式会社みほん', a: 100, k: 1, p: ['000001'] }] }
+    });
+    expect(rsNameNow('project', '000001')).toBeNull();
+    expect(rsNameNow('payee', '1000000000001')).toBeNull();
+    expect(calls).toEqual([]);
+    await loadRsIndex();
+    expect(rsNameNow('project', '000001')).toBe('研修の事業');
+    expect(rsNameNow('project', '999999')).toBeNull();
+    expect(rsNameNow('payee', '1000000000001')).toBeNull();
+    await loadRsPayees();
+    expect(rsNameNow('payee', '1000000000001')).toBe('株式会社みほん');
+    resetLazyCache();
+    expect(rsNameNow('project', '000001')).toBeNull();
+  });
+
+  it('読めなかった一覧は、覚えない（もう一度ためせて、読めたら名前を返す）', async () => {
+    serve({});
+    await expect(loadRsIndex()).rejects.toBeInstanceOf(LazyLoadError);
+    expect(rsNameNow('project', '000001')).toBeNull();
+    serve({ 'rs/index.json': ix([lite('000001', '研修の事業')]) });
+    await loadRsIndex();
+    expect(rsNameNow('project', '000001')).toBe('研修の事業');
   });
 });

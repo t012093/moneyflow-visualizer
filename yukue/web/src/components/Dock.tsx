@@ -12,9 +12,11 @@
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as KeyEvent, type ReactNode, type UIEvent as ScrollEvent } from 'react';
 import { replyButtons, type ChatMessage } from '../chat/controller.ts';
 import { profileForAi } from '../chat/request.ts';
+import { openedRs } from '../chat/rsPage.ts';
 import { exampleParts, screenAi, screenLabel, suggestions } from '../chat/screen.ts';
 import { BY_LABEL, whoAnswers } from '../chat/texts.ts';
 import { AI_PROFILE_LOCAL, AI_PROFILE_SWITCH } from '../content.ts';
+import { loadRsIndex, loadRsPayees, useLazy } from '../data/lazy.ts';
 import { aiProfileSummary } from '../lib/aiProfile.ts';
 import { entryValueOf } from '../lib/entryState.ts';
 import { askedAt, followAfter, followTo, type Follow, type Pane } from '../lib/follow.ts';
@@ -399,6 +401,9 @@ export function Dock() {
   // 設定の要約を送るかの切りかえは、AIが答えて、送る要約があるとき（立場をえらんでいるとき）だけ、入力欄の上に出す
   const offerProfile = up && aiProfileSummary(st.pf) !== '';
   // いま見ている画面：画面の名前（「政策の動き 」まで）は切らず、「›」からあとは、文節の切れ目で折る
+  // （事業・支出先の名前は、画面が読む一覧の中：読み終わったら、この1行も書き直す）
+  const rs = openedRs(st);
+  useLazy<unknown>(() => (rs?.kind === 'payee' ? loadRsPayees() : loadRsIndex()), rs?.kind ?? '', rs !== null);
   const place = screenLabel(model, st);
   const named = place.includes('›') ? place.indexOf('›') : place.length;
   // 質問の例：入力欄の上に置く（答えているあいだは出さない）。電話の幅と低い窓では、はじめの1問のあとは、会話の終わりに続ける

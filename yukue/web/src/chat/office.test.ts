@@ -90,8 +90,8 @@ describe('府省の答え（実際のデータ）', () => {
 
   it('予算・事業：一覧をまだ読んでいない・読めなかったときは、数を言わずに、見られる所を言う', () => {
     const q = '厚生労働省の予算は？';
-    const wait = localAnswer(q, ctxOf(open()), undefined, () => undefined);
-    const fail = localAnswer(q, ctxOf(open()), undefined, () => null);
+    const wait = localAnswer(q, ctxOf(open()), undefined, { index: () => undefined, page: () => undefined });
+    const fail = localAnswer(q, ctxOf(open()), undefined, { index: () => null, page: () => null });
     expect(wait.text).toBe('府省ごとの事業と予算は、「事業と支出先」で見られます。');
     expect(fail.text).toBe('事業の一覧を読み込めませんでした。府省ごとの事業と予算は、「事業と支出先」で見られます。');
     expect(wait.actions?.[0]?.run).toEqual({ kind: 'view', view: 'projects' });

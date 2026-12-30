@@ -699,7 +699,7 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(a.action?.run).toEqual({ kind: 'apply', id: 'jidou' });
   });
 
-  it('画面ごとの質問の例は、どれも答えと画面の動きが返る。かんたん応答が画面のデータから答えない画面（事業・支出先・事業の一覧・さがす）には出さない', () => {
+  it('画面ごとの質問の例は、どれも答えと画面の動きが返る。かんたん応答が画面のデータから答えない画面（事業の一覧・さがす・番号の無い事業と支出先のアドレス）には出さない', () => {
     const { store, model, ask } = setup();
     for (const v of ['project', 'payee', 'projects', 'search'] as const) {
       store.go(v);
