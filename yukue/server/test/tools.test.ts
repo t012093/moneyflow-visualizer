@@ -422,6 +422,12 @@ describe('find_programs', () => {
       assert.match(find('IT導入補助金')[0]?.nameNote ?? '', /名前が変わりました/);
       assert.match(find('ものづくり補助金')[0]?.nameNote ?? '', /別の補助金です/);
       assert.match(find('失業保険')[0]?.scene ?? '', /とき$/);
+      // だれ向けかのことば（「制度をさがす」の一覧の名前）でも：子育て世帯の制度は、どれも「子育て」で見つかる
+      const family = (JSON.parse(readFileSync(join(dir, 'programs/curated.json'), 'utf8')) as { id: string; aud: string[] }[]).filter(p => p.aud.includes('family')).map(p => p.id);
+      assert.ok(family.length >= 9);
+      const found = (call('find_programs', { source: 'curated', query: '子育て', limit: 50 }, d).curated.items as { id: string }[]).map(p => p.id);
+      assert.deepEqual(family.filter(id => !found.includes(id)), []);
+      assert.equal(found[0], 'jidou', '中身に「子育て」と書かれている制度が先');
     } finally {
       cleanup();
     }

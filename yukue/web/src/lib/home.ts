@@ -17,7 +17,7 @@ import { cutoffOf, deadlineTime, isOpenNow, isTimeUp } from './find.ts';
 import { isListedGrant, jgrantPhase } from './jgrants.ts';
 import { nextPassed } from './matters.ts';
 import { tidyText } from './text.ts';
-import { aiTitle, callCut, cutText, deadlineAhead, matchesQuery, matterAiTitle, roundTime, sameRound, type AiSpot } from './updates.ts';
+import { aiTitle, callCut, cutText, deadlineAhead, filterUpdates, matchesQuery, matterAiTitle, roundTime, sameRound, type AiSpot } from './updates.ts';
 import { canonicalKey, jgrantKey, NEAR_DAYS, programKey, updateKey, type WatchIndex } from './watch.ts';
 
 /* ---------- 割合の書き方 ---------- */
@@ -261,23 +261,27 @@ export function homeAgenda(input: AgendaInput, today: string, opt: AgendaOptions
   return { rows: [...rows, ...u], hidden };
 }
 
-/** 自動で集めた締切のほとんどは、意見募集。政策の動きの一覧を、このことばで絞る */
-const CALLS = '意見募集';
+/**
+ * 自動で集めた締切のほとんどは、意見募集。政策の動きの一覧を、このことばで絞る（「締切」も入れる：結果の公表のような、締切の無い発表を並べない）
+ */
+const CALLS = '意見募集 締切';
 
 /**
  * 出さなかった行を、見られる所で分けたもの：政策の動きの一覧にある締切の数（updates）と、そのほかの行（rest）。
- * 政策の動きの一覧は新しい順で、締切だけに絞る所が無いので、どれも意見募集なら、一覧を絞ることば（query）を添える。
+ * 政策の動きの一覧は新しい順で、締切だけに絞る所が無いので、どれも意見募集なら、一覧を絞ることば（query）と、その一覧に並ぶ件数（listed）を添える
+ * （listed は、ホームに出した行も、締切を過ぎたばかりのものも入った、開いた先の件数）。
  * 制度と案件の行は、1つずつ、その制度・案件へ案内する（制度をさがすは、設定のある人には合う制度だけを、ウォッチは、動いている案件の一部だけを
  * 並べるので、一覧へ案内しても見つからないことがある）。行き先の無い予定は、名前と時期だけを言う
  */
-export function agendaRest(hidden: readonly HomeAgendaRow[], upById: ReadonlyMap<string, UpdateItem>): { updates: number; query: string; rest: HomeAgendaRow[] } {
+export function agendaRest(hidden: readonly HomeAgendaRow[], upById: ReadonlyMap<string, UpdateItem>): { updates: number; query: string; listed: number; rest: HomeAgendaRow[] } {
   const VIEW = routeHref('updates') + '/';
   const [ups, rest] = [hidden.filter(r => r.href?.startsWith(VIEW)), hidden.filter(r => !r.href?.startsWith(VIEW))];
   const calls = ups.every(r => {
     const u = upById.get(argText(r.href?.slice(VIEW.length) ?? ''));
     return !!u && matchesQuery(u, CALLS);
   });
-  return { updates: ups.length, query: ups.length && calls ? CALLS : '', rest };
+  const query = ups.length && calls ? CALLS : '';
+  return { updates: ups.length, query, listed: query ? filterUpdates([...upById.values()], { type: 'all', theme: 'all', query, showAll: false }).length : 0, rest };
 }
 
 /* ---------- 制度・補助金の数 ---------- */

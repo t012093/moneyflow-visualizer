@@ -315,6 +315,49 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(store.getState().watch.conds).toEqual([]);
   });
 
+  describe('「この」のあとに名前も言ったとき', () => {
+    const bill = (id: string, title: string) => matter({ id, title, origin: 'bill', type: 'law', steps: ['提出', '衆院', '参院', '成立', '公布', '施行'], cur: 2, events: [{ date: '2026-11-20', at: 2, text: '提出' }] });
+    const nation = bill('gian:san-222-12', '国籍法の一部を改正する法律案');
+    const single = bill('gian:san-222-11', '児童扶養手当法の一部を改正する等の法律案');
+    const special = bill('gian:kaku-222-21', '特別児童扶養手当等の支給に関する法律の一部を改正する法律案');
+    const all = [special, single, nation, hosei];
+
+    it('その名前の案件。開いているのが別の案件でも、「この」だけを見て、ちがう法案を足さない', () => {
+      for (const at of [null, nation.id, hosei.id]) {
+        const { ask, store } = setup(all);
+        if (at) store.showMatter(at);
+        ask('この児童扶養手当の法案をウォッチに入れて');
+        expect(store.getState().watch.matters.map(m => m.id), String(at)).toEqual([single.id]);
+      }
+      const { ask, store } = setup(all);
+      store.showMatter(single.id);
+      ask('その国籍法の改正案をウォッチして');
+      ask('この補正予算をウォッチして');
+      expect(store.getState().watch.matters.map(m => m.id)).toEqual([nation.id, hosei.id]);
+      expect(ask('この児童扶養手当の法案は、その後どうなった？').text).toMatch(/^「児童扶養手当法の一部を改正する等の法律案」/);
+    });
+
+    it('その名前の案件が無ければ、名前だけのことばで待ち受ける。「この児童手当」という、どこにもないことばにしない', () => {
+      for (const at of [null, nation.id]) {
+        const { ask, store } = setup(all);
+        if (at) store.showMatter(at);
+        const a = ask('この児童手当の法案をウォッチに入れて').text;
+        expect(a.split('\n')[0], String(at)).toBe('待ち受けに足しました：「児童手当の法案」');
+        expect(store.getState().watch.conds.map(c => c.words), String(at)).toEqual([['児童手当']]);
+        expect(store.getState().watch.matters, String(at)).toEqual([]);
+      }
+    });
+
+    it('名前ではないことば（「この新しい法案」「この審議中の法案」「この件」「この国会の法案」）は、開いている案件', () => {
+      for (const q of ['この件の動きがあったら通知して', 'この段階が進んだら教えて', 'この手続きが進んだら教えて', 'この状況が変わったら教えて', 'この先の動きがあったら教えて', 'この件の続きが出たら教えて', 'このニュースの続きが出たら教えて', 'この採決の結果が出たら教えて', 'この結果が出たら教えて', 'この新しい法案をウォッチして', 'この審議中の法案をウォッチして', 'この件をウォッチして', 'この国会の法案をウォッチして', 'この法律の改正をウォッチして', 'この地域の法案をウォッチして', 'この案件の動きをウォッチして', 'このニュースをウォッチして', 'この国籍法の改正案をウォッチして']) {
+        const { ask, store } = setup(all);
+        store.showMatter(nation.id);
+        ask(q);
+        expect(store.getState().watch.matters.map(m => m.id), q).toEqual([nation.id]);
+      }
+    });
+  });
+
   it('いま見ているもののことを、どう言っても、開いている案件。何も開いていなければ、どの案件か分からないと言う。「もう片方」は、どれのことか決めない', () => {
     const SHOWN = ['いま見てる法案をウォッチして', 'いま開いているものをウォッチして', 'いま見ているページをウォッチして', '表示中の法案をウォッチして', 'こっちもウォッチして', 'こちらもウォッチしてください', '次はこれをウォッチして', 'それをお願い、ウォッチして', 'それと同じ法案をウォッチして'];
     for (const q of SHOWN) {

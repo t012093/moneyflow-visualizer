@@ -60,12 +60,12 @@ const restText = (r: HomeAgendaRow): string => `${r.title}（${r.when.replace(/^
 function Elsewhere({ hidden }: { hidden: readonly HomeAgendaRow[] }) {
   const { model } = useApp();
   if (!hidden.length) return null;
-  const { updates, query, rest } = agendaRest(hidden, model.upById);
+  const { updates, query, listed, rest } = agendaRest(hidden, model.upById);
   return (
     <p className="k-after hm-links">
       {updates > 0 && (
         <a className="lnk" href={routeHref('updates', updatesArg({ q: query }))}>
-          <KeepDates text={`「政策の動き」にある、ほかの${query && `${query}の`}締切${updates}件`} />
+          <KeepDates text={query ? `「政策の動き」にある、意見募集の締切${listed}件` : `「政策の動き」にある、ほかの締切${updates}件`} />
         </a>
       )}
       {rest.map(r =>

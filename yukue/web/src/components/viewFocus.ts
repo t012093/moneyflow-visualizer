@@ -3,6 +3,7 @@
  *   ・say：画面に1つの、見えない「お知らせ」の欄（App.tsx の Shell が置く #ykSay。role="status"、polite）に、短い文を書く
  *   ・focusQuietly：要素にフォーカスを移す。スクロールは動かさない（位置は lib/scrollMemory.ts と、それぞれの画面が決める）。
  *     ふだんフォーカスを受けない要素（見出し・入れ物）は、そのときだけ受けられるようにする（離れたら元に戻す）
+ *   ・focusInView：フォーカスを移し、行き先が見えている所からはみ出していれば、見える所までだけ動かす（「外す」「もどす」）
  *   ・mainTarget：本文の始まり（画面の見出し h1。申請の準備のように、読みはじめがその下の見出しなら、そこに data-start を付ける）。
  *     「本文へ」のリンクと、画面が変わったときのフォーカスの行き先
  *   ・focusAdded：「もっと見る」で足した行の最初へフォーカスを移し、足した件数を読み上げる
@@ -62,6 +63,17 @@ export function focusQuietly(el: HTMLElement): void {
     el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true });
   }
   el.focus({ preventScroll: true });
+}
+
+/**
+ * フォーカスを移し、そのまとまり（whole。無ければ要素そのもの）が、見えている所からはみ出していれば、見える所までだけ動かす。
+ * 押したボタンごと、行が短くなる・長くなるとき（「外す」「もどす」）に：電話では行が画面より高いので、行き先が、画面の上や下の外になる
+ */
+export function focusInView(el: HTMLElement, whole: Element = el): void {
+  focusQuietly(el);
+  const r = whole.getBoundingClientRect();
+  const band = readingBand();
+  if (r.top < band.top || r.bottom > band.bottom) whole.scrollIntoView({ block: 'nearest' });
 }
 
 /** 本文の始まり：画面が印（data-start）を付けた見出しか、画面の見出し（h1）。見えているもの。無ければ本文の入れ物 */

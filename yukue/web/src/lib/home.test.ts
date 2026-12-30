@@ -8,6 +8,7 @@ import type { CalendarEntry, Matter, MattersFile, SourceStatus } from '../types.
 import { briefHeading, briefQuestion, agendaRest, grantCounts, homeAgenda, projectsFigure, shareText, type AgendaInput } from './home.ts';
 import { buildWatchIndex, NEAR_DAYS } from './watch.ts';
 import { filterJGrants } from './jgrants.ts';
+import { filterUpdates } from './updates.ts';
 
 const TODAY = '2026-12-03';
 
@@ -266,9 +267,14 @@ describe('homeAgenda', () => {
         ['m:bの節目', '#watch/m%3Ab']
       ]
     ]);
-    const calls = new Map(updates.map(u => [u.id, { ...u, summary: '意見募集（パブリック・コメント）の案件です。' }]));
-    expect(agendaRest(hidden, calls)).toEqual({ ...r, query: '意見募集' });
-    expect(agendaRest([], byId)).toEqual({ updates: 0, query: '', rest: [] });
+    expect(r.listed).toBe(0);
+    const calls = new Map(updates.map(u => [u.id, { ...u, summary: '意見募集（パブリック・コメント）の案件です。締切は12月9日（水）です。' }]));
+    // listed は、開いた一覧に並ぶ件数：ホームに出した行（pc:1）も入る。結果の公表のような、締切の無い発表と、定例の発表は入らない
+    calls.set('soumu:done', update({ id: 'soumu:done', title: '省令案への意見募集の結果' }));
+    calls.set('soumu:noise', update({ id: 'soumu:noise', title: '意見募集の締切のお知らせ', noise: true }));
+    expect(agendaRest(hidden, calls)).toEqual({ ...r, query: '意見募集 締切', listed: 3 });
+    expect(filterUpdates([...calls.values()], { type: 'all', theme: 'all', query: '意見募集 締切', showAll: false }).map(u => u.id)).toEqual(['pc:1', 'pc:2', 'pc:3']);
+    expect(agendaRest([], byId)).toEqual({ updates: 0, query: '', listed: 0, rest: [] });
   });
 
   it('制度は、いま受付中のものだけ。先に済ませる手順の期限があれば、その日（動くべき日）を出し、過ぎたら出さない', () => {

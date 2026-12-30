@@ -48,6 +48,7 @@ import {
   twinOf,
   twinSeen,
   twinStaged,
+  taxLaws,
   typeCounts,
   updateStage,
   type UpdateFilter
@@ -73,6 +74,21 @@ describe('政策の動き：並べ方と絞り込み', () => {
       for (const type of ['all', 'law', 'budget', 'tax', 'system', 'grant', 'news'] as const) expect(n.get(type) ?? 0, type).toBe(filterUpdates(items, { ...f, type }).length);
     }
     expect([...typeCounts([], ALL)]).toEqual([['all', 0]]);
+  });
+
+  it('税の法律と法案の件数：種類が「税」で、成立の段階を持つもの。ほかの条件はそのまま', () => {
+    const LAW = { steps: ['国会審議', '成立', '施行'], index: 0, label: '参議院で審議中' };
+    const more = [
+      ...items,
+      update({ id: 'vat', type: 'tax', theme: 'other', title: '消費税率を下げる法律が成立', ministry: '財務省', stage: { ...LAW, index: 1, label: '成立' } }),
+      update({ id: 'bill', type: 'tax', theme: 'social', title: '就業者の負担を軽くする法律案', ministry: '参議院', stage: LAW }),
+      update({ id: 'pact', type: 'tax', theme: 'other', title: '租税条約の交渉を始めます', ministry: '財務省' }),
+      update({ id: 'law', type: 'law', theme: 'other', title: '国籍法の一部を改正する法律案', stage: LAW })
+    ];
+    expect(taxLaws(more, { ...ALL, type: 'law' })).toBe(2);
+    expect(taxLaws(more, { ...ALL, type: 'law', theme: 'social' })).toBe(1);
+    expect(taxLaws(more, { ...ALL, type: 'law', query: '消費税' })).toBe(1);
+    expect(taxLaws(items, { ...ALL, type: 'law' })).toBe(0);
   });
 
   it('日ごとの件数は、まだ出していない分も入れた、その日の全部。出すのは、はじめから limit 件', () => {

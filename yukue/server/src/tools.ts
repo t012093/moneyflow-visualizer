@@ -3,7 +3,7 @@ import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '..
 import type { CalendarEntry, CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import { calendarDone } from '../../shared/calendar.ts';
 import { vatDescOn } from '../../shared/vatRate.ts';
-import { looselyIncludes, ministryName, ofMinistry, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
+import { AUD_NAMES, looselyIncludes, ministryName, ofMinistry, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
 import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, namesLaterDay, norm, pct, perPerson, score, staleNote, terms, YMD_RE, type Amountish } from './text.ts';
 
 /**
@@ -113,7 +113,6 @@ const THEME_NAMES: Record<ThemeId, string> = {
   other: 'その他',
   whole: '予算全体・税'
 };
-const AUD_NAMES: Record<string, string> = { family: '子育て世帯', person: '個人', biz: '事業者・中小企業', npo: 'NPO・団体', local: '自治体' };
 /** 「画面を切り替えるだけ」で開ける画面と、その名前（ChatViewId のすべて。足りないと型の検査で止まる） */
 const VIEW_NAMES: Record<ChatViewId, string> = {
   home: 'ホーム',

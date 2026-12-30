@@ -482,6 +482,11 @@ describe('実際のデータ：結果の形', () => {
     // 名前の説明にだけある名前は、説明を抜き出して見せる（似た名前の、ちがう補助金だと分かるように）
     expect(first('ものづくり補助金')?.excerpt).toMatch(/^名前について：.*ものづくり補助金/);
     expect(first('ひとり親')?.excerpt).toMatch(/^対象：ひとり親/);
+    // 「子育て」で、「制度をさがす」の子育て世帯の一覧に出る制度が、どれも見つかる（名前に「子育て」が無くても）
+    const family = data.programs.filter(p => p.aud.includes('family')).map(p => p.name);
+    const found = new Set((searchAll(corpora, '子育て', { limits: { programs: 60 } }).kinds.programs?.hits ?? []).map(h => h.title));
+    expect(family.length).toBeGreaterThan(5);
+    expect(family.filter(n => !found.has(n))).toEqual([]);
   });
   it('制度と同じとされたJグランツの補助金は、制度の1行にまとまる（補助金の名前でさがしても、制度の行が出る）', () => {
     // まとまった補助金ごとに、その名前でさがすと制度の行が出て、補助金の行は出ないことを確かめ、まとまった数を返す

@@ -1,9 +1,9 @@
 /**
- * 政策の動きの帯。答え（何件あるか）、えらんでいる条件の札（押すと外す）、数に入れていない発表の件数、集めた日時。左に種類の切りかえ、右に絞り込みを開くボタン。
+ * 政策の動きの帯。答え（何件あるか）、えらんでいる条件の札（押すと外す）、数に入れていない発表の件数、「法律」に入っていない税の法律のありか、集めた日時。左に種類の切りかえ、右に絞り込みを開くボタン。
  * 種類の数は、その種類をえらんだら何件出るか（ほかの条件はそのまま）
  */
 import { TYPES, TYPE_IDS } from '../../content.ts';
-import { routineLeft, typeCounts } from '../../lib/updates.ts';
+import { routineLeft, taxLaws, typeCounts } from '../../lib/updates.ts';
 import { collectedText } from '../../lib/dates.ts';
 import { staleOf } from '../../lib/stale.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -52,13 +52,15 @@ export function UpdatesBand({ n, conds, open, onOpen }: Props) {
   const counts = typeCounts(model.updates, { type: 'all', theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
   /** 出していない、定例の発表（人事・入札・会見など。帯の件数にも、種類の数にも入れていない） */
   const left = routineLeft(model.updates, { type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
+  /** 種類「法律」の一覧に入っていない、税の法律と法案（種類は「税」） */
+  const taxed = st.upType === 'law' ? taxLaws(model.updates, { type: 'tax', theme: st.upTheme, query: st.upQuery, showAll: st.upAll }) : 0;
   const kinds = [{ k: 'all' as const, label: 'すべて' }, ...TYPE_IDS.map(k => ({ k, label: TYPES[k].n }))];
   /** 一覧を減らす条件があるか（「定例の発表も」は、増やす条件） */
   const narrowed = conds.some(c => c.key !== 'all');
-  // 札は消えるので、フォーカスは絞り込みのボタンへ
-  const drop = (c: UpdateCond): void => {
+  // 札（と、「税」へのボタン）は消えるので、フォーカスは絞り込みのボタンへ
+  const change = (go: () => void): void => {
     document.getElementById('upF')?.focus({ preventScroll: true });
-    c.clear();
+    go();
   };
   return (
     <Band
@@ -80,7 +82,7 @@ export function UpdatesBand({ n, conds, open, onOpen }: Props) {
           {conds.length > 0 && (
             <div className="chips up-conds" role="group" aria-label="えらんでいる条件">
               {conds.map(c => (
-                <button key={c.key} className="chip" type="button" aria-label={c.label} onClick={() => drop(c)}>
+                <button key={c.key} className="chip" type="button" aria-label={c.label} onClick={() => change(c.clear)}>
                   {c.text}
                   <Ic name="x" />
                 </button>
@@ -88,6 +90,14 @@ export function UpdatesBand({ n, conds, open, onOpen }: Props) {
             </div>
           )}
           {left > 0 && <P className="k-sup up-left">{`定例の発表（人事・入札・会見など）${left.toLocaleString('ja-JP')}件は、数に入れていません。`}</P>}
+          {taxed > 0 && (
+            <P className="k-sup up-tax">
+              {`税の法律と法案${taxed.toLocaleString('ja-JP')}件は、種類の「税」に入れています。`}
+              <button className="lnk" type="button" onClick={() => change(() => store.setUpType('tax'))}>
+                「税」を見る
+              </button>
+            </P>
+          )}
           {/* 古くなったら、いつまでの情報かの1行に替える（同じ日付を2回言わない） */}
           {staleOf(model.data.updates.generatedAt, st.today) ? <StaleLine /> : <Collected today={st.today} />}
         </>

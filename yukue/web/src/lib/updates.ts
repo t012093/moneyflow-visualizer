@@ -56,6 +56,12 @@ export function typeCounts(items: readonly UpdateItem[], f: UpdateFilter): Map<U
 }
 
 /**
+ * 税の法律と法案（成立の段階を持つ、種類が「税」の動き）の件数。1件の動きの種類は1つなので、種類「法律」の一覧には入っていない：
+ * その一覧に、どこにあるかを書くため（ほかの条件はそのまま）
+ */
+export const taxLaws = (items: readonly UpdateItem[], f: UpdateFilter): number => filterUpdates(items, { ...f, type: 'tax' }).filter(u => u.stage?.steps.includes('成立')).length;
+
+/**
  * 人事・入札・会見などのうち、「定例の発表も出す」にしていないので一覧に出していない件数（ほかの条件には合うものだけ）。
  * 表示にしていれば 0
  */

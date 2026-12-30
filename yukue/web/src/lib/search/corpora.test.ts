@@ -195,6 +195,19 @@ describe('結果の形（種類ごと）', () => {
     expect(first(c, '300万円').excerpt).toBe('金額：上限 300万円');
   });
 
+  it('制度：だれ向けの一覧に出るか（「子育て世帯」「事業者・中小企業」）でも見つかる。名前にあるものが先', () => {
+    const c = programsCorpus(
+      [program({ id: 'kid', name: '子どもの手当', who: '中学生までの子どもを育てている人', aud: ['family', 'person'] }), program({ id: 'biz', name: '店の補助金', who: '小さな店', aud: ['biz', 'npo'] })],
+      [{ ...grants[0]!, id: 'g1', title: '子育て支援の施設の補助金' }]
+    );
+    expect(searchCorpus(c, parseQuery('子育て'), 10).hits.map(h => [h.id, h.excerpt])).toEqual([
+      ['jgrants:g1', undefined],
+      ['kid', 'だれ向け：子育て世帯、個人']
+    ]);
+    expect(searchCorpus(c, parseQuery('中小企業'), 10).hits.map(h => h.id)).toContain('biz');
+    expect(searchCorpus(c, parseQuery('自治体'), 10).hits.map(h => h.id)).not.toContain('kid');
+  });
+
   it('法案と予算の案件：題と文を、AIが書いた動き（同じID）から写した案件には ai の印', () => {
     const u = update({ id: 'gian:1', title: 'AIの題', enriched: 'ai' });
     const hit = first(mattersCorpus([matter({ id: 'gian:1', title: 'AIの題' })], new Map([[u.id, u]])), 'AIの題');

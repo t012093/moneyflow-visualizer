@@ -15,9 +15,10 @@
 .up-conds .chip{min-height:44px;padding:5px 16px;border-color:var(--deep-line);background:none;color:var(--on-deep);font-size:16px;text-align:start}
 .up-conds .chip:hover{background:rgba(255,255,255,.12)}
 .up-conds .chip .ic{width:12px;height:12px;stroke-width:2.6}
-.up-left{margin-top:14px;font-size:17px;line-height:1.7}
+:is(.up-left,.up-tax){margin-top:14px;font-size:17px;line-height:1.7}
+.up-tax .lnk{margin-left:.6em}
 .up-band .eyebrow{display:flex;flex-wrap:wrap;gap:0 18px;margin-top:14px;color:var(--on-deep-2);font-size:17px;line-height:1.7;word-break:keep-all}
-.up-band .up-left+.eyebrow{margin-top:0}
+.up-band :is(.up-left,.up-tax)+:is(.up-tax,.eyebrow){margin-top:0}
 #upF .ic{width:13px;height:13px;stroke-width:3;transform:rotate(90deg)}
 #upF[aria-expanded="true"] .ic{transform:rotate(-90deg)}
 
@@ -118,7 +119,7 @@
   .up-types{margin-top:2px}
   .up-types .k-local{display:flex}
   .up-types button{padding:11px 0}
-  .up-band .eyebrow,.up-left{margin-top:10px;font-size:16px}
+  .up-band .eyebrow,.up-left,.up-tax{margin-top:10px;font-size:16px}
   .feed,.k-sec+.feed{padding-top:0}
   .k-sec.up-day{padding-top:44px}
   .up-day .k-side{margin-bottom:12px}

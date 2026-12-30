@@ -3558,6 +3558,49 @@ async function undo(R) {
 }
 
 /**
+ * 外したあとの「…を外しました。もどす」の1行と、もどしたあとの「外す」は、画面に見えている（上のメニューと下のメニューのあいだに、まるごと入る）。
+ * 電話では、1件の案件の行が画面より高いので、「外す」を押すと、短くなった行が、画面の上の外になることがある
+ */
+async function undoSeen(R) {
+  const ms = (R.data.matters ? R.data.matters.items : []).slice(0, 6);
+  if (!ms.length) return skip('外す・もどすのあとの場所', '「もどす」の行が見えている', '案件の記録が無い');
+  const watch = { matters: ms.map(m => ({ id: m.id, cur: m.cur, title: m.title })), seen: new Date(R.NOW_MS).toISOString() };
+  for (const frame of PROMISE_FRAMES) {
+    const { where, page, done } = await openPromise(R, '外す・もどすのあとの場所', frame, watch);
+    const press = async sel => (frame.hasTouch ? page.locator(sel).tap() : page.locator(sel).click());
+    /** 要素の上下が、見えている所（上のメニューの下から、下のメニューの上まで）に入っているか */
+    const seen = sel =>
+      page.locator(sel).evaluate(el => {
+        const bar = s => {
+          const b = document.querySelector(s);
+          return b && /^(sticky|fixed)$/.test(getComputedStyle(b).position) && b.getBoundingClientRect().height ? b.getBoundingClientRect() : null;
+        };
+        const [hdr, tab, r] = [bar('.hdr'), bar('.tabbar'), el.getBoundingClientRect()];
+        const [top, bottom] = [hdr ? hdr.bottom : 0, tab ? tab.top : innerHeight];
+        return { ok: r.top >= top - 0.5 && r.bottom <= bottom + 0.5, at: [r.top, r.bottom].map(Math.round), band: [top, bottom].map(Math.round) };
+      });
+    const rows = [];
+    for (const [i, m] of ms.entries()) {
+      const drop = `[data-drop="matter:${m.id}"]`;
+      // 行の終わりの「外す」を、画面の上のほう・まん中・下のほうに置いてから押す（上のほうほど、短くなった行が画面の外へ出やすい）
+      await page.locator(drop).evaluate((b, at) => window.scrollTo(0, b.getBoundingClientRect().bottom + scrollY - innerHeight * at), [0.25, 0.5, 0.8][i % 3]);
+      await drawn(page);
+      await press(drop);
+      await page.waitForSelector('#w-m li.w-gone');
+      await drawn(page);
+      const line = await seen('#w-m li.w-gone .k-undo');
+      await press('#w-m li.w-gone button');
+      await page.waitForFunction(() => !document.querySelector('#w-m li.w-gone'));
+      await drawn(page);
+      rows.push({ id: m.id, line, back: await seen(drop) });
+    }
+    check(where, `外すと、「…を外しました。もどす」の1行が、画面の中に見える（${ms.length}件）`, rows.every(r => r.line.ok), rows.filter(r => !r.line.ok).map(r => [r.id, r.line]));
+    check(where, `もどすと、その行の「外す」が、画面の中に見える（${ms.length}件）`, rows.every(r => r.back.ok), rows.filter(r => !r.back.ok).map(r => [r.id, r.back]));
+    await done();
+  }
+}
+
+/**
  * 待ち受けに「いま合うもの」：受付が終わった制度・締切を過ぎた制度や補助金は、数にも一覧にも、下書きの数にも入れない。
  * 合うものは20件ずつ開き、ボタンの数（次の20件・のこり・ほかの）は、ほんとうに出る数
  */
@@ -4168,4 +4211,4 @@ async function offer(R) {
   }
 }
 
-module.exports = { walk, sizes, offer, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, matches, unread, laws, tabOrder, pressWords, others, news, wait };
+module.exports = { walk, sizes, offer, track, draft, cutoffDays, calls, cutoffs, cutoffChips, midnight, noFile, notHere, stages, stopped, late, lateStand, hold, reveal, moved, undo, undoSeen, matches, unread, laws, tabOrder, pressWords, others, news, wait };

@@ -465,12 +465,15 @@ const parseMatters: Parser<MattersIdx> = (raw, log) => {
   };
 };
 
+/** だれ向けの制度か（画面の「制度をさがす」の一覧の名前と同じ） */
+export const AUD_NAMES: Record<string, string> = { family: '子育て世帯', person: '個人', biz: '事業者・中小企業', npo: 'NPO・団体', local: '自治体' };
+
 const parseCurated: Parser<Indexed<Prog>[]> = (raw, log) => {
   const arr = Array.isArray(raw) ? raw : obj(raw)?.items;
   if (!Array.isArray(arr)) return null;
   return each(arr, ProgramS, 'programs/curated.json', log).map(p => ({
     item: p,
-    fields: [field(p.name, 3), field((p.aka ?? []).join(' '), 2.5), field(p.nameNote, 1.5), field(p.kind, 1.5), field(p.who, 1.5), field(p.scene, 1.5), field(p.by, 1.2), field(p.amt + ' ' + p.amtNote, 1), field((p.criteria ?? []).join('\n'), 1), field(p.statusText, 0.5)]
+    fields: [field(p.name, 3), field((p.aka ?? []).join(' '), 2.5), field(p.nameNote, 1.5), field(p.kind, 1.5), field(p.who, 1.5), field(p.scene, 1.5), field(p.by, 1.2), field(p.aud.map(a => AUD_NAMES[a] ?? '').join(' '), 1.2), field(p.amt + ' ' + p.amtNote, 1), field((p.criteria ?? []).join('\n'), 1), field(p.statusText, 0.5)]
   }));
 };
 

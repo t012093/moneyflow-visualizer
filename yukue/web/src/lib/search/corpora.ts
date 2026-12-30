@@ -4,7 +4,7 @@
  * 大きなデータ（事業・支出先・国のデータ）は、同じファイルなら1回だけ作る（WeakMap で覚えておく）。
  */
 import { vatDescOn } from '../../../../shared/vatRate.ts';
-import { typeInfo } from '../../content.ts';
+import { AUD, typeInfo } from '../../content.ts';
 import { fileUnsure } from '../../data/fileState.ts';
 import type { Lazy } from '../../data/lazy.ts';
 import type { Model } from '../../data/model.ts';
@@ -265,10 +265,12 @@ const PROGRAM_FIELDS: readonly FieldSpec[] = [
   { key: 'note', w: W.text, ex: true, label: '金額の説明' },
   // 「ひとり親」とさがした人には、呼び方（「ひとり親手当」）より、だれが対象かを先に抜き出す
   { key: 'aka', w: W.name, name: true, ex: true, label: 'ほかの呼び方' },
-  { key: 'confirm', w: W.text, ex: true, kana: true, label: '確かめること' }
+  { key: 'confirm', w: W.text, ex: true, kana: true, label: '確かめること' },
+  // 「制度をさがす」の、だれ向けの一覧に出るか（「子育て世帯」「事業者・中小企業」）。「子育て」で、子育て世帯の制度が、名前に無くても見つかるように
+  { key: 'aud', w: W.meta, ex: true, label: 'だれ向け' }
 ];
 /** 制度の「確かめること」の欄の番号（カタカナのことばのときだけ見る：FieldSpec.kana） */
-const PROGRAM_CONFIRM = PROGRAM_FIELDS.length - 1;
+const PROGRAM_CONFIRM = PROGRAM_FIELDS.findIndex(f => f.key === 'confirm');
 
 /** 人が整えた制度の受付の状態（yukue/shared/types.ts の Program.status の説明のとおり） */
 const PROGRAM_STATUS: Record<Program['status'], HitBadge> = {
@@ -330,8 +332,8 @@ export function programsCorpus(programs: readonly Program[], grants: readonly JG
     items,
     x =>
       'p' in x
-        ? [x.p.name, x.g && x.g.title !== x.p.name ? x.g.title : null, x.p.nameNote, x.p.kind, x.p.by, '', x.p.who, x.p.scene, x.p.amt, x.p.amtNote, x.p.aka, x.p.confirm]
-        : [x.g.title, null, null, '補助金', '', x.g.area, x.g.employees, null, x.g.maxAmount != null ? `上限 ${fmtYen(x.g.maxAmount)}` : '', '', null, null],
+        ? [x.p.name, x.g && x.g.title !== x.p.name ? x.g.title : null, x.p.nameNote, x.p.kind, x.p.by, '', x.p.who, x.p.scene, x.p.amt, x.p.amtNote, x.p.aka, x.p.confirm, x.p.aud.map(a => AUD[a]).join('、')]
+        : [x.g.title, null, null, '補助金', '', x.g.area, x.g.employees, null, x.g.maxAmount != null ? `上限 ${fmtYen(x.g.maxAmount)}` : '', '', null, null, null],
     (x, v) => makeDoc(v, 'p' in x ? PROGRAM_RANK : x.g.end ? PROGRAM_RANK / 2 - ymdNumber(x.g.end) : 0, { kana: PROGRAM_CONFIRM }),
     x => {
       if ('p' in x) {

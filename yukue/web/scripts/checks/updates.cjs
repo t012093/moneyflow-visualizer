@@ -1534,6 +1534,18 @@ async function numbers(R) {
       const b = await bandOf(page);
       const list = kind.name === 'すべて' ? visible : visible.filter(u => KINDS[kindOf(u)] === kind.name);
       check(where, `「${kind.name}」をえらぶと、1文の数は種類の数と同じで、種類の数はどれも変わらない`, b.n === kind.n && same(b, visible) && b.line === (kind.n ? `${kind.name === 'すべて' ? '載せている' : '条件に合う'}動きは、${n(kind.n)}件。` : '条件に合う動きは、0件です。'), b);
+      // 1件の種類は1つなので、税の法律は「法律」の一覧に無い：「法律」のときだけ、その件数と、あるところを言う
+      const taxed = kind.name === '法律' ? visible.filter(u => KINDS[kindOf(u)] === '税' && u.stage && u.stage.steps.includes('成立')).length : 0;
+      const taxLine = (await page.locator('#v-updates .up-tax').allTextContents()).map(t => t.replace(/[\s\u200b]+/g, '')).join('');
+      check(where, `「${kind.name}」：税の法律の件数と、あるところを言うのは、「法律」のときだけ`, taxLine === (taxed ? `税の法律と法案${n(taxed)}件は、種類の「税」に入れています。「税」を見る` : ''), taxLine);
+      if (taxed) {
+        await page.click('#v-updates .up-tax button');
+        await page.waitForFunction(() => location.hash === '#updates/type=tax');
+        const to = { b: await bandOf(page), at: await page.evaluate(() => document.activeElement.id) };
+        check(where, '「「税」を見る」で、種類が「税」になり、フォーカスは絞り込みのボタンへ', to.b.kinds.filter(k => k.on).map(k => k.name).join() === '税' && to.b.n === visible.filter(u => KINDS[kindOf(u)] === '税').length && to.at === 'upF', to);
+        await page.click('#v-updates .up-types button:text-matches("^法律")');
+        await page.waitForFunction(() => location.hash === '#updates/type=law');
+      }
       if (!list.length) continue;
       const all = await openAll(page);
       check(where, `「${kind.name}」：「もっと見る」でたどれる行の数は、1文の数と同じ（途中の「N件のうち、M件」と、足した最初の行へのフォーカスも）`, all.rows === kind.n && all.wrong.length === 0, all.wrong.slice(0, 3));

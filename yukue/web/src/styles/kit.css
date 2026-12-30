@@ -133,7 +133,7 @@
 /* 押せる形に見せるだけのことば（aria-hidden。「ウォッチする」など）は、重ねない：押したら、下の名前のボタンが受ける */
 .is-go :is(.k-act>*,.lnk,.tog,.srcl)[aria-hidden=true]{z-index:auto;pointer-events:none}
 /* 外したあとの、もとにもどす1行 */
-.k-undo{grid-column:1/-1;color:var(--quiet);font-size:17px}
+.k-undo{grid-column:1/-1;color:var(--quiet);font-size:17px;scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) + 16px)}
 .k-undo b{font-weight:500}
 .k-undo .lnk{margin-left:1em;color:var(--ink)}
 /* 何も無いとき */

@@ -414,7 +414,7 @@ function ansPlans(asked: Span | null, ctx: ChatContext): ChatReply {
   const shown = list.slice(0, 8);
   // 並べきれないもの：政策の動きにある締切（意見募集）と、ほかの予定（ホームの「ほかの…の締切…件」と同じ数え方）
   const { updates, query, rest } = agendaRest([...list.slice(8), ...(span ? [] : hidden)], model.upById);
-  const more = [...(updates ? [`${query || '政策の動き'}の締切が${updates}件`] : []), ...(rest.length ? [`${updates ? 'ほかの' : ''}予定が${rest.length}件`] : [])];
+  const more = [...(updates ? [`${query ? '意見募集' : '政策の動き'}の締切が${updates}件`] : []), ...(rest.length ? [`${updates ? 'ほかの' : ''}予定が${rest.length}件`] : [])];
   const old = staleText(model.data.updates.generatedAt, today);
   const late = (['calendar', 'matters'] as const).some(k => fileUnsure(model.data, k));
   const when = !span ? 'これから' : span.from === span.to ? dayText(span.from, today) : `${dayText(span.from, today)}から${dayText(span.to, today)}まで`;

@@ -60,7 +60,7 @@ import { differAsk, SESSIONS, termAsk, termSources, TERMS, type Term } from './t
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
 import { asideIn, urgentIn, urgentReply } from './urgent.ts';
 import { vatNow, vatSays } from './vat.ts';
-import { ANYTHING, budgetRows, nameForms, nameSaid, nameScorer, progKey, watchAnswer } from './watch.ts';
+import { ANYTHING, asksToWatch, budgetRows, nameForms, nameSaid, nameScorer, progKey, watchAnswer } from './watch.ts';
 
 /** 国の借金の返済。「融資の返済」「住宅ローンの返済」「返済不要のお金」は、国の借金のことではない */
 const PAYBACK = '(?<!(?:公庫|銀行|信金|金融|融資|ローン|カード|奨学金|補助金|助成金).{0,6})返済(?!不要)|利払|償還(?!払)';
@@ -1011,8 +1011,8 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   if (onPage) return onPage;
   const change = opensOne(ctx) ? null : ansChanges(q, ctx);
   if (change) return change;
-  // 「消費税の改正は？」：税率を変える、成立した法律が一覧にあれば、その説明（いつから・何が変わる）。法案の進み具合（下の billAnswer）より先に見る
-  const taxed = taxLawAsk(q);
+  // 「消費税の改正は？」：税率を変える、成立した法律が一覧にあれば、その説明（いつから・何が変わる）。法案の進み具合（下の billAnswer）より先に見る。ウォッチに足す頼みは、下の watchAnswer で
+  const taxed = asksToWatch(q) ? null : taxLawAsk(q);
   const taxLaw = taxed && rateLawOf(model.budget.src.find(s => s.name === taxed)?.id ?? '', ctx);
   if (taxLaw) return ansUpdate(taxLaw, ctx);
   // 締切と予定（「きょうが締切の補助金は？」「今月の締切は？」「今後の予定は？」「税制改正大綱はいつ？」：chat/dues.ts）と、
