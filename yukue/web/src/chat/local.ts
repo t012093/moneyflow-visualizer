@@ -53,7 +53,7 @@ import { kindsAsk, MORE, nameIn, sidesAsk, type Side } from './sides.ts';
 import { siteAnswer, type SiteOpen } from './site.ts';
 import { besideLine, besideTax, taxFirst, taxLawAsk } from './taxes.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
-import { urgentIn, urgentReply } from './urgent.ts';
+import { asideIn, urgentIn, urgentReply } from './urgent.ts';
 import { vatNow, vatSays } from './vat.ts';
 import { ANYTHING, nameForms, nameSaid, nameScorer, progKey, watchAnswer } from './watch.ts';
 
@@ -303,6 +303,9 @@ export function quotedTitle(q: string): string | undefined {
   return (/「(.+?)」/.exec(q) ?? [])[1];
 }
 
+/** かぎかっこの中が、題や名前ではなく、だれかの言ったこと（「…」って言われた・「…」で終わり） */
+const SPOKEN_RE = /」(?:って(?!何|なに|どう|いつ|だれ|誰|いくら)|と(?:、)?(?:だけ)?(?:言|い[っわ]|怒|どな|怒鳴|返|繰り返|ば(?:か|っか)り)|の一点張り|で(?:終|おわ)|だ(?:って|と))/;
+
 /**
  * ことばでサイトの中をさがして、1件でも当たるか（「さがす」の画面と同じさがし方：lib/search）。
  * localAnswer は、規則の知らない話題のことばを、これでたしかめてから、さがすボタンを先に出す。
@@ -347,7 +350,7 @@ export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w 
   const lead = (isFlow(a.action) || isFlow(a.actions?.[0])) && !vatOf(question, ctx) ? otherYear(question, ctx) : '';
   if (lead) return { ...a, text: `${lead}\n${a.text.replace(inYear(ctx), '')}` };
   // 1件を開いているときの、読み取れない質問（「浪人は？」）には、開いているもののことを聞くときの聞き方も
-  const how = a.text.startsWith(UNKNOWN_LINE) ? howToAsk(ctx) : '';
+  const how = a.text.startsWith(UNKNOWN_LINE) && !a.text.includes(ASIDE_SOS) && !a.text.includes(TALK_SOS) ? howToAsk(ctx) : '';
   return how ? { ...a, text: `${a.text}\n${how}` } : a;
 }
 
@@ -728,14 +731,38 @@ function ansSite(q: string, age: boolean): ChatReply | null {
   return null;
 }
 
+/** お金のことを聞いていると分かることば */
+const MONEY_ASK_RE = /予算|お金|いくら|税|円|費(?!や)|額|料|支出|兆|億|使(?:わ|っ|い|う|え)/;
+/** 話しているのではなく、聞いている文の終わり */
+const ASKING_END_RE = /[?？]\s*$|(?:です|ます|でしょう|だろう|の|ん)か[。.]?\s*$/;
+
+/**
+ * 困りごとを話しているらしいが、どの相談先かは読めない文（chat/urgent.ts の asideIn）には、話を聞いてもらえる所を1行添える。
+ * 答えられないときと、文の中のことば（「学校」「介護」）だけを拾って予算の額を答えてしまうとき（お金のことは聞いていない）は、答えの先に。
+ * 使える制度などを答えられて、いやなことも起きていると言っているときは、答えのあとに
+ */
+function withAside(a: ChatReply, q: string): ChatReply {
+  const unread = a.text.startsWith(UNKNOWN_LINE);
+  const beside = isFlow(a.action) && !MONEY_ASK_RE.test(q);
+  const aside = asideIn(q, !unread && !beside);
+  if (!aside) return a;
+  const page = HELPLINES.life.pages[0]!;
+  const line = aside === 'danger' ? ASIDE_SOS : TALK_SOS;
+  if (beside) return aside === 'talk' && ASKING_END_RE.test(q) ? a : { text: `${UNKNOWN_LINE}${line}`, sources: [page] };
+  if (!unread) return { ...a, text: `${a.text}\n${SOFT_SOS}`, sources: [...(a.sources ?? []), page] };
+  const rest = a.text.slice(UNKNOWN_LINE.length);
+  return { ...a, text: `${UNKNOWN_LINE}${line}${rest && rest !== CAN_ANSWER ? `\n${rest}` : ''}`, sources: [...(a.sources ?? []), page] };
+}
+
 function answerOf(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply {
   // 命や暴力のことで困っている人には、何よりも先に、電話で相談できる所を（chat/urgent.ts）
   const urgent = urgentIn(q);
-  if (!urgent) return usualAnswer(q, ctx, hits, rs);
+  if (!urgent) return withAside(usualAnswer(q, ctx, hits, rs), q);
   // つらそうだと読めるだけで、使える制度や窓口のことも答えられるとき（「店の売上が落ちた。もう限界です」「夫が亡くなりました」）は、その答えを先に、相談先はそのあとに
   // 制度を開いたまま、受け取れるかを聞いているとき（「うつで働けなくても受けられる？」）も。学校に行けないことを、その条件として言っているとき（「子どもが不登校でももらえる？」）も
   const opened = (urgent.soft || urgent.kind === 'school') && /もら[えっいう]|貰|受け(?:ら|と|取)|支給|受給|対象|申請|使え|書類|診断書/.test(q) && !!ofOpened(q, ctx);
-  if (!opened && !(urgent.soft && (needsIn(q).length > 0 || absentIn(q)))) return ansUrgent(urgentReply(urgent), q, ctx);
+  // 制度や手続きのことを聞きながら、つらさも言っているとき（「給付金の書類を書こうとしても、泣いてばかりいます」）も
+  if (!opened && !urgent.after && !(urgent.soft && (needsIn(q).length > 0 || absentIn(q)))) return ansUrgent(urgentReply(urgent), q, ctx);
   const a = lateReply(usualAnswer(q, ctx, hits, rs));
   const line = urgent.kind === 'school' ? SCHOOL_SOS : SOFT_SOS;
   return { ...a, text: `${a.text}\n${line}`, sources: [...(a.sources ?? []), HELPLINES[urgent.kind === 'school' ? 'school' : 'life'].pages[0]!] };
@@ -823,7 +850,8 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   const about = !!called && !NOT_THE_PROGRAM_RE.test(q.replace(`国の${called.said}`, ''));
   if (called && (about || !called.loose)) return about ? ansCalled(called.p, called.said, q, ctx) : ansCalledMore([called.p], calledLine(called.p, called.said));
   // 困りごと・したいこと（「会社をやめたら、もらえるお金は？」「家賃が払えない」）と、府省の名前（「厚労省の最近の動きは？」）
-  const need = quoted ? null : ansNeed(q, ctx, hits);
+  // （人が言ったことを引いているだけなら（「社長に聞いても「みんな我慢してる」って」）、ふつうに読む）
+  const need = quoted && !SPOKEN_RE.test(q) ? null : ansNeed(q, ctx, hits);
   if (need) return need;
   const office = officeAsk(q);
   // 「防衛省の予算は？」「防衛省の支出は？」は、予算の分野（防衛関係費）の答え
@@ -2447,6 +2475,9 @@ const SOS = `つらい気持ちのときは、${HELPLINES.life.lines[0]!.name}�
 /** つらそうだと読めるだけのとき、使える制度や窓口の答えのあとに添える（どんな悩みでも話せる電話） */
 const SOFT_SOS = `つらい気持ちのときは、${HELPLINES.life.lines[1]!.name}（${HELPLINES.life.lines[1]!.tel}。${HELPLINES.life.lines[1]!.note}）で、24時間、無料で話を聞いてもらえます。`;
 const SCHOOL_SOS = `学校のことでつらいときは、${HELPLINES.school.lines[0]!.name}（${HELPLINES.school.lines[0]!.tel}）で、24時間、無料で話を聞いてもらえます。`;
+/** どの相談先かは読めないとき（withAside） */
+const ASIDE_SOS = `つらいことや、こわいことがあるときは、${HELPLINES.life.lines[1]!.name}（${HELPLINES.life.lines[1]!.tel}。${HELPLINES.life.lines[1]!.note}）で、24時間、無料で話を聞いてもらえます。いま危ないときは、110番（警察）か119番（救急）に電話してください。`;
+const TALK_SOS = `困っていることや悩みがあるときは、${HELPLINES.life.lines[1]!.name}（${HELPLINES.life.lines[1]!.tel}。${HELPLINES.life.lines[1]!.note}）で、24時間、無料で話を聞いてもらえます。`;
 /** どんなときのことかを言わずに、使えるお金や助けを聞かれたとき */
 const ansWhich = (sos = false): ChatReply => ({
   text: `${sos ? `${SOS}\nお金のことなら、` : ''}どんなときのことかを入れると、そのときに使える制度を答えます。たとえば「仕事を辞めた」「家賃が払えない」「子どもが生まれる」「お店を始めたい」のように入れてください。\nマイページで立場や家族のことを入れると、合う制度をまとめて見られます。`,

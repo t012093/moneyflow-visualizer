@@ -1,8 +1,8 @@
 /**
- * 命・暴力・虐待・いじめ・ストーカー・詐欺のことで困っている人に、先に伝える相談先（番号は、どれも全国共通）。
+ * 命・暴力・虐待・いじめ・ストーカー・脅し・詐欺のことで困っている人に、先に伝える相談先（番号は、どれも全国共通）。
  * 「AIに聞く」の2つの答え手が、同じものを使う：かんたん応答（web/src/chat/urgent.ts）と、サーバーのAIへの指示文（server/src/chat.ts）。
  *
- * 番号・受付の時間・料金は、pages の公式ページに書いてあることだけ。どれも 2026年12月25日に、そのページで確かめた。
+ * 番号・受付の時間・料金は、pages の公式ページに書いてあることだけ。どれも 2026年12月25日に、そのページで確かめた（警察相談専用電話と、脅しのことは 12月30日）。
  * 直すときは、公式ページで確かめてから、この日付も直す
  */
 export interface Helpline {
@@ -26,9 +26,12 @@ export interface HelpTopic {
 }
 
 /** どんなことで困っているか（about がその名前） */
-export type HelpKind = 'life' | 'partner' | 'sexual' | 'child' | 'school' | 'stalk' | 'fraud';
+export type HelpKind = 'life' | 'partner' | 'sexual' | 'child' | 'school' | 'stalk' | 'threat' | 'fraud';
 
 const KIDS_LINE = { name: '24時間子供SOSダイヤル', tel: '0120-0-78310' };
+/** 急がないことの、警察の相談窓口。110番は、いますぐ来てほしいとき */
+const POLICE_LINE = { name: '警察相談専用電話', tel: '#9110', note: 'かけた所の都道府県警察の窓口につながります。土日・祝日と夜は、当直や音声案内のことがあります' };
+const POLICE_PAGE = { name: '警察庁 警察相談専用電話 #9110', url: 'https://www.npa.go.jp/bureau/soumu/soudan/soudanmadoguti.pdf' };
 
 export const HELPLINES: Readonly<Record<HelpKind, HelpTopic>> = {
   life: {
@@ -92,18 +95,26 @@ export const HELPLINES: Readonly<Record<HelpKind, HelpTopic>> = {
   stalk: {
     about: 'ストーカー・つきまとい',
     lead: 'ストーカーのことは、近くの警察署や、都道府県の警察本部の相談窓口で相談できます。',
-    lines: [],
+    lines: [POLICE_LINE],
     more: ['いますぐ警察官に来てほしいときは、110番に電話してください。'],
-    pages: [{ name: '警察庁 ストーカーの相談窓口・支援制度', url: 'https://www.npa.go.jp/cafe-mizen/consultation.html' }]
+    pages: [{ name: '警察庁 ストーカーの相談窓口・支援制度', url: 'https://www.npa.go.jp/cafe-mizen/consultation.html' }, POLICE_PAGE]
+  },
+  threat: {
+    about: '闇バイトや、脅されていること',
+    lead: '闇バイトに応募してしまったときや、脅されているときは、警察に相談できます。相談した人と、その家族を保護すると、警察庁のページに書いてあります。',
+    lines: [POLICE_LINE],
+    more: ['いますぐ警察官に来てほしいときは、110番に電話してください。'],
+    pages: [{ name: '警察庁 いわゆる「闇バイト」の危険性について', url: 'https://www.npa.go.jp/bureau/safetylife/yamibaito/hanzaishaboshu.html' }, POLICE_PAGE]
   },
   fraud: {
     about: '詐欺や、買い物・契約のトラブル',
     lead: '詐欺かもしれないことや、買い物・契約のトラブルを、相談できる電話があります。',
-    lines: [{ name: '消費者ホットライン', tel: '188', note: '近くの消費生活センターなどの相談窓口につながります。相談は無料で、通話料がかかります。年末年始は休みの所があります' }],
+    lines: [{ name: '消費者ホットライン', tel: '188', note: '近くの消費生活センターなどの相談窓口につながります。相談は無料で、通話料がかかります。年末年始は休みの所があります' }, POLICE_LINE],
     more: [],
     pages: [
       { name: '消費者庁 消費者ホットライン', url: 'https://www.caa.go.jp/policies/policy/local_cooperation/local_consumer_administration/hotline/' },
-      { name: '国民生活センター 全国の消費生活センター等', url: 'https://www.kokusen.go.jp/map/' }
+      { name: '国民生活センター 全国の消費生活センター等', url: 'https://www.kokusen.go.jp/map/' },
+      { name: '警察庁 特殊詐欺対策ページ SOS47', url: 'https://www.npa.go.jp/bureau/safetylife/sos47/' }
     ]
   }
 };
