@@ -499,8 +499,15 @@ describe('話題や名前を言った法案', () => {
 
   it('実際のデータで：分野の法案は、その分野の法律と法案だけ（府省の発表を並べない）。分野の法律は、これまでどおり成立した法律の並び', () => {
     const real = asker(realData, realDay);
+    const written = new Set(realData.updates.items.filter(u => u.changes?.length).map(u => u.id));
     for (const [q, name] of [['教育の法案は？', '教育・科学'], ['子育ての法案は？', '社会保障'], ['年金の法案は？', '社会保障'], ['医療の法案はいつ成立する？', '社会保障']] as const) {
       const [head, ...lines] = real(q).text.split('\n');
+      // 分野より狭いことば（「医療」）が題にある法案の中身が書いてあれば、分野の動きではなく、その法案のこと
+      const word = q.split('の法案')[0]!;
+      if (!name.split('・').includes(word) && realData.matters.items.some(m => m.id.startsWith('gian:') && m.title.includes(word) && m.updateIds.some(id => written.has(id)))) {
+        expect(head, q).toMatch(new RegExp(`までの記録で、名前に「${word}」が入った(?:法案|法律|法案と法律)は、\\d+件です。$`));
+        continue;
+      }
       // 「年金」のことだけに見せない
       expect(head, q).toBe(`${name}に関係する、法律と法案の動きです。`);
       // 名前にそのことばがあるだけの、題だけの法案は、そのあとに短く
@@ -934,6 +941,36 @@ describe('題だけを載せている法案（何が変わるかを、まだ書�
     }
     expect(lines('障害者の法案は？').slice(0, 2)).toEqual(['12月31日（木）までの記録で、名前に「障害者」が入った法案は、1件です。', `「${FAMILY}」は、いま「衆議院で継続審議」の段階です。`]);
     expect(lines('所得税の法案は？')[1]).toBe('「賃金上昇を上回る所得税の負担増加に対処するために所得税に関し講ずべき措置に関する法律案」は、いま「撤回」の段階です。');
+  });
+
+  it('中身を書いた法案：分野の名前が題の途中にあるだけなら、分野の動きを先に。分野より狭いことばなら、その法案のことを、何が変わるかといっしょに', () => {
+    const family = told(carried(6, FAMILY), {
+      title: '障害のある人と家族への支援を進める法律案',
+      theme: 'social',
+      qa: { what: '支援を続けることを、国と自治体の仕事にする案です。', who: '障害のある人と、家族です。', when: '可決されると、公布の日に始まります。' },
+      changes: [{ name: '障害のある人と、家族への支援', to: '18歳からの支援を、国と自治体の仕事にする', start: { none: '未定' }, checked: DAY31 }]
+    });
+    const mine = buildModel({ ...data, updates: { ...data.updates, items: data.updates.items.map(u => (u.id === family.u.id ? family.u : u)) } }, undefined, now.getTime());
+    const say = (q: string, opened?: string): string[] => {
+      const store = new AppStore(mine, { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => now });
+      if (opened) store.openUpdate(opened);
+      return localAnswer(q, { model: mine, state: store.getState(), screen: screenLabel(mine, store.getState()), today: DAY31 }).text.split('\n');
+    };
+    const row = '・障害のある人と、家族への支援（障害者及びその家族に対する福祉、教育等に係る支援に関する施策の総合的な推進）：衆議院で継続審議';
+    for (const q of ['教育の法案は？', '教育の法案で何が変わる？']) {
+      expect(say(q), q).toEqual([
+        '教育・科学に関係する、法律と法案の動きです。',
+        '・12月23日（水） スポーツの試合の不正を禁じる法律が成立（法律・成立）',
+        'このほか、12月31日（木）までの記録で、名前に「教育」が入った法案が1件あります。',
+        row
+      ]);
+    }
+    const own = [`「${FAMILY}」は、いま「衆議院で継続審議」の段階です。`, '何が変わる', '・障害のある人と、家族への支援：18歳からの支援を、国と自治体の仕事にする', 'これまでの動き'];
+    expect(say('福祉の法案は？').slice(0, 5)).toEqual(['12月31日（木）までの記録で、名前に「福祉」が入った法案は、1件です。', ...own]);
+    expect(say(`「${FAMILY}」は、その後どうなった？`).slice(0, 4)).toEqual(own);
+    expect(say('福祉の法案で何が変わる？')).toContain('・何が変わる：支援を続けることを、国と自治体の仕事にする案です。');
+    // 開いていれば、その法案のこと
+    expect(say('教育の法案は？', family.u.id)).toContain(own[0]);
   });
 
   it('その法案を開いているか、ウォッチしていれば、その法案のことを答える', () => {

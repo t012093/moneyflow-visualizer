@@ -138,10 +138,11 @@ export interface ChatReply {
    */
   thin?: ThinBill;
 }
-/** 題だけの法案のことを、短く言う文と、そのことば（名前のどのことばで当たったか。似ているだけなら無い）、1件ならそれを開くボタン */
+/** 題だけの法案のことを、短く言う文と、そのことば（名前のどのことばで当たったか。似ているだけなら無い）、その法案（案件のID）、1件ならそれを開くボタン */
 export interface ThinBill {
   lines: string[];
   word?: string;
+  ids?: string[];
   open?: ReplyAction;
 }
 

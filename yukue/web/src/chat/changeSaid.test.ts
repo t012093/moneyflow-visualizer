@@ -219,6 +219,28 @@ describe('変わることの答え', () => {
     expect(ask('永住者に会いたい').text).not.toContain('次の動きの説明');
   });
 
+  it('財源の名前に無い税：その税を変える案があれば、いっしょに。変わることを聞いていれば、額が無いことは言わない', () => {
+    const over = [
+      move('juryo', '車の重量税の上乗せをなくすよう求める法律案', 'open', [change('車の重量税の上乗せ', { aka: ['重量税の上乗せ'], to: 'いまの上乗せをなくす', label: '国に求める' })]),
+      move('jido-zei', '古い車の税の上乗せをなくすよう求める法律案', 'open', [change('古い車の、自動車税の上乗せ', { aka: ['自動車税の上乗せ'], to: '上乗せを、なくす', label: '国に求める' })])
+    ];
+    const data: AppData = { ...DATA, updates: { ...DATA.updates, items: [...DATA.updates.items, ...over.map(x => x.u)] }, matters: { ...DATA.matters, items: [...DATA.matters.items, ...over.map(x => x.m!)] } };
+    const row = '・古い車の、自動車税の上乗せ：上乗せを、なくすことを、国に求める（国会に出ている案）';
+    for (const q of ['自動車税は下がる？', '自動車税はなくなる？', '自動車税は変わる？']) expect(ask(q, undefined, data).text.split('\n'), q).toEqual(['「自動車税」のことは、次の動きの説明にあります。', row]);
+    const a = ask('自動車税は？', undefined, data);
+    expect(a.text.split('\n')).toEqual(['「自動車税」だけの額は、お金の流れのデータにはありません。', '「自動車税」のことは、次の動きの説明にあります。', row]);
+    expect(runs(a).map(r => r.kind)).toEqual(['update', 'view', 'search']);
+    // その税が出てくる案が2つなら、どちらも
+    expect(ask('重量税は上がる？', undefined, data).text.split('\n')).toEqual([
+      '「重量税」のことは、次の動きの説明にあります。',
+      '・電気自動車の重量税：年3,000円から9,400円を上乗せ（政府の案。2028年5月1日（月）から）',
+      '・車の重量税の上乗せ：いまの上乗せをなくすことを、国に求める（国会に出ている案）'
+    ]);
+    // 払う時期のこと・案の無い税
+    expect(ask('自動車税はいつ払う？', undefined, data).text).toBe('「自動車税」を払う時期は、載せていません。「自動車税」だけの額は、お金の流れのデータにはありません。');
+    expect(ask('固定資産税は上がる？', undefined, data).text).toBe('「固定資産税」の税率や、それが変わる時期は、載せていません。「固定資産税」だけの額は、お金の流れのデータにはありません。');
+  });
+
   it('短く足すとき、だれが使えるか・対象かを聞かれていて、当たるものが1つなら、だれに関係するかも。成立しなかった案には、出さない', () => {
     const lines = (q: string): string[] => ask(q).text.split('\n').filter(l => l.startsWith('・'));
     const plan = '・ベビーシッターの利用料：20%を税金から引く（政府の案。2028年1月1日（土）から）';

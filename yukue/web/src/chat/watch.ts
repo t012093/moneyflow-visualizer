@@ -12,6 +12,7 @@ import { plainRecord } from '../../../shared/dietWords.ts';
 import { billNo } from '../../../shared/billNo.ts';
 import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.ts';
 import { callProgram } from '../lib/callProgram.ts';
+import { changeSay, placeOf, startWords } from '../lib/changes.ts';
 import { eventDateLabel, fyLabel, fyOf } from '../lib/dates.ts';
 import { shortName } from '../lib/due.ts';
 import { isOver, statusLine } from '../lib/find.ts';
@@ -60,7 +61,7 @@ import { BAND_ANSWER, bandState, unreadText } from '../lib/watchRow.ts';
 import type { Matter, OpenPoint, Program, SourceLink } from '../types.ts';
 // AIが整理した点に添える「（AIが整理）」（画面の札・段階の線の札と同じ定数から作ったもの）
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT } from '../lib/aiMark.ts';
-import { eventAi, matterAiTitle, matterCall, matterStageWord, matterStop, noStageText, safeLinks, stepLabel, twinOf, type CallState } from '../lib/updates.ts';
+import { eventAi, isStopped, matterAiTitle, matterCall, matterStageWord, matterStop, noStageText, safeLinks, stepLabel, twinOf, type CallState } from '../lib/updates.ts';
 import { argText } from '../state/route.ts';
 import { retryAct } from './actions.ts';
 import { oldOf, oldRecord, REST, stageNow, statusNow } from './asOf.ts';
@@ -409,8 +410,10 @@ const closedLike = (m: Matter, body: string, ctx: ChatContext): boolean => {
   const call = callOf(m, ctx);
   return call?.kind === 'call' && call.phase === 'closed' && !isWatched(ctx, m.id) && ctxMatter(ctx)?.id !== m.id && !saysTitle(body, m, ctx);
 };
+/** いま開いているか、ウォッチしている案件か */
+export const atHand = (m: Matter, ctx: ChatContext): boolean => isWatched(ctx, m.id) || ctxMatter(ctx)?.id === m.id;
 /** 題だけの法案（titleOnly）で、開いても、ウォッチしてもいないもの：ほかに中身のある答えがあれば、それを先にしてよい */
-export const thinBill = (m: Matter, ctx: ChatContext): boolean => titleOnly(m, ctx) && !isWatched(ctx, m.id) && ctxMatter(ctx)?.id !== m.id;
+export const thinBill = (m: Matter, ctx: ChatContext): boolean => titleOnly(m, ctx) && !atHand(m, ctx);
 /** そのうち、名前が似ているだけのものか。題・題のはじめのことば（startsWith）・題にある法律の名前を言われたものは、ちがう */
 const thinLike = (m: Matter, body: string, ctx: ChatContext): boolean => {
   const law = /^.+?法(?![案律])/.exec(nameKey(body))?.[0];
@@ -1452,6 +1455,19 @@ function nowLines(m: Matter, ctx: ChatContext): string[] {
   return word ? [`${titleOf(m, ctx)}は、${stageNow(word, `いま「${word}」の段階です。`, ctx, m)}`] : [`${titleOf(m, ctx)}は、${noStageSentence(m, ctx)}`, ...oldRecord(ctx, m)];
 }
 
+/**
+ * 人が書いた「変わること」の、短い行（「・高額療養費の決め方：…を考えることを、国に求める」）：正式な題だけでは、何の案かが分からない。成立しなかったものは
+ * 「案の中身」。変わることがいくつもあるもの（税制改正の大綱・予算案）は、ここには並べない（その動きの説明で：chat/local.ts の ansUpdate）
+ */
+function changeLines(m: Matter, { model, today }: ChatContext): string[] {
+  const u = m.updateIds.map(id => model.upById.get(id)).find(x => x?.changes?.length);
+  if (!u || u.changes!.length > 1) return [];
+  const c = u.changes![0]!;
+  const place = placeOf(model, u, today);
+  const from = place === 'stopped' || place === 'unsure' ? '' : startWords(c, today);
+  return [isStopped(u, m) ? '案の中身' : '何が変わる', `・${c.name}：${changeSay(c)}${from && `（${from}）`}`];
+}
+
 /** 案件を開くボタン：ウォッチしていれば、ウォッチのその案件。していなければ、もとになった動き */
 function openMatter(m: Matter, ctx: ChatContext): ReplyAction {
   if (isWatched(ctx, m.id)) return { label: 'ウォッチでこの案件を見る', run: { kind: 'watch', id: m.id } };
@@ -1739,6 +1755,7 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
   const lines = [
     ...(budget?.lead ? [budget.lead] : []),
     ...nowLines(m, ctx),
+    ...changeLines(m, ctx),
     ...(budget || vague(body) ? [] : alsoLike(m, body.replace(BEFORE_NAME, ''), ctx)),
     'これまでの動き',
     ...[...m.events]

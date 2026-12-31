@@ -389,8 +389,8 @@ const NO_RECORD_RE = /このサイトの記録.*にはありません/;
  * （「教育の法案は？」に、教育・科学の動きと、名前に「教育」が入った、引き継がれた案）。ほかに中身のある答えが無ければ、a のまま。
  * 「高額療養費の法案は？」のように、法案と言われたら、制度の説明ではなく、その法案のこと
  */
-function besideThin(typed: string, a: ChatReply, { lines, word, open }: ThinBill, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply {
-  const aside = new Set(ctx.model.matters.filter(m => thinBill(m, ctx)).map(m => m.id));
+function besideThin(typed: string, a: ChatReply, { lines, word, ids, open }: ThinBill, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply {
+  const aside = new Set([...(ids ?? []), ...ctx.model.matters.filter(m => thinBill(m, ctx)).map(m => m.id)]);
   const { thin: _, ...b } = answerTo(typed, { ...ctx, aside }, hits, rs);
   const bill = /法律?案/.test(typed);
   const more = open ? [{ ...open, label: '名前の近い法案を開く' }] : [];
@@ -2272,15 +2272,25 @@ function ansTotal(ctx: ChatContext): ChatReply {
   };
 }
 
-/** 財源の名前にない税を聞かれたとき：「その他の税」の説明にある税なら、その財源で。なければ、額が無いことを言って、財源のページのボタンだけ（画面は動かさない） */
+/**
+ * 財源の名前にない税を聞かれたとき：「その他の税」の説明にある税なら、その財源で。なければ、額が無いことを言って、財源のページのボタンだけ（画面は動かさない）。
+ * その税を変える案や法律があれば（「自動車税は下がる？」に、古い車の上乗せをなくす案）、それも。変わることを聞いていれば、それだけを
+ */
 function ansOtherTax(tax: string, ctx: ChatContext, q = ''): ChatReply {
   const src = ctx.model.budget.src.find(s => s.tax && s.desc.includes(tax));
+  const turns = /変わ|かわっ|上が|下が|高くな|安くな|値上|なくな|廃止/.test(q);
+  const pays = !turns && /いつ.{0,8}(?:払|はら|納|おさめ)|納期/.test(q);
   // 「酒税が変わったのは10月だったかな」「住民税はいつ払うの」：聞かれたことも、載せていないと言う
-  const asked = /変わ|かわっ|上が|下が|高くな|安くな|値上/.test(q) ? `「${tax}」の税率や、それが変わる時期は、載せていません。` : /いつ.{0,8}(?:払|はら|納|おさめ)|納期/.test(q) ? `「${tax}」を払う時期は、載せていません。` : '';
-  const none = `${asked}「${tax}」だけの額は、お金の流れのデータにはありません。`;
-  if (!src) return { text: none, actions: [{ label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } }, { label: searchLabel(tax), run: { kind: 'search', query: tax } }] };
+  const asked = turns ? `「${tax}」の税率や、それが変わる時期は、載せていません。` : pays ? `「${tax}」を払う時期は、載せていません。` : '';
+  const none = `「${tax}」だけの額は、お金の流れのデータにはありません。`;
+  if (!src) {
+    const a: ChatReply = { text: `${asked}${none}`, actions: [{ label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } }, { label: searchLabel(tax), run: { kind: 'search', query: tax } }] };
+    const { words, refs, main } = changesFor(q, [tax], ctx.model.visibleUpdates, !pays);
+    const list = main ? changeList(words, refs, main, ctx, q) : null;
+    return list ? withChanges({ ...list, text: turns ? list.text : `${none}\n${list.text}` }, a) : a;
+  }
   const a = ansRevenue(src, false, ctx);
-  return { ...a, text: `${none}「${src.name}」に入っています。\n${a.text}` };
+  return { ...a, text: `${asked}${none}「${src.name}」に入っています。\n${a.text}` };
 }
 
 /** くらべる項目（使いみちの分野・分野の内訳・財源） */
@@ -3925,7 +3935,7 @@ const changeLead = (words: readonly string[], main: boolean): string => {
 };
 /**
  * 変わることを1行ずつ：「・電気自動車の重量税：年3,000円から9,400円を上乗せ。車の重さで決まります（政府の案。2028年5月1日から）」。同じ名前の案
- * （衆議院と参議院に出た、同じ中身のもの）は、1行にまとめる。無ければ・多すぎて何のことか決まらなければ、null
+ * （衆議院と参議院に出た、同じことの案）は、1行にまとめる。無ければ・多すぎて何のことか決まらなければ、null
  */
 function changeList(words: readonly string[], refs: readonly ChangeRef[], main: boolean, ctx: ChatContext, q = ''): ChangeList | null {
   const same = new Map<string, ChangeRef[]>();
@@ -3994,7 +4004,7 @@ function changeFirst(q: string, ctx: ChatContext): ChatReply | null {
   return withTwins(ansChange(hit, ctx), hit);
 }
 
-/** 同じ名前の案が、ほかにもあれば（衆議院と参議院に出た、同じ中身の案）、そのことも */
+/** 同じ名前の案が、ほかにもあれば（衆議院と参議院に出た、同じことの案）、そのことも */
 function withTwins(a: ChatReply, { twins }: ChangeHit): ChatReply {
   if (!twins.length) return a;
   const more = twins.map(({ u }) => `・${aiMark(aiTitle(u))}${u.title}（${u.ministry}）`);

@@ -32,7 +32,7 @@ import type { SiteHits } from './local.ts';
 import { only, plain, shortFor } from './only.ts';
 import { notYet, PAST, pastSpan, type Past } from './past.ts';
 import type { ChatContext, ChatReply, ReplyAction, ThinBill } from './types.ts';
-import { ctxMatter, saysWatch, thinBill, topicTitle, watchAnswer } from './watch.ts';
+import { atHand, ctxMatter, saysWatch, thinBill, topicTitle, watchAnswer } from './watch.ts';
 
 /* ---------- 何を聞いているか ---------- */
 
@@ -486,8 +486,19 @@ const BESIDE_ROWS = 3;
 /** 名前にそのことばがあるだけの、題だけの法案（thinBill）のことを、ほかの答えのあとに短く言う文（chat/local.ts の localAnswer）。kind は「法案」「法律」 */
 const thinOf = (bs: readonly Bill[], word: string, kind: string, ctx: ChatContext): ThinBill => ({
   word,
+  ids: bs.map(b => b.m.id),
   lines: [`このほか、${asOf(ctx).till}名前に「${word}」が入った${kind}が${bs.length}件あります。`, ...bs.slice(0, BESIDE_ROWS).map(b => billRow(b, ctx, word)), ...(bs.length > BESIDE_ROWS ? [`ほかに${bs.length - BESIDE_ROWS}件あります。`] : [])]
 });
+
+/** 題が、そのことばから始まるか */
+const begins = (b: Bill, word: string): boolean => titleKey(b.l.title).startsWith(titleKey(word));
+/**
+ * 分野の名前（「教育」「産業」）が、1つの題の途中にあるだけか：その分野の法案とは限らない（「障害者及びその家族に対する福祉、教育等に係る支援…」）ので、
+ * 中身を書いた法案でも、分野の動きを先に。「医療」「中小企業」のような、分野より狭いことばは、ちがう（その法案のことを答える）。開いているか、
+ * ウォッチしている法案も
+ */
+const inPassing = (bs: readonly Bill[], word: string, ctx: ChatContext): boolean =>
+  bs.length === 1 && !begins(bs[0]!, word) && !atHand(bs[0]!.m, ctx) && Object.values(ctx.model.budget.themes).some(t => t.name.split('・').includes(word));
 
 /** 話題や名前を言った法案の答え。題に当たる法案が無ければ null（法律の名前を言っていれば、無いこと） */
 function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | null {
@@ -542,9 +553,11 @@ function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | 
   const passed = found.filter(b => !b.l.stop && !isOpen(b)).length;
   // 略した名前とみたときは、近いだけだと言う（「警察法」は、「警察官職務執行法」とは別の法律）
   const kind = passed === found.length ? '法律' : passed ? '法案と法律' : '法案';
-  // 話題のことばが、題の中にあるだけの、題だけの法案なら、ほかに中身のある答えがあるかを、local.ts が見る（「教育の法案は？」に、「…に対する福祉、教育等に係る支援…」）
-  const starts = (b: Bill): boolean => titleKey(b.l.title).startsWith(topic!) && (topic!.length > 3 || topic!.endsWith('法'));
-  const thin = !!topic && !titled && !same && !near && !by && !LAW_NAME.test(topic) && hit.length > 0 && hit.every(b => thinBill(b.m, ctx) && !starts(b)) ? thinOf(hit, topic, kind, ctx) : undefined;
+  // 話題のことばが、題の中にあるだけの、題だけの法案（か、分野の名前が題の途中にあるだけの法案）なら、ほかに中身のある答えがあるかを、local.ts が見る
+  // （「教育の法案は？」に、「…に対する福祉、教育等に係る支援…」）
+  const starts = (b: Bill): boolean => begins(b, topic!) && (topic!.length > 3 || topic!.endsWith('法'));
+  const loose = !!topic && !titled && !same && !near && !by && !LAW_NAME.test(topic) && hit.length > 0;
+  const thin = loose && (hit.every(b => thinBill(b.m, ctx) && !starts(b)) || inPassing(hit, topic!, ctx)) ? thinOf(hit, topic!, kind, ctx) : undefined;
   const count = `${near ? `名前が「${law}」に近い` : `名前に「${topic}」が入った`}${kind}${by && some ? `のうち、${saidAs(by)}が出したもの` : ''}は、${hit.length}件です。`;
   if (hit.length < 2) {
     // 同じ題の法案がほかにもあれば、言われた出し手を付けて聞く（題だけでは、どちらか決まらない）
@@ -598,9 +611,9 @@ function ansContent(typed: string, ctx: ChatContext, hits: SiteHits, inside: (m:
   const a = inside(one.m);
   // 法律の名前でなければ、何でさがしたかを言う（「職員」「被害者」の字が、題にあるだけかもしれない）
   const kind = /案$/.test(one.l.title) ? '法案' : '法律';
-  const [own, alone] = [near || (/法律?案?$/.test(topic) ? !full || isShort(topic, full) : plain(one.l.title).startsWith(topic)), found.length === 1];
+  const [own, alone] = [near || (/法律?案?$/.test(topic) ? !full || isShort(topic, full) : begins(one, topic)), found.length === 1];
   const which = own ? `名前の${near ? '近い' : '合う'}${kind}は、「${one.l.title}」です。` : `名前に「${topic}」が入った${by && !alone ? `法案と法律のうち、${saidAs(by)}が出したもの` : kind}は、「${one.l.title}」です。`;
-  const thin = !own && !by && thinBill(one.m, ctx) ? { ...thinOf([one], topic, kind, ctx), open: a.action } : undefined;
+  const thin = !own && !by && (thinBill(one.m, ctx) || inPassing([one], topic, ctx)) ? { ...thinOf([one], topic, kind, ctx), open: a.action } : undefined;
   const [lead = '', ...rows] = bare.length ? thinOf(bare, topic, '法案', ctx).lines : [];
   const beside = bare.length ? [twins.length ? `同じ題の法案が、ほかに${bare.length}件あります。` : lead, ...rows] : [];
   return { ...a, text: [...partyLine(typed), ...(by && !his.length ? [otherSponsor(topic, by)] : []), which, a.text, ...beside].join('\n'), ...(thin && { thin }) };

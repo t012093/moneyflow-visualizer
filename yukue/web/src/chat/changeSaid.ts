@@ -27,7 +27,7 @@ export interface ChangeHit extends ChangeRef {
   only: boolean;
   /** 変わること・決まったことを聞いているか（「上がる？」「どうなった？」「法律は？」） */
   turn: boolean;
-  /** 同じ名前の、ほかの記録（衆議院と参議院に出た、同じ中身の案） */
+  /** 同じ名前の、ほかの記録（衆議院と参議院に出た、同じことの案） */
   twins: ChangeRef[];
 }
 
@@ -120,7 +120,7 @@ function inAsk(q: string, word: string, words: readonly string[]): string | null
 
 /** どの変更のことでも、聞くときに使うことば。変わること（TURN_WORDS）と、時・決まり方・たずねること・きまりのこと（HOW_WORDS） */
 const TURN_WORDS =
-  '上[がげ乗]|下[がげ]|増[えやす]|増額|加算|減[るらりっ]|減額|減少|削減|削[らりるっ]|変[わえ]|変更|見直し?|改[正定]|引き?上げ?|引き?下げ?|高く|安く|無く|廃止|無料化?|無償化?|厳し|難し|緩和|緩[むめくい]|強化|規制|禁止|義務(?:化|付け)?|違法|導入|創設|新設|新し|増税|減税|課税|延長|延び|拡[充大]|制限|見込み';
+  '上[がげ乗]|下[がげ]|増[えやす]|増額|加算|減[るらりっ]|減額|減少|削減|削[らりるっ]|変[わえ]|変更|見直し?|改[正定]|引き?上げ?|引き?下げ?|高[くい]|安[くい]|無く|廃止|無料化?|無償化?|厳し|難し|緩和|緩[むめくい]|強化|規制|禁止|義務(?:化|付け)?|違法|導入|創設|新設|新し|増税|減税|課税|延長|延び|拡[充大]|制限|見込み';
 const HOW_WORDS = [
   '(?:令和)?[0-9]+年(?:度|分)?(?:の?春|の?秋)?',
   '[0-9]+月(?:[0-9]+日)?',
@@ -219,10 +219,11 @@ export function changesWith(words: readonly string[], updates: readonly UpdateIt
  * （「選挙に出たい」「学校を休みたい」）は、当てない。どの変更にも言えることば（「改正」「規制」）も、数えない。
  * ことばが1つだけのときは、その変更の主題のとき（main：名前か呼び方の、はじめのことば。「食料品はいつから安くなる？」）か、
  * サイトの中で、その変更の題か中身にしか書いていないとき（「夫婦別姓の法案は？」「国籍法の動きは？」）だけ。
- * 主題の変更があれば、名前か呼び方のどこかにそのことばのある変更も、いっしょに（「消費税の動きは？」に、「5%の消費税」の案も）
+ * 主題の変更があれば、名前か呼び方のどこかにそのことばのある変更も、いっしょに（「消費税の動きは？」に、「5%の消費税」の案も）。
+ * turn：変わること・決まったことを聞いているとみるか（「自動車税は？」のように、税の名前だけの質問でも当てるとき（local.ts の ansOtherTax）は、使う側が決める）
  */
-export function changesFor(question: string, words: readonly string[], updates: readonly UpdateItem[]): { words: string[]; refs: ChangeRef[]; main: boolean } {
-  if (!TURN_RE.test(normalizeText(question))) return { words: [], refs: [], main: false };
+export function changesFor(question: string, words: readonly string[], updates: readonly UpdateItem[], turn = TURN_RE.test(normalizeText(question))): { words: string[]; refs: ChangeRef[]; main: boolean } {
+  if (!turn) return { words: [], refs: [], main: false };
   const own = words.filter(w => !ASKING_ONLY.test(normalizeText(w)));
   if (!own.length) return { words: [], refs: [], main: false };
   // 「所得税の減税の法律は？」は「所得税」と「減税」。それで当たらなければ、変わることのことばも除く（「食料品の値上げは？」の「食料品」）
