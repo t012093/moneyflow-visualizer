@@ -29,6 +29,10 @@ export interface ChangeHit extends ChangeRef {
   turn: boolean;
   /** 同じ名前の、ほかの記録（衆議院と参議院に出た、同じことの案） */
   twins: ChangeRef[];
+  /** words のうち、何のことか（主題）を言うことば：「企業献金の禁止」の「企業献金」（「禁止」「検討」のような、変わること・決まり方のことばを除いたもの） */
+  about: string[];
+  /** 主題が同じで、名前のちがう、ほかの変わること（企業献金を制限する案と、禁止する案・検討する案）。呼び方（aka）に、同じ主題のことばを書いたもの */
+  near: ChangeRef[];
 }
 
 /** 「何歳から？」「17歳でも？」（「2歳児」は、子どものこと） */
@@ -69,6 +73,8 @@ interface Index {
   text: ReadonlyMap<Change, string>;
   /** そのうち、続きの項目（more）のほか：名前・変わること・だれに関係・動きの説明 */
   main: ReadonlyMap<Change, string>;
+  /** そのうち、画面に出すことば（呼び方の aka は、さがすためだけのもの） */
+  shown: ReadonlyMap<Change, string>;
 }
 
 /** その動きに書いてあること（変更が1つだけの動きなら、動きの説明も、その変更のこと） */
@@ -81,12 +87,14 @@ function indexOf(updates: readonly UpdateItem[]): Index {
   if (hit) return hit;
   const text = new Map<Change, string>();
   const main = new Map<Change, string>();
+  const shown = new Map<Change, string>();
   const entries: Entry[] = [];
   for (const u of updates) {
     (u.changes ?? []).forEach((c, i) => {
       if (c.name.includes('予算')) return;
       text.set(c, ownTexts(u, c));
       main.set(c, ownTexts(u, { ...c, more: undefined }));
+      shown.set(c, ownTexts(u, { ...c, aka: undefined }));
       // 1行で並べるもの（group）の名前は「検察官」「国の建物」のように短く、それだけでは何のことか決まらない。呼び方（aka）だけを使う
       for (const said of [...(c.group ? [] : [c.name]), ...(c.aka ?? [])]) {
         const parts = partsOf(said);
@@ -96,7 +104,7 @@ function indexOf(updates: readonly UpdateItem[]): Index {
       }
     });
   }
-  const made = { entries, text, main };
+  const made = { entries, text, main, shown };
   memo.set(updates, made);
   return made;
 }
@@ -180,6 +188,8 @@ export function changeSaid(question: string, updates: readonly UpdateItem[]): Ch
   const c = e.u.changes![e.i]!;
   // 中身のちがう変更が、同じ長さで当たったら、どちらのことか決められない
   if (refs.some(x => x.e.u.changes![x.e.i]!.name !== c.name)) return null;
+  const about = e.words.filter(w => !ASKING_ONLY.test(w));
+  const near = about.length ? entries.filter(x => x.u.changes![x.i]!.name !== c.name && about.every(w => x.words.includes(w))) : [];
   // その変更のほかの呼び方のことばも、質問にあれば、その変更のこと（「ベビーシッター代は税金から引ける？」）。言っている年齢（「17歳は選挙運動できる？」）も
   const said = [...entries.filter(x => x.u === e.u && x.i === e.i).flatMap(x => x.words.map(w => found(q, w))), e.turns.includes(AGE) && AGE.exec(q)?.[0]].filter((w): w is string => !!w && w.length > 1);
   return {
@@ -188,7 +198,12 @@ export function changeSaid(question: string, updates: readonly UpdateItem[]): Ch
     words: e.words.map((w, k) => words[k] ?? w),
     only: !hasMore(q, [...new Set([...words, ...said])], text.get(c) ?? ''),
     turn: TURN_RE.test(q),
-    twins: refs.slice(1).map(x => ({ u: x.e.u, i: x.e.i }))
+    twins: refs.slice(1).map(x => ({ u: x.e.u, i: x.e.i })),
+    about: e.words.flatMap((w, k) => (about.includes(w) ? [words[k] ?? w] : [])),
+    near: near
+      .filter((x, k) => near.findIndex(y => y.u === x.u && y.i === x.i) === k)
+      .map(({ u, i }) => ({ u, i }))
+      .sort(newer)
   };
 }
 
@@ -206,14 +221,18 @@ export function spokenWords(question: string, words: readonly string[]): string[
   return low.length === typed.length && at[0]! >= 0 && /^[の、・]*$/.test(between) ? [run] : [...words];
 }
 
-/** 書いてあることの中に、ことばがぜんぶある変更（新しい順） */
+/**
+ * 書いてあることの中に、ことばがぜんぶある変更（新しい順）。画面に出さない呼び方（aka）だけにあることばと、続きの項目（more）だけにあることばは、いっしょに数えない
+ * （「ガソリンの減税は？」に、「自動車税の減税」と呼ばれ、続きの項目に「ガソリンで走るハイブリッド車」とある変更を並べない）
+ */
 export function changesWith(words: readonly string[], updates: readonly UpdateItem[]): ChangeRef[] {
   const own = words.map(normalizeText).filter(w => w.length > 1);
   if (!own.length || own.length < words.length) return [];
-  const { text } = indexOf(updates);
+  const { main, shown } = indexOf(updates);
+  const holds = (text: string | undefined): boolean => !!text && own.every(w => found(text, w) !== null);
   return updates
-    .flatMap(u => (u.changes ?? []).map((c, i) => ({ u, i, all: text.get(c) })))
-    .filter(({ all }) => !!all && own.every(w => found(all, w) !== null))
+    .flatMap(u => (u.changes ?? []).map((c, i) => ({ u, i, c })))
+    .filter(({ c }) => holds(main.get(c)) || holds(shown.get(c)))
     .map(({ u, i }) => ({ u, i }))
     .sort(newer);
 }

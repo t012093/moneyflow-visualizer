@@ -48,7 +48,7 @@ import { aboutMe, ANY_TOWN, bareThing, boughtFirst, briefAsk, CHANNEL_RE, cityIn
 import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
 import { basicAsk, saysNation, turnsAsk, type BasicAsk } from './basics.ts';
 import { billByNumber } from './billNumber.ts';
-import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billLate, billMentioned, enactedLine, lateBills, lawAside, lawsPassedIn, onOpened, saidSponsor, sponsorName, type BillHelp } from './bills.ts';
+import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billLate, billMentioned, billsAbout, enactedLine, lateBills, lawAside, lawsPassedIn, onOpened, saidSponsor, sponsorName, type BillHelp } from './bills.ts';
 import { changeNamed, changeSaid, changesFor, changesMain, changesWith, saysWhich, spokenWords, type ChangeHit, type ChangeRef } from './changeSaid.ts';
 import { DRAFT_NAMES, draftBudget } from './draftBudget.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
@@ -4013,14 +4013,28 @@ function changeFirst(q: string, ctx: ChatContext): ChatReply | null {
     if (p && hit.words.every(w => [p.name, ...(p.aka ?? [])].some(n => normalizeText(n).includes(w)))) return null;
     if (!isPassedLaw(hit.u) && GET_RE.test(q)) return null;
   }
-  return withTwins(ansChange(hit, ctx), hit);
+  return saidChange(hit, q, ctx);
 }
 
-/** 同じ名前の案が、ほかにもあれば（衆議院と参議院に出た、同じことの案）、そのことも */
-function withTwins(a: ChatReply, { twins }: ChangeHit): ChatReply {
-  if (!twins.length) return a;
-  const more = twins.map(({ u }) => `・${aiMark(aiTitle(u))}${u.title}（${u.ministry}）`);
-  return { ...a, text: [a.text, '同じ名前の案が、ほかにもあります。', ...more].join('\n'), actions: [...(a.actions ?? []), ...twins.map(t => ({ ...openChange(t), label: `「${t.u.title}」を開く` }))] };
+/**
+ * 言われた変わること1つの答え：その説明と、同じ名前の案（衆議院と参議院に出た、同じことの案）。
+ * 同じ主題で、中身のちがう案も国会に出ていれば（企業献金を制限する案・禁止する案・検討する案）、1つの案のことだけを言わない：
+ *   ・主題だけの質問（「企業献金はどうなった？」）には、どの案も、同じ形で1件ずつ（bills.ts の billsAbout）
+ *   ・1つの案のことを言っていれば（「企業献金は禁止される？」）、その説明のあとに、ほかの案も
+ */
+function saidChange(hit: ChangeHit, q: string, ctx: ChatContext): ChatReply {
+  const open = ({ u }: ChangeRef): boolean => placeOf(ctx.model, u, ctx.today) === 'bill';
+  const near = open(hit) ? hit.near.filter(open) : [];
+  const each = near.length && hit.about.length === hit.words.length ? billsAbout(spokenWords(q, hit.about), [hit, ...hit.twins, ...near].map(r => r.u.id), q, ctx) : null;
+  if (each) return each;
+  const more = (head: string, refs: readonly ChangeRef[]): string[] => (refs.length ? [head, ...refs.map(({ u }) => `・${aiMark(aiTitle(u))}${u.title}（${u.ministry}）`)] : []);
+  const a = ansChange(hit, ctx);
+  const others = [...hit.twins, ...near];
+  return {
+    ...a,
+    text: [a.text, ...more('同じ名前の案が、ほかにもあります。', hit.twins), ...more(`${spokenWords(q, hit.about).map(w => `「${w}」`).join('')}のことは、ほかの案も、国会に出ています。`, near)].join('\n'),
+    actions: [...(a.actions ?? []), ...others.map(t => ({ ...openChange(t), label: `「${t.u.title}」を開く` }))]
+  };
 }
 
 /** 動きそのもの・変わったことを聞いている質問（「消費税の最近の動きは？」「食料品はどうなった？」） */
@@ -4035,7 +4049,7 @@ function changeLate(q: string, a: ChatReply, ctx: ChatContext): ChatReply | null
   const unknown = a.text.startsWith(UNKNOWN_LINE);
   if (!unknown && !NOT_HERE_RE.test(a.text)) return null;
   const hit = changeIn(q, ctx);
-  if (hit?.only && unknown) return withTwins(ansChange(hit, ctx), hit);
+  if (hit?.only && unknown) return saidChange(hit, q, ctx);
   // 載せていない制度の名前を言っていて（「特別児童扶養手当の締切は？」）、変わることは聞いていなければ、その制度のこと。制度を変える案の行は、足さない
   if (hit && !hit.turn && !unknown && hit.words.join('') === absentIn(q)?.word) return null;
   if (tellsAnything(q) || sidesAsk(q, ctx) || (!hit && (q.includes('「') || asksToWatch(q) || TELL_LATER_RE.test(q)))) return null;

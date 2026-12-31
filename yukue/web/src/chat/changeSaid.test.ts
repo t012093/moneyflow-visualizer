@@ -135,6 +135,12 @@ describe('質問が言っている「変わること」', () => {
     expect(changeSaid('港の利用料は？', two)).toBeNull();
   });
 
+  it('書いてあることからさがす：画面に出さない呼び方だけのことばと、続きの項目だけのことばは、いっしょに数えない', () => {
+    const car = [move('car', '古い車の税の法律案', 'open', [change('古い車の上乗せ', { aka: ['古い車の減税'], to: '上乗せをなくす', more: [{ k: '対象にならない車', v: 'ガソリンで走るハイブリッド車などです。' }] })]).u];
+    expect(changesWith(['ガソリン', '減税'], car)).toEqual([]);
+    for (const words of [['ガソリン', '上乗せ'], ['減税', '上乗せ'], ['ガソリン'], ['減税']]) expect(changesWith(words, car), words.join()).toHaveLength(1);
+  });
+
   it('書いてあることからさがす：ことばが、ぜんぶある変更を、新しい順に。1字のことばでは、さがさない', () => {
     expect(changesWith(['所得', '制限'], UPDATES).map(r => r.u.id)).toEqual(['curated:jido1', 'curated:jido2']);
     expect(changesWith(['重さ'], UPDATES).map(r => rowKey(r.u, r.i))).toEqual(['curated:taiko~2']);
@@ -190,6 +196,74 @@ describe('質問が言っている「変わること」', () => {
     expect(changeNamed('電気自動車の重量税', UPDATES)).toMatchObject({ u: { id: 'curated:taiko' }, i: 1 });
     expect(changeNamed('障害のある子どもの手当', UPDATES)?.u.id).toBe('curated:jido1');
     expect(changeNamed('重量税', UPDATES)).toBeNull();
+  });
+});
+
+/** 同じ主題（会社の献金）で、中身のちがう3つの案と、同じ名前の案がもう1つ。fate は、禁止する案と検討する案の段階 */
+const GIFTS = (fate: Fate): ReturnType<typeof move>[] => [
+  move('limit1', '会社の寄附を制限する法律案（11月25日提出）', 'open', [change('会社の、政党への寄附', { aka: ['会社の献金', '会社の献金の制限'], to: '1つの政党に出せる額を制限する', start: { on: '2028-01-01' } })]),
+  move('limit2', '会社の寄附を制限する法律案（3月2日提出）', 'open', [change('会社の、政党への寄附', { aka: ['会社の献金', '会社の献金の制限'], to: '1つの政党に出せる額を制限する', start: { on: '2027-01-01' } })], { date: '2026-10-05' }),
+  move('ban', '会社の寄附を禁止する法律案', fate, [change('会社の寄附と、催しの券', { aka: ['会社の献金の禁止'], to: '寄附と券の購入を、すべて禁止する' })], { date: '2026-10-06' }),
+  move('think', '政党のお金を検討する法律案', fate, [change('政党のお金の集め方', { aka: ['会社の献金の検討'], to: '国会の組織で検討する' })], { date: '2026-10-07' })
+];
+const withGifts = (fate: Fate): AppData => {
+  const own = GIFTS(fate);
+  return { ...DATA, updates: { ...DATA.updates, items: [...DATA.updates.items, ...own.map(x => x.u)] }, matters: { ...DATA.matters, items: [...DATA.matters.items, ...own.flatMap(x => (x.m ? [x.m] : []))] } };
+};
+
+describe('同じ主題で、中身のちがう案がいくつも国会に出ているとき', () => {
+  const all = withGifts('open').updates.items;
+  const near = (q: string): unknown => {
+    const hit = changeSaid(q, all)!;
+    return [hit.u.id, hit.about, hit.twins.map(r => r.u.id), hit.near.map(r => r.u.id)];
+  };
+
+  it('主題のことばと、ほかの案が分かる。「禁止」「検討」は、主題のことばではない', () => {
+    expect(near('会社の献金はどうなった？')).toEqual(['curated:limit1', ['会社', '献金'], ['curated:limit2'], ['curated:think', 'curated:ban']]);
+    expect(near('会社の献金は禁止される？')).toEqual(['curated:ban', ['会社', '献金'], [], ['curated:limit1', 'curated:think', 'curated:limit2']]);
+    // 主題の同じ案が、ほかに無ければ、空
+    expect(changeSaid('食料品の消費税は下がる？', all)!.near).toEqual([]);
+  });
+
+  const lines = (q: string, fate: Fate = 'open'): string[] => ask(q, undefined, withGifts(fate)).text.split('\n');
+
+  it('主題だけの質問には、1つの案だけを言わず、どの案も同じ形で1件ずつ', () => {
+    for (const q of ['会社の献金はどうなった？', '会社の献金は？', '会社の献金の法案は？', '会社の献金は変わる？'])
+      expect(lines(q), q).toEqual([
+        '「会社の献金」のことで国会に出ている法案は、12月31日（木）までの記録で、4件です。',
+        expect.stringMatching(/^・会社の、政党への寄附（.*11月25日.*）：参議院で審議中$/),
+        '　何が変わる：1つの政党に出せる額を制限する',
+        expect.stringMatching(/^・政党のお金の集め方.*：参議院で審議中$/),
+        '　何が変わる：国会の組織で検討する',
+        expect.stringMatching(/^・会社の寄附と、催しの券.*：参議院で審議中$/),
+        '　何が変わる：寄附と券の購入を、すべて禁止する',
+        expect.stringMatching(/^・会社の、政党への寄附（.*3月2日.*）：参議院で審議中$/),
+        '　何が変わる：1つの政党に出せる額を制限する'
+      ]);
+    // 「いつから？」なら、どの案も、いつから
+    expect(lines('会社の献金はいつから？').filter(l => l.startsWith('　'))).toHaveLength(4);
+    expect(lines('会社の献金はいつから？').filter(l => !/^(?:　いつから：|・|「)/.test(l))).toEqual([]);
+  });
+
+  it('1つの案のことを言っていれば、その説明のあとに、ほかの案も', () => {
+    const a = ask('会社の献金は禁止される？', undefined, withGifts('open'));
+    expect(a.text).toContain('会社の寄附を禁止する法律案で変わることの説明です。');
+    expect(a.text.split('\n').slice(-4)).toEqual([
+      '「会社の献金」のことは、ほかの案も、国会に出ています。',
+      '・会社の寄附を制限する法律案（11月25日提出）（衆議院議員提出の法案）',
+      '・政党のお金を検討する法律案（衆議院議員提出の法案）',
+      '・会社の寄附を制限する法律案（3月2日提出）（衆議院議員提出の法案）'
+    ]);
+    expect(runs(a)).toEqual(['ban', 'limit1', 'think', 'limit2'].map(id => ({ kind: 'update', id: `curated:${id}` })));
+  });
+
+  it('ほかの案が、もう国会に出ていなければ（法律になった・成立しなかった）、これまでどおり', () => {
+    for (const fate of ['law', 'lost'] as const) {
+      const text = ask('会社の献金はどうなった？', undefined, withGifts(fate)).text;
+      expect(text, fate).toContain('会社の寄附を制限する法律案（11月25日提出）で変わることの説明です。');
+      expect(text, fate).toContain('同じ名前の案が、ほかにもあります。');
+      expect(text, fate).not.toContain('ほかの案も、国会に出ています');
+    }
   });
 });
 

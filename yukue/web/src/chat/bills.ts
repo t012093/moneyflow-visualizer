@@ -157,6 +157,17 @@ export function outcomeTopic(typed: string): string | null {
   return topic && !LAW_NAME.test(topic) ? topic : null;
 }
 
+/**
+ * 法案とは言わずに、主題だけを言って、いまのことを聞く質問（「政治資金はどうなった？」「政治とカネの問題は、これからどうなる？」）の「政治資金」。
+ * 法律の名前（「政治資金規正法はどうなった？」）なら null：chat/watch.ts が、近い案件を選んで答える
+ */
+const SUBJECT_NOW =
+  /^([\p{Script=Han}\p{Script=Katakana}ー]{3,12}?)(?:の(?:問題|件|話|法律|決まり|ルール))?(?:は|って|について)(?:その後|(?:これから|今後|いま|今)(?:は|も)?)*(?:どうな(?:った|って(?:い)?る|る|りました|りますか?)|変わ(?:る|った|りました|りますか?))(?:の|ん)?(?:です)?か?$/u;
+const subjectNow = (typed: string): string | null => {
+  const topic = SUBJECT_NOW.exec(plain(typed))?.[1];
+  return topic && !LAW_NAME.test(topic) ? topic : null;
+};
+
 /** 議員という人のこと（「国会議員の給与の法律は？」）。「参議院議員の国籍法の改正案」の「参議院議員の」は、出し手 */
 const OF_MEMBERS = 'の(?:選挙|定数|人?数|給(?:[与料]|付金?)|負担|手当|報酬|歳費|ボーナス|賞与|年金|任期|秘書|不正|汚職|裏金|待遇|身分|資産|経費|仕事|活動|情報|特権|処分)';
 /** だれが出したか（「参議院議員が出した」「野党の衆議院議員が提出した」「内閣提出の」「議員立法の」）。「内閣府設置法」「議員歳費法」の「内閣」「議員」は、ちがう */
@@ -167,12 +178,30 @@ const SPONSOR = new RegExp(
 );
 const sponsorOf = (typed: string): string => SPONSOR.exec(plain(typed).replace(/[「」]/g, ''))?.[0] ?? '';
 /** 言われた出し手の、議案の番号のはじめ（「参議院議員が出した」なら gian:san-。「野党」なら、どちらの院の議員でも）。言っていなければ null。「与党」と、党の名前だけのときは、内閣と議員のどちらもあるので null */
-export function saidSponsor(typed: string): RegExp | null {
-  const who = sponsorOf(typed);
-  return /衆議?院/.test(who) ? /^gian:shu-/ : /参議?院/.test(who) ? /^gian:san-/ : /内閣|政府/.test(who) ? /^gian:kaku-/ : /野党|議員/.test(who) ? /^gian:(?:shu|san)-/ : null;
-}
+const idsBy = (who: string): RegExp | null =>
+  /衆議?院/.test(who) ? /^gian:shu-/ : /参議?院/.test(who) ? /^gian:san-/ : /内閣|政府/.test(who) ? /^gian:kaku-/ : /野党|議員/.test(who) ? /^gian:(?:shu|san)-/ : null;
+export const saidSponsor = (typed: string): RegExp | null => idsBy(sponsorOf(typed));
 /** 出した党を言っていれば、はじめに言う1行 */
-const partyLine = (typed: string): string[] => (/党/.test(sponsorOf(typed)) ? ['どの党が出した法案かは、記録にありません。'] : []);
+const noParty = (who: string): string[] => (/党/.test(who) ? ['どの党が出した法案かは、記録にありません。'] : []);
+const partyLine = (typed: string): string[] => noParty(sponsorOf(typed));
+/** 出し手の前に言ってよい、段階のことば（「審議中の議員立法は？」「参議院で審議中の議員立法は？」）。院の名前は「参議院で」のときだけ（「参議院議員が出した」の「参議院」は、出し手） */
+const STEP_LEAD = new RegExp(`^(?:${[`${HOUSE}(?=で)`, WHERE, KEPT, STOPPED, NOW, PASSED, STATE].join('|')}|[でにの])+`);
+/**
+ * 出した人のほかには、段階だけを言った、法案の並びの質問（「議員立法は？」「審議中の議員立法は？」「野党が出した法案は？」「政府が出した法律は？」）：
+ * 出した人のことば（who）と、それを除いた質問（rest：「審議中の法案は？」）。話題も言っていれば（「議員が出した水俣病の法案は？」）null
+ */
+function sponsorOnly(typed: string): { who: string; rest: string } | null {
+  const q = plain(typed).replace(/[「」]/g, '');
+  // 「議員立法」は、「の法案」を付けなくても、法案のこと
+  const by = (text: string): string | undefined => (/^議員立法(?!の?法)/.exec(text) ?? SPONSOR.exec(text))?.[0];
+  const lead = by(q) ? '' : (STEP_LEAD.exec(q)?.[0] ?? '');
+  const who = by(q.slice(lead.length));
+  if (!who) return null;
+  const left = q.slice(lead.length + who.length).replace(/^(?:提出し|出し|し)て/, '');
+  // 「議員が出した法律」は、成立したもの。「内閣が出した法案で、否決されたものは？」は「否決された法案は？」
+  const rest = `${lead}${/立法/.test(who) && !/^の?法/.test(left) ? '法案' : ''}${left.replace(/^(?:もの|案(?!件))/, '法案').replace(/^法律(?!案)/, '成立した法案')}`.replace(/^の?法案(?:で|の(?:うち|中|なか)で?)(.+?)(?:もの|やつ|の)(?=[はって]|$)/, '$1法案');
+  return billAsk(rest) ? { who, rest } : null;
+}
 /** 言われた出し手の言い方。記録で分かるのは、内閣か、どちらの院の議員かまで（「野党が出した」なら、「議員が出した」） */
 const saidAs = (by: RegExp): string => (by.test('gian:kaku-') ? '内閣' : !by.test('gian:shu-') ? '参議院議員' : by.test('gian:san-') ? '議員' : '衆議院議員');
 /** 言われた出し手の法案が、名前の合うものの中に無いとき（その人たちが出した、ほかの法案は、記録にあるかもしれない） */
@@ -721,18 +750,36 @@ function ansTopic(typed: string, topic: string, ctx: ChatContext, inside?: (m: M
  * 「自動車の法案はどうなった？」：当たる法案が2件以上あれば、1件を選ばずに、どれも。開いているか、ウォッチしている法案があれば、chat/watch.ts がそれを答える。
  * 正式な名前で当たるものだけで、止まっていないのが1つだけのときも（「消費税の法案は、その後どうなった？」に、成立した法律と、似た名前の止まった案）、
  * そのことばで始まるのが1つで、ほかは、もっと長いことばの一部のときも（「児童扶養手当の法案は、その後どうなった？」に、特別児童扶養手当の法案を並べない）。
- * 税のことば（「減税」）と、正式な名前には無い分野の名前（「自治体」）は、正式な名前だけで数える（税やその分野の動きの並びのほうが、もれが無い）
+ * 税のことば（「減税」）と、正式な名前には無い分野の名前（「自治体」）は、正式な名前だけで数える（税やその分野の動きの並びのほうが、もれが無い）。
+ * 法案とは言わずに主題だけを言っていれば（「政治資金はどうなった？」）、その名前の入った法案が2つ以上あり、どれも国会に出ているあいだだけ、同じ形で1件ずつ
  */
 function ansOutcome(typed: string, ctx: ChatContext): ChatReply | null {
+  const all = billsOf(ctx);
+  const subject = subjectNow(typed);
+  const about = subject ? holding(all, subject) : [];
+  if (new Set(about.map(b => b.l.title)).size > 1 && about.every(b => isOpen(b) && !atHand(b.m, ctx))) return eachBill([subject!], about, typed, ctx);
   const topic = typed.includes('「') ? null : outcomeTopic(typed);
   if (!topic) return null;
-  const all = billsOf(ctx);
   const own = holding(all, topic);
   const found = [...own, ...(/税/.test(topic) || (!own.length && isTheme(topic, ctx)) ? [] : calledSo(all, topic, ctx))];
   if (found.length < 2 || found.some(b => atHand(b.m, ctx))) return null;
   const exact = own.filter(b => !withinLonger(b, topic));
   const single = own.filter(b => !b.l.stop).length === 1 || (exact.length === 1 && begins(exact[0]!, topic));
   return found.length === own.length && single ? null : ansTopic(typed, topic, ctx);
+}
+/**
+ * 同じ主題で、中身のちがう法案がいくつも国会に出ているとき（企業献金を制限する案・禁止する案・検討する案）：どれも、段階と「何が変わる」を、同じ形で1件ずつ
+ * （「いつから？」なら、いつから）。1つの案だけをくわしく言わない。words は、質問の中の主題のことば、ids は、人が書いた動きのID。2件そろわなければ null
+ */
+export function billsAbout(words: readonly string[], ids: readonly string[], typed: string, ctx: ChatContext): ChatReply | null {
+  const bs = billsOf(ctx).filter(b => ids.includes(writtenOf(b, ctx)?.id ?? ''));
+  return bs.length < 2 ? null : eachBill(words, bs, typed, ctx);
+}
+/** 主題（words）のことで国会に出ている法案を、どれも、段階と「何が変わる」の同じ形で */
+function eachBill(words: readonly string[], bs: readonly Bill[], typed: string, ctx: ChatContext): ChatReply {
+  const { old, till } = asOf(ctx);
+  const said = words.map(w => `「${w}」`).join('');
+  return { text: [...old, `${said}のことで国会に出ている法案は、${till}${bs.length}件です。`, ...billRows(bs, words.join(''), tellOf(typed) ?? 'what', ctx)].join('\n'), actions: [searchFor(words.join(' ')), LAWS] };
 }
 /**
  * ほかの規則では答えられないか、新しい動きを並べるだけになる、話題のことばを言った法案の答え（「選挙の法案はいつ成立する？」「献金の法案は？」「空き家の法案で何が
@@ -854,37 +901,47 @@ export function billAnswer(typed: string, ctx: ChatContext, { laws, gone, hits }
   const time = lawTimeAsk(typed, ctx.today);
   const timed = time && time !== 'ahead' && ansLawTime(time, ctx);
   if (timed) return timed;
-  const ask = billAsk(time === 'ahead' ? 'これから成立する法律は？' : typed);
+  // 出した人だけを言っていれば（「議員立法は？」「野党が出した法案は？」）、その人たちが出したものだけを。どの党かは、記録に無いと先に言う
+  const sent = sponsorOnly(typed);
+  const by = sent && idsBy(sent.who);
+  const ask = billAsk(sent?.rest ?? (time === 'ahead' ? 'これから成立する法律は？' : typed));
   const { model } = ctx;
   const list = LAWS;
   const late = lateBills(ctx);
   const byName = ask ? null : (ansOutcome(typed, ctx) ?? ansNamed(typed.replace(DEBATE, ''), ctx, hits) ?? (inside ? ansContent(typed, ctx, hits, inside) : null));
   if (!ask && !byName) return null;
   // 案件のファイルがまだ無ければ、手元にあるのは一部だけなので、「1件です」「記録にありません」とは言わない
-  if (late && (!ask || ask.want !== 'passed')) return late;
+  if (late && (!ask || by || ask.want !== 'passed')) return late;
   if (!ask) return byName;
-  const all = billsOf(ctx);
+  const known = billsOf(ctx);
   // 国会の議案の案件が1つも無いファイルでは、「ありません」と言わない（ほかの規則が、政策の動きから答える）
-  if (!all.length && ask.want !== 'passed') return null;
+  if (!known.length && (by || ask.want !== 'passed')) return null;
+  const all = by ? known.filter(b => by.test(b.m.id)) : known;
+  const whose = by ? `${saidAs(by)}が出した、` : '';
   const of = (word: string | null, first: string | null = null): boolean => !ask.house || !!word?.startsWith(ask.house) || first === ask.house;
   const open = all.filter(b => isOpen(b) && of(matterStageWord(b.m, model.upById)));
   const stopped = all.filter(b => b.l.stop);
   const rows = (bs: readonly Bill[], row: (b: Bill, c: ChatContext) => string): string[] => [...bs.slice(0, ROWS).map(b => row(b, ctx)), ...(bs.length > ROWS ? [`ほかに${bs.length - ROWS}件あります。`] : [])];
   const enacted = enactedOf(all);
   const { old: lines, till } = asOf(ctx);
+  if (sent) lines.push(...noParty(sent.who));
   if (ask.want === 'passed') {
     const one = ask.oneHouse && ask.house ? all.filter(b => b.l.gate === 1 && b.l.first === ask.house) : [];
     if (one.length)
       return {
         text: [
           ...lines,
-          `${till}${ask.house}で可決され、成立していない法案は${one.length}件です。`,
+          `${till}${whose}${ask.house}で可決され、成立していない法案は${one.length}件です。`,
           ...rows(one, (b, c) => (b.l.stop ? stopRow(b, c) : openRow(b, c))),
           ...(enacted ? [`このほか、成立した法律が${enacted}件あります。`] : [])
         ].join('\n'),
         actions: [list]
       };
-    const a = laws();
+    // 出した人を言っていれば、法律の説明の並び（laws）ではなく、その人たちが出したものだけを
+    const mine = by ? all.filter(isLaw) : [];
+    const a: ChatReply = by
+      ? { text: [...lines, `${till}${saidAs(by)}が出した法案のうち、成立したものは${mine.length ? `${mine.length}件です。` : 'ありません。'}`, ...rows(mine, billRow)].join('\n'), actions: [list] }
+      : laws();
     const half = ask.oneHouse ? all.filter(b => isOpen(b) && b.l.gate === 1 && of(null, b.l.first)) : [];
     if (!half.length) return ask.oneHouse && ask.house ? { ...a, text: `${a.text}\n${ask.house}だけで可決された法案は、記録にありません。` } : a;
     const said = [...new Set(half.map(b => `${b.l.first}で可決され、${matterStageWord(b.m, model.upById) ?? '審議中'}の`))];
@@ -893,15 +950,15 @@ export function billAnswer(typed: string, ctx: ChatContext, { laws, gone, hits }
   }
   const place = ask.house ? `${ask.house}で` : '';
   if (ask.want === 'stopped') {
-    // 院も、止まり方も言っていなければ、何をする案だったかを並べる
-    const all = ask.house || ask.stop ? null : gone();
+    // 院も、止まり方も、出した人も言っていなければ、何をする案だったかを並べる
+    const all = ask.house || ask.stop || by ? null : gone();
     if (all) return all;
     const here = stopped.filter(b => of(matterStageWord(b.m, model.upById)));
     // 「未了」は、国会が閉じるまでに審議が終わらず、なくなった法案（廃案）の、記録のことば
     const lapsed = (b: Bill): boolean => (ask.stop === '廃案' || ask.stop === '審議未了') && /未了/.test(b.l.stop!);
     const mine = ask.stop ? here.filter(b => b.l.stop!.includes(ask.stop!) || lapsed(b)) : here;
-    const halted = place ? `${place}止まった法案は` : '法律にならなかった法案は';
-    const what = ask.stop ? `${place}${mine.some(lapsed) ? '話し合いが終わらず、廃案になった' : stopSaid(ask.stop)}法案は` : halted;
+    const halted = `${whose}${place ? `${place}止まった法案は` : '法律にならなかった法案は'}`;
+    const what = ask.stop ? `${whose}${place}${mine.some(lapsed) ? '話し合いが終わらず、廃案になった' : stopSaid(ask.stop)}法案は` : halted;
     lines.push(`${till}${what}${mine.length ? `${mine.length}件です。` : 'ありません。'}`, ...rows(mine, stopRow));
     // ほかの止まり方のもの：聞かれたものが無ければ並べ、あれば、数とことばだけ
     const others = here.filter(b => !mine.includes(b));
@@ -912,9 +969,9 @@ export function billAnswer(typed: string, ctx: ChatContext, { laws, gone, hits }
   if (ask.ahead) lines.push(NOT_AHEAD);
   // 「継続審議の法案は？」：国会が閉じているあいだだけ、審議状況が「閉会中審査」になる
   const kept = ask.kept ? open.filter(b => /閉会中|継続/.test(matterStageWord(b.m, model.upById) ?? '')) : [];
-  if (kept.length) return { text: [...lines, `${till}${place}継続審議の法案は${kept.length}件です。`, ...rows(kept, openRow)].join('\n'), actions: [searchFor('継続審議'), list] };
-  if (ask.kept) lines.push(`${till}${place}継続審議となった法案はありません。`);
-  lines.push(`${ask.kept ? '' : till}${place}審議中の法案は${open.length ? `${open.length}件です。` : 'ありません。'}`, ...rows(open, openRow));
+  if (kept.length) return { text: [...lines, `${till}${whose}${place}継続審議の法案は${kept.length}件です。`, ...rows(kept, openRow)].join('\n'), actions: [searchFor('継続審議'), list] };
+  if (ask.kept) lines.push(`${till}${whose}${place}継続審議となった法案はありません。`);
+  lines.push(`${ask.kept ? '' : till}${whose}${place}審議中の法案は${open.length ? `${open.length}件です。` : 'ありません。'}`, ...rows(open, openRow));
   if (ask.want === 'all') {
     const more = [...(enacted ? [`成立した法律が${enacted}件`] : []), ...(stopped.length ? [`法律にならなかった法案が${stopped.length}件`] : [])];
     if (more.length) lines.push(`このほか、${more.join('、')}あります。`);

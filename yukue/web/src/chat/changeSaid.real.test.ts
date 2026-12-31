@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rowKey } from '../lib/changes.ts';
+import { placeOf, rowKey } from '../lib/changes.ts';
 import { ask, lastDay, model, open } from '../test/realData.ts';
 import type { Change, UpdateItem } from '../types.ts';
 import { changeSaid } from './changeSaid.ts';
@@ -18,6 +18,13 @@ const saidOf = ({ c }: Row): string[] => [...(c.group ? [] : [c.name]), ...(c.ak
 /** その行を開くボタンか（同じ名前の案が、ほかにもあれば、そのどれか） */
 const opens = (run: ReturnType<typeof ask>['action'], { c }: Row): boolean => run?.run.kind === 'update' && NAMED.some(r => r.c.name === c.name && rowKey(r.u, r.i) === (run.run as { id: string }).id);
 
+/** 主題だけの質問（「企業献金はどうなった？」）で、その主題の、中身のちがう案が、ほかにも国会に出ているか。どの案も、同じ形で1件ずつ答える */
+const manyBills = (q: string): boolean => {
+  const hit = changeSaid(q, model.visibleUpdates);
+  const open = (u: UpdateItem): boolean => placeOf(model, u, lastDay) === 'bill';
+  return !!hit && open(hit.u) && hit.about.length === hit.words.length && hit.near.some(r => open(r.u));
+};
+
 describe('「変わること」の呼び方（実際のデータ）', () => {
   it('どの呼び方も、その変更のこと。ほかの変更や、ほかの話に取られない', () => {
     for (const r of NAMED)
@@ -27,13 +34,24 @@ describe('「変わること」の呼び方（実際のデータ）', () => {
       }
   });
 
-  it('「変わる？」「いつから？」「法律は？」と聞けば、その説明と、その行を開くボタン', () => {
+  it('「変わる？」「いつから？」「法律は？」と聞けば、その説明と、その行を開くボタン。中身のちがう案がいくつも国会に出ている主題なら、どの案も同じ形で', () => {
     for (const r of NAMED)
       for (const said of saidOf(r))
         for (const tail of ['は変わる？', 'はどうなった？', 'はいつから？', 'の法律は？']) {
           const a = ask(said + tail, undefined, lastDay);
-          expect(opens(a.action, r), `${said + tail}：${JSON.stringify(a.action?.run)} ${a.text}`).toBe(true);
+          if (manyBills(said + tail)) expect(a.text, said + tail).toMatch(new RegExp(`のことで国会に出ている法案は、[^]*\\n・${r.c.name}[^]*\\n　${tail === 'はいつから？' ? 'いつから' : '何が変わる'}：`));
+          else expect(opens(a.action, r), `${said + tail}：${JSON.stringify(a.action?.run)} ${a.text}`).toBe(true);
         }
+  });
+
+  it('企業献金の案（制限する・禁止する・検討する）：どれが国会に出ていても、主題だけの質問には、ぜんぶを同じ形で', () => {
+    const bills = NAMED.filter(({ u, c }) => c.aka?.some(a => a.startsWith('企業献金')) && placeOf(model, u, lastDay) === 'bill');
+    if (new Set(bills.map(r => r.c.name)).size < 2) return;
+    for (const q of ['企業献金はどうなった？', '企業献金の法案は？', '政治とカネの問題はどうなった？']) {
+      const rows = ask(q, undefined, lastDay).text.split('\n');
+      for (const { c } of bills) expect(rows.filter(l => l.startsWith(`・${c.name}`)), `${q} ${c.name}`).toHaveLength(bills.filter(r => r.c.name === c.name).length);
+      expect(rows.filter(l => l.startsWith('　何が変わる：')).length, q).toBe(rows.filter(l => l.startsWith('・')).length);
+    }
   });
 
   it('いくつもの中身がある動きの、行の「AIに聞く」（名前を、かぎかっこで引く）', () => {

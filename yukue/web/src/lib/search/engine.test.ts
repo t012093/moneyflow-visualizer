@@ -657,6 +657,7 @@ describe('同じことばの、ほかの書き方（yukue/shared/spellings.ts）
     expect(otherSpellings('もの補助')).toEqual(['ものづくり補助金', 'ものづくりの補助金']);
     expect(otherSpellings('公選法')).toEqual(['公職選挙法']);
     expect(otherSpellings('警職法')).toEqual(['警察官職務執行法']);
+    expect(['政治とカネの問題', '政治とお金', '政治と金融'].map(fullNames)).toEqual(['政治資金の問題', '政治資金', '政治と金融']);
     expect(['もの補助と公選法の改正', 'もの補助金', '道交法'].map(fullNames)).toEqual(['ものづくり補助金と公職選挙法の改正', 'もの補助金', '道路交通法']);
     expect(otherSpellings('高校の無償化')).toEqual(['高校無償化']);
     expect(otherSpellings('子どもの手当て')).toEqual(expect.arrayContaining(['子どもの手当', '子ども手当', 'こども手当', '子供手当']));
