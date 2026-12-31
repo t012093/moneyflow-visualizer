@@ -303,6 +303,27 @@ describe('案件（matters.json）', () => {
     expect(cleanMatters({ items: 'x' })).toBeNull();
     expect(cleanMatters([])).toBeNull();
   });
+
+  it('国会の会期は、回次と、暦にある2つの日が書いてあるものだけを、新しい順で渡す。1つも無ければ、欄ごと無い（画面は会期を言わない）', () => {
+    const file = cleanMatters({
+      items: [],
+      sessions: [
+        { no: 221, from: '2026-02-18', to: '2026-07-25' },
+        { no: 222, from: '2026-10-05', to: '2026-12-23' },
+        { no: '223', from: '2027-01-20', to: '2027-06-18' },
+        { no: 224, from: '2027-02-30', to: '2027-06-18' },
+        { no: 225, from: '2027-06-18', to: '2027-01-20' },
+        { no: 226, from: '2027-01-20' },
+        'もじれつ',
+        null
+      ]
+    });
+    expect(file?.sessions).toEqual([
+      { no: 222, from: '2026-10-05', to: '2026-12-23' },
+      { no: 221, from: '2026-02-18', to: '2026-07-25' }
+    ]);
+    for (const sessions of [undefined, [], 'x', [{ no: 222 }]]) expect(cleanMatters({ items: [], sessions })).not.toHaveProperty('sessions');
+  });
 });
 
 describe('発表に付いていた資料と、資料のポイント', () => {

@@ -8,7 +8,7 @@ import { politeClient, type CommandFlags } from './commands/shared.ts';
 import { ATTACH_LIMIT, DATA_DIR, ENRICH_LIMIT, MIN_INTERVAL_MS, POINTS_LIMIT, TIMEOUT_MS, USER_AGENT, env } from './config.ts';
 import { compareModels, pickSamples, renderReport } from './compare.ts';
 import { attachDocs } from './derive/attachments.ts';
-import { loadCuratedMatters, matterChanges, mattersAhead, rewordMatters } from './derive/matters.ts';
+import { loadCuratedMatters, matterChanges, mattersAhead, rewordMatters, sessionsMissing } from './derive/matters.ts';
 import { createClaudeOpenPointWriter } from './derive/openPoints.ts';
 import { PageCache, forgetPages } from './derive/pages.ts';
 import { createPointsClient, writePoints } from './derive/points.ts';
@@ -369,11 +369,16 @@ function warnHandsBehind(curated: readonly UpdateItem[], bills: readonly UpdateI
   return behind.length;
 }
 
-/** 人が定義した案件のうち、集めた動きで、定義に書いた段階より先に進んだものを挙げる（derive/matters.ts の mattersAhead）。終了コードは変えない */
+/** 人が定義した案件のうち、集めた動きで、定義に書いた段階より先に進んだもの（derive/matters.ts の mattersAhead）と、会期が書かれていない新しい国会を挙げる。終了コードは変えない */
 function warnMattersAhead(items: readonly Matter[]): void {
   const file = join(DATA_DIR, 'matters/curated.json');
   if (!existsSync(file)) return;
-  for (const m of mattersAhead(loadCuratedMatters(file).defs, items)) {
+  const hands = loadCuratedMatters(file);
+  for (const no of sessionsMissing(items, hands.sessions)) {
+    console.log(`  △ 第${no}回国会の法案がありますが、会期が書かれていません。衆議院の「国会会期一覧」を見て、matters/curated.json の sessions に、召集の日と会期の終わりの日を足してください。`);
+    if (env('GITHUB_ACTIONS')) console.log(`::warning title=国会の会期が書かれていません::第${no}回国会の召集の日と会期の終わりの日を、yukue/data/matters/curated.json の sessions に足してください。`);
+  }
+  for (const m of mattersAhead(hands.defs, items)) {
     console.log(`  △ 人が定義した案件 ${m.id}「${m.title}」は、集めた動きで「${m.live}」の段階に進みました（定義は「${m.own}」のまま）。その段階までの、まだ決まっていないことと次の節目は出していません。matters/curated.json の段階・説明・まだ決まっていないこと・次の節目を書き直してください。`);
     if (env('GITHUB_ACTIONS')) console.log(`::warning title=人が定義した案件が先の段階に進みました::${m.id} は「${m.live}」の段階です（定義は「${m.own}」のまま）。yukue/data/matters/curated.json を書き直してください。`);
   }
@@ -448,7 +453,10 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   // （出来事やまだ決まっていないことは、collect と matters コマンドが組み立てる）。案件ごとに、変わった欄の名前を言う（matterChanges）
   const mattersFile = join(DATA_DIR, 'matters.json');
   const matters = readJson<MattersFile | null>(mattersFile, null);
-  const reworded = matters ? rewordMatters(matters.items, loadCuratedMatters(join(DATA_DIR, 'matters/curated.json')).defs) : null;
+  const hands = loadCuratedMatters(join(DATA_DIR, 'matters/curated.json'));
+  const reworded = matters ? rewordMatters(matters.items, hands.defs) : null;
+  // 国会の会期も、人が書いたもの（matters/curated.json の sessions）と同じにする
+  const resession = !!matters && JSON.stringify(matters.sessions ?? []) !== JSON.stringify(hands.sessions);
   const beforeMatter = new Map((matters?.items ?? []).map(m => [m.id, m] as const));
   for (const m of reworded?.changed.slice(0, 40) ?? []) {
     const was = beforeMatter.get(m.id)!;
@@ -456,6 +464,7 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
     console.log(`  案件の${matterChanges(was, m).join('・')}を、いまの決まりに${stop}   ${m.title.slice(0, 44)}`);
   }
   if (reworded?.changed.length) console.log(`  案件の一覧（matters.json）で、${reworded.changed.length}件が変わります。`);
+  if (resession) console.log('  案件の一覧（matters.json）の、国会の会期が変わります。');
   // きょうの3件も、いまの決まりで選び直す。作った日のままで選ぶ（当て直しは新しく集めたわけではないので、日付を進めない）。
   // まとめのファイルがあって、選び直すと中身が変わるなら、それも「合っていない」として知らせる
   const now = new Date();
@@ -466,7 +475,7 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const rebrief = !!prevBriefing && JSON.stringify([briefing.date, briefing.method, briefing.items]) !== JSON.stringify([prevBriefing.date, prevBriefing.method, prevBriefing.items]);
   if (rebrief) console.log('  きょうの3件（briefing.json）が、いまの決まりで選び直すと変わります。');
   const listChanged = r.changed.length + r.removed.length + handN + lifted.length > 0;
-  const differs = listChanged || archived.length > 0 || remarked > 0 || rebrief || hiddenBills.length > 0 || billEvents.length > 0 || !!reworded?.changed.length;
+  const differs = listChanged || archived.length > 0 || remarked > 0 || rebrief || hiddenBills.length > 0 || billEvents.length > 0 || !!reworded?.changed.length || resession;
   if (check) {
     // 保存した閣議案件が、ページの欄と印に合っているか（配った資料に段階や「決定」がない。決めた案件は「決定」と書き、その段階）。
     // 規則そのものがまちがっていると、当て直しても同じになるので、規則とは別に確かめる
@@ -493,7 +502,7 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   if (hiddenBills.length) reclassifyHiddenBills(DATA_DIR, classifyDefs(), true);
   if (billEvents.length) reclassifyBillEvents(DATA_DIR, true);
   // 案件の一覧の作成日時（generatedAt）は進めない（組み立て直したのではなく、説明の書き方をそろえただけ）
-  if (matters && reworded?.changed.length) writeJson(mattersFile, { ...matters, items: reworded.items } satisfies MattersFile);
+  if (matters && (reworded?.changed.length || resession)) writeJson(mattersFile, { generatedAt: matters.generatedAt, ...(hands.sessions.length ? { sessions: hands.sessions } : {}), items: reworded?.items ?? matters.items } satisfies MattersFile);
   if (listChanged || rebrief) writeJson(briefingFile, briefing);
   if (grants && remarked) writeJson(grantsFile, { generatedAt: grants.generatedAt, items: marked } satisfies JGrantsFile);
   return 0;

@@ -57,7 +57,7 @@ export async function makeMatters(opts: {
   now: Date;
   ai?: { writer: OpenPointWriter; pages: PageGetter; log: (msg: string) => void; limit?: number };
 }): Promise<MattersStep> {
-  const { defs, errors } = loadCuratedMatters(join(opts.dataDir, 'matters/curated.json'));
+  const { defs, sessions, errors } = loadCuratedMatters(join(opts.dataDir, 'matters/curated.json'));
   const prev = readJson<MattersFile | null>(join(opts.dataDir, 'matters.json'), null);
   const built = buildMatters({ items: opts.items, hidden: hiddenBills(opts.gian), defs, gian: opts.gian, prev: prev?.items ?? [] });
   let matters: Matter[] = built.matters;
@@ -69,7 +69,7 @@ export async function makeMatters(opts: {
     asked = r.asked;
     added = r.added;
   }
-  return { file: { generatedAt: opts.now.toISOString(), items: matters }, errors, asked, added };
+  return { file: { generatedAt: opts.now.toISOString(), ...(sessions.length ? { sessions } : {}), items: matters }, errors, asked, added };
 }
 
 /** 案件の数を、組み立て方ごとに数える（表示用） */

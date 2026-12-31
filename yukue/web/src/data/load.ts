@@ -18,6 +18,7 @@ import type {
   Change,
   ChangeFact,
   ChangeStart,
+  DietSession,
   DocKind,
   DocLink,
   DocPoint,
@@ -356,6 +357,11 @@ const DOC_KINDS: Record<DocKind, true> = { pdf: true, sheet: true, csv: true, zi
 const isHttpsUrl = (v: unknown): v is string => isStr(v) && /^https:\/\/[^\s]+$/.test(v);
 const isInt = (v: unknown): v is number => isNum(v) && Number.isInteger(v);
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
+/** 暦にある日か（Date.parse は、2月30日を3月2日と読む） */
+const onCalendar = (d: string): boolean => {
+  const t = Date.parse(`${d}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().startsWith(d);
+};
 
 /**
  * 発表に付いていた資料と、AIが資料から作ったポイント。
@@ -429,7 +435,7 @@ function cleanQa(v: unknown): UpdateItem['qa'] {
 }
 
 const text = (v: unknown): string | undefined => (isStr(v) && v.trim() ? v : undefined);
-const ymd = (v: unknown): string | undefined => (isStr(v) && YMD.test(v) && !Number.isNaN(Date.parse(v)) ? v : undefined);
+const ymd = (v: unknown): string | undefined => (isStr(v) && YMD.test(v) && onCalendar(v) ? v : undefined);
 
 /** いつから。日・月・年度・この日まで・日付が無い理由の、どれか1つだけ。2つ以上あるか、どれも読めなければ、無いものとして扱う（画面は、文の「いつから」を出す） */
 function cleanStart(v: unknown): ChangeStart | undefined {
@@ -832,6 +838,17 @@ function cleanMatter(v: unknown): Matter | null {
   };
 }
 
+/** 国会の会期。新しいものから。番号と日付が読めないものは捨てる */
+function cleanSessions(v: unknown): DietSession[] {
+  if (!Array.isArray(v)) return [];
+  const out = v.flatMap((s): DietSession[] => {
+    if (!isObj(s) || !isInt(s.no)) return [];
+    const [from, to] = [ymd(s.from), ymd(s.to)];
+    return from && to && from <= to ? [{ no: s.no, from, to }] : [];
+  });
+  return out.sort((a, b) => b.no - a.no);
+}
+
 export function cleanMatters(v: unknown): MattersFile | null {
   if (!isObj(v) || !Array.isArray(v.items)) return null;
   const items: Matter[] = [];
@@ -843,7 +860,8 @@ export function cleanMatters(v: unknown): MattersFile | null {
       items.push(m);
     }
   }
-  return { generatedAt: strOr(v.generatedAt, ''), items };
+  const sessions = cleanSessions(v.sessions);
+  return { generatedAt: strOr(v.generatedAt, ''), ...(sessions.length ? { sessions } : {}), items };
 }
 
 /* ---------- 読み込み ---------- */

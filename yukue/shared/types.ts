@@ -580,9 +580,21 @@ export interface Matter {
   updatedAt: string;
 }
 
+/** 国会の会期。人が、衆議院の「国会会期一覧」から写す（data/matters/curated.json の sessions） */
+export interface DietSession {
+  /** 国会の回次（222）。法案の案件のID（gian:kaku-222-1）の、まん中の番号と同じ */
+  no: number;
+  /** 召集の日（YYYY-MM-DD） */
+  from: string;
+  /** 会期の終わりの日（YYYY-MM-DD）。開いているあいだに延長されたら、書き直す */
+  to: string;
+}
+
 export interface MattersFile {
   /** 国会の議案の記録を読んだ日時。案件を組み立て直しただけでは、進めない（法律と法案の記録が、いつまでのものかとして画面に出す） */
   generatedAt: string;
+  /** 国会の会期。新しいものから */
+  sessions?: DietSession[];
   items: Matter[];
 }
 
