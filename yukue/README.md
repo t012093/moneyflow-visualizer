@@ -207,7 +207,7 @@ npm run typecheck
 | ファイル | 書く人 | 内容 |
 | --- | --- | --- |
 | `budget/fy2026.json` | 人 | 令和8年度一般会計の歳入・歳出と内訳、10年の推移、項目ごとの正確な金額（億円）と前年度の当初予算（前年度からの増減に使う）。数字ごとの出典は [`docs/budget-sources.md`](docs/budget-sources.md) |
-| `updates/curated.json` | 人 | 人が確かめて書いた動き。収集分より優先して表示する。直したら `reclassify` で一覧（`updates/latest.json`）へ映す |
+| `updates/curated.json` | 人 | 人が確かめて書いた動きと、「何が、いつから、いくらに変わるか」（`changes`。書き方は [`docs/derive.md`](docs/derive.md) の「変わること」）。収集分より優先して表示する。直したら `reclassify` で一覧（`updates/latest.json`）へ映す |
 | `programs/curated.json` | 人 | 個人・事業者・団体向けの主な制度（金額、公式の条件、設定と見くらべる条件、そろえるもの、一覧の行に出す短い言い方、ホームの「使える制度をさがす」に出すときの組と順 `home`）。出典は [`docs/programs-sources.md`](docs/programs-sources.md) |
 | `matters/curated.json` | 人 | ウォッチで追う案件（補正予算、来年度予算など）の定義と、国会の会期（`sessions`）。書き方は [`docs/derive.md`](docs/derive.md) |
 | `calendar.json` | 人 | これからの予定。題に案件の題と段階の名前がある予定（「令和9年度予算の政府案、税制改正大綱」）は、その案件がその段階に着いた記録があれば、画面でもAIの道具でも出しません（`shared/calendar.ts`） |
