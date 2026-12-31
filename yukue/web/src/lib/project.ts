@@ -8,7 +8,9 @@
  * 金額はどれも円。
  */
 import type { RsPayee, RsProject, RsProjectLite, RsYear } from '../types.ts';
-import { tidyText } from './text.ts';
+import { pieces } from './format.ts';
+import { foldText, tidyText } from './text.ts';
+import { fmtYen } from './yen.ts';
 
 /* ---------- 年度ごとの予算と執行 ---------- */
 
@@ -22,7 +24,7 @@ export interface YearRow {
   carried: number;
   /** 予備費など */
   reserve: number;
-  /** 使えたお金（歳出予算現額）。シートに無いときは、当初＋補正＋繰越し＋予備費（どれも0なら null） */
+  /** 使えたお金（歳出予算現額）。シートに無いときは、当初＋補正＋繰越し＋予備費（どれも0なら null）。0と書かれていても、使ったお金があれば null */
   available: number | null;
   /** 執行額（まだ無ければ null） */
   spent: number | null;
@@ -35,7 +37,8 @@ export interface YearRow {
 export function yearRow(y: RsYear): YearRow {
   const [year, initial, supplementary, carried, reserve, avail, spent, rate, request] = y;
   const sum = initial + supplementary + carried + reserve;
-  const available = avail ?? (sum > 0 ? sum : null);
+  // 使えたお金が0なのに使ったお金がある年度は、シートの2つの数字が合わないので、「0円」ではなく、記載なしとして出す
+  const available = avail === 0 && (spent ?? 0) > 0 ? null : (avail ?? (sum > 0 ? sum : null));
   const computed = available != null && available > 0 && spent != null ? Math.round((spent / available) * 1000) / 10 : null;
   return { year, initial, supplementary, carried, reserve, available, spent, rate: rate ?? computed, request };
 }
@@ -66,6 +69,20 @@ export function latestSpent(rows: readonly YearRow[]): YearRow | null {
   }
   return null;
 }
+
+/**
+ * 使ったお金の書かれていない年度に書くことば。シートの年度（いまの年度）からは、まだ終わっていないので「まだなし」。
+ * それより前の年度は、もう終わっていて、シートに書かれていないだけなので「記録なし」（「まだ」とは言わない）
+ */
+export const noSpentWord = (year: number, sheetYear: number): string => (year >= sheetYear ? 'まだなし' : '記録なし');
+
+/** 使ったお金の記録が無いのは、まだ始まったばかりだからか（シートの年度からの事業で、前の年度の行も無い）。始まりが書かれていなければ、そうは言わない */
+export const notYetSpent = (rows: readonly YearRow[], start: number | null, sheetYear: number): boolean =>
+  start != null && start >= sheetYear && !rows.some(r => r.year < sheetYear && (r.available ?? 0) > 0);
+
+/** シートのどこかに、0でない金額があるか（年度ごとの予算・使ったお金・要求か、支出先） */
+export const hasAnyAmount = (rows: readonly YearRow[], payees: readonly Pick<RsPayee, 'amount'>[]): boolean =>
+  payees.some(p => p.amount > 0) || rows.some(r => (r.available ?? 0) > 0 || (r.spent ?? 0) > 0 || (r.request ?? 0) > 0);
 
 /* ---------- 支出先のまとめ ---------- */
 
@@ -109,6 +126,28 @@ export function groupPayees(payees: readonly RsPayee[]): { direct: PayeeGroup[];
   return { direct: all.filter(g => g.direct).sort(order), further: all.filter(g => !g.direct).sort(order) };
 }
 
+/** くらべるための名前（全角・半角、大文字・小文字と、空白のちがいは気にしない） */
+const nameKey = (name: string): string => foldText(name).replace(/ /g, '');
+
+/** この記載の名前が、まとめた行の名前 shown とちがうとき、シートの名前。同じなら null */
+export function otherName(r: Pick<RsPayee, 'name'>, shown: string): string | null {
+  const name = tidyText(r.name);
+  return name && nameKey(name) !== nameKey(shown) ? name : null;
+}
+
+/**
+ * まとめた行に、行の名前とちがう名前の記載があるときの、そのことば（無ければ ''）。元のシートで、同じ法人番号に別の名前
+ * （別の市、支社、1つの府省の中の局など）が書かれていることがある。まとめても、その名前を消さないために、行と契約の中身で言う。
+ * 2つ以上なら、いくつの名前かも言う（10の局の合計が、行の名前の局だけの金額に見えないように）
+ */
+export function mixedNames(g: Pick<PayeeGroup, 'name' | 'rows'>): string {
+  const n = new Set(g.rows.filter(r => otherName(r, g.name) != null).map(r => nameKey(r.name))).size;
+  return n ? `ほかの${n > 1 ? `${pieces(n)}の` : ''}名前の記載を含む` : '';
+}
+
+/** シートに「その他」という名前でまとめて書かれた支出先に付ける説明。画面のほかの「そのほか」「一覧に載っていない分」と取りちがえないように */
+export const payeeLabel = (name: string): string => (name === 'その他' ? 'その他（シートに、この名前でまとめて書かれた分）' : name);
+
 /** 方式がいくつもあるときの、ちがう方式の一覧（記載の順） */
 export function methodsOf(g: Pick<PayeeGroup, 'rows'>): string[] {
   return [...new Set(g.rows.map(r => r.method).filter((m): m is string => !!m))];
@@ -136,7 +175,7 @@ export function shareBase(listed: number, spent: number | null): number | null {
 }
 
 /**
- * 支出先の一覧の、割合の分母（base）と横棒の目盛り（max）。
+ * 支出先の一覧の、割合の分母（base）と横棒の目盛り（max）。amounts は、並べる行の金額（同じ支出先への分は1行にまとめたもの：groupPayees）。
  * 支出先の年度の執行額（spent。その年度の支払いとして出せないときは null）に対する割合を出す。
  * その年度のシートの数字が合わない（unreconciled：執行率100%超）ときは、割合を出さず、目盛りも支出先の金額だけで決める
  * （まちがっているかもしれない執行額にそろえると、支出先の横棒が見えなくなる）
@@ -149,6 +188,14 @@ export function payeeScale(amounts: readonly number[], listed: number, spent: nu
 
 /** 府省から直接の支出先の合計 */
 export const directTotal = (groups: readonly Pick<PayeeGroup, 'amount' | 'direct'>[]): number => groups.reduce((s, g) => s + (g.direct ? g.amount : 0), 0);
+
+/**
+ * シートの支出先が、府省から直接の相手だけで終わっているか（その先の再委託などで、だれにいくら支払われたかは、シートに無い）。
+ * データに全部の記載がある事業だけ（大きい順の10件までしか無い事業は、のこりの中に、その先の相手がいるかもしれない）。
+ * この先の支払いそのものがシートに無い、という意味ではない：シートの図には、「医療機関」のように、支出先の名前も金額も無い先が
+ * 書かれていることがある（2026年度のシートで36事業）。このデータは名前のある支出先だけなので、その事業を見分けられない
+ */
+export const endsAtDirect = (p: Pick<RsProject, 'payees' | 'payeeCount'>): boolean => p.payees.length > 0 && p.payeeCount <= p.payees.length && p.payees.every(x => x.direct);
 
 /**
  * 支出先の一覧に、どの年度のものとして見出しを付けるか。
@@ -230,7 +277,7 @@ export function flowBars(p: Pick<RsProject, 'years' | 'payees'>, payeeYear: numb
   else if (exceedsSpent(listed, spent)) payees = { kind: 'exceed', listed };
   else {
     const shown = direct.slice(0, top).filter(g => g.amount > 0);
-    const segments: FlowSegment[] = shown.map((g, i) => ({ key: g.key, name: g.name, amount: g.amount, color: i + 1 }));
+    const segments: FlowSegment[] = shown.map((g, i) => ({ key: g.key, name: payeeLabel(g.name) + (mixedNames(g) && `（${mixedNames(g)}）`), amount: g.amount, color: i + 1 }));
     const rest = listed - shown.reduce((s, g) => s + g.amount, 0);
     if (rest > 0) segments.push({ key: 'rest', name: 'そのほか', amount: rest, color: 0 });
     // 丸めのちがい（執行額の 1% 未満）は「一覧に載っていない分」にしない
@@ -257,6 +304,9 @@ export function colorByKey(bars: FlowBars | null): Map<string, number> {
   if (bars?.payees.kind === 'split') for (const s of bars.payees.segments) if (s.color > 0) out.set(s.key, s.color);
   return out;
 }
+
+/** 支出先の線が1つの相手だけのとき（線は分かれていない）。番号と、番号の説明は、分けた線のためのものなので出さない */
+export const onePayee = (bars: FlowBars | null): boolean => bars?.payees.kind === 'split' && bars.payees.segments.length === 1;
 
 /* ---------- 一般会計と特別会計 ---------- */
 
@@ -346,7 +396,7 @@ export interface YearBar {
   rate: number | null;
   /** シートの数字が合わない年度（執行率100%超。rateOver） */
   doubt: boolean;
-  /** 使ったお金が目盛りをこえるので、いちばん上で止めている（合わない年度だけに起こる。目盛りは、ほかの年度の数で決めるため） */
+  /** 使ったお金が目盛りをこえるので、右はしで止めている（合わない年度だけに起こる。目盛りは、ほかの年度の数で決めるため） */
   capped: boolean;
   /** 横棒の長さ（％、全年度に共通の目盛り） */
   availPct: number;
@@ -356,13 +406,13 @@ export interface YearBar {
 /**
  * 年度ごとの「使えたお金」と「使ったお金」を、1つの目盛りの横棒にする。古い順。数の無い年度は除く。
  * シートの数字が合わない年度（doubt）の使ったお金は、目盛りを決めない（まちがっているかもしれない1つの数のために、ほかの年度の横棒が見えなくならないように）。
- * その横棒は、目盛りをこえるときはいちばん上で止める（capped。画面では、合わない年度の印を付けて描き、止めた年度があるときだけ凡例にそう書く）。ほかに数がなければ、その数で目盛りを決める
+ * その横棒は、目盛りをこえるときは右はしで止める（capped。画面では、合わない年度の印を付けて描き、止めた年度があるときだけ凡例にそう書く）。ほかに数がなければ、その数で目盛りを決める
  */
 export function yearBars(rows: readonly YearRow[]): { bars: YearBar[]; max: number } {
   const live = rows.filter(r => (r.available ?? 0) > 0 || r.spent != null);
   const top = (sure: boolean): number => Math.max(0, ...live.map(r => Math.max(r.available ?? 0, sure && rateOver(r.rate) ? 0 : (r.spent ?? 0))));
   const max = top(true) || top(false);
-  const pct = (v: number | null): number => (v != null && v > 0 && max > 0 ? Math.min(100, Math.max(0.6, (v / max) * 100)) : 0);
+  const pct = (v: number | null): number => (v != null && v > 0 && max > 0 ? Math.min(100, (v / max) * 100) : 0);
   return {
     bars: live.map(r => ({
       year: r.year,
@@ -380,16 +430,6 @@ export function yearBars(rows: readonly YearRow[]): { bars: YearBar[]; max: numb
 
 /* ---------- 1つの法人に支払った事業 ---------- */
 
-export interface Payment {
-  project: RsProject;
-  /** この法人への支出額の合計（その事業の中の記載をすべて足したもの） */
-  amount: number;
-  /** その事業の中の記載（支出額の大きい順） */
-  rows: RsPayee[];
-  /** 府省から直接の記載があるか */
-  direct: boolean;
-}
-
 export interface PayeeProject {
   id: string;
   /** くわしい記録。読めなかった（一覧に無い）ときは null */
@@ -404,7 +444,6 @@ export interface PayeeProject {
 /**
  * 支出先の索引（payees.json）が挙げる事業 ids について、その法人への支払いを並べる。
  * 並びは、画面に出す金額（その事業の中の、この法人の記載をすべて足したもの）の大きい順。同じ額なら ID の順。
- * 索引は1つの記載の金額で事業を選んでいるので、足した額では順が入れかわることがある（同じ法人に2つの段階で支払った事業など）。
  * 事業のくわしい記録には上位10件の支出先しかないので、この法人が入っていない事業は、金額なし（null）で、索引の順のままうしろに残す。
  */
 export function payeeProjects(corp: string, ids: readonly string[], projects: readonly RsProject[]): PayeeProject[] {
@@ -417,6 +456,35 @@ export function payeeProjects(corp: string, ids: readonly string[], projects: re
   }
   const known = out.filter(x => x.amount != null).sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   return [...known, ...out.filter(x => x.amount == null)];
+}
+
+/** 支出先の画面の1行に並べる、シートの名前の数。1つの府省の局などで、10をこえることがある。のこりは数を言う（どれも、事業の画面の契約の中身に出ている） */
+const SHEET_NAMES = 5;
+
+/**
+ * 1つの法人への記載が、法人の名前 corpName とちがう名前で書かれているときの、シートの名前（どれも同じ名前なら null）。
+ * 2つ以上の名前があれば、名前ごとの金額（大きい順）も添える：別の相手への支払いが、この法人への支払いに見えないように
+ */
+export function sheetNames(rows: readonly RsPayee[], corpName: string): { name: string; amount: number | null }[] | null {
+  const by = new Map<string, { name: string; amount: number }>();
+  for (const r of rows) {
+    const key = nameKey(r.name);
+    const hit = by.get(key);
+    if (hit) hit.amount += r.amount;
+    else by.set(key, { name: tidyText(r.name), amount: r.amount });
+  }
+  if (!rows.some(r => otherName(r, corpName) != null)) return null;
+  const list = [...by.values()].sort((a, b) => b.amount - a.amount);
+  return list.map(x => ({ name: x.name, amount: list.length > 1 && x.amount > 0 ? x.amount : null }));
+}
+
+/** シートの名前の1文：「シートの名前：郡山市 1.4億円、いわき市 5,051万円」。どれも法人の名前と同じなら null */
+export function sheetNamesText(rows: readonly RsPayee[], corpName: string): string | null {
+  const names = sheetNames(rows, corpName);
+  if (!names) return null;
+  const said = names.slice(0, SHEET_NAMES).map(x => x.name + (x.amount != null ? ` ${fmtYen(x.amount)}` : ''));
+  const rest = names.length - said.length;
+  return `シートの名前：${said.join('、')}${rest > 0 ? `、ほか${pieces(rest)}` : ''}`;
 }
 
 /**
@@ -436,6 +504,23 @@ export function paidShow(item: Pick<PayeeProject, 'project' | 'rows' | 'amount'>
   if (!p) return 'missing';
   if (item.rows.length) return item.amount != null && item.amount > 0 ? 'amount' : 'no-amount';
   return corpTotal > 0 && p.payees.some(x => x.amount > 0) ? 'unlisted' : 'unlisted-no-amount';
+}
+
+/**
+ * くわしい記録に、支出額の大きい順にいくつの支出先まで載っているか（多くても10）。1つの支出先に名前がいくつも書かれていると、
+ * 記載の数（payees.length）は10より多い（yukue/collector/src/datasets/rs.ts の TOP_PAYEES）
+ */
+export const listedPayees = (p: Pick<RsProject, 'payees'>): number => Math.min(10, p.payees.length);
+
+/**
+ * 支払った事業が2つ以上あって、どの行も「支出額の大きい上位に入っていない」（unlisted）で、上位の件数も同じなら、その件数。
+ * 同じわけを行ごとにくり返さず、一覧の上で1回だけ言うため。1つでもちがう行があれば null（行ごとに書く）
+ */
+export function allUnlisted(items: readonly Pick<PayeeProject, 'project' | 'rows' | 'amount'>[], corpTotal: number): number | null {
+  if (items.length < 2 || !items.every(it => paidShow(it, corpTotal) === 'unlisted')) return null;
+  const listed = new Set(items.map(it => (it.project ? listedPayees(it.project) : 0)));
+  const [n] = listed;
+  return listed.size === 1 && n ? n : null;
 }
 
 /**
@@ -460,15 +545,4 @@ export function ntaUrl(corp: string | null | undefined): string | null {
 export const RS_SHEET_SEARCH = 'https://rssystem.go.jp/project';
 export function sheetSearchUrl(sourceUrl: string | null | undefined): string | null {
   return typeof sourceUrl === 'string' && /^https:\/\/rssystem\.go\.jp(\/|$)/.test(sourceUrl) ? RS_SHEET_SEARCH : null;
-}
-
-/** 法人番号 corp への支払いを、事業ごとにまとめる。支出額の大きい順。記載の無い事業は除く */
-export function paymentsTo(corp: string, projects: readonly RsProject[]): Payment[] {
-  const out: Payment[] = [];
-  for (const project of projects) {
-    const rows = project.payees.filter(p => p.corp === corp).sort((a, b) => b.amount - a.amount);
-    if (!rows.length) continue;
-    out.push({ project, amount: rows.reduce((s, r) => s + r.amount, 0), rows, direct: rows.some(r => r.direct) });
-  }
-  return out.sort((a, b) => b.amount - a.amount || (a.project.id < b.project.id ? -1 : 1));
 }

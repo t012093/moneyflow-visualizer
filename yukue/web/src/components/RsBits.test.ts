@@ -47,7 +47,7 @@ describe('公式のことばの説明（termText）', () => {
   });
 
   it('事業区分は、3つの値それぞれの説明', () => {
-    expect(termText('kind', ['前年度事業'])).toContain('前年度事業：前年度からの事業');
+    expect(termText('kind', ['前年度事業'])).toContain('前年度事業：シートの年度より前からの事業');
     expect(termText('kind', ['新規開始事業'])).toContain('予備費');
     expect(termText('kind', ['新規要求事業'])).toContain('概算要求');
   });

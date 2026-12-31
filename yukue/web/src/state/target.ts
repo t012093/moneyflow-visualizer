@@ -12,7 +12,7 @@
 import { VIEW_NAMES } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
-import { dayText } from '../lib/dates.ts';
+import { dayText, jstDayOf } from '../lib/dates.ts';
 import { parentUseOf, POOL_ID } from '../lib/flowModel.ts';
 import { isListedGrant, jgrantPhase } from '../lib/jgrants.ts';
 import { applyArg, applyArgOf, applyStepText, argText, routeHref } from './route.ts';
@@ -51,14 +51,16 @@ function fileWait(model: Pick<Model, 'data'>, key: OptionalKey): AddressTarget |
 export const UPDATES_KEEP_DAYS = { shortest: 7, longest: 60 } as const;
 
 /** #updates/動き：一覧（updates/latest.json）に無い動き。古くなって一覧から外れたことを言う */
-export function updatesTarget(model: Pick<Model, 'upById'>, arg: string): AddressTarget {
+export function updatesTarget(model: Pick<Model, 'upById' | 'data'>, arg: string, today: string): AddressTarget {
   const id = arg ? argText(arg) : '';
   if (!id) return NONE;
   if (model.upById.has(id)) return FOUND;
+  // 残す日数は、きょうからではなく、集めた日から数える（集めるしくみが止まれば、一覧はその日のまま）
+  const at = jstDayOf(model.data.updates.generatedAt);
   return {
     kind: 'missing',
     title: 'この動きは、いまの一覧にありません。',
-    text: `政策の動きの一覧には、発表の日から${UPDATES_KEEP_DAYS.shortest}〜${UPDATES_KEEP_DAYS.longest}日の動きを並べています（大事な動きほど長く残します）。古くなった動きは、一覧から外れます。`,
+    text: `政策の動きの一覧には、集めた日${at ? `の${dayText(at, today)}` : ''}までの、${UPDATES_KEEP_DAYS.shortest}〜${UPDATES_KEEP_DAYS.longest}日の動きを並べています（大事な動きほど長く残します）。それより前の動きは、一覧から外れます。`,
     ways: [{ href: routeHref('updates'), label: '政策の動きの一覧へ' }, SEARCH_WAY]
   };
 }
@@ -75,7 +77,7 @@ export function findTarget(model: Pick<Model, 'programs' | 'data'>, arg: string,
   if (wait) return wait;
   const g = model.data.jgrants.items.find(x => x.id === id);
   if (g && isListedGrant(g, today)) return FOUND;
-  const ways = [{ href: routeHref('find'), label: '制度をさがすへ' }, SEARCH_WAY];
+  const ways = [{ href: routeHref('find'), label: '「制度をさがす」へ' }, SEARCH_WAY];
   if (g && jgrantPhase(g, today) === 'closed' && g.end) {
     return { kind: 'missing', title: 'この補助金は、もう一覧に並べていません。', text: `受付は${dayText(g.end, today)}で終わりました。`, ways };
   }
@@ -110,7 +112,7 @@ export function flowTarget(model: Pick<Model, 'useById' | 'srcById' | 'budget'>,
   return {
     kind: 'missing',
     title: 'この項目は、お金の流れの図にありません。',
-    text: '下の図から、えらび直せます。',
+    text: '下の図から、えらびなおせます。',
     ways: [{ href: routeHref('flow'), label: 'お金の流れの全体へ' }, SEARCH_WAY]
   };
 }
@@ -124,8 +126,8 @@ export function applyStepTarget(model: Pick<Model, 'programs'>, arg: string): Ad
   return {
     kind: 'missing',
     title: `「${bad}」という段階は、申請の準備にありません。`,
-    text: '前に開いていた段階（はじめてなら「対象の確認」）を出しています。',
-    ways: [{ href: routeHref('apply', applyArg(id, 0)), label: '「対象の確認」から始める' }]
+    text: '前に進めた段階（はじめてなら「対象を確かめる」）を出しています。',
+    ways: [{ href: routeHref('apply', applyArg(id, 0)), label: '「対象を確かめる」から始める' }]
   };
 }
 

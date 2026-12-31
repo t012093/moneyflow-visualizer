@@ -3,22 +3,20 @@
  * 全角と半角、大文字と小文字、カタカナとひらがなのちがいを気にせずにさがせるようにする。
  */
 
-/** カタカナ（ァ〜ヶ）を、ひらがなにする */
-const toHiragana = (s: string): string => s.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+/** カタカナ（ァ〜ヶ）を、ひらがなにする（字の数は変わらない） */
+export const toHiragana = (s: string): string => s.replace(/[ァ-ヶ]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+
+/** 全角・半角と、大文字・小文字だけをそろえる（カタカナとひらがなは、書いてあるまま） */
+export const foldWidth = (s: string): string => s.normalize('NFKC').toLowerCase();
 
 /** 全角・半角、大文字・小文字、カタカナ・ひらがなをそろえる。空白の並びは1つの空白にし、前後の空白は取る */
 export function foldText(s: string): string {
-  return toHiragana(s.normalize('NFKC').toLowerCase()).replace(/\s+/g, ' ').trim();
+  return toHiragana(foldWidth(s)).replace(/\s+/g, ' ').trim();
 }
 
 /** さがすことばを、空白で区切る（そろえた形で返す。同じことばは1つにまとめる） */
 export function queryTerms(query: string): string[] {
   return [...new Set(foldText(query).split(' ').filter(Boolean))];
-}
-
-/** そろえた文字列 folded が、ことばをすべて含むか。ことばが1つもなければ true */
-export function hasAllTerms(folded: string, terms: readonly string[]): boolean {
-  return terms.every(t => folded.includes(t));
 }
 
 /** 題などの文字列を、画面に出すために整える（改行や全角の空白の並びを、1つの空白にする） */
@@ -35,9 +33,14 @@ export interface TextPart {
 /**
  * 文字列を、さがしたことばに当たる部分と、そうでない部分に分ける（当たった所に印を付けて見せるため）。
  * もとの文字列は書きかえない。全角・半角などをそろえてくらべ、当たった範囲をもとの文字に戻して返す。
- * terms は queryTerms の結果（そろえた形）。
+ * terms は queryTerms の結果（そろえた形）。endOf は、そろえた文 folded の at で始まるところの、当たった範囲の終わり
+ * （当たりとしないなら -1。ふつうは、ことばの長さだけ）。
  */
-export function markTerms(text: string, terms: readonly string[]): TextPart[] {
+export function markTerms(
+  text: string,
+  terms: readonly string[],
+  endOf: (folded: string, at: number, term: string) => number = (_, at, term) => at + term.length
+): TextPart[] {
   if (!text) return [];
   const live = terms.filter(Boolean);
   if (!live.length) return [{ text, hit: false }];
@@ -47,7 +50,7 @@ export function markTerms(text: string, terms: readonly string[]): TextPart[] {
   let folded = '';
   const owner: number[] = [];
   units.forEach((unit, i) => {
-    const f = toHiragana(unit.normalize('NFKC').toLowerCase()).replace(/\s/g, ' ');
+    const f = toHiragana(foldWidth(unit)).replace(/\s/g, ' ');
     for (let k = 0; k < f.length; k++) owner.push(i);
     folded += f;
   });
@@ -58,7 +61,8 @@ export function markTerms(text: string, terms: readonly string[]): TextPart[] {
     for (;;) {
       const at = folded.indexOf(term, from);
       if (at < 0) break;
-      for (let k = at; k < at + term.length; k++) {
+      const end = endOf(folded, at, term);
+      for (let k = at; k < end; k++) {
         const o = owner[k];
         if (o !== undefined) hit[o] = true;
       }

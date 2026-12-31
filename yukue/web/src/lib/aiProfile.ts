@@ -1,6 +1,6 @@
 /**
  * AIに渡す設定の要約。「AIに聞く」（chat/request.ts から使う）、申請の下書き（lib/draft.ts）、
- * マイページの「送るもの」の表示（views/MeView.tsx）が、どれもこの1つを使う。画面に出す文と、送る文は同じ。
+ * マイページの「送るもの」の表示（components/me/InfoSection.tsx）が、どれもこの1つを使う。画面に出す文と、送る文は同じ。
  * 送るかどうかの約束（「設定の要約をAIに送る」がオンのときだけ）も、ここで決める。
  */
 import type { ChatRequest, DraftRequest } from '../../../shared/chat.ts';
@@ -14,7 +14,7 @@ const FIELD_LABEL: Record<ProfileField, string> = {
   kids: '子ども',
   work: '働き方',
   koyo: '雇用保険',
-  income: '世帯の年収のめやす',
+  income: '世帯の年収の目安',
   bform: '事業の形',
   industry: '業種',
   years: '創業からの年数',

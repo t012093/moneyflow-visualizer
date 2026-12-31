@@ -180,3 +180,14 @@ test('ポイント：対象は、資料があり重要度60以上で、まだ試
   const again = await writePoints([items[0]], { client, pages: down.pages, extract: async () => READABLE }, { limit: 10, now: NOW, log: () => {} });
   assert.equal(again.items[0], items[0], 'サーバーの一時的な失敗は、そのまま残す');
 });
+
+test('ポイント：人が書いた動き（の写し）は、資料があって重要度が高くても対象にしない（写しにだけポイントを付けると、reclassify --check を通らない）', async () => {
+  const hand = item({ id: 'curated:hosei2', sourceId: 'curated', enriched: 'curated', importance: 95 });
+  const listed = item({ id: 'mof:hi', importance: 90 });
+  assert.deepEqual(pointsTargets([hand, listed], 10).map(i => i.id), ['mof:hi']);
+  const { client, sent } = fakeClient(() => { throw new Error('呼ばれないはず'); });
+  const site = pdfSite();
+  const r = await writePoints([hand], { client, pages: site.pages, extract: async () => READABLE }, { limit: 10, now: NOW, log: () => {} });
+  assert.equal(r.items[0], hand, '人が書いた動きは、そのまま');
+  assert.deepEqual([r.tried, r.changed, sent.length, site.calls], [0, [], 0, []]);
+});

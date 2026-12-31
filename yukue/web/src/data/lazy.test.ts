@@ -7,9 +7,11 @@ import {
   cleanRsPayees,
   loadCatalog,
   loadRsIndex,
+  loadRsPayees,
   loadRsProject,
   loadRsProjects,
   resetLazyCache,
+  rsNameNow,
   shardName
 } from './lazy.ts';
 
@@ -102,6 +104,30 @@ describe('くわしい中身・支出先・目録の形の確認', () => {
     ]);
   });
 
+  it('金額の欄が数として読めない項目は、0 や「記載なし」にせず、読めないものにする', () => {
+    const text = (o: Record<string, unknown>, key: string) => ({ ...o, [key]: '1,000' });
+    // 一覧：金額の読めない事業は、場所だけ空ける。どれも読めなければ、ファイルを読めないものにする
+    for (const key of ['b', 'g', 'e', 'r', 'q']) {
+      expect(cleanRsIndex(ix([lite('000001'), text(lite('000002'), key)]))?.projects.map(p => p.id), key).toEqual(['000001', '']);
+      expect(cleanRsIndex(ix([text(lite('000001'), key)])), key).toBeNull();
+    }
+    // 記載の無い金額（null）は、そのまま
+    expect(cleanRsIndex(ix([{ ...lite('000001'), e: null, r: null, q: null }]))?.projects[0]).toMatchObject({ e: null, r: null, q: null });
+    // 支出先：全部が読めなければ「金額の記載なし」の一覧にせず、読めないものにする
+    const corp = { id: '7010005013337', n: '全国健康保険協会', a: 5, k: 2, p: [] };
+    expect(cleanRsPayees({ items: [corp, text(corp, 'a'), text(corp, 'k')] })?.items).toHaveLength(1);
+    expect(cleanRsPayees({ items: [text(corp, 'a')] })).toBeNull();
+    expect(cleanRsPayees({ items: [] })?.items).toEqual([]);
+    // くわしい中身：年度の行・支出先が書いてあるのに読めなければ、その事業を読めないものにする
+    const read = (more: Record<string, unknown>) => cleanRsDetail({ items: [project('000001'), { ...project('000002'), ...more }] })?.items.map(p => p.id);
+    expect(read({ years: [[2025, 1, 0, 0, 0, null, null, null, null]] })).toEqual(['000001', '000002']);
+    expect(read({ years: [[2025, '1', 0, 0, 0, null, null, null, null]] })).toEqual(['000001']);
+    expect(read({ years: [[2025, 1, 0, 0, 0, 1, '1', 100, null], [2026, 1, 0, 0, 0, null, null, null, 2]] })).toEqual(['000001']);
+    expect(read({ years: [{ year: 2025, initial: 1 }] })).toEqual(['000001']);
+    expect(read({ payees: [{ name: 'A', amount: '10' }] })).toEqual(['000001']);
+    expect(cleanRsDetail({ items: [{ ...project('000001'), years: ['x'] }] })).toBeNull();
+  });
+
   it('支出先と目録', () => {
     expect(cleanRsPayees({ items: [{ id: '7010005013337', n: '全国健康保険協会', a: 5, k: 2, p: ['002304', 7] }, { n: 'IDなし' }] })?.items).toEqual([
       { id: '7010005013337', n: '全国健康保険協会', a: 5, k: 2, p: ['002304'] }
@@ -137,6 +163,33 @@ describe('読み込み', () => {
     expect(shardName(7)).toBe('007');
   });
 
+  it('一覧にあるのに、くわしいファイルに無い事業は「無い」と言わない：1回だけ読み直し、それでも無ければ「読めなかった」', async () => {
+    // 一覧は古い版（2件）で、くわしいファイルは1件ふえた新しい版
+    const old = { 'rs/index.json': ix([lite('000002'), lite('000003')], { shardSize: 1 }), 'rs/detail/000.json': { items: [project('000001')] }, 'rs/detail/001.json': { items: [project('000002')] } };
+    const calls = serve(old);
+    await expect(loadRsProject('000002')).rejects.toMatchObject({ kind: 'shape' });
+    expect(calls).toEqual(['rs/index.json', 'rs/detail/000.json', 'rs/index.json', 'rs/detail/000.json']);
+    // 覚えたままにしないので、「もう一度読み込む」で、そろった版を読める
+    serve({ ...old, 'rs/index.json': ix([lite('000001'), lite('000002'), lite('000003')], { shardSize: 1 }) });
+    expect((await loadRsProject('000002'))?.id).toBe('000002');
+  });
+
+  it('読み直しで版がそろえば、そのまま出す。いっしょに読んだほかの事業も、読み直しは1回', async () => {
+    const files: Record<string, unknown> = { 'rs/index.json': ix([lite('000002'), lite('000003')], { shardSize: 1 }) };
+    const calls = serve(files);
+    await loadRsIndex();
+    // 一覧を読んだあとで、データが新しくなった
+    files['rs/index.json'] = ix([lite('000001'), lite('000002'), lite('000003')], { shardSize: 1 });
+    ['000001', '000002', '000003'].forEach((id, i) => (files[`rs/detail/${shardName(i)}.json`] = { items: [project(id)] }));
+    expect((await loadRsProjects(['000002', '000003'])).map(p => p.id)).toEqual(['000002', '000003']);
+    expect(calls.filter(c => c === 'rs/index.json')).toHaveLength(2);
+  });
+
+  it('一覧に ID の読めない項目があるときも、「無い」と言い切らない', async () => {
+    serve({ 'rs/index.json': ix([lite('000001'), { ...lite('000002'), b: '100' }]), 'rs/detail/000.json': { items: [project('000001')] } });
+    await expect(loadRsProject('000002')).rejects.toMatchObject({ kind: 'shape' });
+  });
+
   it('ファイルがないときも、読めなかった（failed。もう一度読み込める）として返す', async () => {
     serve({});
     await expect(loadCatalog()).rejects.toMatchObject({ kind: 'failed' });
@@ -165,5 +218,34 @@ describe('読み込み', () => {
     await expect(loadRsIndex()).rejects.toMatchObject({ kind: 'failed' });
     serve({ 'rs/index.json': ix([lite('000001')]) });
     expect((await loadRsIndex()).projects).toHaveLength(1);
+  });
+});
+
+describe('事業・支出先の名前（rsNameNow：いま分かっていることだけ）', () => {
+  it('一覧を読み終わるまでは null で、読み込みも始めない。読み終わったら、名前を返す', async () => {
+    const calls = serve({
+      'rs/index.json': ix([lite('000001', '研修の事業')]),
+      'rs/payees.json': { generatedAt: '', items: [{ id: '1000000000001', n: '株式会社みほん', a: 100, k: 1, p: ['000001'] }] }
+    });
+    expect(rsNameNow('project', '000001')).toBeNull();
+    expect(rsNameNow('payee', '1000000000001')).toBeNull();
+    expect(calls).toEqual([]);
+    await loadRsIndex();
+    expect(rsNameNow('project', '000001')).toBe('研修の事業');
+    expect(rsNameNow('project', '999999')).toBeNull();
+    expect(rsNameNow('payee', '1000000000001')).toBeNull();
+    await loadRsPayees();
+    expect(rsNameNow('payee', '1000000000001')).toBe('株式会社みほん');
+    resetLazyCache();
+    expect(rsNameNow('project', '000001')).toBeNull();
+  });
+
+  it('読めなかった一覧は、覚えない（もう一度ためせて、読めたら名前を返す）', async () => {
+    serve({});
+    await expect(loadRsIndex()).rejects.toBeInstanceOf(LazyLoadError);
+    expect(rsNameNow('project', '000001')).toBeNull();
+    serve({ 'rs/index.json': ix([lite('000001', '研修の事業')]) });
+    await loadRsIndex();
+    expect(rsNameNow('project', '000001')).toBe('研修の事業');
   });
 });

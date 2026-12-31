@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanWatch, WATCH_READ_LIMIT } from './watch.ts';
+import { cleanWatch, STANDS_MAX, WATCH_MAX, WATCH_READ_LIMIT } from './watch.ts';
 
 const NOW = new Date('2026-12-03T01:00:00.000Z');
 
@@ -39,9 +39,11 @@ describe('ウォッチの読み直し（cleanWatch）：とても長い並び', 
     expect(w.conds).toHaveLength(1);
     expect(w.deadlines).toEqual([{ key: 'prog:x', title: '', date: '2026-12-15' }]);
     expect(w.follow).toEqual(['social', 'debt']);
-    const many = cleanWatch({ matters: Array.from({ length: 300 }, (_, i) => ({ id: `m-${i}` })) }, NOW);
-    expect(many.matters).toHaveLength(200);
-    expect(many.matters[199]?.id).toBe('m-199');
+    const many = cleanWatch({ matters: Array.from({ length: WATCH_MAX.matters + 100 }, (_, i) => ({ id: `m-${i}` })) }, NOW);
+    expect(many.matters).toHaveLength(WATCH_MAX.matters);
+    expect(many.matters.at(-1)?.id).toBe(`m-${WATCH_MAX.matters - 1}`);
+    // 足せる数の待ち受けは、どれも残る
+    expect(WATCH_MAX.conds).toBeGreaterThan(STANDS_MAX);
   });
 
   it('100万件の並びでも、読むのは先頭から上限までの1回ずつ（同じIDばかり・こわれた項目ばかりでも）', () => {
@@ -67,7 +69,7 @@ describe('ウォッチの読み直し（cleanWatch）：とても長い並び', 
       expect(onceEachInHead(c.reads)).toBe(true);
     }
     expect(idReads).toBe(WATCH_READ_LIMIT);
-    // ちがう締切ばかり：残す数（200）に届いたら、そこで見るのをやめる（201件目からは、キーを読まない）
+    // ちがう締切ばかり：残す数に届いたら、そこで見るのをやめる（その次からは、キーを読まない）
     let keyReads = 0;
     const many = counted(
       Array.from({ length: 200_000 }, (_, i) => ({
@@ -79,29 +81,30 @@ describe('ウォッチの読み直し（cleanWatch）：とても長い並び', 
       }))
     );
     const distinct = cleanWatch({ deadlines: many.list }, NOW);
-    expect(distinct.deadlines).toHaveLength(200);
-    expect(distinct.deadlines[199]?.key).toBe('prog:p199');
-    expect(keyReads).toBe(200);
+    const max = WATCH_MAX.deadlines;
+    expect(distinct.deadlines).toHaveLength(max);
+    expect(distinct.deadlines[max - 1]?.key).toBe(`prog:p${max - 1}`);
+    expect(keyReads).toBe(max);
     expect(onceEachInHead(many.reads)).toBe(true);
     // 上限より短い並びは、そのまま先頭から読み、残す数に届いたら止める。
-    // for…of は次の項目を渡してから、残す数に届いたのを見て止まるので、並びから取り出すのは201件目まで（201件目の中は見ない）
+    // for…of は次の項目を渡してから、残す数に届いたのを見て止まるので、並びから取り出すのは、残す数の次まで（その中は見ない）
     let shortIds = 0;
     const short = counted(
-      Array.from({ length: 300 }, (_, i) => ({
+      Array.from({ length: WATCH_MAX.matters + 100 }, (_, i) => ({
         get id(): string {
           shortIds++;
           return `m-${i}`;
         }
       }))
     );
-    expect(cleanWatch({ matters: short.list }, NOW).matters).toHaveLength(200);
-    expect(shortIds).toBe(200);
-    expect(short.reads.size).toBe(201);
+    expect(cleanWatch({ matters: short.list }, NOW).matters).toHaveLength(WATCH_MAX.matters);
+    expect(shortIds).toBe(WATCH_MAX.matters);
+    expect(short.reads.size).toBe(WATCH_MAX.matters + 1);
     expect(onceEachInHead(short.reads)).toBe(true);
-    // 締切（残す数 200）と待ち受けの条件（残す数 50）も同じ
+    // 締切と待ち受けの条件も同じ
     let shortKeys = 0;
     const shortDl = counted(
-      Array.from({ length: 300 }, (_, i) => ({
+      Array.from({ length: max + 100 }, (_, i) => ({
         get key(): string {
           shortKeys++;
           return `prog:p${i}`;
@@ -109,13 +112,13 @@ describe('ウォッチの読み直し（cleanWatch）：とても長い並び', 
         date: '2026-12-15'
       }))
     );
-    const shortConds = counted(Array.from({ length: 60 }, (_, i) => ({ q: `保育${i}`, words: [`保育${i}`] })));
+    const shortConds = counted(Array.from({ length: WATCH_MAX.conds + 10 }, (_, i) => ({ q: `保育${i}`, words: [`保育${i}`] })));
     const sw = cleanWatch({ deadlines: shortDl.list, conds: shortConds.list }, NOW);
-    expect(sw.deadlines).toHaveLength(200);
-    expect(shortKeys).toBe(200);
-    expect(shortDl.reads.size).toBe(201);
-    expect(sw.conds).toHaveLength(50);
-    expect(shortConds.reads.size).toBe(51);
+    expect(sw.deadlines).toHaveLength(max);
+    expect(shortKeys).toBe(max);
+    expect(shortDl.reads.size).toBe(max + 1);
+    expect(sw.conds).toHaveLength(WATCH_MAX.conds);
+    expect(shortConds.reads.size).toBe(WATCH_MAX.conds + 1);
     expect(onceEachInHead(shortDl.reads) && onceEachInHead(shortConds.reads)).toBe(true);
   });
 

@@ -243,10 +243,14 @@ export interface PointsResult {
   made: number;
 }
 
-/** ポイントを作る項目：資料があり、重要度が高く、まだ試していないもの。重要度の高い順 */
+/**
+ * ポイントを作る項目：資料があり、重要度が高く、まだ試していないもの。重要度の高い順。
+ * 人が書いた動き（sourceId が curated）は、対象にしない（一覧の写しは curated.json から作り直すので、写しにだけポイントを付けると、
+ * 集めた一覧が reclassify --check を通らない。AIによる整形と同じ：enrich.ts の enrichItems）
+ */
 export function pointsTargets(items: UpdateItem[], limit: number, minImportance = POINTS_MIN_IMPORTANCE): UpdateItem[] {
   return items
-    .filter(i => i.docs?.length && i.importance >= minImportance && !i.pointsChecked)
+    .filter(i => i.sourceId !== 'curated' && i.docs?.length && i.importance >= minImportance && !i.pointsChecked)
     .sort((a, b) => b.importance - a.importance || b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
     .slice(0, limit);
 }

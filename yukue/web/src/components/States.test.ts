@@ -1,6 +1,8 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { LOAD_FAILED } from './FileNote.tsx';
-import { noResultsKey, noResultsText, notHereSaid } from './States.tsx';
+import { noResultsKey, noResultsText, NotHere, notHereSaid } from './States.tsx';
 
 describe('「0件」「ここには無い」「読み込めなかった」の文', () => {
   it('0件：何で絞ったかを「」でくくって言う。空の条件は言わない', () => {
@@ -28,6 +30,13 @@ describe('「0件」「ここには無い」「読み込めなかった」の文
       'この事業は見つかりませんでした。予算事業ID「999999」の事業は、いまのデータにはありません。'
     );
     expect(notHereSaid('この動きは、いまの一覧にありません。', 'X。')).toBe('この動きは、いまの一覧にありません。X。');
+  });
+
+  it('ここには無い：ひとことの中の日付は、曜日の前で折れない', () => {
+    const text = '政策の動きの一覧には、集めた日の2026年12月17日（木）までの、7〜60日の動きを並べています。';
+    const out = renderToStaticMarkup(createElement(NotHere, { title: 'この動きは、いまの一覧にありません。', text, ways: [] }));
+    expect(out).toContain('<span class="up-nw">2026年12月17日（木）</span>');
+    expect(out.replace(/<[^>]+>/g, '')).toBe(`この動きは、いまの一覧にありません。${text}`);
   });
 
   it('読み込めなかった：どの大きさでも同じ文と同じボタンのことば。機械の言葉・番号は入れない', () => {

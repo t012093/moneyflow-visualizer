@@ -1,7 +1,7 @@
 /**
  * 画面（本文）を描くところで思わぬ問題が起きたときの受け皿。
- * 上のナビ・下のタブ・「AIに聞く」はそのまま残し、本文の場所に「表示できませんでした」と、読み込み直す・ホームへのボタンを出す。
- * アドレスが変わったら（ナビで別の画面へ行った、など）、もう一度描いてみる。
+ * 上のメニュー・下のメニュー・「AIに聞く」はそのまま残し、本文の場所に「表示できませんでした」と、読み込み直す・ホームへのボタンを出す。
+ * アドレスが変わったら（メニューで別の画面へ行った、など）、もう一度描いてみる。
  * 原因は、React が開発者向けの表示（コンソール）に書く。
  */
 import { Component, type ReactNode } from 'react';
@@ -36,9 +36,9 @@ export class ViewBoundary extends Component<Props, State> {
       <section className="view" id="v-failed" data-view="failed">
         <div className="state view-failed" role="alert">
           <h1>この画面を表示できませんでした</h1>
-          <p>画面を作るところで、思わぬ問題が起きました。読み込み直すか、ほかの画面から開き直してください。ナビから、ほかの画面へ移れます。</p>
+          <p>画面を作るところで、思わぬ問題が起きました。読み込み直すか、メニューからほかの画面へ移って、もう一度開いてください。</p>
           <div className="state-act">
-            <button className="btn btn-solid" type="button" onClick={() => window.location.reload()}>
+            <button className="btn" type="button" onClick={() => window.location.reload()}>
               読み込み直す
             </button>
             {!this.props.atHome && (

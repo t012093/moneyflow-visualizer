@@ -66,7 +66,7 @@ const SUBSIDY = '補助金・助成金';
 const AUD_OF: Record<string, readonly string[]> = { 個人: ['person', 'family'], 事業者: ['biz'], NPO: ['npo'], 自治体: ['local'] };
 
 /**
- * 総当たりで数える。Jグランツは締切がきょうより前でないもの。種類を言えばその種類だけ（言わなければ、政策の動きは補助金と制度だけ）。
+ * 総当たりで数える。Jグランツは締切がきょうより前でないもの、人が整えた制度は受付が終わっていないもの。種類を言えばその種類だけ（言わなければ、政策の動きは補助金と制度だけ）。
  * ことばは、全角・半角と大文字・小文字をそろえた題で。対象は、対象が書かれているものだけ外す。
  * 地域は、Jグランツの対象地域に「全国」か、言った都道府県があるもの（地域を問わなければ見ない）
  */
@@ -76,6 +76,7 @@ function brute(s: Shape): number {
   let n = 0;
   for (const c of index.candidates) {
     if (c.src === 'jgrant' && c.end !== null && c.end < TODAY) continue;
+    if (c.src === 'program' && c.prog?.status === 'closed') continue;
     if (s.kind.length ? !s.kind.includes(c.kind) : c.src === 'update' && c.kind !== SUBSIDY && c.kind !== '制度') continue;
     const title = norm(c.title);
     if (!s.words.every(g => g.some(w => title.includes(norm(w))))) continue;

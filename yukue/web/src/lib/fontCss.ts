@@ -20,7 +20,7 @@ export function bundlesFonts(value: string | undefined): boolean {
 /** 配らない文字の範囲（ファイル名の一部） */
 const UNUSED_RANGE = /-(?:cyrillic|cyrillic-ext|greek|greek-ext|vietnamese)-\d{3}-(?:normal|italic)\./;
 
-/** @fontsource の、太さごとの CSS か（例：…/@fontsource/ibm-plex-sans-jp/400.css） */
+/** @fontsource の、太さごとの CSS か（例：…/@fontsource/zen-kaku-gothic-new/500.css） */
 export function isFontsourceCss(id: string): boolean {
   return /[\\/]@fontsource[\\/][^\\/]+[\\/][^\\/]+\.css$/.test(id.split('?')[0] ?? '');
 }

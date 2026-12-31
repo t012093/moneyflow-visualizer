@@ -1,84 +1,185 @@
-/* 「AIに聞く」（components/Dock.tsx）。色と大きさは styles.css のトークンだけを使う。
-   このファイルは styles.css より前に出るので、全体の部品を上書きするときは .dock を前に付ける */
+/* 「AIに聞く」（components/Dock.tsx）と、「設定の要約をAIに送る」の切りかえ（components/AiSwitch.tsx）。
+   1180px から：右はしの列。上のメニューの下から窓の下まで、スクロールしても残る。左に細い線だけを引く（囲まない）
+   1179px まで：本文にかぶせて、右から。電話の幅（719px まで）では、画面いっぱい
+   本文の中の形（styles/kit.css）とちがい、ここは窓の幅で決める（この列の幅は、窓の幅で決まる） */
 
-/* 見出し：だれが答えるか。AIにつながらないときは、札の横にそう出す */
-.dock .dock-t{flex-wrap:wrap;row-gap:2px;min-width:0}
-.dock .ch-who[data-state="local"],.dock .ch-who[data-state="down"],.dock .ch-who[data-state="unknown"]{background:var(--surface-2);color:var(--ink-2)}
-.ch-state{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;color:var(--warn-ink);white-space:nowrap}
-.ch-state::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--warn);flex:none}
+.dock{display:none;flex-direction:column;min-width:0;background:var(--ground);border-left:1px solid var(--rule-2)}
+.shell.dock-open .dock{display:flex}
+.scrim{position:fixed;inset:0;z-index:70;background:var(--veil)}
+@media (min-width:1180px){
+  .shell.dock-open{grid-template-columns:minmax(0,1fr) var(--dock-w)}
+  .shell.dock-open .dock{position:sticky;top:calc(env(safe-area-inset-top,0px) + var(--header-h));height:calc(100vh - var(--header-h));height:calc(100dvh - var(--header-h) - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px))}
+  .scrim{display:none}
+}
+@media (max-width:1179.98px){
+  .dock{position:fixed;z-index:80;top:0;right:0;bottom:0;width:min(440px,100%);padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);padding-right:env(safe-area-inset-right,0px)}
+}
+@media (max-width:719.98px){
+  .dock{width:100%;border-left:0}
+}
 
-/* 答えのいちばん上の印：だれが答えたか（AIにつながらず代わりに答えたときは、そのことも） */
-.ch-by{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;font-size:11px;line-height:1.5;color:var(--ink-3);min-width:0}
-.ch-by-l{font-family:var(--font-mono);letter-spacing:.04em;padding:1px 6px;border-radius:5px;background:var(--surface-2);color:var(--ink-2);white-space:nowrap}
-.ch-by[data-by="ai"] .ch-by-l{background:var(--accent-wash);color:var(--accent)}
-.ch-by-n{color:var(--ink-2);overflow-wrap:anywhere;min-width:0}
-.ch-by-n[data-kind="fallback"]{color:var(--warn-ink);font-weight:600}
+/* 見出し：だれが答えるか。AIにつながらないときは、そのとなりに */
+.dock-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 12px 4px 24px}
+.dock-t{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;min-width:0;padding-top:4px}
+.dock-t strong{font-size:22px;line-height:1.5}
+.ch-who{color:var(--quiet);font-size:15px}
+.ch-state{font-size:15px;font-weight:700;white-space:nowrap}
+.ctx{padding:0 24px 12px;color:var(--quiet);font-size:15px;line-height:1.6;border-bottom:1px solid var(--rule-2)}
+.ctx b{color:var(--ink)}
 
-/* 調べている1行（1行。新しいものに置きかわる） */
-.ch-act{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-3);line-height:1.5;min-width:0}
-.ch-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--accent);animation:ch-pulse 1.2s ease-in-out infinite}
+/* 質問と答え。position は、読み上げだけの字（.sr）を、この欄の中に収めるため（無いと、長い会話のとき、うしろの画面の終わりに空きができる） */
+.msgs{position:relative;display:flex;flex:1;flex-direction:column;gap:22px;min-height:0;padding:20px 24px;border-bottom:1px solid var(--rule-2);overflow-y:auto;overscroll-behavior:contain}
+.msg{display:grid;gap:10px;min-width:0}
+.msg.user{align-self:flex-end;max-width:88%}
+.bub{font-size:16px;line-height:1.8;overflow-wrap:anywhere;white-space:pre-wrap}
+/* 答えの文：1行ずつ、少しあけて。「・」の行は、折れた2行目からも、印の右にそろえる（印は、左へ出した1字ぶんの箱）。一覧のあとは、広めにあける */
+.bub-a,.bub-a ul{display:grid;gap:6px}
+.bub-a{white-space:normal}
+.bub-a ul + .bub-l{margin-top:6px}
+.bub-l{min-width:0;white-space:pre-wrap}
+.bub-e{line-height:12px}
+.bub-h{padding-left:1em}
+.bub-m{display:inline-block;width:1em;margin-left:-1em}
+.bub-h:has(>.bub-n){padding-left:1.8em}
+.bub-n{width:1.8em;margin-left:-1.8em}
+/* 相談先の電話番号（lib/phones.ts）。つらいときに見つけやすいように、まわりの字より大きく */
+.bub-tel{font-size:18px;font-weight:700;white-space:nowrap;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
+.bub-tel:hover{text-decoration-thickness:3px}
+.msg.user .bub{padding:9px 16px;border-radius:8px;background:var(--hover);font-weight:700;line-height:1.6}
+.bub.thinking{color:var(--quiet)}
+/* 答えのいちばん上：だれが答えたか（AIにつながらず代わりに答えたときは、そのことも） */
+.ch-by{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;min-width:0;color:var(--quiet);font-size:15px;line-height:1.6}
+.ch-by-l{font-weight:700;white-space:nowrap}
+.ch-by-n{min-width:0;overflow-wrap:anywhere}
+.ch-by-n[data-kind="fallback"]{color:var(--ink);font-weight:700}
+/* 調べている1行（新しいものに置きかわる） */
+.ch-act{display:flex;align-items:center;gap:10px;min-width:0;color:var(--quiet);font-size:15px;line-height:1.6}
+.ch-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--bar);animation:ch-pulse 1.2s ease-in-out infinite}
 @keyframes ch-pulse{0%,100%{opacity:.25}50%{opacity:1}}
-@media (prefers-reduced-motion:reduce){.ch-dot{animation:none}}
-
 /* 画面を動かすボタン（いくつでも。折り返す） */
-.ch-acts{display:flex;flex-wrap:wrap;gap:6px;min-width:0}
-.ch-acts .act{max-width:100%;text-align:left;line-height:1.45}
-.ch-acts .act .ic{flex:none}
+.ch-acts{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.act{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:6px 18px;border:2px solid var(--ink);border-radius:22px;background:var(--ground);font-size:16px;font-weight:700;line-height:1.4;text-align:start}
+.act:hover{background:var(--hover)}
+.act .ic{width:14px;height:14px;stroke-width:2.4}
+.act[aria-disabled="true"]{opacity:.5;cursor:default}
+/* 答えの中の横棒 */
+.fig{display:grid;gap:9px;padding:12px 0;border-top:1px solid var(--rule-2);border-bottom:1px solid var(--rule-2)}
+.fig-t{font-size:15px;font-weight:700}
+.hb{display:grid;grid-template-columns:minmax(0,8em) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:15px}
+.hb-n{line-height:1.4}
+.hb-t{position:relative;height:4px;background:var(--rule-3)}
+.hb-b{position:absolute;left:0;top:0;bottom:0;min-width:2px;background:var(--bar)}
+.hb-v{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* 出典：名前 → 公式のページ。長い名前は折り返して、全部読めるようにする */
+.msrc{color:var(--quiet);font-size:15px}
+.ch-src{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 16px;min-width:0;font-size:15px}
+.ch-src-h{color:var(--quiet)}
+.dock .ch-chip{display:inline-block;font-size:16px;overflow-wrap:anywhere}
+.ch-chip .ic{display:inline-block;margin-left:5px;vertical-align:-1px}
+.ch-more{padding:4px 0;font-size:16px;font-weight:700;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
+/* 知らせ（上限・止めた・待ち時間・失敗・動かさなかった）。失敗・断り・待ちは、太い字で（朱は「もうすぐ・いま動いた」だけに使う） */
+.ch-note{color:var(--quiet);font-size:15px;line-height:1.7;overflow-wrap:anywhere}
+.ch-note[data-kind="wait"],.ch-note[data-kind="error"],.ch-note[data-kind="refusal"]{color:var(--ink);font-weight:700}
 
-/* 出典：小さなリンク。長い名前は折り返して、全部読めるようにする */
-.ch-src{display:flex;flex-wrap:wrap;align-items:center;gap:5px 6px;min-width:0}
-.ch-src-h{font-size:11px;color:var(--ink-3);margin-right:2px}
-.dock .ch-chip{max-width:100%;min-width:0;text-align:left;line-height:1.45}
-.ch-chip-n{min-width:0;overflow-wrap:anywhere}
-.ch-chip .ic{flex:none}
-.ch-more{font-size:11.5px;color:var(--accent);padding:3px 6px;border-radius:6px}
-.ch-more:hover{background:var(--accent-wash)}
+/* 質問の例。会話の終わりに続けるとき（.msgs の中：電話の幅と低い窓で、はじめの1問のあと）は、小さい見出しを付けて、全部を並べる */
+.sugg{display:flex;flex-wrap:wrap;gap:8px;padding:14px 24px 4px}
+.sugg-h{flex:0 0 100%;color:var(--quiet);font-size:15px;line-height:1.6}
+.sugg button{min-height:44px;padding:6px 16px;border:1.5px solid var(--field);border-radius:22px;font-size:16px;line-height:1.4}
+.sugg button:hover{background:var(--hover)}
 
-/* 控えめな知らせ（上限・止めた・待ち時間・失敗・控えた） */
-.ch-note{font-size:12px;line-height:1.6;color:var(--ink-2);background:var(--surface-2);border-left:3px solid var(--line-2);border-radius:0 8px 8px 0;padding:6px 10px;overflow-wrap:anywhere}
-.ch-note[data-kind="wait"],.ch-note[data-kind="error"],.ch-note[data-kind="refusal"]{border-left-color:var(--warn)}
-
-/* 入力欄のそばの知らせ（長すぎる質問など） */
-.ch-notice{margin:8px 14px 0;font-size:12px;line-height:1.55;color:var(--ink);border-left:3px solid var(--warn);padding:2px 0 2px 9px;overflow-wrap:anywhere}
-.ch-notice[hidden]{display:none}
+/* 入力 */
+.ch-notice{margin:10px 24px 0;font-size:15px;font-weight:700;line-height:1.6;overflow-wrap:anywhere}
+.composer{display:flex;align-items:flex-end;gap:8px;margin:12px 24px 6px;padding:3px 3px 3px 16px;border:1.5px solid var(--field);border-radius:26px}
+.composer:has(textarea:focus-visible){outline:3px solid var(--ink);outline-offset:2px}
+.composer textarea{flex:1;min-width:0;max-height:120px;padding:8px 0;border:0;outline:0;background:none;color:var(--ink);font-size:17px;line-height:1.6;resize:none}
+.composer textarea::placeholder{color:var(--quiet);opacity:1}
+.send{flex:none;min-width:72px;height:44px;padding:0 14px;border-radius:22px;background:var(--fill);color:var(--on-fill);font-size:16px;font-weight:700;line-height:1;text-align:center;white-space:nowrap}
+.send:hover{background:var(--fill-hover)}
 
 /* 入力欄の下の説明：1行と「くわしく」。開くと残りが出る */
-.ch-foot{display:flex;align-items:baseline;gap:4px 10px;min-width:0}
-.ch-foot-l{flex:1;min-width:0;overflow-wrap:anywhere}
-/* 1つの文。行が足りないときは、文の切れ目で折り返す（1文が1行より長いときだけ、文の中で折り返す） */
+.dock-foot{padding:0 24px 16px;color:var(--quiet);font-size:15px;line-height:1.6}
+/* 「くわしく」は、文の終わりに続ける（文と横に並べると、1行ですむ文が2行に折れて、欄が低くなる） */
+.ch-foot-l{display:inline;margin-right:14px;overflow-wrap:anywhere}
 .ch-s{display:inline-block;max-width:100%}
-.ch-foot-l a,.ch-foot-m a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
-.ch-foot-b{flex:none;display:inline-flex;align-items:center;gap:2px;font-size:11px;font-weight:600;color:var(--accent);white-space:nowrap}
-.ch-foot-b .ic{width:12px;height:12px;transition:transform .15s}
-.ch-foot-b[aria-expanded="true"] .ic{transform:rotate(90deg)}
-@media (prefers-reduced-motion:reduce){.ch-foot-b .ic{transition:none}}
-.ch-foot-m{margin-top:6px;overflow-wrap:anywhere}
-.ch-foot-m[hidden]{display:none}
+.ch-foot-l a,.ch-foot-m a{color:var(--ink)}
+.ch-foot-b{display:inline-flex;align-items:center;gap:4px;color:var(--ink);font-size:16px;font-weight:700;white-space:nowrap}
+.ch-foot-b:hover{text-decoration:underline;text-underline-offset:.28em}
+.ch-foot-b .ic{width:13px;height:13px;stroke-width:2.6;transform:rotate(90deg);transition:transform .15s}
+.ch-foot-b[aria-expanded="true"] .ic{transform:rotate(-90deg)}
+.ch-foot-m{margin-top:8px;overflow-wrap:anywhere}
+
+/* 「設定の要約をAIに送る」の切りかえ（マイページ・申請の準備・「AIに聞く」） */
+.sw{display:flex;align-items:flex-start;gap:12px;font-size:17px;line-height:1.6;cursor:pointer}
+.sw input{flex:none;width:22px;height:22px;margin:3px 0 0}
+.ai-sw-t{flex:1;min-width:0;font-weight:700}
+.ai-sw-what{display:block;color:var(--quiet);font-size:16px;font-weight:500;overflow-wrap:anywhere}
+.ai-sw-c{margin:12px 24px 0;font-size:15px}
+.ai-sw-c .ai-sw-what{font-size:15px;line-height:1.55}
 
 /* 狭い画面：質問例は横に流れる1列にして、入力欄が下へ押し出されないようにする。
    隣の質問例が端で切れて見えるのが、まだあるしるし。キーボードで移ると、その質問例が全部見えるところまで動く */
-@media (max-width:919px){
-  .dock .sugg{flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;scroll-padding-inline:14px;padding-bottom:8px;scrollbar-width:thin}
-  .dock .sugg button{flex:none;max-width:calc(100% - 40px);text-align:left;scroll-snap-align:start}
-  .dock .msgs{padding:14px}
+@media (max-width:719.98px){
+  .dock-h{padding:8px 4px 0 16px}
+  /* いま見ている画面の1行は2行まで（長い題は「…」で終える。字は全部あって、読み上げでは全部読める）。題のあとの札は、いつも見せる */
+  .ctx{display:flex;align-items:flex-end;padding:0 16px 10px}
+  .ctx-t{display:-webkit-box;min-width:0;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+  .ctx .up-ai{flex:none}
+  .msgs{padding:16px}
+  .sugg{flex-wrap:nowrap;padding:12px 16px 6px;overflow-x:auto;overscroll-behavior-x:contain;scroll-padding-inline:16px;scroll-snap-type:x proximity;scrollbar-width:thin}
+  .sugg button{flex:none;max-width:calc(100% - 40px);text-align:start;scroll-snap-align:start}
+  .sugg-n{display:inline-block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;vertical-align:bottom}
+  .sugg-n wbr{display:none}
+  .sugg-q{display:inline-block}
+  .ch-notice{margin:10px 16px 0}
+  .composer{margin:10px 16px 6px}
+  .ai-sw-c{margin:10px 16px 0}
+  .dock-foot{padding:0 16px 16px}
+}
+.msgs .sugg{flex-wrap:wrap;padding:0;overflow:visible}
+.msgs .sugg button{max-width:100%}
+.sugg[data-wait]{visibility:hidden}
+/* 低い窓（ふつうのノートパソコンで、ブラウザーの帯を除いた高さ）：会話の欄が低くならないように、質問の例は、はじめの1問のあと、会話の終わりへ
+   移る（components/Dock.tsx の TALK_QUERY）。設定の要約は、2行半の高さの中で送って読む（全部が読めて、続きがあると分かる） */
+@media (max-height:760px){
+  .ai-sw-c .ai-sw-what{max-height:3.9em;overflow-y:auto}
 }
 @media (max-height:560px){
-  .dock .sugg{display:none}
+  .dock-h{padding-top:6px;padding-bottom:0}
+  .ai-sw-c .ai-sw-what{max-height:2.4em}
+}
+@media (min-height:400.02px) and (max-height:560px){
   .dock .ctx{display:none}
 }
-
+/* とても低い窓（400% に大きくした表示、横にした電話）：会話の欄だけを動かすと、題と入力欄で窓がうまり、答えが見えない。題も欄も、会話といっしょに流す
+   （動く要素は、components/Dock.tsx の boxOf が見分ける。高さは LOW_QUERY と同じ） */
+@media (max-height:400px){
+  .dock{overflow-y:auto;overscroll-behavior:contain}
+  .msgs{flex:none;overflow:visible}
+  .composer{scroll-margin:8px}
+  .ai-sw-c .ai-sw-what{max-height:none;overflow:visible}
+}
 /* 指で押すところは、狭い画面と指で操作する端末では 44px 以上にする */
-@media (max-width:919px),(pointer:coarse){
-  .dock .icon-btn,.dock .send{width:44px;height:44px}
-  .dock .sugg button,.ch-acts .act,.dock .ch-chip,.ch-more{min-height:44px}
-  .dock .ch-chip,.ch-more{padding-top:6px;padding-bottom:6px}
-  .dock .dock-foot{padding-top:2px;padding-bottom:16px}
+@media (max-width:1023.98px),(pointer:coarse){
+  .dock .ch-chip,.ch-more{min-height:44px;padding-top:9px;padding-bottom:9px}
+  .ai-sw-c{min-height:44px}
   /* 1行の説明の中のリンクと「くわしく」は、見た目の大きさのまま、押せる範囲だけを上下に広げる（44px 以上。
-     上は入力欄にかからないところまで、下は「AIに聞く」の下の端まで） */
+     上は入力欄にかからないところまで、下は「AIに聞く」の下の端まで）。リンクは、行の高さちょうどの箱にする
+     （inline のままだと、箱の高さが書体の上下の余白で変わり、読み込んだ書体によっては、広げた範囲が入力欄にかかる） */
   .ch-hit{position:relative}
-  /* 説明の1行の中のリンクは、行の高さちょうどの箱にする（inline のままだと、箱の高さが書体の上下の余白で変わり、
-     読み込んだ書体によっては、広げた範囲が入力欄にかかる）。上は入力欄まで、下は「AIに聞く」の下の端まで広げる */
   .dock .ch-foot-l a.ch-hit{display:inline-block}
-  .ch-hit::after{content:"";position:absolute;left:-6px;right:-6px;top:-13px;bottom:-16px}
-  .dock .ch-foot-l a.ch-hit::after{top:-12px}
+  .ch-hit::after{content:"";position:absolute;left:-6px;right:-6px;top:-6px;bottom:-16px}
+  /* 電話番号は、行の高さを変えずに、押せる範囲だけを広げる。となりの行の番号と重ならないように、行のあいだをあける */
+  .bub-tel{padding:11px 3px;margin:0 -3px}
+  /* 1行に2つあるとき（2つめは、次の行に落ちることがある）：上の番号は上へ、下の番号は下へ広げる */
+  .bub-tel:has(~ .bub-tel){padding:17px 3px 1px}
+  .bub-tel ~ .bub-tel{padding:1px 3px 17px}
+  .bub-a ul:has(.bub-tel){gap:16px}
+  .bub-a ul:has(.bub-tel) + .bub-l{margin-top:12px}
+  .bub-a ul:has(.bub-tel ~ .bub-tel){gap:22px}
+  .bub-a ul:has(.bub-tel ~ .bub-tel) + .bub-l{margin-top:18px}
+}
+@media (forced-colors:active){
+  .dock{border-left:1px solid CanvasText}
+  .msg.user .bub,.send{border:1px solid CanvasText}
+  .hb-b,.ch-dot{forced-color-adjust:none;outline:1px solid CanvasText}
 }

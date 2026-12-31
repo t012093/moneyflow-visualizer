@@ -1,21 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { ASTEPS } from '../content.ts';
-import { APPLY_HELPS, applyLead, applySteps, doneText, DRAFT_HELP, stepIn, submitLink } from './apply.ts';
+import { APPLY_HELPS, applyLead, applySteps, cleanAppRecords, doneAnswer, doneMark, doneNote, doneText, DRAFT_HELP, hasDraft, hasDraftText, newAppRecord, NO_DAY, stepIn, submitLink } from './apply.ts';
 
 const NEED = { id: 'n', name: '書類', note: '' };
 const DRAFT = { q1: 'Q1', q1ph: '', q2: 'Q2', q2ph: '', parts: [{ id: 'gaiyo', name: '企業概要' }] };
 
 describe('申請の準備の段階は、制度のデータにあるものだけ', () => {
   it('下書きのひな形があれば4つ。なければ「下書き」を出さない。そろえるものの一覧がなければ「そろえるもの」も出さない', () => {
-    expect(applySteps({ needs: [NEED], draft: DRAFT }).map(i => ASTEPS[i])).toEqual(['対象の確認', 'そろえるもの', '下書き', '提出']);
-    expect(applySteps({ needs: [NEED], draft: null }).map(i => ASTEPS[i])).toEqual(['対象の確認', 'そろえるもの', '提出']);
-    expect(applySteps({ needs: [], draft: null }).map(i => ASTEPS[i])).toEqual(['対象の確認', '提出']);
-    expect(applySteps({ needs: [], draft: DRAFT }).map(i => ASTEPS[i])).toEqual(['対象の確認', '下書き', '提出']);
+    expect(applySteps({ needs: [NEED], draft: DRAFT }).map(i => ASTEPS[i])).toEqual(['対象を確かめる', '書類をそろえる', '下書きをつくる', '提出する']);
+    expect(applySteps({ needs: [NEED], draft: null }).map(i => ASTEPS[i])).toEqual(['対象を確かめる', '書類をそろえる', '提出する']);
+    expect(applySteps({ needs: [], draft: null }).map(i => ASTEPS[i])).toEqual(['対象を確かめる', '提出する']);
+    expect(applySteps({ needs: [], draft: DRAFT }).map(i => ASTEPS[i])).toEqual(['対象を確かめる', '下書きをつくる', '提出する']);
   });
 
   it('受付が終わった回（over）には、下書きのひな形があっても「下書き」の段階を出さない（無い下書きを約束しない）', () => {
-    expect(applySteps({ needs: [NEED], draft: DRAFT }, true).map(i => ASTEPS[i])).toEqual(['対象の確認', 'そろえるもの', '提出']);
-    expect(applySteps({ needs: [], draft: DRAFT }, true).map(i => ASTEPS[i])).toEqual(['対象の確認', '提出']);
+    expect(applySteps({ needs: [NEED], draft: DRAFT }, true).map(i => ASTEPS[i])).toEqual(['対象を確かめる', '書類をそろえる', '提出する']);
+    expect(applySteps({ needs: [], draft: DRAFT }, true).map(i => ASTEPS[i])).toEqual(['対象を確かめる', '提出する']);
     // 受付中（over でない）は、いままでどおり
     expect(applySteps({ needs: [NEED], draft: DRAFT }, false)).toEqual(applySteps({ needs: [NEED], draft: DRAFT }));
     // 記録やアドレスが「下書き」を指していたら、その前の段階
@@ -80,5 +80,50 @@ describe('提出した日（docs/dates.md の文と一覧の日の形）', () =>
 
   it('前からの記録（年の無い「11月24日」）は、年も曜日も足さず、保存されたまま', () => {
     expect(doneText('11月24日', '2026-12-17')).toBe('11月24日');
+  });
+
+  it('受付のあいだと締切の日のうちは、押した日を残す。締切の日のあと・終わった回では、日を作らない', () => {
+    const p = { status: 'open', deadline: '2027-01-07' } as const;
+    expect(doneMark(p, '2026-12-24')).toBe('2026-12-24');
+    expect(doneMark(p, '2027-01-07')).toBe('2027-01-07');
+    expect(doneMark({ ...p, timeUp: true }, '2027-01-07')).toBe('2027-01-07');
+    expect(doneMark({ ...p, timeUp: true }, '2027-01-08')).toBe(NO_DAY);
+    expect(doneMark(p, '2027-02-15')).toBe(NO_DAY);
+    expect(doneMark({ status: 'closed' }, '2026-12-24')).toBe(NO_DAY);
+    expect(doneMark({ status: 'always' }, '2026-12-24')).toBe('2026-12-24');
+    expect(doneMark(undefined, '2026-12-24')).toBe('2026-12-24');
+  });
+
+  it('文の中では：日があれば「…に」、日を記録していなければ、そのことを別の文で', () => {
+    const day = '2026-12-24';
+    expect(doneAnswer('2026-12-10', day)).toBe('12月10日（木）に、提出しました。');
+    expect(doneAnswer('11月24日', day)).toBe('11月24日に、提出しました。');
+    expect(doneAnswer(NO_DAY, day)).toBe('提出しました。');
+    expect(doneNote('2026-12-10', day, true)).toBe('12月10日（木）に提出ずみとして記録しました。');
+    expect(doneNote('2026-12-10', day, false)).toBe('12月10日（木）に提出ずみとしました（このブラウザーには保存できていません）。');
+    expect(doneNote(NO_DAY, day, true)).toBe('提出ずみとして記録しました。日は記録していません。');
+    expect(doneNote(NO_DAY, day, false)).toBe('提出ずみとしました（このブラウザーには保存できていません）。日は記録していません。');
+    expect(doneText(NO_DAY, day)).toBe('日は記録していません');
+  });
+
+  it('日を記録していない提出も、保存されていた記録から、そのまま読む', () => {
+    expect(cleanAppRecords({ x: { ...newAppRecord(), done: NO_DAY } }).x?.done).toBe(NO_DAY);
+  });
+});
+
+describe('下書きがあるか', () => {
+  const spec = { ...DRAFT, parts: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] };
+  const rec = (draft: Record<string, string>) => ({ ...newAppRecord(), draft });
+  const both = (draft: Record<string, string>) => [hasDraft(spec, rec(draft)), hasDraftText(spec, rec(draft))];
+
+  it('作ってあるか（欄を出すか）は、文があるかとは別。どの欄を消しても、欄は残る', () => {
+    expect(both({})).toEqual([false, false]);
+    expect(both({ a: '', b: ' ' })).toEqual([true, false]);
+    expect(both({ a: '文' })).toEqual([true, true]);
+  });
+
+  it('ひな形の欄に無いもの（前のひな形の欄）は、数えない。ひな形が無ければ、下書きも無い', () => {
+    expect(both({ z: '文' })).toEqual([false, false]);
+    expect(hasDraft(null, rec({ a: '文' }))).toBe(false);
   });
 });

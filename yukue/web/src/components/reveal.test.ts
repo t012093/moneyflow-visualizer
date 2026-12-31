@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { followStart, followStep, REVEAL_GAP, REVEAL_REST_FRAMES, revealTop, type Follow } from './reveal.ts';
 
-/** スマホ（320×640）：上の帯の下が 57px、下のタブの上が 581px */
+/** スマホ（320×640）：上のメニューの下が 57px、下のメニューの上が 581px */
 const PHONE = { top: 57, bottom: 581 };
 
 describe('1件を見せる位置（revealTop）', () => {
-  it('見えている高さより低い要素は、見えている高さ（上の帯と下のタブのあいだ）の真ん中に', () => {
+  it('見えている高さより低い要素は、見えている高さ（上のメニューと下のメニューのあいだ）の真ん中に', () => {
     const y = revealTop({ top: 5000, height: 300, scrollY: 1000, band: PHONE, maxScroll: 100000 });
     // 動かしたあとの上の端：5000 - (y - 1000)。真ん中が (57 + 581) / 2 = 319 に来る
     expect(5000 - (y - 1000) + 150).toBe(319);
   });
 
-  it('高い要素は、上の端を上の帯の 16px 下に（スマホで、上が画面の外に切れないように）', () => {
+  it('高い要素は、上の端を上のメニューの 16px 下に（スマホで、上が画面の外に切れないように）', () => {
     const y = revealTop({ top: 5000, height: 900, scrollY: 1000, band: PHONE, maxScroll: 100000 });
     expect(5000 - (y - 1000)).toBe(PHONE.top + REVEAL_GAP);
   });
@@ -24,7 +24,7 @@ describe('1件を見せる位置（revealTop）', () => {
     expect(5000 - high).toBe(PHONE.top + REVEAL_GAP);
   });
 
-  it('下のタブの無い広い画面では、上の帯の下から画面の下までの真ん中に', () => {
+  it('下のメニューの無い広い画面では、上のメニューの下から画面の下までの真ん中に', () => {
     const band = { top: 57, bottom: 900 };
     const y = revealTop({ top: 3000, height: 300, scrollY: 0, band, maxScroll: 50000 });
     expect(3000 - y + 150).toBe(478.5);

@@ -6,9 +6,10 @@
  *   ・国のデータの目録               data/catalog/datasets.json
  *
  * 一度読んだものは覚えておく（同時に何度呼ばれても、通信は1回）。
- * まだ取り込まれていない（ファイルがない）ときと、通信に失敗したときは、理由を分けて返す。
+ * 通信に失敗した（ファイルが置かれていないときも）ときと、中身の形がちがうときは、わけを分けて返す。
  * どの読み込みも、決まった時間のうちに終わる（data/load.ts の fetchJsonWithin と LARGE_LIMITS。止まった通信は、失敗として返す）。
  * 形のおかしい項目は1件ずつ捨てて、画面が止まらないようにする（data/load.ts と同じ考え方）。
+ * 金額の欄が数として読めない項目も、形のおかしい項目にする。0 や「記載なし」にすると、読めなかっただけの金額が、事実として出てしまう。
  *
  * ここで読むファイルの一覧は lazy-files.json（scripts/sync-data.mjs と開発サーバーも同じ一覧を使う）。
  */
@@ -16,7 +17,7 @@ import { useEffect, useState } from 'react';
 import type { CatalogFile, CatalogItem, RsCategory, RsCorp, RsDetailFile, RsIndexFile, RsMinistry, RsPayeesFile, RsProject, RsProjectLite } from '../types.ts';
 import { fetchJsonWithin, LARGE_LIMITS, LoadError, tracked, type LoadFailure } from './load.ts';
 
-/** なぜ読めなかったか。absent：まだ取り込まれていない／failed：通信の失敗か、時間内に届かなかった／shape：中身の形がちがう */
+/** なぜ読めなかったか。failed：通信の失敗か、時間内に届かなかった（置かれていないときも）／shape：中身の形がちがう */
 export type LazyFailure = LoadFailure;
 
 /** 読めなかったときのエラー（data/load.ts の LoadError と同じもの） */
@@ -35,10 +36,14 @@ const strOr = (v: unknown, d: string): string => (isStr(v) ? v : d);
 const numOr = (v: unknown, d: number): number => (isNum(v) ? v : d);
 const numOrNull = (v: unknown): number | null => (isNum(v) ? v : null);
 const strOrNull = (v: unknown): string | null => (isStr(v) && v ? v : null);
+/** 記載が無いことのある金額として読めるか（無い・null か、数） */
+const isAmountOrNone = (v: unknown): boolean => v == null || isNum(v);
 
 /* ---------- 一度読んだものを覚えておく ---------- */
 
 const cache = new Map<string, Promise<unknown>>();
+/** 読み終わったもの。読み込みを始めずに、いま分かっていることだけを見るため（rsNameNow） */
+const held = new Map<string, unknown>();
 
 /** 同じ key なら、前に始めた読み込みをそのまま返す。失敗したものは覚えない（もう一度ためせるように） */
 function once<T>(key: string, load: () => Promise<T>): Promise<T> {
@@ -46,15 +51,30 @@ function once<T>(key: string, load: () => Promise<T>): Promise<T> {
   if (hit) return hit as Promise<T>;
   const p = load();
   cache.set(key, p);
-  p.catch(() => {
-    if (cache.get(key) === p) cache.delete(key);
-  });
+  p.then(
+    value => {
+      if (cache.get(key) === p) held.set(key, value);
+    },
+    () => {
+      if (cache.get(key) === p) cache.delete(key);
+    }
+  );
   return p;
+}
+
+/** 覚えているものが value なら捨てる（次に呼ぶと読み直す）。ほかの呼び出しがもう読み直していれば、そのままにする */
+async function forget(key: string, value: unknown): Promise<void> {
+  const p = cache.get(key);
+  if (p && (await p.catch(() => null)) === value && cache.get(key) === p) {
+    cache.delete(key);
+    held.delete(key);
+  }
 }
 
 /** テスト用：覚えているものを捨てる */
 export function resetLazyCache(): void {
   cache.clear();
+  held.clear();
 }
 
 /* ---------- 形の確認 ---------- */
@@ -68,13 +88,14 @@ function cleanSource(v: unknown): { name: string; url: string; license: string }
 
 function cleanLite(v: unknown): RsProjectLite | null {
   if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.n)) return null;
+  if (!isNum(v.b) || !isNum(v.g) || ![v.e, v.r, v.q].every(isAmountOrNone)) return null;
   return {
     id: v.id,
     n: v.n,
     m: strOr(v.m, ''),
     c: strOr(v.c, ''),
-    b: numOr(v.b, 0),
-    g: numOr(v.g, 0),
+    b: v.b,
+    g: v.g,
     e: numOrNull(v.e),
     r: numOrNull(v.r),
     q: numOrNull(v.q)
@@ -100,13 +121,13 @@ export function cleanRsIndex(v: unknown): RsIndexFile | null {
   const ministries: RsMinistry[] = [];
   if (Array.isArray(v.ministries)) {
     for (const m of v.ministries) {
-      if (!isObj(m) || !isStr(m.id) || !isStr(m.name)) continue;
+      if (!isObj(m) || !isStr(m.id) || !isStr(m.name) || !isNum(m.general) || !isNum(m.special)) continue;
       ministries.push({
         id: m.id,
         name: m.name,
         projects: numOr(m.projects, 0),
-        general: numOr(m.general, 0),
-        special: numOr(m.special, 0),
+        general: m.general,
+        special: m.special,
         exec: numOr(m.exec, 0)
       });
     }
@@ -114,10 +135,10 @@ export function cleanRsIndex(v: unknown): RsIndexFile | null {
   const categories: RsCategory[] = [];
   if (Array.isArray(v.categories)) {
     for (const c of v.categories) {
-      if (!isObj(c) || !isStr(c.name)) continue;
+      if (!isObj(c) || !isStr(c.name) || !isNum(c.budget)) continue;
       const by: Record<string, number> = {};
       if (isObj(c.by)) for (const [k, n] of Object.entries(c.by)) if (isNum(n)) by[k] = n;
-      categories.push({ name: c.name, budget: numOr(c.budget, 0), projects: numOr(c.projects, 0), by });
+      categories.push({ name: c.name, budget: c.budget, projects: numOr(c.projects, 0), by });
     }
   }
   return {
@@ -135,14 +156,21 @@ export function cleanRsIndex(v: unknown): RsIndexFile | null {
 
 const strList = (v: unknown): string[] => (Array.isArray(v) ? v.filter(isStr) : []);
 
+/**
+ * 1つの事業のくわしい中身。年度の行や支出先が書いてあるのに1つも読めないもの・年度の行の金額が数として読めないものは、
+ * その事業を読めないもの（null）とする（「記載がありません」と、事実のように出さないため）
+ */
 function cleanProject(v: unknown): RsProject | null {
   if (!isObj(v) || !isStr(v.id) || !v.id || !isStr(v.name)) return null;
   const years: RsProject['years'] = [];
   if (Array.isArray(v.years)) {
     for (const y of v.years) {
       if (!Array.isArray(y) || y.length < 9 || !isNum(y[0])) continue;
-      years.push([y[0], numOr(y[1], 0), numOr(y[2], 0), numOr(y[3], 0), numOr(y[4], 0), numOrNull(y[5]), numOrNull(y[6]), numOrNull(y[7]), numOrNull(y[8])]);
+      const [year, initial, supplementary, carried, reserve, ...rest] = y as unknown[];
+      if (!isNum(year) || !isNum(initial) || !isNum(supplementary) || !isNum(carried) || !isNum(reserve) || !rest.slice(0, 4).every(isAmountOrNone)) return null;
+      years.push([year, initial, supplementary, carried, reserve, numOrNull(rest[0]), numOrNull(rest[1]), numOrNull(rest[2]), numOrNull(rest[3])]);
     }
+    if (v.years.length && !years.length) return null;
   }
   const payees: RsProject['payees'] = [];
   if (Array.isArray(v.payees)) {
@@ -159,6 +187,7 @@ function cleanProject(v: unknown): RsProject | null {
         direct: p.direct !== false
       });
     }
+    if (v.payees.length && !payees.length) return null;
   }
   return {
     id: v.id,
@@ -188,16 +217,17 @@ export function cleanRsDetail(v: unknown): RsDetailFile | null {
     const p = cleanProject(raw);
     if (p) items.push(p);
   }
-  return { items };
+  return v.items.length && !items.length ? null : { items };
 }
 
 export function cleanRsPayees(v: unknown): RsPayeesFile | null {
   if (!isObj(v) || !Array.isArray(v.items)) return null;
   const items: RsCorp[] = [];
   for (const c of v.items) {
-    if (!isObj(c) || !isStr(c.id) || !c.id || !isStr(c.n)) continue;
-    items.push({ id: c.id, n: c.n, a: numOr(c.a, 0), k: numOr(c.k, 0), p: strList(c.p) });
+    if (!isObj(c) || !isStr(c.id) || !c.id || !isStr(c.n) || !isNum(c.a) || !isNum(c.k)) continue;
+    items.push({ id: c.id, n: c.n, a: c.a, k: c.k, p: strList(c.p) });
   }
+  if (v.items.length && !items.length) return null;
   return { generatedAt: strOr(v.generatedAt, ''), items };
 }
 
@@ -231,6 +261,12 @@ export const loadRsIndex = (): Promise<RsIndexFile> => once('rs/index', () => re
 /** 支出先（法人）の一覧 */
 export const loadRsPayees = (): Promise<RsPayeesFile> => once('rs/payees', () => read('rs/payees.json', cleanRsPayees));
 
+/** 事業（予算事業ID）・支出先（法人番号）の名前。一覧をもう読み終わっているときだけ（読み込みは始めない）。まだ・載っていないときは null */
+export function rsNameNow(kind: 'project' | 'payee', id: string): string | null {
+  if (kind === 'project') return (held.get('rs/index') as RsIndexFile | undefined)?.projects.find(p => p.id === id)?.n ?? null;
+  return (held.get('rs/payees') as RsPayeesFile | undefined)?.items.find(c => c.id === id)?.n ?? null;
+}
+
 /** 国のデータの目録 */
 export const loadCatalog = (): Promise<CatalogFile> => once('catalog', () => read('catalog/datasets.json', cleanCatalog));
 
@@ -239,13 +275,27 @@ export const shardName = (n: number): string => String(n).padStart(3, '0');
 
 const loadRsShard = (n: number): Promise<RsDetailFile> => once(`rs/detail/${n}`, () => read(`rs/detail/${shardName(n)}.json`, cleanRsDetail));
 
-/** 1つの事業のくわしい中身。その事業が一覧にないときは null */
+/**
+ * 1つの事業のくわしい中身。その事業が一覧にないときは null。
+ * 一覧にあるのに、くわしいファイルに無いときは「無い」のではなく、2つのファイルの版がちがう（データが新しくなる前から開いていたなど。
+ * ファイルは一覧の並びから決めるので、事業が1件ふえるだけでずれる）。覚えていたものを捨てて1回だけ読み直し、それでも無ければ「読めなかった」とする。
+ * 一覧に、形がおかしくて ID の読めない項目があるときも、「無い」とは言い切れないので同じ
+ */
 export async function loadRsProject(id: string): Promise<RsProject | null> {
-  const index = await loadRsIndex();
-  const at = index.projects.findIndex(p => p.id === id);
-  if (at < 0) return null;
-  const shard = await loadRsShard(Math.floor(at / index.shardSize));
-  return shard.items.find(p => p.id === id) ?? null;
+  for (let again = false; ; again = true) {
+    const index = await loadRsIndex();
+    const at = index.projects.findIndex(p => p.id === id);
+    if (at < 0 && index.projects.every(p => p.id)) return null;
+    if (at >= 0) {
+      const n = Math.floor(at / index.shardSize);
+      const shard = await loadRsShard(n);
+      const found = shard.items.find(p => p.id === id);
+      if (found) return found;
+      await forget(`rs/detail/${n}`, shard);
+    }
+    await forget('rs/index', index);
+    if (again) throw new LoadError('shape', SHAPE);
+  }
 }
 
 /** いくつかの事業のくわしい中身を、まとめて読む（同じファイルに入っているものは、1回の通信ですむ）。ないものは飛ばす */

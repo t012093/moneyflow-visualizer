@@ -1,14 +1,14 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import type { Briefing, JGrant, JGrantsFile, MattersFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
+import type { Briefing, JGrant, JGrantsFile, Matter, MattersFile, RunReport, SourceStatus, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { DATASET_HELP, runDatasetCommand, type DatasetFlags } from './commands/datasets.ts';
 import { DERIVE_HELP, runDeriveCommand } from './commands/derive.ts';
 import { politeClient, type CommandFlags } from './commands/shared.ts';
 import { ATTACH_LIMIT, DATA_DIR, ENRICH_LIMIT, MIN_INTERVAL_MS, POINTS_LIMIT, TIMEOUT_MS, USER_AGENT, env } from './config.ts';
 import { compareModels, pickSamples, renderReport } from './compare.ts';
 import { attachDocs } from './derive/attachments.ts';
-import { loadCuratedMatters, matterChanges, rewordMatters } from './derive/matters.ts';
+import { loadCuratedMatters, matterChanges, mattersAhead, rewordMatters } from './derive/matters.ts';
 import { createClaudeOpenPointWriter } from './derive/openPoints.ts';
 import { PageCache, forgetPages } from './derive/pages.ts';
 import { createPointsClient, writePoints } from './derive/points.ts';
@@ -78,6 +78,7 @@ const HELP = `ゆくえ 収集システム
 
   node src/cli.ts rebuild [--dry-run]
       一覧に残す期間や件数の決まりを変えたあと、月ごとの保管用ファイルから一覧を作り直す
+      （人が書いた動きの陰の法案（state/gian.json）も collect と同じに重ね、人が書いた動きの写しは法案に合わせたまま）
 
   node src/cli.ts sources
       登録してある情報源の一覧を表示する
@@ -130,12 +131,21 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   // 記録した経過の出来事の成立の印を、成立させた議決にだけ付け直す（前の決まりで最後の議決に付けた印を外す。reclassifyBillEvents と同じ）
   for (const g of Object.values(state.gian)) if (g.events) g.events = billEventsAgain(g.events, g.status);
   // 前回までの項目と陰の法案にも、いまの分類の規則を当て直す（通信はしない。項目に残っている値から）
-  const hidden = reclassify(Object.values(state.gian).map(g => g.item).filter((i): i is UpdateItem => !!i && !prevIds.has(i.id)), classifyDefs()).items;
+  const hidden = hiddenBills(state.gian, prevIds);
   const held = reclassify(prev.items, classifyDefs());
   if (held.changed.length || held.removed.length) console.log(`  ○ 前回までの一覧に規則を当て直し: ${held.changed.length}件を直し、${held.removed.length}件を外しました`);
   const merged = mergeUpdates([...held.items, ...hidden], curated, incoming, now);
   let items = merged.items;
   for (const st of statuses) st.added = merged.addedIds.filter(id => items.find(i => i.id === id)?.sourceId === st.id).length;
+  // 前の回まで陰にしていて、今回は陰にしない法案（陰にした動きの最初のリンクが、その法案の経過のページを指さなくなった：動きが
+  // curated.json から消えた・リンクを外したか、ほかのページにした・2つ目以降のリンクで触れているだけになった。経過のページのURLが移って
+  // （法案を読み直して、法案の項目のURLが新しくなったあと）、動きの最初のリンクが前のURLのままになったときも）。
+  // 陰の法案は保管用ファイルに書いていないので、下で書く（一覧に戻ったものは最後の姿で、一覧からも外れたものは陰にしていたときの姿で
+  // ＝ページが移ったときは前のURLのまま。
+  // 書かないと、議案の記録の項目は rememberBills が消すので、一覧から外れたあと、法案の項目がどこにも残らない）。
+  // 議案の記録に項目のある法案は、どれも見る（前回の一覧にあるものも：rebuild が一覧に戻した法案は、議案の記録の項目を残したまま一覧に並ぶ）
+  const stillHidden = new Set(merged.shadowed.map(s => s.bill.id));
+  const unshadowed = [...hidden, ...hiddenBills(state.gian, new Set()).filter(b => prevIds.has(b.id))].filter(b => !stillHidden.has(b.id));
   rememberBills(state.gian, items, merged.shadowed);
 
   // ここから先の段：資料 → AIによる整形 → 資料のポイント → 案件。同じページは1回の実行で1度だけ取る
@@ -219,9 +229,9 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   if (opts.dryRun) { console.log('\n  --dry-run のため、書き出していません。'); return allFailed ? 1 : 0; }
   if (!allFailed) {
     writeJson(latestFile, { generatedAt: now.toISOString(), items } satisfies UpdatesFile);
-    // 保管用ファイルには、今回触った項目と、あとの段で変えた項目（資料やポイントを付けた・開催の知らせを直した・
+    // 保管用ファイルには、今回触った項目と、陰から出た法案と、あとの段で変えた項目（資料やポイントを付けた・開催の知らせを直した・
     // AIの文にした・AIによる整形を試した印を付けた）を、最後の姿で書く
-    writeArchive(DATA_DIR, archiveItems(merged.touched, [...derived.keys(), ...held.changed.map(c => c.id), ...aiChanged], items), now);
+    writeArchive(DATA_DIR, archiveItems([...merged.touched, ...unshadowed], [...derived.keys(), ...held.changed.map(c => c.id), ...aiChanged], items), now);
     writeJson(join(DATA_DIR, 'briefing.json'), briefing);
     if (grants) writeJson(join(DATA_DIR, 'programs/jgrants.json'), { generatedAt: now.toISOString(), items: grants } satisfies JGrantsFile);
     writeJson(join(DATA_DIR, 'matters.json'), plainStrings(matters.file));
@@ -264,6 +274,7 @@ function checkHealth(maxFailures: number): number {
   const curated = readJson<UpdatesFile | null>(join(DATA_DIR, 'updates/curated.json'), null);
   const latest = readJson<UpdatesFile | null>(join(DATA_DIR, 'updates/latest.json'), null);
   if (curated) warnHandsBehind(curated.items, billItems(latest?.items ?? []));
+  warnMattersAhead(readJson<MattersFile | null>(join(DATA_DIR, 'matters.json'), null)?.items ?? []);
   for (const { status: s, known, expired } of v.failing) {
     console.log(`  × ${s.name}: ${s.failures ?? 1}回続けて失敗（${s.error ?? '理由不明'}）${s.lastOk ? `／最後に成功したのは ${jstDate(new Date(s.lastOk))}` : ''}`);
     if (known && expired) console.log(`    理由の分かっている失敗の印（${known.since} から）は、期限（${known.until}）を過ぎました。いまも同じ理由かを確かめて、印の期限を延ばすか、印を外してください：${known.reason}`);
@@ -327,8 +338,17 @@ async function discover(urls: string[]): Promise<number> {
 }
 
 /**
+ * 議案の記録（state/gian.json）に残した、人が書いた動きの陰の法案のうち、一覧（listed の id）に無いものに、いまの規則を当てた姿。
+ * 一覧を作る段（collect と rebuild）は、これも前回の分として重ねる（mergeUpdates が、人が書いた動きの写しを、この法案に合わせる。
+ * 渡さないと、写しは法案を見失い、人が書いた段階と文に戻って、reclassify --check を通らない）
+ */
+function hiddenBills(gian: CollectorState['gian'], listed: ReadonlySet<string>): UpdateItem[] {
+  return reclassify(Object.values(gian).map(g => g.item).filter((i): i is UpdateItem => !!i && !listed.has(i.id)), classifyDefs()).items;
+}
+
+/**
  * 法案の項目：一覧の法案と、議案の記録（state/gian.json）に残した、人が書いた動きの陰の法案（いまの規則を当てた姿）。
- * 人が書いた動きの写しの段階と、前のままのときの文は、これに合わせる（store.ts の liveHand）
+ * 人が書いた動きの写しは、これと比べる（並んでいれば段階を、前のままなら文も、これに合わせる。先に進んでいれば、段階も人が書いたまま：store.ts の liveHand）
  */
 function billItems(listed: readonly UpdateItem[]): UpdateItem[] {
   const gian = readJson<CollectorState['gian']>(join(DATA_DIR, 'state/gian.json'), {});
@@ -347,6 +367,16 @@ function warnHandsBehind(curated: readonly UpdateItem[], bills: readonly UpdateI
     if (env('GITHUB_ACTIONS')) console.log(`::warning title=人が書いた動きが法案の経過より前のままです::${h.id} の段階（${h.own}）が、${h.bill} の実際の経過（${h.live}）より前です。yukue/data/updates/curated.json を書き直してください。`);
   }
   return behind.length;
+}
+
+/** 人が定義した案件のうち、集めた動きで、定義に書いた段階より先に進んだものを挙げる（derive/matters.ts の mattersAhead）。終了コードは変えない */
+function warnMattersAhead(items: readonly Matter[]): void {
+  const file = join(DATA_DIR, 'matters/curated.json');
+  if (!existsSync(file)) return;
+  for (const m of mattersAhead(loadCuratedMatters(file).defs, items)) {
+    console.log(`  △ 人が定義した案件 ${m.id}「${m.title}」は、集めた動きで「${m.live}」の段階に進みました（定義は「${m.own}」のまま）。その段階までの、まだ決まっていないことと次の節目は出していません。matters/curated.json の段階・説明・まだ決まっていないこと・次の節目を書き直してください。`);
+    if (env('GITHUB_ACTIONS')) console.log(`::warning title=人が定義した案件が先の段階に進みました::${m.id} は「${m.live}」の段階です（定義は「${m.own}」のまま）。yukue/data/matters/curated.json を書き直してください。`);
+  }
 }
 
 /**
@@ -377,7 +407,8 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   for (const i of r.removed.slice(0, 40)) console.log(`  ${show(i)}  →  外す   ${i.title.slice(0, 44)}`);
   // 人が書いた動きの写しを、いまの curated.json に合わせる（ファイルがないときは、写しに触らない）
   const curated = readJson<UpdatesFile | null>(join(DATA_DIR, 'updates/curated.json'), null);
-  // 法案を指す動きの写しは、陰の法案（議案の記録に残した項目。下で当て直すのと同じ姿）の段階と、前のままなら文に合わせる（store.ts の liveHand）
+  // 法案を指す動きの写しは、陰の法案（議案の記録に残した項目。下で当て直すのと同じ姿）と比べ、並んでいれば段階を、前のままなら文も合わせる。
+  // 先に進んでいる写しは、段階も人が書いたまま（store.ts の liveHand）
   const bills = billItems(r.items);
   const hand = curated ? syncCurated(r.items, curated.items, bills) : { items: r.items, changed: [], removed: [] };
   for (const i of hand.changed) console.log(`  人が書いた動きの写しを、いまの updates/curated.json の内容に   ${i.title.slice(0, 44)}`);
@@ -390,7 +421,7 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
   const lifted = hand.items.filter((i, n) => n > 0 && byNewest(hand.items[n - 1]!, i) > 0);
   for (const i of lifted.slice(0, 40)) console.log(`  並びを、すぐ上の項目より前に（${i.date}・重要度${i.importance}）   ${i.title.slice(0, 44)}`);
   if (lifted.length) console.log(`  一覧の並びを、collect と同じ並べ方（日付の新しい順、同じ日は重要度の高い順）にそろえます（ずれは${lifted.length}か所）。`);
-  // 補助金の一覧の「採択のあとの手続き」の印も、題から付け直す
+  // 補助金の一覧の「新しく申し込めない窓口」の印も、題とIDから付け直す
   const grantsFile = join(DATA_DIR, 'programs/jgrants.json');
   const grants = readJson<JGrantsFile | null>(grantsFile, null);
   const marked = grants?.items.map(markProcedure) ?? [];
@@ -398,7 +429,7 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
 
   console.log(`\n  ${r.changed.length}件の分類が変わりました（全${latest.items.length}件）。`);
   if (r.removed.length) console.log(`  ${r.removed.length}件は、いまの規則では一覧に載せないので外します。`);
-  if (remarked) console.log(`  補助金の一覧（programs/jgrants.json）で、採択のあとの手続きの印が${remarked}件変わります。`);
+  if (remarked) console.log(`  補助金の一覧（programs/jgrants.json）で、新しく申し込めない窓口の印が${remarked}件変わります。`);
   const handN = hand.changed.length + hand.removed.length;
   if (handN) console.log(`  人が書いた動き（updates/curated.json）の写しが${handN}件変わります。`);
   // 月ごとの保管用ファイル（一覧から外れた項目も残る）にも、同じ規則を当てる
@@ -446,8 +477,9 @@ function reclassifyLatest(dryRun: boolean, check: boolean): number {
       return 1;
     }
     if (curated) warnHandsBehind(curated.items, bills);
-    if (differs) console.error('  上に挙げたもの（保存した一覧とその並び・保管用ファイル・議案の記録・案件の一覧・補助金の一覧の「採択のあとの手続き」の印・きょうの3件のどれか）が、いまの分類の規則か、人が書いた動き（updates/curated.json）と合っていません（案件の説明は、人が定義した案件 matters/curated.json とも、案件の止まった印は、議案の記録 state/gian.json の審議状況とも比べます）。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
-    else console.log(`  保存した一覧と保管用ファイルは、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}${matters ? '案件の一覧も、いまの書き方と決まりのとおりです。' : ''}${grants ? '補助金の一覧の「採択のあとの手続き」の印も、いまの決まりのとおりです。' : ''}`);
+    warnMattersAhead(matters?.items ?? []);
+    if (differs) console.error('  上に挙げたもの（保存した一覧とその並び・保管用ファイル・議案の記録・案件の一覧・補助金の一覧の「新しく申し込めない窓口」の印・きょうの3件のどれか）が、いまの分類の規則か、人が書いた動き（updates/curated.json）と合っていません（案件の説明は、人が定義した案件 matters/curated.json とも、案件の止まった印は、議案の記録 state/gian.json の審議状況とも比べます）。`node src/cli.ts reclassify` を実行して、結果をコミットしてください。');
+    else console.log(`  保存した一覧と保管用ファイルは、いまの分類の規則と合っています。${curated ? '人が書いた動きの写しも、updates/curated.json と同じです。' : ''}${prevBriefing ? 'きょうの3件も、いまの決まりで選んだものと同じです。' : ''}${matters ? '案件の一覧も、いまの書き方と決まりのとおりです。' : ''}${grants ? '補助金の一覧の「新しく申し込めない窓口」の印も、いまの決まりのとおりです。' : ''}`);
     return differs ? 1 : 0;
   }
   if (dryRun) { console.log('  --dry-run のため、書き出していません。'); return 0; }
@@ -588,7 +620,11 @@ async function compare(models: string[], limit: number, out: string): Promise<nu
   return results.some(c => c.results.some(r => r.fields)) ? 0 : 1;
 }
 
-/** 保管用ファイルから一覧を作り直す。通信はしない。 */
+/**
+ * 保管用ファイルから一覧を作り直す。通信はしない。
+ * 人が書いた動きの陰の法案（議案の記録 state/gian.json にだけ残し、保管用ファイルには無い）も、collect と同じに重ねる
+ * （人が書いた動きの写しを、法案の実際の経過に合わせたまま作り直す。作り直したあとも reclassify --check を通る）
+ */
 function rebuildLatest(dryRun: boolean): number {
   const file = join(DATA_DIR, 'updates/latest.json');
   const latest = readJson<UpdatesFile>(file, { generatedAt: '', items: [] });
@@ -596,7 +632,9 @@ function rebuildLatest(dryRun: boolean): number {
   const now = new Date();
   // 保管用ファイルの項目は、そのときの規則で分類したままなので、いまの規則を当ててから戻す
   const defs = classifyDefs();
-  const r = rebuildFromArchive(reclassify(latest.items, defs).items, curated, reclassify(readArchive(DATA_DIR), defs).items, now);
+  const gian = readJson<CollectorState['gian']>(join(DATA_DIR, 'state/gian.json'), {});
+  const held = [...reclassify(latest.items, defs).items, ...hiddenBills(gian, new Set(latest.items.map(i => i.id)))];
+  const r = rebuildFromArchive(held, curated, reclassify(readArchive(DATA_DIR), defs).items, now);
   const before = new Set(latest.items.map(i => i.id));
   const after = new Set(r.items.map(i => i.id));
   const back = r.items.filter(i => !before.has(i.id));

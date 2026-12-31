@@ -8,7 +8,7 @@
 import { AI_PROFILE_SWITCH } from '../content.ts';
 import { aiProfileSummary } from '../lib/aiProfile.ts';
 import { useApp, useUi } from '../state/context.ts';
-import '../styles/aiswitch.css';
+import '../styles/chat.css';
 
 interface Props {
   /** 入力の id（マイページは pf-ai、申請の準備は ad-ai、「AIに聞く」は ch-pf） */

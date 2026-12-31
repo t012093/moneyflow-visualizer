@@ -8,14 +8,15 @@
  *   読み込んでいるあいだと、読み込めなかったときは出さない（それぞれの画面が、待つ・LoadFailed を出す）。
  *   アドレスは、読む人がこの1行を見る前に書きかえない（それぞれの画面）。
  *
- * NoResults：絞り込み・さがす語に合うものが0件のとき。何で絞ったかを言い、いつも「条件をはずす」を出す。
+ * NoResults：絞り込み・さがす語に合うものが0件のとき。何で絞ったかを言い、いつも「条件を外す」を出す。
  *   読み上げの欄（role="status"）にはしない（打つたびに文が変わり、そのたびに同じ文を読み上げてしまう）。
  *   0件になったとき（0件のまま画面に来たときも）と、押してえらぶ条件が変わったときに1回だけ、打つ手が止まってから、
  *   見えない「お知らせ」の欄で文を読み上げる（say。打っていることばが変わっただけでは読み直さない：noResultsKey）。
  */
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { AddressTarget, Way } from '../state/target.ts';
-import '../styles/states.css';
+import { KeepDates } from './KeepDates.tsx';
+import { P } from './Kit.tsx';
 import { say } from './viewFocus.ts';
 
 export type { Way } from '../state/target.ts';
@@ -60,7 +61,7 @@ export function NotHere({
     return (
       <div className={join('state nh', className)} data-nh="page">
         <H>{title}</H>
-        {text && <p>{text}</p>}
+        {text && <P>{text}</P>}
         <div className="state-act">
           {ways.map(w => (
             <a key={w.href} className="btn btn-ghost" href={w.href}>
@@ -75,7 +76,11 @@ export function NotHere({
     <div className={join('nh nh-line', className)} data-nh="line">
       <p>
         <b>{title}</b>
-        {text && <span>{text}</span>}
+        {text && (
+          <span>
+            <KeepDates text={text} />
+          </span>
+        )}
       </p>
       {ways.length > 0 && (
         <p className="nh-ways">
@@ -138,7 +143,7 @@ function useSayNoResults(text: string, key: string): void {
 /**
  * 0件の知らせ。conds は、いま効いている条件のことば（絞り込みの名前・さがす語）。onClear は、条件をすべてはずす。
  * typed は、conds のうち、欄に打っていることば（打つたびには読み上げない。useSayNoResults）。
- * 条件があるときは、いつも「条件をはずす」を出す（はずすものが何も無いときだけ、押しても変わらないボタンは出さない）。
+ * 条件があるときは、いつも「条件を外す」を出す（はずすものが何も無いときだけ、押しても変わらないボタンは出さない）。
  * children は、文のあとに足すもの（ほかにさがせる所など）
  */
 export function NoResults({
@@ -146,7 +151,7 @@ export function NoResults({
   typed,
   what,
   onClear,
-  clearLabel = '条件をはずす',
+  clearLabel = '条件を外す',
   className,
   children
 }: {
@@ -162,7 +167,7 @@ export function NoResults({
   useSayNoResults(text, noResultsKey(conds, typed));
   return (
     <div className={join('nr', className)}>
-      <p className="nr-text">{text}</p>
+      <P className="nr-text">{text}</P>
       {children}
       {conds.some(Boolean) && (
         <button className="btn btn-ghost nr-clear" type="button" onClick={onClear}>

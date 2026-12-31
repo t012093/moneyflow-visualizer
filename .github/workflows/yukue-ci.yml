@@ -116,13 +116,33 @@ jobs:
         run: npm run build
 
   # ビルドした画面を、実際のブラウザー（Chromium）で開いて確かめる：どの画面も横にはみ出さない、
-  # コンソールにエラーが出ない、主な操作が進む（yukue/web/scripts/browser-check.cjs）。
+  # コンソールにエラーが出ない、主な操作が進む（yukue/web/scripts/browser-check*.cjs）。
   # 外へのリクエストはすべて止めるので、通信はしない。
-  # 6本の確かめを順に走らせて、30分ほどかかる（うち全体の確かめが11〜12分）。30分の上限では、少し遅い日に最後の確かめの途中で打ち切られた。
+  # 順に走らせると1時間を超えるので、7つに分けて同時に走らせる。全体の確かめ（browser-check）は、かたまりを順番に配って
+  # 4つに分ける（YUKUE_SHARD。どれかが必ず受け持つので、確かめを足しても、ここは直さなくてよい）。
+  # 1つが落ちても、ほかは終わりまで走らせる（どこが落ちたかを、1回で見る）。
   browser:
-    name: Web in a browser
+    name: Web in a browser (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: whole app 1/4
+            shard: 1/4
+          - part: whole app 2/4
+            shard: 2/4
+          - part: whole app 3/4
+            shard: 3/4
+          - part: whole app 4/4
+            shard: 4/4
+          - part: views
+            views: true
+          - part: chat
+            chat: true
+          - part: programmes
+            programmes: true
     defaults:
       run:
         working-directory: yukue/web
@@ -158,6 +178,7 @@ jobs:
 
       # ビルドしたもの（4173）と、部品だけのページを出す開発サーバー（4174）を立てておく
       - name: Serve the build
+        id: serve
         run: |
           nohup npx vite preview --port 4173 --strictPort > preview.log 2>&1 &
           nohup npx vite --port 4174 --strictPort > dev.log 2>&1 &
@@ -167,30 +188,40 @@ jobs:
           done
 
       - name: Check the whole app
+        if: matrix.shard
         run: npm run browser-check
+        env:
+          YUKUE_SHARD: ${{ matrix.shard }}
 
       - name: Check the project and payee views
+        if: matrix.views
         run: npm run browser-check-projects
         env:
           YUKUE_DEV_URL: http://127.0.0.1:4174/
 
+      # 1つが落ちても、のこりの画面を見る（ビルドまで進んでいれば）
       - name: Check the search view
+        if: matrix.views && !cancelled() && steps.serve.outcome == 'success'
         run: npm run browser-check-search
 
       - name: Check the money-flow view
+        if: matrix.views && !cancelled() && steps.serve.outcome == 'success'
         run: npm run browser-check-flow
 
       # 日付・締切・年度・集めた日時の書き方が、どの画面でも決まり（yukue/docs/dates.md）どおりか。ホームは、時計を3日・40日先へ
       # 動かしても、データの古さを最初の画面に出しているかを見る（yukue/web/scripts/browser-check-dates.cjs）
       - name: Check the date forms on every view
+        if: matrix.views && !cancelled() && steps.serve.outcome == 'success'
         run: npm run browser-check-dates
 
       # 「AIに聞く」と「AIとつなぐ」：にせのAIサーバーと、キーのない本物のサーバーを自分で立てて確かめる
-      # （4351・4352）。3通りのビルドを自分で作るので、ほかの確かめのあとに置く。外へは通信しない。
+      # （4351・4352）。3通りのビルドを自分で作る。外へは通信しない。
       - name: Check the chat and the connector page
+        if: matrix.chat
         run: npm run browser-check-chat
 
       # 「制度をさがす」「申請の準備」「マイページ」：2通りのビルド（AIのサーバーの場所なし／あり）を自分で作り、
       # 自分で出して確かめる（4341）。AIのサーバーへの通信はブラウザーの中で差しかえるので、外へは通信しない。
       - name: Check the programme, application and settings views
+        if: matrix.programmes
         run: npm run browser-check-find

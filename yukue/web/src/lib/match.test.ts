@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { PREFS } from '../content.ts';
 import { program, programs } from '../test/fixtures.ts';
-import { confirmFor, matchProgram, matchPrograms, type Match } from './match.ts';
+import { confirmFor, levelText, matchProgram, matchPrograms, type Match } from './match.ts';
 import { applyPreset, cleanProfile, PF0, profileSummary, toggleAim, toggleKid, type Profile } from './profile.ts';
 
 const pf = (over: Partial<Profile>): Profile => ({ ...PF0, kids: [], aims: [], ...over });
@@ -63,6 +64,20 @@ describe('設定と制度の照合（制度のデータに付いている条件�
     expect(matchProgram(sick, pf({ kind: 'person', work: 'emp' }))).toMatchObject({ lv: 'when', why: ['仕事を休んだときに使えます。', '勤めている'] });
     expect(matchProgram(sick, pf({ kind: 'person', work: 'part' }))?.lv).toBe('maybe');
     expect(matchProgram(sick, pf({ kind: 'person' }))).toMatchObject({ lv: 'maybe', ask: ['働き方'] });
+  });
+
+  it('設定で見られる条件が1つも合わない「条件しだい」は、「いまの設定では、合わない見込み」と言う。いつ使うかの書かれた制度では言わない', () => {
+    const rules = [
+      { field: 'work' as const, anyOf: ['seek'], yes: '求職中', no: '仕事を探している人が対象', ask: '働き方', otherwise: 'maybe' as const },
+      { field: 'income' as const, anyOf: ['a'], yes: '300万円未満', no: '世帯の収入が低い人が対象', ask: '世帯の年収', otherwise: 'maybe' as const }
+    ];
+    const p = program({ id: 'x', aud: ['person'], rules });
+    const said = (over: Partial<Profile>, q = p): string => levelText(q, matchProgram(q, pf({ kind: 'person', ...over }))!);
+    expect(said({ work: 'emp', income: 'b' })).toBe('いまの設定では、合わない見込み');
+    expect(said({ work: 'emp' })).toBe('条件しだい');
+    expect(said({ work: 'emp', income: 'a' })).toBe('条件しだい');
+    expect(said({ work: 'seek', income: 'a' })).toBe('対象の可能性が高い');
+    expect(said({ work: 'emp', income: 'b' }, { ...p, whenNote: '仕事を辞めたときに使えます。' })).toBe('条件しだい');
   });
 
   it('数の条件：上限と下限。数として読めない入力は、未入力として扱う', () => {
@@ -189,12 +204,21 @@ describe('プロフィール', () => {
     expect(cleanProfile({ kind: 'person', sendToAi: true }).sendToAi).toBe(true);
   });
 
-  it('設定をひとことで', () => {
+  it('設定をひとことで（制度をさがすの帯と同じことば）。雇用保険と世帯の年収は、答えていても入れない', () => {
+    expect(applyPreset('person', PF0)).toMatchObject({ koyo: 'yes', income: 'b' });
     expect(profileSummary(PF0)).toBe('');
-    expect(profileSummary(applyPreset('person', PF0))).toBe('個人 ・ 東京都 ・ 子ども：小・中学生 ・ 会社員・公務員');
-    expect(profileSummary(applyPreset('biz', PF0))).toBe('事業者 ・ 大阪府 ・ 個人事業主 ・ 小売・飲食 ・ 従業員3名 ・ 創業2年');
-    expect(profileSummary(pf({ kind: 'npo', oform: 'npo', staff: '5' }))).toBe('NPO・団体 ・ NPO法人 ・ 職員5名');
-    expect(profileSummary(pf({ kind: 'local', pref: '北海道' }))).toBe('自治体 ・ 北海道');
+    expect(profileSummary(applyPreset('person', PF0))).toBe('東京都 ・ 個人 ・ 子ども：小・中学生 ・ 会社員・公務員');
+    expect(profileSummary(applyPreset('biz', PF0))).toBe('大阪府 ・ 個人事業主 ・ 小売・飲食 ・ 創業2年 ・ 従業員3人');
+    expect(profileSummary(pf({ kind: 'npo', oform: 'npo', staff: '5' }))).toBe('NPO法人 ・ 職員5人');
+    expect(profileSummary(pf({ kind: 'local', pref: '北海道' }))).toBe('北海道 ・ 自治体');
+  });
+
+  it('設定の欄が書かない値（無い都道府県、数字でない人数・年数）は、読まずに捨てる。全角の数字とけた区切りは、欄と同じにそろえる', () => {
+    expect(cleanProfile({ kind: 'biz', pref: '火星', staff: 'abc', years: 'x' })).toEqual({ ...PF0, kind: 'biz' });
+    for (const bad of [-5, 1.5, '-3', '1.5', '12人', '1234567', '1e3', NaN, null, {}, ['3']]) expect(cleanProfile({ kind: 'biz', staff: bad }).staff, String(bad)).toBe('');
+    expect(cleanProfile({ kind: 'biz', staff: 12, years: '0' })).toMatchObject({ staff: '12', years: '0' });
+    expect(cleanProfile({ kind: 'biz', staff: '１２', years: ' 1,200 ' })).toMatchObject({ staff: '12', years: '1200' });
+    for (const pref of PREFS) expect(cleanProfile({ pref }).pref).toBe(pref);
   });
 
   it('保存されていた値は、知っているものだけを読む', () => {

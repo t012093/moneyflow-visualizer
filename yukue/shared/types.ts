@@ -69,7 +69,7 @@ export interface UpdateItem {
   /**
    * AIによる整形を試して、AIの文を使わなかった日時（ISO 8601）。AIの文に、日がたつと正しくなくなる言い方があったか、
    * です・ますで書かれていなかったとき（enriched は rules のまま）。入っていれば、この日時から3日のあいだ（collector の ENRICH_RETRY_DAYS）、
-   * AIによる整形をやり直さない。題か段階が変われば外す
+   * AIによる整形をやり直さない。題か段階が変われば外す（国会の議案は、日付が変わったときも外す）
    */
   enrichChecked?: string;
   /** 発表ページに付いていた資料（PDF・Excel など）。多いときは先頭から12件 */
@@ -163,6 +163,8 @@ export interface FlowSource {
   alias?: string[];
   trend?: number[];
   desc: string;
+  /** 使いみちが法律で決まっている財源だけ：その決まりを言う文と、出典（BudgetFile.sources の id） */
+  rule?: { text: string; src: string };
   /** 正確な金額と前年度の当初予算 */
   exact?: ExactAmount;
 }
@@ -268,12 +270,23 @@ export interface ProgramCutoff {
 export interface Program {
   id: string;
   name: string;
+  /**
+   * この制度の、ほかの呼び方（前の名前、ふだんの呼び方、略した名前）。さがすときと、AIに聞くの答えで、この制度のことだと読んでよいものだけ。
+   * 似た名前の、ちがう制度は入れない（nameNote に書く）
+   */
+  aka?: string[];
+  /** 名前についての説明の1文：前の名前、よく使われる呼び方、似た名前のちがう制度。公式ページで確かめたことだけ */
+  nameNote?: string;
   kind: string;
   aud: Audience[];
   theme: ThemeId;
   amt: string;
   amtNote: string;
   who: string;
+  /** どんなときに使う制度か。ふだんのことばで、「〜とき」で終わる（「仕事以外の病気やけがで、仕事を休んだとき」）。だれが使えるかは who と criteria に */
+  scene?: string;
+  /** 一覧の行に出す短い言い方。無ければ、元の文（name・amt・who・statusText）をそのまま出す */
+  short?: ProgramShort;
   by: string;
   /**
    * 受付の状態。open：受付中／soon：これから（受付の前、または日程の発表待ち）／always：通年／
@@ -302,6 +315,30 @@ export interface Program {
   sources?: SourceLink[];
   /** 公式ページで中身を確かめた日（YYYY-MM-DD） */
   checkedAt?: string;
+  /** ホームの「使える制度をさがす」に出すとき：どの組か（g）と、組の中の順（o。小さいほど先）。組は web/src/lib/homePrograms.ts */
+  home?: ProgramHome;
+}
+
+export interface ProgramHome {
+  g: 'life' | 'work' | 'biz';
+  o: number;
+}
+
+/**
+ * 制度の、一覧の行（制度をさがす・マイページ・ウォッチ・ホーム）に出す短い言い方。1、2行で読めるように、元の文から選んで短くしたもの。
+ * 元の文に無いことは書かない（数は元の文にあるものだけ：web/src/lib/programs.real.test.ts が確かめる）。使えるかどうかを分ける条件は落とさない。
+ * くわしい所（行の「くわしく」・申請の準備）とチャットの答えは、いつも元の文を使う
+ */
+export interface ProgramShort {
+  /** 名前（「持続化補助金（一般型）」） */
+  name?: string;
+  /** 金額（「年45万7,200円まで」） */
+  amt?: string;
+  /** だれのためのものか（「高校などに通う生徒。金額は、私立の場合の上限」） */
+  who?: string;
+  /** 締切の日が無い制度の、いつ：ひとこと（「通年」「春と秋」）と、その説明（「生まれて15日以内」） */
+  when?: string;
+  whenText?: string;
 }
 
 /**
@@ -344,8 +381,9 @@ export interface JGrant {
   employees: string | null;
   url: string;
   /**
-   * 新しく申し込む公募ではなく、採択のあとの手続き（交付申請・実績報告・各種の報告や届・請求）か練習用の窓口。
-   * 題の言葉から収集システムが付ける。ないときは公募として扱ってよい
+   * 新しく申し込めない窓口：採択のあとの手続き（交付申請・実績報告・各種の報告や届・請求）、公募の終わった補助金（あとの手続きのために
+   * 窓口だけが開いている）、練習用。題の言葉と、説明文を読んで確かめた表から、収集システムが付ける（collector/src/sources/jgrants.ts）。
+   * ないときは公募として扱ってよい
    */
   procedure?: boolean;
 }
@@ -439,6 +477,11 @@ export interface MatterNext {
   at: number;
   /** 時期（「日程は未公表」「例年は12月下旬」） */
   when: string;
+  /**
+   * これより先には起きない日（2026-12-31）：目安の時期（「例年は12月下旬」）なら、その時期の終わり。時期が分からなければ、属する年度の終わりなど。
+   * 過ぎたら、これからの予定としては出さない。人が書いた案件には必ず書く
+   */
+  until?: string;
   /** 段階の線の上に出す短い言い方 */
   s?: string;
   /** 何が起きるか（「政府案の閣議決定」） */
@@ -581,8 +624,9 @@ export interface RsProject {
   methods: string[];
   accounts: string[];
   years: RsYear[];
-  /** 支出先（支出額の大きい順に上位） */
+  /** 支出先（支出額の大きい順に上位10。1つの法人番号に名前がいくつも書かれていれば、名前ごとに分け、全部残すので、10より多いことがある） */
   payees: RsPayee[];
+  /** 記載の数（payees に無い分も） */
   payeeCount: number;
   /** 公式のレビューシート */
   sheet: string | null;
@@ -599,7 +643,7 @@ export interface RsCorp {
   n: string;
   /** 記載された支出額の合計（円）。事業の中の支出の段階が重なると、二重に数えていることがある */
   a: number;
-  /** 記載の件数 */
+  /** シートに載った回数（事業の中のまとまりごと、名前ごとに1回） */
   k: number;
   /** 支出額の大きい事業（予算事業ID、最大5件） */
   p: string[];

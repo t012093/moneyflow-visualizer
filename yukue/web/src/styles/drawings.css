@@ -1,0 +1,204 @@
+/* お金の流れの図（ホームとお金の流れ）。線の色は styles.css の --k0〜--k5、えらんだ流れは --r0〜--r5。
+   横は幅いっぱいに伸ばし、高さと線の太さは px のまま。左右の余白は、ページの余白（--m）と同じ割合にそろえてある */
+.fl{position:relative}
+.fl svg{display:block;max-width:none;pointer-events:none}
+.fl .ext{display:inline-block}
+.fl svg path{fill:none;vector-effect:non-scaling-stroke}
+.fl .k0{stroke:var(--k0)}.fl .k1{stroke:var(--k1)}.fl .k2{stroke:var(--k2)}.fl .k3{stroke:var(--k3)}.fl .k4{stroke:var(--k4)}.fl .k5{stroke:var(--k5)}
+.fl .is-on .k0{stroke:var(--r0)}.fl .is-on .k1{stroke:var(--r1)}.fl .is-on .k2{stroke:var(--r2)}.fl .is-on .k3{stroke:var(--r3)}.fl .is-on .k4{stroke:var(--r4)}.fl .is-on .k5{stroke:var(--r5)}
+.fl .ds{stroke-dasharray:6 5}
+.fl svg .fl-deep{fill:var(--deep)}
+
+/* ---------- 川（広い画面） ---------- */
+.fl-wide{max-width:1440px;margin:0 auto}
+.fl-flow{position:relative;height:var(--fl-h)}
+.fl-flow>svg{width:100%;height:100%;stroke-width:var(--fl-sw)}
+.fl-src{position:absolute;inset:0 0 auto}
+.fl-src li{position:absolute;left:var(--x);top:3px;width:max-content;line-height:1.3;font-size:15px;font-weight:700}
+.fl-src b{display:block}
+.fl-src-n{display:block;white-space:nowrap}
+.fl-src .n{font-size:clamp(21px,1.8cqw,26px);font-weight:400;line-height:1.1}
+/* 名前が2行になるときは、金額を上にして、数字の高さをそろえる */
+.fl-src.is-fold li{max-width:calc(var(--w) + 2px);display:flex;flex-direction:column-reverse}
+/* 出どころが多いとき：金額を束の上に、名前を束の右に縦に */
+.fl-src.is-stand li{max-width:none}
+.fl-src.is-stand b{position:absolute;left:calc(var(--bx));top:33px;writing-mode:vertical-rl;line-height:18px;white-space:nowrap}
+.fl-src.is-list{position:absolute;display:flex;flex-wrap:wrap;gap:0 18px;padding:0 0 0 var(--m);right:33%}
+.fl-src.is-list li{position:static;display:flex;gap:6px;max-width:none;align-items:baseline}
+.fl-total{position:absolute;left:32.361%;top:var(--fl-cy);transform:translate(-50%,-52%);color:var(--on-deep);white-space:nowrap;line-height:1;text-align:center}
+.fl-total .n{font-weight:200;font-size:clamp(72px,7.4cqw,106px);letter-spacing:-.01em}
+.fl-total small{font-size:clamp(18px,1.7cqw,24px);margin-left:.35em}
+.fl-total-note{display:block;font-size:16px;line-height:1.4;margin-top:4px}
+.fl-cap{position:absolute;left:58.056%;width:11.6%;top:calc(var(--fl-cy) - 24px);font-size:15px;line-height:1.55;color:var(--quiet)}
+.fl-aside{position:absolute;z-index:1;right:var(--m);top:14px}
+.fl-uses{display:grid;padding:9px var(--m) 0}
+/* 1つの名前が2行になっても、金額と前年度からの差の高さをそろえる（名前・金額・差の3段を、列どうしで分け合う） */
+.fl-uses>li,.fl-uses .fl-use{display:grid;grid-row:span 3;grid-template-rows:subgrid;justify-items:start}
+.fl-uses b{align-self:end}
+.fl-use{padding:0 10px 6px 0;line-height:1.4;color:inherit;text-decoration:none}
+.fl-use b{font-size:17px;font-feature-settings:"palt"}
+.fl-amt{white-space:nowrap}
+.fl-use .n{font-size:var(--fl-num);line-height:1.08}
+.fl-use small{font-size:15px;margin-left:3px}
+.fl-use em{font-style:normal;font-size:15px;color:var(--quiet);margin-top:2px}
+button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.3em}
+.fl-use[aria-pressed="true"],.fl-use.is-on,.fl-use[aria-pressed="true"] em,.fl-use.is-on em{color:var(--soon)}
+/* えらんだ流れは、色のほかに、名前の太い下線でも分かる */
+.fl-use[aria-pressed="true"] b,.fl-use.is-on b{text-decoration:underline;text-decoration-thickness:3px;text-underline-offset:.3em}
+
+/* ---------- 川（細い画面） ----------
+   左の幹は、行の絵から上へ長くのびた線。池と曲がりの絵（.fl-ntop）は地の色を持ち、その下を通る幹を隠す。
+   曲がりの終わりは幹と同じ位置なので、絵の下の端で切れても線はつづいて見える。
+   文書の順は、見出しと文（.fl-nsay）が先。見える順は order で、絵の下に置く */
+.fl-narrow{position:relative;display:flex;flex-direction:column;isolation:isolate;overflow:hidden;overflow:clip;stroke-width:var(--fl-sw)}
+.fl .fl-ground{fill:var(--ground)}
+.fl-nhead{position:relative;z-index:1;height:calc(var(--fl-pool) * var(--z))}
+.fl-ntop{position:absolute;left:0;top:0;width:100%;height:calc(var(--fl-head) * var(--z));overflow:hidden}
+.fl-src.is-narrow li{position:static}
+.fl-src.is-narrow .fl-src-n{position:absolute;left:var(--x);top:3px;line-height:1}
+.fl-src.is-narrow .n{font-size:18px;line-height:1}
+.fl-src.is-narrow b{position:absolute;left:var(--b);top:calc(28px * var(--z));writing-mode:vertical-rl;font-size:15px;line-height:15px;white-space:nowrap}
+.fl-srclist{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:2px 18px;padding:8px var(--m) 14px;background:var(--ground)}
+.fl-srclist li{display:flex;align-items:baseline;gap:6px;font-size:16px;line-height:1.5}
+.fl-srclist .n{font-size:20px;font-weight:400}
+.fl-narrow .fl-total{left:50%;top:calc(var(--fl-cy) * var(--z));transform:translate(-50%,-53%)}
+.fl-narrow .fl-total .n{font-size:calc(60px * var(--z))}.fl-narrow .fl-total small{font-size:16px;margin-left:5px}
+.fl-nsay{order:1;position:relative;z-index:2;padding:calc(80px * var(--z)) var(--m) 14px var(--fl-txt)}
+.fl-nuses{order:2}
+.fl-row{position:relative;padding-bottom:calc((var(--h) - var(--up)) * var(--z))}
+.fl-row.is-open{padding-bottom:0}
+.fl-bend{position:absolute;left:0;bottom:0;width:100%;height:calc(var(--h) * var(--z));overflow:visible}
+.fl-lead{position:absolute;left:0;top:0;width:100%;height:1px;overflow:visible}
+.fl-cut{position:absolute;inset:0;overflow:hidden;overflow:visible clip;pointer-events:none}
+.fl-rest{position:relative;margin-top:calc(var(--h) * var(--z) * -1 + 8px);padding-top:calc(var(--h) * var(--z) - 8px);overflow:hidden;overflow:clip}
+.fl-text{position:relative}
+.fl-narrow .fl-use{display:block;width:100%;padding:10px var(--m) 6px var(--pad)}
+.fl-narrow .fl-use b{display:block;font-size:18px;line-height:25px}
+.fl-narrow .fl-amt{display:block;height:46px;line-height:46px}
+.fl-narrow .fl-use .n{font-size:44px;line-height:46px}
+.fl-narrow .fl-use em{display:block;margin:0;line-height:22px}
+.fl-narrow .is-slim .fl-use{display:grid;grid-template-columns:var(--fl-slim) calc(var(--fl-txt) - var(--fl-slim)) minmax(0,1fr);padding:9px 0 7px}
+.fl-narrow .is-slim .fl-use b{grid-area:1/2/3/3;padding:12px 14px 0 0;font-size:17px;line-height:23px}
+.fl-narrow .is-slim .fl-amt,.fl-narrow .is-slim .fl-use em{grid-column:3}
+.fl-narrow .is-slim .fl-use .n{font-size:40px}
+.fl-narrow .fl-use:focus-visible{outline-offset:-3px}
+.fl-narrow .fl-part .fl-text{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:6px;padding:7px var(--m) 5px var(--pad)}
+.fl-part h3{font-size:16px;line-height:24px}
+.fl-narrow .fl-part .fl-amt{height:auto;line-height:32px;margin-left:auto}.fl-part .n{font-size:28px}.fl-part small{font-size:15px;margin-left:2px}
+.fl-pend{position:relative;padding:4px var(--m) 8px var(--pad)}
+/* いちばん狭い画面：「エネルギー」が、名前の列に1行で入るように */
+@container main (max-width:339.98px){.fl-narrow .is-slim .fl-use b{padding-right:8px;font-size:15px}}
+@container main (min-width:600px){
+  .fl-src.is-narrow .n{font-size:24px}.fl-src.is-narrow b{font-size:16px}
+  .fl-narrow .fl-use b{font-size:20px;line-height:28px}.fl-narrow .fl-use .n{font-size:56px;line-height:58px}.fl-narrow .fl-amt{height:58px;line-height:58px}
+  .fl-narrow .is-slim .fl-use b{font-size:19px;padding-top:20px}.fl-narrow .is-slim .fl-use .n{font-size:50px}
+  .fl-narrow .fl-part .fl-text{padding:12px 15.4% 10px var(--pad)}.fl-part h3{font-size:18px;line-height:26px}.fl-part .n{font-size:38px}.fl-narrow .fl-part .fl-amt{line-height:40px}
+}
+
+/* ---------- えらんだ使いみちの内訳（広い画面。川のすぐ下） ---------- */
+.fl-split{position:relative;max-width:1440px;margin:0 auto}
+.fl-split>svg{position:absolute;left:0;top:0;width:100%;stroke-width:var(--fl-sw)}
+.fl-split-head,.fl-split-rows,.fl-split-foot{margin-left:41.667%;padding-right:var(--m)}
+.fl-split-head{padding-bottom:16px}
+.fl-split-rows li{display:grid;grid-template-columns:19.5% minmax(0,1fr);align-items:center;padding:5px 0}
+.fl-split .n{font-size:42px;line-height:1}
+.fl-split .is-small .n{font-size:32px}
+.fl-split .fl-amt small{font-size:15px;margin-left:4px}
+.fl-split h3{font-size:19px;line-height:1.4}
+.fl-split h3+p{font-size:16px;line-height:1.55;color:var(--quiet)}
+@container main (max-width:1240px){
+  .fl-split-rows li{grid-template-columns:23% minmax(0,1fr)}
+  .fl-split .n{font-size:36px}.fl-split .is-small .n{font-size:28px}
+}
+
+/* ---------- 年ごとの重なり ---------- */
+.fl-years{overflow:hidden;overflow:clip}
+.fl-years-in{position:relative;max-width:1440px;margin:0 auto;padding:30px var(--m) 0}
+.fl-years-in>svg{width:100%;height:var(--h);overflow:visible;stroke-width:var(--fl-sw)}
+.fl-years ol{position:absolute;inset:30px var(--m) 0;display:grid}
+.fl-years li{position:relative}
+.fl-yv,.fl-yo,.fl-yn{position:absolute;left:0;line-height:1;white-space:nowrap}
+.fl-yv.n,.fl-yo.n{font-size:27px;font-weight:400}
+.fl-yv.n{top:calc(var(--at) - 32px)}
+.fl-yo.n{top:calc(var(--at) + 9px);color:var(--soon)}
+.fl-yn{top:calc(var(--h) + 13px);font-size:16px;color:var(--quiet)}
+.fl-years li.is-on,.fl-years li.is-on .fl-yn{color:var(--soon)}
+.fl-years:not(.is-two) .fl-years-in{padding-bottom:36px}
+.fl-years.is-two .fl-yn{top:calc(var(--axis) + 9px)}
+.fl-years.is-two .fl-years-in{padding-bottom:14px}
+.fl-years.is-slim.is-two .fl-years-in{padding-bottom:30px}
+.fl-years.is-slim li:last-child .fl-yn{left:auto;right:0}
+.fl-years.is-slim .n{letter-spacing:-.03em}
+@container main (max-width:1240px){.fl-yv.n,.fl-yo.n{font-size:22px}.fl-yv.n{top:calc(var(--at) - 27px)}}
+@container main (max-width:599.98px){.fl-yv.n,.fl-yo.n{font-size:15.5px}.fl-yv.n{top:calc(var(--at) - 19px)}.fl-yo.n{top:calc(var(--at) + 6px)}}
+
+/* ---------- 幹（使いみちのページ） ---------- */
+.fl-trunk{overflow:hidden;overflow:clip;stroke-width:var(--fl-sw)}
+.fl-trunk-in{position:relative;max-width:1440px;margin:0 auto}
+.fl-trunk .ds{stroke-width:calc(var(--fl-sw) * .75);stroke-dasharray:9 7}
+.fl-trunk:not(.is-wide) .ds{stroke-width:var(--fl-sw);stroke-dasharray:6 5}
+.fl-trunk-head{position:relative;padding:22px var(--m) 0 var(--pad)}
+.fl-branch .fl-text{padding:22px var(--m) 2px var(--pad)}
+.fl-branch .fl-amt .n{font-size:var(--fs);line-height:1;letter-spacing:-.015em}
+.fl-branch .fl-amt{line-height:1}
+.fl-branch .fl-amt.is-on,.fl-here{color:var(--soon)}
+.fl-branch small{font-size:17px;margin-left:4px}
+.fl-branch h3{font-size:20px;line-height:28px;margin-top:4px}
+.fl-branch h3~p{font-size:16px;line-height:26px;max-width:38em}
+.fl-branch h3~.fl-here{font-weight:700}
+.fl-trunk.is-wide .fl-branch .fl-text{display:grid;grid-template-columns:32.74% minmax(0,1fr);align-items:end;min-height:96px;padding-top:20px;padding-bottom:0}
+.fl-trunk.is-wide .is-first .fl-text{padding-top:48px}
+.fl-trunk.is-wide .fl-branch .fl-amt{height:calc(var(--fs) - 6px);line-height:calc(var(--fs) - 6px)}
+.fl-trunk.is-wide .fl-branch .n{line-height:inherit}
+.fl-trunk.is-wide h3{font-size:24px;line-height:32px;margin-top:0}
+.fl-trunk.is-wide .fl-branch h3~p{font-size:17px;line-height:28px;margin-top:2px}
+@container main (min-width:600px) and (max-width:1023.98px){.fl-branch h3{font-size:24px;line-height:34px}.fl-branch h3~p{line-height:27px}}
+
+/* ---------- 池の帯 ---------- */
+.fl-pond{--on-deep-soon:color-mix(in srgb,var(--soon-line) 42%,var(--on-deep));position:relative;isolation:isolate;overflow:hidden;overflow:clip;color:var(--on-deep)}
+.fl-pond::before{content:"";position:absolute;z-index:-1;inset:2px 0;background:var(--deep)}
+.fl-edge{position:absolute;z-index:2;left:0;top:0;width:100%;height:96px}
+.fl-edge.is-down{top:auto;bottom:0;transform:scaleY(-1)}
+.fl-pond-in{position:relative;max-width:1440px;margin:0 auto;padding:104px var(--m) 100px}
+.fl-pond a{text-decoration-color:var(--deep-line)}
+.fl-pond :focus-visible{outline-color:var(--on-deep)}
+/* 線の色は暗い面の上なので、明るい・暗い表示で変えない */
+.fl-pond-row{position:relative;padding-left:62px;--x:calc(4px + var(--at) * var(--wide))}
+.fl-pond-row::before{content:"";position:absolute;left:var(--x);right:0;top:-9000px;bottom:0;border:solid var(--deep-line);border-width:0 0 2.5px 2.5px;border-bottom-left-radius:18px;pointer-events:none}
+.fl-pond-row.is-odd::before{border-color:var(--bar)}
+.fl-pond-row.is-soon::before{border-color:var(--on-deep-soon)}
+@container main (max-width:1023.98px){
+  .fl-edge{height:52px}.fl-pond-in{padding:46px var(--m) 56px}
+  .fl-pond-head{padding-left:34px}
+  .fl-pond-row{padding-left:34px;--x:calc(2px + var(--at) * var(--slim))}
+}
+
+/* 上から流れこむ動き。来たときに1回だけ */
+@media (prefers-reduced-motion:no-preference){
+  .fl-pour{animation:fl-pour 1.1s cubic-bezier(.4,0,.2,1)}
+  @keyframes fl-pour{from{clip-path:inset(0 0 100%)}to{clip-path:inset(0 0 -1%)}}
+  .fl-flowin{animation:fl-flowin 1.1s cubic-bezier(.4,0,.2,1)}
+  @keyframes fl-flowin{from{clip-path:inset(-60px 200vw -60px -100vw)}to{clip-path:inset(-60px -100vw)}}
+  .fl path{transition:stroke .4s}
+}
+
+/* 色を強制する表示：線は文字の色、えらんだ流れは選択の色。面はぬらず、ふちの線だけにする */
+@media (forced-colors:active){
+  .fl svg path[class]{stroke:CanvasText;stroke-opacity:1}
+  .fl .is-on path[class]{stroke:Highlight}
+  .fl svg path.fl-deep,.fl svg path.fl-ground{fill:Canvas;stroke:none}
+  .fl-total{color:CanvasText}
+  .fl-pond{--on-deep:CanvasText;--on-deep-2:CanvasText;--on-deep-soon:CanvasText;--deep-line:CanvasText;--bar:CanvasText}
+  .fl-pond::before{background:Canvas}
+  .fl-use[aria-pressed="true"] b,.fl-use.is-on b{text-decoration:underline;text-decoration-thickness:3px}
+}
+/* 紙：動かさない。濃い面は紙の色にして（池のうらの線の端をかくす）、数字は墨で（インクを使いすぎない） */
+@media print{
+  .fl .fl-pour,.fl .fl-flowin{animation:none}
+  .fl-row,.fl-pond-row,.fl-split-rows li{break-inside:avoid}
+  .fl svg path.fl-deep{fill:var(--ground)}
+  .fl-total{color:var(--ink)}
+  .fl-pond{--on-deep:var(--ink);--on-deep-2:var(--quiet);--on-deep-soon:var(--soon)}
+  .fl-pond::before,.fl-pond .fl-edge{display:none}
+  .fl-pond-in{padding:0}
+}

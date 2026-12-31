@@ -3,7 +3,7 @@ import { program } from '../test/fixtures.ts';
 import { newAppRecord } from '../lib/apply.ts';
 import { readCount } from '../lib/ime.ts';
 import { applyStepOf, applyTarget } from './ApplyView.tsx';
-import { countNote, digitsOnly, meApplyStep } from './MeView.tsx';
+import { countNote, unreadCount } from '../components/ProfileForm.tsx';
 
 const APPLY = { where: '窓口', whereNote: '', url: 'https://example.go.jp/', needs: [], draft: null };
 const programs = [program({ id: 'jidou' }), program({ id: 'jizoku-p', apply: APPLY }), program({ id: 'gyomu', apply: APPLY })];
@@ -61,54 +61,42 @@ describe('申請の準備：どの段階を出すか', () => {
     // 受付中なら、いままでどおり
     expect(applyStepOf(WITH, 'jizoku-p', rec(2), false)).toBe(2);
   });
-
-  it('マイページの行の段階は、押して開く段階と同じ（受付が終わった回の「下書き」の記録なら「そろえるもの」）', () => {
-    const TODAY = '2026-12-18';
-    const ap = { where: '窓口', whereNote: '', url: 'https://example.go.jp/', ...WITH };
-    const closed = program({ id: 'jizoku-p', status: 'closed', statusText: '受付終了', apply: ap });
-    const past = program({ id: 'jizoku-p', status: 'open', statusText: '受付中', deadline: '2026-12-15', apply: ap });
-    const open = program({ id: 'jizoku-p', status: 'open', statusText: '受付中', deadline: '2026-12-25', apply: ap });
-    for (const p of [closed, past, open]) {
-      const over = p !== open;
-      for (const n of [0, 1, 2, 3]) expect(meApplyStep(p, rec(n), TODAY)).toBe(applyStepOf(ap, '', rec(n), over));
-    }
-    expect(meApplyStep(closed, rec(2), TODAY)).toBe(1);
-    expect(meApplyStep(past, rec(2), TODAY)).toBe(1);
-    expect(meApplyStep(open, rec(2), TODAY)).toBe(2);
-    // 申請の準備ができない制度は「対象の確認」
-    expect(meApplyStep(program({ id: 'jidou' }), rec(2), TODAY)).toBe(0);
-  });
 });
 
 describe('マイページ：数の入力', () => {
   it('全角の数字も受け取り、はじめの数字のまとまりだけを6けたまで残す（マイナスの数は残さない）', () => {
-    expect(digitsOnly('１２')).toBe('12');
-    expect(digitsOnly('3人')).toBe('3');
+    expect(readCount('１２').digits).toBe('12');
+    expect(readCount('3人').digits).toBe('3');
     // 前は数字を全部つないで、-1 を 1、1e3 を 13、1.5 を 15 にしていた
-    expect(digitsOnly('-1')).toBe('');
-    expect(digitsOnly('1e3')).toBe('1');
-    expect(digitsOnly('1.5')).toBe('1');
-    expect(digitsOnly('1,200')).toBe('1200');
-    expect(digitsOnly('1234567')).toBe('123456');
-    expect(digitsOnly('')).toBe('');
+    expect(readCount('-1').digits).toBe('');
+    expect(readCount('1e3').digits).toBe('1');
+    expect(readCount('1.5').digits).toBe('1');
+    expect(readCount('1,200').digits).toBe('1200');
+    expect(readCount('1234567').digits).toBe('123456');
+    expect(readCount('').digits).toBe('');
   });
 
   it('読めなかった字は、黙って落とさず1行で言う（読めた字だけなら何も言わない）', () => {
-    expect(countNote(readCount('１２'))).toBe('');
-    expect(countNote(readCount('12人'))).toBe('「人」は数字ではないので、読みませんでした。12 を保存しました。');
-    expect(countNote(readCount('十二'))).toBe('「十二」は数字ではないので、読めませんでした。数字（例：12）で入れてください。');
-    expect(countNote(readCount('1234567'))).toBe('6けたまでなので、123456 を保存しました。');
-    expect(countNote(readCount('従業員はだいたい十二人くらいです'))).toBe('「従業員はだいたい十二…」は数字ではないので、読めませんでした。数字（例：12）で入れてください。');
+    expect(countNote(readCount('１２'), '従業員の数')).toBe('');
+    expect(countNote(readCount('12人'), '従業員の数')).toBe('「人」は数字ではないので、読みませんでした。12 を保存しました。');
+    expect(countNote(readCount('十二'), '従業員の数')).toBe('「十二」は数字ではないので、読めませんでした。従業員の数は、いまは空です。数字（例：12）で入れてください。');
+    expect(countNote(readCount('1234567'), '従業員の数')).toBe('6けたまでなので、123456 を保存しました。');
+    expect(countNote(readCount('従業員はだいたい十二人くらいです'), '従業員の数')).toBe('「従業員はだいたい十二…」は数字ではないので、読めませんでした。従業員の数は、いまは空です。数字（例：12）で入れてください。');
+  });
+
+  it('数を1つも読めなかったかどうか：空けただけの欄・読めた数があるときは、ちがう', () => {
+    for (const x of ['abc', '十二', '-3', '－３', '人']) expect(unreadCount(readCount(x)), x).toBe(true);
+    for (const x of ['', '  ', '12', '12人', '約1.5', '1,200', '1234567']) expect(unreadCount(readCount(x)), x).toBe(false);
   });
 
   it('小数・マイナス・けた区切り：読まなかったところと保存した数を言う。けた区切りのカンマは言わない', () => {
-    expect(countNote(readCount('1.5'))).toBe('小数点から先は読みませんでした。1 を保存しました。');
-    expect(countNote(readCount('１．５'))).toBe('小数点から先は読みませんでした。1 を保存しました。');
-    expect(countNote(readCount('1e3'))).toBe('「e」から先は読みませんでした。1 を保存しました。');
-    expect(countNote(readCount('約1.5'))).toBe('「約」は数字ではないので、読みませんでした。小数点から先は読みませんでした。1 を保存しました。');
-    expect(countNote(readCount('-3'))).toBe('マイナスの数は入れられません。数字（例：12）で入れてください。');
-    expect(countNote(readCount('－３'))).toBe('マイナスの数は入れられません。数字（例：12）で入れてください。');
-    expect(countNote(readCount('1,200'))).toBe('');
-    expect(countNote(readCount('１，２００'))).toBe('');
+    expect(countNote(readCount('1.5'), '従業員の数')).toBe('小数点から先は読みませんでした。1 を保存しました。');
+    expect(countNote(readCount('１．５'), '従業員の数')).toBe('小数点から先は読みませんでした。1 を保存しました。');
+    expect(countNote(readCount('1e3'), '従業員の数')).toBe('「e」から先は読みませんでした。1 を保存しました。');
+    expect(countNote(readCount('約1.5'), '従業員の数')).toBe('「約」は数字ではないので、読みませんでした。小数点から先は読みませんでした。1 を保存しました。');
+    expect(countNote(readCount('-3'), '従業員の数')).toBe('マイナスの数は入れられません。従業員の数は、いまは空です。数字（例：12）で入れてください。');
+    expect(countNote(readCount('－３'), '従業員の数')).toBe('マイナスの数は入れられません。従業員の数は、いまは空です。数字（例：12）で入れてください。');
+    expect(countNote(readCount('1,200'), '従業員の数')).toBe('');
+    expect(countNote(readCount('１，２００'), '従業員の数')).toBe('');
   });
 });

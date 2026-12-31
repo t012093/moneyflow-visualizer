@@ -2,26 +2,25 @@
  * 起動のあとに届くファイル（load.ts の waiting。必須でないもの）の、いまを言うための小さな決まり（React に依らない）。
  * 画面の1行（components/FileNote.tsx）も、さがす（views/SearchView.tsx）も、チャットの答え（chat/）も、ここから読む。
  *   待っている　：まだ届いていない（読み込みを続けている）
- *   読めなかった：届いたが読めなかった。置かれていない（404・ページが返った）ものも、load.ts が読めなかったものにする（見に来た人には同じ）。
- *   　　　　　　　置かれていない印（absent）は、いまの load.ts は出さない（出たときは、これまでどおり入れない）
+ *   読めなかった：届かなかった・届いたが読めなかった。置かれていない（404・ページが返った）ものも、これ（見に来た人には同じ）
  */
 import { DATA_NAMES } from '../lib/about.ts';
 import { jgrantKey, type WatchState } from '../lib/watch.ts';
 import { fileStatus, type OptionalKey } from './load.ts';
 
-/** 部品が要るファイルのうち、待っているものと、読めなかったもの（置かれていないものは入れない） */
+/** 部品が要るファイルのうち、待っているものと、読めなかったもの */
 export function fileWaits(data: Parameters<typeof fileStatus>[0], keys: readonly OptionalKey[]): { waiting: OptionalKey[]; failed: OptionalKey[] } {
   const waiting: OptionalKey[] = [];
   const failed: OptionalKey[] = [];
   for (const k of keys) {
     const s = fileStatus(data, k);
     if (s.state === 'waiting') waiting.push(k);
-    else if (s.state === 'missing' && s.file.kind !== 'absent') failed.push(k);
+    else if (s.state === 'missing') failed.push(k);
   }
   return { waiting, failed };
 }
 
-/** ファイル1つが、まだ言い切れない状態か（待っている：waiting／読めなかった：failed）。読めた・置かれていないときは null */
+/** ファイル1つが、まだ言い切れない状態か（待っている：waiting／読めなかった：failed）。読めたときは null */
 export function fileUnsure(data: Parameters<typeof fileStatus>[0], key: OptionalKey): 'waiting' | 'failed' | null {
   const { waiting, failed } = fileWaits(data, [key]);
   return waiting.length ? 'waiting' : failed.length ? 'failed' : null;

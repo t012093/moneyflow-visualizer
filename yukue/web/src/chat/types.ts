@@ -17,23 +17,30 @@ import type { SourceLink, ThemeId } from '../types.ts';
  * #project/予算事業ID、#payee/法人番号、#search/ことば など。
  */
 export type ViewAction =
-  /** お金の流れで項目をえらぶ。drill なら内訳まで開く */
+  /** お金の流れの、項目のページを開く。drill（内訳まで開く指定）は受け取るだけ：使いみちのページには、内訳がいつも出る */
   | { kind: 'flow'; id: string; drill: boolean }
   /** 政策の動きを、種類と分野で絞り込む（'all' は絞り込まない） */
   | { kind: 'updates'; type: string; theme: string }
   /** 1件の動きを開く */
   | { kind: 'update'; id: string }
-  /** 制度をさがす を、立場で絞り込む。matched なら「あなたに合う制度」 */
-  | { kind: 'programs'; aud: string; matched?: boolean }
-  /** 画面を切り替えるだけ */
-  | { kind: 'view'; view: ViewId }
-  /** 申請の準備を始める */
+  /**
+   * 「制度をさがす」を、立場で絞り込む。matched なら「あなたに合う制度」。aud が 'jgrants' なら「受付中の補助金」で、
+   * query（名前のことば）と area（lib/jgrants.ts の地域の値）があれば、それで絞って開く（どちらも、手元の答えだけが使う）
+   */
+  | { kind: 'programs'; aud: string; matched?: boolean; query?: string; area?: string }
+  /** 制度を1つ、「制度をさがす」の一覧の中で開く（#find/制度）。手元の答えだけが使う（サーバーからは届かない） */
+  | { kind: 'program'; id: string }
+  /** 画面を切り替えるだけ。arg は、その画面の中の節（#about/about-privacy）。手元の答えだけが使う */
+  | { kind: 'view'; view: ViewId; arg?: string }
+  /** 申請の準備の画面を開く（申請の記録は作らない） */
   | { kind: 'apply'; id: string }
   /**
-   * ウォッチの画面を開く。id は案件のID（その案件のカードまで動かす）。
+   * ウォッチの画面を開く。id は案件のID（その案件の行まで動かす）。
    * target はウォッチの画面の中の要素の id（待ち受け「ws-…」、締切「wd-…」、欄「w-stand」など）。
    */
   | { kind: 'watch'; id?: string; target?: string }
+  /** 「事業と支出先」の、その府省の事業の一覧を開く（行政事業レビューの府省の id、m24 など）。手元の答えだけが使う */
+  | { kind: 'projects'; ministry: string }
   /** 行政事業レビューの事業を1件開く（予算事業ID、6桁） */
   | { kind: 'project'; id: string }
   /** 支出先の法人を1つ開く（法人番号、13桁） */
@@ -61,12 +68,14 @@ export interface ReplyAction {
 }
 
 /**
- * 答えと一緒に、この端末のウォッチを書きかえる操作。答えが届いたときに1回だけ行う
+ * 答えと一緒に、このブラウザーのウォッチを書きかえる操作。答えが届いたときに1回だけ行う
  * （あとから押し直せるボタンは、画面を動かすだけ）。
  */
 export type ChatEffect =
   /** 案件をウォッチに足す */
   | { kind: 'watch-matter'; id: string }
+  /** 締切をウォッチに足す（制度の行の「ウォッチする」と同じキー。すでにあれば、そのまま） */
+  | { kind: 'watch-deadline'; key: string }
   /** 待ち受けを足す（近い条件がすでにあれば、足さない） */
   | { kind: 'add-condition'; cond: Condition };
 
@@ -98,7 +107,7 @@ export interface ChatReply {
   action?: ReplyAction;
   /** 画面を動かす操作がいくつもあるとき（サーバーのAI。届いた順）。最初の1つだけを実行し、どれもボタンとして残す。action があれば、その後ろに並ぶ */
   actions?: ReplyAction[];
-  /** この端末のウォッチを書きかえる操作（届いたときに1回だけ） */
+  /** このブラウザーのウォッチを書きかえる操作（届いたときに1回だけ） */
   effects?: ChatEffect[];
   /**
    * effects の書きかえが、このブラウザーに保存できなかったとき（state/store.ts の unsaved）に、text のかわりに出す文。
@@ -112,7 +121,7 @@ export interface ChatReply {
   unsaved?: boolean;
   /** 横棒の小さな図 */
   figure?: { title: string; items: FigureItem[] };
-  /** 答えのもとにした公式のページ。答えの下に、小さなリンクで出す */
+  /** 答えのもとにした公式ページ。答えの下に、小さなリンクで出す */
   sources?: SourceLink[];
   /** 出典の一行（リンクにできないとき） */
   source?: string;
@@ -129,7 +138,7 @@ export interface ChatContext {
   /** 読み込んだデータと索引 */
   model: Model;
   /**
-   * 画面の状態（見ている画面、えらんでいる項目、この端末の設定など）。
+   * 画面の状態（見ている画面、えらんでいる項目、このブラウザーの設定など）。
    * 端末の外に出す provider は、state.pf.sendToAi が false のとき、設定（state.pf）を送ってはいけない。
    */
   state: UiState;
