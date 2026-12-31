@@ -72,6 +72,13 @@ export function lawsSay(ctx: ChatContext, max: number, said?: DietSaid): LawsSay
   const latest = session ? (latestSession(sessions, bills, today)?.session.no ?? 0) : 0;
   if (!said && latest && latest !== having[0]) lines.push(session!);
   const rows: ChangeRow[] = [];
+  // 1つの法律で2つ以上のことが変わるなら、2つめからは、そう言う（並べた行を数えても、法律の数と合うように）
+  const told = new Map<string, string>();
+  const lawSay = ({ u, c }: ChangeRow): string => {
+    const first = told.get(u.id);
+    if (!first) told.set(u.id, c.name);
+    return rowSay(c, [startSay(c, today), first ? `「${first}」と同じ法律` : ''].filter(Boolean).join('。'));
+  };
   let left = { n: 0, page: false };
   // 中身をまだ書いていない国会だけなら、その題と、書いてある国会のものも
   const show = own ? [own] : [...new Set([having[0]!, written[0]!])];
@@ -84,7 +91,7 @@ export function lawsSay(ctx: ChatContext, max: number, said?: DietSaid): LawsSay
     lines.push(no === latest ? session! : `${before}${name(no)}でできた法律は、${laws.n}本です。`);
     left = { n: laws.n - new Set(shown.map(r => r.u.id)).size - plain.length, page: no === having[0] };
     if (left.n) lines.push('おもなものは、次のとおりです。');
-    lines.push(...shown.map(({ c }) => rowSay(c, startSay(c, today))), ...plain.map(t => `・${t}`));
+    lines.push(...shown.map(lawSay), ...plain.map(t => `・${t}`));
     rows.push(...shown);
   }
   return { old: oldBills(ctx), lines, rows, left };

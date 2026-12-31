@@ -3,7 +3,7 @@
  *
  * 当て方：
  *   ・名前か、ほかの呼び方（aka）の、「の」「・」で区切ったことばが、順番にかかわらず、ぜんぶ質問に入っている（「EVの重量税」は「重量税はEVだと上がる？」にも）
- *   ・呼び方の中の「見直し」「削減」「廃止」「無償化」は、質問の「上がる？」「減る？」「なくなる？」「無料になる？」にも当たる（TURNS）
+ *   ・呼び方の中の「見直し」「削減」「廃止」「無償化」「年齢」は、質問の「上がる？」「減る？」「なくなる？」「無料になる？」「何歳から？」にも当たる（TURNS）
  *   ・いくつも当たれば、長く当たったほう
  * 予算の総額のように、専用の規則がほかにあるもの（名前に「予算」のあるもの）は、見ない。
  *
@@ -31,12 +31,15 @@ export interface ChangeHit extends ChangeRef {
   twins: ChangeRef[];
 }
 
-/** 呼び方の中の、変わることのことばと、質問の中の同じ意味の言い方 */
+/** 「何歳から？」「17歳でも？」（「2歳児」は、子どものこと） */
+const AGE = /年齢|何[歳才]|[0-9]+[歳才](?!児)/;
+/** 呼び方の中の、変わることのことば・年齢と、質問の中の同じ意味の言い方 */
 const TURNS: readonly (readonly [RegExp, RegExp])[] = [
   [/^(?:見直し|引き上げ|引き下げ|増額|減額|加算)$/, /上が|上げ|上乗せ|下が|下げ|増え|増や|増額|加算|足[すさし]|減[るらりっ]|減額|変わ|変え|変更|見直|改[正定]|引き?上|引き?下|高くな|安くな|なくな|無くな/],
   [/^(?:削減|減少)$/, /減[るらりっ]|減少|削減|削[らりるっ]/],
   [/^廃止$/, /廃止|なくな|なくす|無くな|無くす|やめ|終わ/],
-  [/^無償化$/, /無償|無料|ただ(?:に|で)|タダ/]
+  [/^無償化$/, /無償|無料|ただ(?:に|で)|タダ/],
+  [/^年齢$/, AGE]
 ];
 
 /** 変わること・決まったことを聞いていることば */
@@ -54,7 +57,7 @@ export const partsOf = (name: string): string[] =>
 interface Entry extends ChangeRef {
   /** そのまま質問に入っているはずのことば */
   words: string[];
-  /** 変わることのことば（TURNS）の、質問での言い方 */
+  /** 変わることのことば・年齢（TURNS）の、質問での言い方 */
   turns: RegExp[];
   /** くらべるための長さ */
   len: number;
@@ -173,8 +176,8 @@ export function changeSaid(question: string, updates: readonly UpdateItem[]): Ch
   const c = e.u.changes![e.i]!;
   // 中身のちがう変更が、同じ長さで当たったら、どちらのことか決められない
   if (refs.some(x => x.e.u.changes![x.e.i]!.name !== c.name)) return null;
-  // その変更のほかの呼び方のことばも、質問にあれば、その変更のこと（「ベビーシッター代は税金から引ける？」）
-  const said = entries.filter(x => x.u === e.u && x.i === e.i).flatMap(x => x.words.map(w => found(q, w))).filter((w): w is string => !!w && w.length > 1);
+  // その変更のほかの呼び方のことばも、質問にあれば、その変更のこと（「ベビーシッター代は税金から引ける？」）。言っている年齢（「17歳は選挙運動できる？」）も
+  const said = [...entries.filter(x => x.u === e.u && x.i === e.i).flatMap(x => x.words.map(w => found(q, w))), e.turns.includes(AGE) && AGE.exec(q)?.[0]].filter((w): w is string => !!w && w.length > 1);
   return {
     u: e.u,
     i: e.i,
