@@ -1,11 +1,14 @@
 import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
-import type { CalendarEntry, CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
+import type { CalendarEntry, CatalogItem, Change, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import { calendarDone } from '../../shared/calendar.ts';
+import { changeSay, idOfKey, rowKey, startSay } from '../../shared/changeWords.ts';
+import { plainRecord, plainStage } from '../../shared/dietWords.ts';
 import { laterRecords, matterRecordedAt, updateRecordedAt, type CollectedAt, type LaterRecords } from '../../shared/recorded.ts';
+import { hasPassed } from '../../shared/session.ts';
 import { vatDescOn } from '../../shared/vatRate.ts';
 import { AUD_NAMES, looselyIncludes, ministryName, ofMinistry, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
-import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, namesLaterDay, norm, pct, perPerson, score, staleNote, terms, YMD_RE, type Amountish } from './text.ts';
+import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, namesLaterDay, norm, pct, perPerson, score, staleNote, terms, todayJst, YMD_RE, type Amountish } from './text.ts';
 
 /**
  * データを調べる道具。MCPサーバーと「AIに聞く」の両方が、この定義をそのまま使う。
@@ -154,7 +157,7 @@ export const SCREEN_VIEWS = Object.keys(VIEW_NAMES) as [ChatViewId, ...ChatViewI
  * お金の流れ（flow）は show_flow が出すので、ここにはない。ChatAction のほかの種類は、すべてここにある（足りないと型の検査で止まる）
  */
 const SCREEN_KIND_NOTES: Record<Exclude<ChatActionKind, 'flow'>, string> = {
-  update: 'id：動きのID',
+  update: 'id：動きのID（get_update の changes の id なら、その行を開く）',
   updates: 'type・theme で絞り込んだ政策の動き',
   programs: 'aud：立場、matched：あなたに合う制度',
   apply: 'id：制度のID、申請の準備',
@@ -433,6 +436,11 @@ const CALL_RULE =
   'status のとおりに伝え、締切を過ぎたもの（openNow が false）を「公募中」「意見募集中」「受付中」と言わないでください。' +
   'openNow がないものは、受付中かどうかを言い切らないでください。';
 
+/** 変わることの伝え方（動き・案件を返す道具の説明に入れる） */
+const CHANGES_RULE =
+  '変わること（changes）が、決まったことか、案か、成立しなかった案かは、changesStatus にあります。' +
+  '案の中身は、案だと伝え、「変わります」「始まります」と言い切らないでください。';
+
 /** いまの段階が、締切まで受け付ける段階なら、その呼び名（画面の lib/updates.ts の callKind） */
 const callStage = ({ stage: s }: Pick<UpdateItem, 'stage'>): '公募' | '意見募集' | null => (s ? (CALL_STEP[s.steps[s.index] ?? ''] ?? CALL_STEP[s.label] ?? null) : null);
 
@@ -493,15 +501,18 @@ function callNow(data: DataStore, u: UpdateItem, clock: Clock): CallNow | null {
 const ownerOf = (data: DataStore, u: UpdateItem): Matter | undefined => data.matters()?.list.find(m => m.item.id === u.id || m.item.updateIds.includes(u.id))?.item;
 
 /**
- * 動きの段階のことば。その段階へ進めているときの呼び名（「政府案を編成中」）は、同じ並びの案件がその段階に着いたら、段階の名前で言う
- * （画面の web/src/lib/updates.ts の updateStage と同じ）
+ * 動きの段階のことば。その段階へ進めているときの呼び名（「政府案を編成中」）は、同じ並びの案件がその段階に着いたら、段階の名前で言う。
+ * 国会の記録だけのことば（「未了」「議決不要」）は、ふだんのことばで（shared/dietWords.ts）。画面の web/src/lib/updates.ts の updateStage と同じ
  */
 function stageWord(data: DataStore, u: UpdateItem): string | undefined {
   const s = u.stage;
   if (!s) return undefined;
-  const word = s.label || s.steps[s.index];
-  if (!word || !/編成中$/.test(word)) return word;
   const m = ownerOf(data, u);
+  // 審議が止まった法案は、止まったことを記録した出来事のことば（「参議院で否決」）
+  const stop = m && STOPPED.test(s.label) ? matterStop(data, m) : null;
+  if (m && stop?.event && m.steps[stop.event.at] === s.steps[s.index]) return plainStage(stop.event.text);
+  const word = plainStage(s.label || s.steps[s.index] || '') || undefined;
+  if (!word || !/編成中$/.test(word)) return word;
   return m && m.steps.join() === s.steps.join() && m.cur >= s.index ? s.steps[s.index] : word;
 }
 
@@ -548,12 +559,19 @@ function matterStop(data: DataStore, m: Matter): MatterStopNow | null {
   return top && hit ? { label: hit[0], event: top.e } : null;
 }
 
-/** 審議が止まった案件の返し方：審議状況のことばと、止まったことを記録した出来事。この先のことは言わない（記録に無い） */
-const stoppedOut = (s: MatterStopNow) => ({
-  status: s.label,
-  ...(s.event ? { date: s.event.date, event: s.event.text } : {}),
-  note: `審議が止まった法案です（審議状況「${s.label}」）。記録にあるのはここまでで、次の段階や時期は、記録からは言えません。`
-});
+/**
+ * 審議が止まった案件の返し方：審議状況のことばと、止まったことを記録した出来事。この先のことは言わない（記録に無い）。
+ * どちらも、画面と同じふだんのことばで（「参議院議了」は「成立せず」：shared/dietWords.ts）。国会の記録のことばとちがうときは、それも添える（officialWord）
+ */
+const stoppedOut = (s: MatterStopNow) => {
+  const status = plainStage(s.label);
+  return {
+    status,
+    ...(status !== s.label ? { officialWord: s.label } : {}),
+    ...(s.event ? { date: s.event.date, event: plainRecord(s.event.text) } : {}),
+    note: `審議が止まった法案です（審議状況「${status}」）。記録にあるのはここまでで、次の段階や時期は、記録からは言えません。`
+  };
+};
 
 /**
  * 成立した法律の公布を閣議で決めたことの出来事の文。収集システム（collector/src/sources/shugiin.ts の CABINET_PROMULGATION）が、
@@ -571,7 +589,7 @@ const marksStep = (e: { text: string }): boolean => e.text !== CABINET_PROMULGAT
  * ことば（word）は、立っている段階の、案件の動き（案件と同じIDの動きと、ひも付いた動き）の段階の呼び名のうち、いちばん新しいもの
  * （「政府案を編成中」「参議院で審議中」）。無ければ段階の名前で、進めている段階なら「…に向けて進行中」（着いたように読ませない）。
  * 審議が止まった案件（stop：matterStop）は、先の段階へ進めているところとしては読まず、止まった段階のことばは、止まったことを記録した出来事の文
- * （「参議院で否決」。審議状況の「参議院議了」は stop で返す）。
+ * （「参議院で否決」。審議状況の「参議院議了」は stop で返す）。国会の記録だけのことばは、ふだんのことばで（shared/dietWords.ts）。
  * 記録に出来事があるのに、立っている段階に着いたことの記録（marksStep）が1つも無ければ undated（一覧では「成立」なのに、成立させた議決の日が
  * 記録に無い法案。成立の段階に、閣議で公布を決めたことしか無い法案も同じ。画面の matterStage の undated と同じ）。
  * そのとき updatedAt は、ほかの出来事（ほかの段階の出来事や、閣議で公布を決めた日）の日で、いまの段階の日ではない（undatedNote で言う）
@@ -591,7 +609,7 @@ function matterNow(data: DataStore, m: Matter): { word: string | null; reached: 
     .filter((u): u is UpdateItem => !!u?.stage && u.stage.steps[u.stage.index] === m.steps[at])
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
   const step = stepName(m.steps[at]) ?? '';
-  const label = stop?.event && stop.event.at === at ? stop.event.text : own?.stage ? (stepName(own.stage.label.trim() || step) ?? step) : step;
+  const label = plainStage(stop?.event && stop.event.at === at ? stop.event.text : own?.stage ? (stepName(own.stage.label.trim() || step) ?? step) : step);
   const undated = m.events.length > 0 && !m.events.some(e => e.at === at && marksStep(e));
   // いまの段階に着いた日：その段階に置いた、着いたことの記録（marksStep）のうち、いちばん新しい日（成立なら、成立させた議決の日）。
   // 進めている段階（toward）には、まだ着いていないので無し
@@ -628,6 +646,61 @@ function matterCall(data: DataStore, m: Matter, clock: Clock): Omit<CallNow, 'st
   return { status: CALL_UNKNOWN };
 }
 
+/**
+ * 変わること（法律・政府の案・議員の案の中身。動きの changes）が、もう決まったことか。案の中身を、決まったこととして言わせないため、中身といっしょに必ず返す。
+ * 法案・予算の案件があれば、そのいまの段階で（人が書いた動きの段階より、国会の記録のほうが新しい）
+ */
+type ChangesAre = 'decided' | 'plan' | 'stopped';
+function changesAre(data: DataStore, u: UpdateItem): ChangesAre {
+  const m = ownerOf(data, u);
+  if (m ? matterStop(data, m) : STOPPED.test(u.stage?.label ?? '')) return 'stopped';
+  return hasPassed(m ?? { steps: u.stage?.steps ?? [], cur: u.stage?.index ?? 0 }) ? 'decided' : 'plan';
+}
+/** 案は、いつの記録で決まっていないかも言う（記録が古くなったあとに、いまも決まっていないと言わせないため） */
+function changesStatus(data: DataStore, u: UpdateItem, are: ChangesAre, today: string): string {
+  if (are === 'decided') return '決まったこと。国会で成立しました';
+  if (are === 'stopped') return '成立しなかった案の中身。実際には変わりません';
+  const at = Date.parse(updateAt(data, u));
+  return `案の中身。${Number.isFinite(at) ? `${dayText(todayJst(new Date(at)), today)}の記録では、` : ''}まだ決まっていません`;
+}
+
+/** いつからか。成立しなかった案には言わない（始まらない） */
+const startOf = (c: Change, are: ChangesAre, today: string): string => (are === 'stopped' ? '' : startSay(c, d => dayText(d, today)));
+
+/** 変わること1つを、1行で：「飲食料品の消費税：8%から1%に（2027年4月1日（木）から2029年3月31日（土）まで）」 */
+const changeLine = (c: Change, are: ChangesAre, today: string): string => {
+  const start = startOf(c, are, today);
+  return `${c.name}：${changeSay(c)}${start ? `（${start}）` : ''}`;
+};
+
+/** 変わることの1行ずつと、決まったことかどうか（一覧・検索の行）。中身を書いていない動きには付けない */
+function changeRows(data: DataStore, u: UpdateItem, today: string): { changesStatus?: string; changes?: string[] } {
+  if (!u.changes?.length) return {};
+  const are = changesAre(data, u);
+  return { changesStatus: changesStatus(data, u, are, today), changes: u.changes.map(c => changeLine(c, are, today)) };
+}
+
+/** 変わること1つの全体（get_update・get_matter）。id は、画面でその行を開くためのもの（show_on_screen の update） */
+const changeOut = (u: UpdateItem, c: Change, i: number, are: ChangesAre, today: string) => {
+  const start = startOf(c, are, today);
+  return {
+    id: rowKey(u, i),
+    name: c.name,
+    change: changeSay(c),
+    ...(c.note ? { note: c.note } : {}),
+    ...(start ? { start } : {}),
+    ...(c.who ? { who: c.who } : {}),
+    ...(c.qa ? { whatChanges: c.qa.what, ...(c.qa.who ? { whoIsAffected: c.qa.who } : {}), when: c.qa.when } : {}),
+    ...(c.more?.length ? { details: c.more.map(f => `${f.k}：${f.v ?? (f.list ?? []).map(x => `${x.name} ${x.v}`).join('、')}`) } : {}),
+    ...(c.checked ? { checkedOn: c.checked } : {})
+  };
+};
+function changesOut(data: DataStore, u: UpdateItem | null, today: string): { changesStatus?: string; changes?: ReturnType<typeof changeOut>[] } {
+  if (!u?.changes?.length) return {};
+  const are = changesAre(data, u);
+  return { changesStatus: changesStatus(data, u, are, today), changes: u.changes.map((c, i) => changeOut(u, c, i, are, today)) };
+}
+
 function updateLite(data: DataStore, u: UpdateItem, clock: Clock) {
   return {
     id: u.id,
@@ -635,9 +708,10 @@ function updateLite(data: DataStore, u: UpdateItem, clock: Clock) {
     type: TYPE_NAMES[u.type] ?? u.type,
     theme: themeName(data, u.theme),
     title: u.title,
-    summary: clip(u.summary, 140),
+    summary: clip(plainRecord(u.summary), 140),
     ministry: u.ministry,
     ...stageFields(data, u, clock),
+    ...changeRows(data, u, clock.today),
     ...(u.amount ? { amount: u.amount } : {}),
     ...(u.noise ? { routine: true } : {})
   };
@@ -1007,6 +1081,8 @@ const listUpdates = tool({
     '各府省・国会・首相官邸の発表から集めた「政策の動き」（法律・予算・税・制度・補助金・その他の発表）を、新しい順に一覧します。' +
     '種類・分野・期間・発表元・ことばで絞り込めます。「最近の動き」「成立した法律」「社会保障の動き」「今週の発表」などを聞かれたら使います。' +
     '人事・入札・会議資料の掲載のような定型の発表は、includeNoise を true にしない限り外します。1件をくわしく見るときは get_update。' +
+    '法律・政府の案・議員の案には、変わること（changes：何が、いくらから、いくらに、いつから）が、1行ずつ付きます。' +
+    CHANGES_RULE +
     CALL_RULE,
   input: z.object({
     type: z.enum([...UPDATE_TYPE_IDS, 'all']).optional().describe('種類：law 法律、budget 予算、tax 税、system 制度、grant 補助金、news その他の発表'),
@@ -1052,13 +1128,16 @@ const getUpdate = tool({
   label: '政策の動きをくわしく見ています',
   description:
     '政策の動き1件の全体を返します：要約、いまの段階、「何が変わる／だれに関係／いつから」（あれば）、発表に付いていた資料と、資料から作ったポイント（ページと元の文つき）、一次情報のリンク、関係する案件。' +
+    '法律・政府の案・議員の案には、変わることが1つずつ付きます（changes：何が、いくらから、いくらに、いつから、だれに、くわしいこと）。' +
     'list_updates や search で見つけた動きについて、くわしく聞かれたら使います。' +
+    CHANGES_RULE +
     CALL_RULE,
   input: z.object({ id: idArg().min(1).describe('動きのID（list_updates・search の結果の id）') }),
   handler: ({ id }, { data, today, now }) => {
     const idx = data.updates();
     if (!idx) return { ...unavailable('政策の動き'), found: false };
-    const u = idx.byId.get(id);
+    // 変わることの行のID（「…~2」）で聞かれたら、その動き
+    const u = idx.byId.get(id) ?? idx.byId.get(idOfKey(id));
     if (!u) return { found: false, note: 'そのIDの動きは見つかりません。list_updates か search で探してください。', sources: [] };
     const matter = ownerOf(data, u);
     const docs = u.docs ?? [];
@@ -1073,12 +1152,13 @@ const getUpdate = tool({
       theme: themeName(data, u.theme),
       title: u.title,
       ...(u.originalTitle && u.originalTitle !== u.title ? { originalTitle: u.originalTitle } : {}),
-      summary: u.summary,
+      summary: plainRecord(u.summary),
       ministry: u.ministry,
       ...(u.amount ? { amount: u.amount } : {}),
       ...(u.stage ? { stage: { now: step ?? stageWord(data, u), steps: u.stage.steps.map(stepName), index: u.stage.index } } : {}),
       ...(step ? call : u.deadline ? { deadline: u.deadline } : {}),
       ...(u.qa ? { whatChanges: u.qa.what, whoIsAffected: u.qa.who, when: u.qa.when } : {}),
+      ...changesOut(data, u, today),
       ...(docs.length ? { documents: docs.map(d => ({ title: d.title, kind: d.kind, url: d.url })) } : {}),
       ...(u.points?.length
         ? { points: u.points.map(p => ({ text: p.text, document: docs[p.doc]?.title ?? null, page: p.page, quote: p.quote, by: 'AIが資料から作成' })) }
@@ -1179,6 +1259,8 @@ const search = tool({
   description:
     'ことばで、政策の動き・制度と補助金・案件・予算の項目・行政事業レビューの事業・国のデータの目録をまとめて検索し、種類ごとに返します。' +
     '何について聞かれているか、どの道具で調べればよいかが分からないときに、最初に使います。空白で区切ると、すべてを含むものを探します（カタカナとひらがな、全角と半角は区別しません）。' +
+    '法律や税が「いつから」「いくらに」変わるかを聞かれたときも、まずこれで探します（動きに changes が付きます）。' +
+    CHANGES_RULE +
     CALL_RULE,
   input: z.object({
     query: queryArg('探すことば'),
@@ -1297,8 +1379,9 @@ const getMatter = tool({
   summary: '案件1件の経過、まだ決まっていないこと、次の節目を返します',
   label: '案件の経過を調べています',
   description:
-    '案件1件の全体を返します：段階の並びといまの段階、日付つきの出来事、まだ決まっていないこと（発表で「未定」とされたものか、発表に書かれていないものかの区別と、元の言葉）、次の節目、一次情報。' +
+    '案件1件の全体を返します：段階の並びといまの段階、日付つきの出来事、変わること（changes。あれば）、まだ決まっていないこと（発表で「未定」とされたものか、発表に書かれていないものかの区別と、元の言葉）、次の節目、一次情報。' +
     '「この法案はいまどうなっている？」「何がまだ決まっていない？」「次はいつ動く？」と聞かれたら使います。' +
+    CHANGES_RULE +
     CALL_RULE,
   input: z.object({ id: idArg().min(1).describe('案件のID（list_matters・search の結果の id）') }),
   handler: ({ id }, { data, today, now: ms }) => {
@@ -1328,11 +1411,12 @@ const getMatter = tool({
       stage: { now: now.word, index: now.reached, ...(now.toward != null ? { reached: stepName(m.steps[now.reached]) } : {}) },
       ...matterCall(data, m, { today, now: ms }),
       ...(m.amount ? { amount: m.amount } : {}),
-      ...(m.summary ? { summary: m.summary } : {}),
+      ...(m.summary ? { summary: plainRecord(m.summary) } : {}),
       ...(got ? { whatChanges: got.qa.what, whoIsAffected: got.qa.who, when: got.qa.when } : {}),
+      ...changesOut(data, handWritten(data, m), today),
       // 案件が自分で持たず、動きから引いたとき：どの動きのものか
       ...(got?.from ? { answersFrom: { id: got.from.id, date: got.from.date, title: got.from.title } } : {}),
-      events: m.events.map(e => ({ date: e.date, stage: stepName(m.steps[e.at]), text: e.text, ...(e.links?.length ? { links: e.links } : {}) })),
+      events: m.events.map(e => ({ date: e.date, stage: stepName(m.steps[e.at]), text: plainRecord(e.text), ...(e.links?.length ? { links: e.links } : {}) })),
       open: (m.open ?? []).map(p => ({
         question: p.q,
         basis: p.basis === 'said' ? '発表で「未定」とされている' : '発表に書かれていない',
@@ -1592,8 +1676,11 @@ const showOnScreen = tool({
     const done = (screen: ScreenAction): ToolResult => ({ ok: true, screen, sources: [] });
     switch (q.kind) {
       case 'update': {
-        const u = q.id ? data.updates()?.byId.get(q.id) : undefined;
-        return u ? done({ label: 'この動きを開く', action: { kind: 'update', id: u.id } }) : fail('そのIDの動きはありません。');
+        // 変わることの行のID（「…~2」）なら、その行を開く
+        const u = q.id ? (data.updates()?.byId.get(q.id) ?? data.updates()?.byId.get(idOfKey(q.id))) : undefined;
+        if (!u) return fail('そのIDの動きはありません。');
+        const row = u.changes?.find((_, i) => i > 0 && rowKey(u, i) === q.id);
+        return done({ label: row ? `「${row.name}」を開く` : 'この動きを開く', action: { kind: 'update', id: row ? q.id! : u.id } });
       }
       case 'updates':
         return done({ label: '政策の動きを表示', action: { kind: 'updates', type: q.type ?? 'all', theme: q.theme ?? 'all' } });

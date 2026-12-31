@@ -702,14 +702,19 @@ describe('公募・意見募集の、きょうの状態', () => {
           return { stage: m.stage, stopped: m.stopped, next: m.next };
         };
         const note = (label: string) => `審議が止まった法案です（審議状況「${label}」）。記録にあるのはここまでで、次の段階や時期は、記録からは言えません。`;
-        assert.deepEqual(stopped('gian:san-222-3'), { stage: { now: '参議院で否決', index: 0 }, stopped: { status: '参議院議了', date: '2026-12-14', event: '参議院で否決', note: note('参議院議了') }, next: undefined });
-        assert.deepEqual(stopped('gian:san-222-2'), { stage: { now: '参議院で議決不要', index: 0 }, stopped: { status: '議決不要', date: '2026-12-14', event: '参議院で議決不要', note: note('議決不要') }, next: undefined });
+        assert.deepEqual(stopped('gian:san-222-3'), { stage: { now: '参議院で否決', index: 0 }, stopped: { status: '成立せず', officialWord: '参議院議了', date: '2026-12-14', event: '参議院で否決', note: note('成立せず') }, next: undefined });
+        assert.deepEqual(stopped('gian:san-222-2'), { stage: { now: '参議院で採決せず', index: 0 }, stopped: { status: '成立せず', officialWord: '議決不要', date: '2026-12-14', event: '参議院で、採決しないことに', note: note('成立せず') }, next: undefined });
         assert.deepEqual(stopped('gian:san-222-9'), { stage: { now: '参議院で否決', index: 0 }, stopped: { status: '否決', date: '2026-12-14', event: '参議院で否決', note: note('否決') }, next: undefined });
         const moving = call('get_matter', { id: 'gian:san-222-10' }, d);
         assert.deepEqual([moving.stopped, moving.next?.what], [undefined, '成立'], '動いている法案には、止まった記録は無く、次の節目はそのまま');
         const rows = call('list_matters', { type: 'tax' }, d).items as (Row & { stopped?: { status: string }; next?: unknown })[];
         const row = (id: string) => rows.find(x => x.id === id)!;
-        assert.deepEqual([row('gian:san-222-3').stage, row('gian:san-222-3').stopped?.status, row('gian:san-222-3').next], ['参議院で否決', '参議院議了', undefined]);
+        assert.deepEqual([row('gian:san-222-3').stage, row('gian:san-222-3').stopped?.status, row('gian:san-222-3').next], ['参議院で否決', '成立せず', undefined]);
+        // 動きの段階も、案件と同じことば。国会の記録だけのことばは、出来事にも、一覧の行にも出さない
+        const ups = call('list_updates', { type: 'tax', limit: 30 }, d).items as Row[];
+        assert.deepEqual(['gian:san-222-3', 'gian:san-222-2'].map(id => ups.find(x => x.id === id)!.stage), ['参議院で否決', '参議院で採決せず']);
+        assert.deepEqual(['gian:san-222-3', 'gian:san-222-2'].map(id => call('get_update', { id }, d).stage.now), ['参議院で否決', '参議院で採決せず']);
+        assert.equal(call('get_matter', { id: 'gian:san-222-2' }, d).events.at(-1).text, '参議院で、採決しないことに');
         assert.deepEqual([row('gian:san-222-10').stopped, (row('gian:san-222-10').next as { what: string }).what], [undefined, '成立']);
       }
     );
@@ -850,9 +855,10 @@ describe('公募・意見募集の、きょうの状態', () => {
       d => {
         assert.equal(d.updates()?.byId.get('gian:san-222-3'), undefined, '動きの一覧には無い');
         const m = call('get_matter', { id: 'gian:san-222-3' }, d);
-        assert.deepEqual(m.stopped, { status: '参議院議了', date: '2026-12-14', event: '参議院で否決', note: '審議が止まった法案です（審議状況「参議院議了」）。記録にあるのはここまでで、次の段階や時期は、記録からは言えません。' }, '出来事の文の「否決」ではなく、一覧の審議状況のことば');
+        const note = '審議が止まった法案です（審議状況「成立せず」）。記録にあるのはここまでで、次の段階や時期は、記録からは言えません。';
+        assert.deepEqual(m.stopped, { status: '成立せず', officialWord: '参議院議了', date: '2026-12-14', event: '参議院で否決', note }, '出来事の文の「否決」ではなく、一覧の審議状況のことば（ふだんのことばで）');
         const row = (call('list_matters', { type: 'tax' }, d).items as (Row & { stopped?: { status: string } })[]).find(x => x.id === 'gian:san-222-3')!;
-        assert.equal(row.stopped?.status, '参議院議了');
+        assert.equal(row.stopped?.status, '成立せず');
         assert.equal(d.matters()?.byId.get('gian:san-222-3')?.stop, '参議院議了', '読み込んだ案件に、止まった印が残る');
       }
     );
@@ -916,6 +922,107 @@ describe('公募・意見募集の、きょうの状態', () => {
       assert.match(d, /openNow が false/, n);
       assert.match(d, /「公募中」「意見募集中」「受付中」と言わないでください/, n);
     }
+  });
+});
+
+describe('変わること（changes）', () => {
+  const BILL = ['閣議決定', '国会審議', '成立', '公布', '施行'];
+  const vat = {
+    name: '飲食料品の消費税',
+    aka: ['食品の消費税'],
+    who: '食料品を買う、すべての人。',
+    start: { on: '2027-04-01', until: '2029-03-31' },
+    from: '8%',
+    to: '1%',
+    note: '酒と外食は、10%のままです',
+    qa: { what: '税率が、8%から1%になります。', when: '2027年4月1日（木）からです。' },
+    more: [{ k: 'たとえば', v: '税抜き5,000円の食料品なら、400円から50円になります。' }, { k: '例', list: [{ name: '米', v: '1%' }, { name: '酒', v: '10%' }] }],
+    checked: '2026-12-31'
+  };
+  const pay = { name: '働く人への支援金', start: { fy: 2027 }, to: '最大2.7万円', checked: '2026-12-31' };
+  /** 消費税の法案（変わることが2つ）と、その案件。at は国会の記録の段階、stop は止まった印 */
+  const withVat = <T>(at: number, stop: string | undefined, fn: (d: ReturnType<typeof store>) => T): T =>
+    withData(
+      file => {
+        file('updates/latest.json', o => {
+          const u = o.items.find(x => x.id === 'curated:vat')!;
+          u.changes = [vat, pay, { name: '形の合わないもの' }];
+          u.stage = { steps: BILL, index: 1, label: stop ?? '参議院で審議中' };
+          u.date = '2026-12-14';
+        });
+        file('matters.json', o => {
+          const base = o.items.find(x => x.id === 'm:vat')!;
+          const events = [{ date: '2026-11-06', at: 1, text: '衆議院で可決' }, ...(stop ? [{ date: '2026-12-14', at: 1, text: '参議院で否決' }] : at > 1 ? [{ date: '2026-12-14', at: 2, text: '参議院で可決・成立' }] : [])];
+          o.items.splice(o.items.indexOf(base), 1, { ...base, id: 'gian:kaku-222-1', origin: 'bill', steps: BILL, cur: at, events, updateIds: ['curated:vat'], ...(stop ? { stop } : {}) });
+        });
+      },
+      fn
+    );
+  const DAY = '2026-12-31';
+  const LINES = ['飲食料品の消費税：8%から1%に（2027年4月1日（木）から2029年3月31日（土）まで）', '働く人への支援金：最大2.7万円（2027年度から）'];
+
+  test('一覧とさがすの行には、何が・いくらから、いくらに・いつからが、1行ずつ付く。形の合わないものは、1つずつ捨てる', () => {
+    withVat(2, undefined, d => {
+      const one = (call('list_updates', { type: 'tax' }, d, DAY).items as Record<string, unknown>[]).find(x => x.id === 'curated:vat')!;
+      assert.deepEqual([one.changes, one.changesStatus], [LINES, '決まったこと。国会で成立しました']);
+      // 名前でも、ほかの呼び方でも、くわしい中身のことばでも、見つかる。ほかの呼び方は、返さない
+      for (const query of ['飲食料品の消費税', '食品の消費税', '働く人への支援金', '外食', '税抜き']) {
+        const hit = (call('search', { query }, d, DAY).groups.updates.items as Record<string, unknown>[])[0];
+        assert.deepEqual([hit?.id, hit?.changes], ['curated:vat', LINES], query);
+      }
+      assert.ok(!JSON.stringify(call('get_update', { id: 'curated:vat' }, d, DAY)).includes('食品の消費税'));
+      const plain = (call('list_updates', { type: 'law' }, d, DAY).items as Record<string, unknown>[]).find(x => x.id === 'gian:kaku-222-14')!;
+      assert.deepEqual([plain.changes, plain.changesStatus], [undefined, undefined], '中身を書いていない動きには、付けない');
+    });
+  });
+
+  test('1件：変わることが1つずつ。案件でも、同じもの', () => {
+    withVat(2, undefined, d => {
+      const u = call('get_update', { id: 'curated:vat' }, d, DAY);
+      assert.deepEqual(u.changes, [
+        {
+          id: 'curated:vat',
+          name: '飲食料品の消費税',
+          change: '8%から1%に',
+          note: '酒と外食は、10%のままです',
+          start: '2027年4月1日（木）から2029年3月31日（土）まで',
+          who: '食料品を買う、すべての人。',
+          whatChanges: '税率が、8%から1%になります。',
+          when: '2027年4月1日（木）からです。',
+          details: ['たとえば：税抜き5,000円の食料品なら、400円から50円になります。', '例：米 1%、酒 10%'],
+          checkedOn: '2026-12-31'
+        },
+        { id: 'curated:vat~2', name: '働く人への支援金', change: '最大2.7万円', start: '2027年度から', checkedOn: '2026-12-31' }
+      ]);
+      const m = call('get_matter', { id: 'gian:kaku-222-1' }, d, DAY);
+      assert.deepEqual([m.changes, m.changesStatus], [u.changes, '決まったこと。国会で成立しました']);
+    });
+  });
+
+  test('案の中身は、決まったこととして返さない。いつの記録で決まっていないかも言う。成立しなかった案には、いつからを付けない', () => {
+    // 人が書いた動きの段階（国会審議）より、国会の記録のほうが新しい：成立した案件なら、決まったこと
+    const status = (at: number, stop?: string) =>
+      withVat(at, stop, d => {
+        const u = call('get_update', { id: 'curated:vat' }, d, DAY);
+        const row = (call('list_updates', { type: 'tax' }, d, DAY).items as Record<string, unknown>[]).find(x => x.id === 'curated:vat')!;
+        assert.equal(row.changesStatus, u.changesStatus);
+        return [u.changesStatus, (u.changes as { start?: string }[]).map(c => c.start), (row.changes as string[])[0]];
+      });
+    assert.deepEqual(status(2), ['決まったこと。国会で成立しました', ['2027年4月1日（木）から2029年3月31日（土）まで', '2027年度から'], LINES[0]]);
+    assert.deepEqual(status(1), ['案の中身。12月31日（木）の記録では、まだ決まっていません', ['2027年4月1日（木）から2029年3月31日（土）まで', '2027年度から'], LINES[0]]);
+    assert.deepEqual(status(1, '参議院議了'), ['成立しなかった案の中身。実際には変わりません', [undefined, undefined], '飲食料品の消費税：8%から1%に']);
+    for (const n of ['list_updates', 'get_update', 'search', 'get_matter']) assert.match(TOOL_BY_NAME.get(n)!.description, /changesStatus/, n);
+  });
+
+  test('変わることの行のIDで、その行を画面に開ける。1件も引ける', () => {
+    withVat(2, undefined, d => {
+      const open = (id: string) => call('show_on_screen', { kind: 'update', id }, d, DAY).screen;
+      assert.deepEqual(open('curated:vat~2'), { label: '「働く人への支援金」を開く', action: { kind: 'update', id: 'curated:vat~2' } });
+      // 1つ目の行と、無い行は、動きそのもの
+      for (const id of ['curated:vat', 'curated:vat~9']) assert.deepEqual(open(id), { label: 'この動きを開く', action: { kind: 'update', id: 'curated:vat' } }, id);
+      assert.equal(call('get_update', { id: 'curated:vat~2' }, d, DAY).id, 'curated:vat');
+      assert.equal(call('show_on_screen', { kind: 'update', id: 'nothing~2' }, d, DAY).ok, false);
+    });
   });
 });
 

@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { plainStage } from '../../../shared/dietWords.ts';
 import files from '../data/files.json';
 import { cleanCatalog, cleanRsIndex, cleanRsPayees } from '../data/lazy.ts';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
 import { buildModel, type Model } from '../data/model.ts';
 import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { dayText, fyLabel, fyOf, jstDayOf } from '../lib/dates.ts';
-import { plainStage } from '../lib/dietWords.ts';
 import { nextBudgetLine } from '../test/realData.ts';
 import { confirmNow, fitList, groupPrograms, isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';

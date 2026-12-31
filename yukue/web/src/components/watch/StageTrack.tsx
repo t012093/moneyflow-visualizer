@@ -3,9 +3,9 @@
  * 形の決まり（済み・記録なし・いま・進めている・止まった先・まだ）は、政策の動きの段階の線と同じ：components/UpdateBits.tsx の stepForm
  */
 import { Fragment } from 'react';
+import { plainRecord } from '../../../../shared/dietWords.ts';
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT, aiMarked } from '../../lib/aiMark.ts';
 import { eventDateLabel, trackDate } from '../../lib/dates.ts';
-import { plainRecord } from '../../lib/dietWords.ts';
 import { NEXT_PAST, NEXT_UNDATED_SHORT, nextPassed } from '../../lib/matters.ts';
 import { eventAi, matterAiTitle, matterStage, stepLabel } from '../../lib/updates.ts';
 import { BASIS } from '../../lib/watch.ts';

@@ -2,9 +2,9 @@
  * 国会の法案1件を、四つの節目（提出・一方の院で可決・成立・公布）の絵と一覧に出すための読み方。
  * 段階の並び（Matter.steps）は法案ごとにちがい、「衆議院で可決」は段階ではなく出来事なので、出来事の文からも読む。
  */
+import { plainRecord } from '../../../../shared/dietWords.ts';
 import type { Matter, MatterEvent } from '../../types.ts';
 import { eventDateLabel } from '../dates.ts';
-import { plainRecord } from '../dietWords.ts';
 import { PROMULGATION_UNDATED_SHORT, isBill } from '../matters.ts';
 import { phrases } from '../phrase.ts';
 import { endWord, matterStop } from '../updates.ts';

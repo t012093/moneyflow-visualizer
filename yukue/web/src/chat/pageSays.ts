@@ -7,7 +7,7 @@
  * （local.ts の、動きを並べる答え）。聞いているかどうかは basics.ts、時期や段階のことばの質問（「11月に成立した法律は？」「否決された法案は？」）は bills.ts
  */
 import { billSession, hasPassed, latestSession, sessionKindName, sessionName } from '../../../shared/session.ts';
-import { changeSay, lawsOf, startWords, type ChangeLine, type ChangeRow } from '../lib/changes.ts';
+import { changeSay, lawsOf, startSay, startWords, type ChangeLine, type ChangeRow } from '../lib/changes.ts';
 import { dayText } from '../lib/dates.ts';
 import { changesOf } from '../state/updatesPage.ts';
 import type { Change } from '../types.ts';
@@ -26,11 +26,6 @@ const GONE_ROWS = 6;
 /** はじめの n 個。残りが1つだけなら、それも（1つだけを「ほかに1件」とは言わない） */
 const cut = <T>(xs: readonly T[], n: number): readonly T[] => (xs.length <= n + 1 ? xs : xs.slice(0, n));
 const inParen = (text: string): string => (text ? `（${text}）` : '');
-
-/** 始まる日の無いもの */
-const NO_DAY: Readonly<Record<string, string>> = { 未定: '始まる日は、まだ決まっていません', 記載なし: '始まる日は、書かれていません' };
-/** いつからか。決まったことで、始まる日が決まっていない・書かれていないなら、そのこと */
-export const startSay = (c: Change, today: string): string => startWords(c, today) || (NO_DAY[c.start?.none ?? ''] ?? '');
 
 /** 変わること1つの行：「飲食料品の消費税：8%から1%に（2027年4月1日（木）から…）」 */
 const rowSay = (c: Change, start: string): string => `・${c.name}：${changeSay(c)}${inParen(start)}`;

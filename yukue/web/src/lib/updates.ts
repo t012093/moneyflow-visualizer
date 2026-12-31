@@ -1,8 +1,8 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
+import { plainStage } from '../../../shared/dietWords.ts';
 import { holdsWord } from '../../../shared/spellings.ts';
 import type { Briefing, Change, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
 import { dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
-import { plainStage } from './dietWords.ts';
 import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, statusWord, type Dated } from './find.ts';
 
 /** 新しい日付が先。同じ日のなかでは、重要度の高い順（同じなら元の順） */
@@ -242,7 +242,7 @@ export interface MatterStage {
   latest: { date: string; idx: number } | null;
   /**
    * 審議が止まった案件か（matterStop）。止まった案件は、先の段階へ進めているところとしては描かず（toward は null）、
-   * 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」。審議状況の「本院議了」ではなく）。ふだんのことばで（lib/dietWords.ts）
+   * 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」。審議状況の「本院議了」ではなく）。ふだんのことばで（shared/dietWords.ts）
    */
   stopped: boolean;
   /**
@@ -308,7 +308,7 @@ export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
   const step = stepLabel(m.steps[at] ?? '');
   // 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」）。無ければ、止まった状態のことば（「未了」）。
-  // どちらも、国会だけのことばは、ふだんのことばで（「参議院で採決せず」「成立せず」：lib/dietWords.ts）
+  // どちらも、国会だけのことばは、ふだんのことばで（「参議院で採決せず」「成立せず」：shared/dietWords.ts）
   const stopEvent = stop?.idx != null ? m.events[stop.idx] : null;
   const said = own?.stage?.label.trim() ?? '';
   const label = stopEvent && stopEvent.at === at ? stopEvent.text : stop && !STOPPED.test(said) ? stop.label : said ? stepLabel(said) : step;
@@ -354,7 +354,7 @@ export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Part
  * 収集より先に進んだ、人が書いた動きだけ（書いたままの段階を出す。docs/derive.md の「先に進んでいる」。「…法律が施行」を「施行に向けて進行中」とは言わない）。
  * 案件が審議の止まった案件（matterStop）なら、進めているところとしては描かず、動きの呼び名が止まった審議状況のことば（「本院議了」）で、
  * 止まったことを記録した出来事が同じ名前の段階にあれば、ことばはその出来事の文（「衆議院で否決」。案件の段階の線の matterStage と同じ）。
- * 国会だけのことば（「本院議了」「未了」）は、ふだんのことばで出す（lib/dietWords.ts）。
+ * 国会だけのことば（「本院議了」「未了」）は、ふだんのことばで出す（shared/dietWords.ts）。
  * 案件の種類（origin）の無い owner は、国会の議案の案件としては読まない（止まった印が無ければ、出来事の文からは止まったと読まない：matterStop）。
  * 動きの呼び名が止まった審議状況のことばなら stopped（その先の段階は、案件の段階の線と同じ止まった形）。止まっていなければ stopped は付けない。
  * 案件が、この動きそのものの記録（同じ id。国会の議案の動きと、その案件）で、記録に出来事があるのに、この動きの段階（名前で引く）に置いた出来事が

@@ -3,10 +3,10 @@
  * どれも「見出しと中身」の1つの表に並べる
  */
 import type { ReactNode } from 'react';
+import { plainRecord } from '../../../../shared/dietWords.ts';
 import { typeInfo } from '../../content.ts';
 import { aiMarked } from '../../lib/aiMark.ts';
 import { dayText, eventDateLabel } from '../../lib/dates.ts';
-import { plainRecord } from '../../lib/dietWords.ts';
 import { hasStages, matterQa, nextWord } from '../../lib/matters.ts';
 import { asRecorded } from '../../lib/stale.ts';
 import { eventAi, matterAi, matterAiTitle, safeLinks } from '../../lib/updates.ts';

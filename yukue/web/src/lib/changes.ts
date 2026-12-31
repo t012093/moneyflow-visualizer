@@ -11,6 +11,7 @@
  * 「変わること」がまだ書かれていない法律と案は、題だけを1行で並べる（抜かない）。
  * 「あと何日」「始まっています」「この国会で」は、きょう（画面の日）と記録から出す。データには書かない。
  */
+import * as words from '../../../shared/changeWords.ts';
 import { billSession, hasPassed, latestSession, type SessionLaws } from '../../../shared/session.ts';
 import type { Model } from '../data/model.ts';
 import type { Change, ChangeStart, DietSession, Matter, UpdateItem } from '../types.ts';
@@ -114,23 +115,10 @@ export function startPlain(s: ChangeStart, today: string): string {
   return `日は${s.none ?? '未定'}`;
 }
 
-/** 文の中で言う、始まる日：「2027年4月1日（木）から2029年3月31日（土）まで」「2027年4月から1年間」「2027年度から」「2026年度。2027年3月31日（水）まで」「2028年6月までに始まります」。日が決まっていなければ '' */
-export function startWords(c: Pick<Change, 'label' | 'start'>, today: string): string {
-  const s = c.start;
-  if (!s) return '';
-  const till = s.until ? `${dayText(s.until, today)}まで` : '';
-  if (s.on) {
-    const next = dayParts(s.and);
-    if (next) return `${dayText(s.on, today)}と、${dayText(s.and!, today)}`;
-    return isOnce(c) ? dayText(s.on, today) : `${dayText(s.on, today)}から${till}`;
-  }
-  const ym = /^(\d{4})-(\d{2})/.exec(s.month ?? s.by ?? '');
-  if (ym) return `${ym[1]}年${Number(ym[2])}月${s.month ? `から${s.note ?? till}` : 'までに始まります'}`;
-  if (s.fy === undefined) return '';
-  // その年度のうちに終わるもの（補正予算）は、「…年度から」と言わない
-  const rest = s.note ?? (fyOf(s.until) === s.fy ? till : '');
-  return rest ? `${s.fy}年度。${rest}` : `${s.fy}年度から${till}`;
-}
+/** 文の中で言う、始まる日（shared/changeWords.ts の startWords）。日が決まっていなければ '' */
+export const startWords = (c: Pick<Change, 'label' | 'start'>, today: string): string => words.startWords(c, d => dayText(d, today));
+/** 始まる日。決まっていない・書かれていないなら、そのこと（shared/changeWords.ts の startSay） */
+export const startSay = (c: Pick<Change, 'label' | 'start'>, today: string): string => words.startSay(c, d => dayText(d, today));
 
 /**
  * 始まる日が、from から to のあいだに入るか。1か月より短いあいだを聞かれたときは、その月に始まると書いてあるものだけ
@@ -143,10 +131,6 @@ export function startsIn(s: ChangeStart | undefined, from: string, to: string): 
   if (s.month) return from.slice(0, 7) <= s.month && s.month <= to.slice(0, 7);
   return from.slice(0, 7) !== to.slice(0, 7) && (within(s.fy === undefined ? undefined : `${s.fy}-04-01`) || within(s.by));
 }
-
-/** その日だけのこと（投票日など）か：札が「決まった日」のもの */
-const ONCE = '決まった日';
-export const isOnce = (c: Pick<Change, 'label' | 'start'>): boolean => c.label === ONCE || !!c.start?.and;
 
 /* ---------- いくらから、いくらに ---------- */
 
@@ -176,15 +160,8 @@ export const fromWord = (start: StartView | null): string => (start && (start.ph
 /** 新しくつくるものの札 */
 export const toLabel = (c: Pick<Change, 'label'>): string => c.label ?? '新しく';
 
-/** 札の意味を、文でも言わないと読みちがえるもの：「年3,000円から9,400円」（上乗せする額）、「14.1兆円」（追加する額）、「無料」（これから） */
-const LABEL_SAY: Readonly<Record<string, string>> = { 上乗せ: 'を上乗せ', 追加: 'を追加', これから: 'に' };
-/** 1行の文で言う、いくらから、いくらに：「8%から1%に」「年3,000円から9,400円を上乗せ」「無料に」「国の許可が要る区域をつくる」 */
-export function changeSay(c: Pick<Change, 'from' | 'to' | 'label'>): string {
-  if (!c.from) return c.to + (LABEL_SAY[c.label ?? ''] ?? '');
-  // 「18歳から」が「…最初の4月から」に変わるもの
-  if (/から$/.test(c.from)) return `「${c.from}」を「${c.to}」に`;
-  return `${c.from}から${/日$/.test(c.from) ? '、' : ''}${c.to}に`;
-}
+/** 1行の文で言う、いくらから、いくらに：「8%から1%に」「年3,000円から9,400円を上乗せ」（shared/changeWords.ts） */
+export const changeSay = words.changeSay;
 
 /* ---------- 並べるもの ---------- */
 
@@ -218,10 +195,8 @@ export interface LineGroup {
   lines: ChangeLine[];
 }
 
-/** 動き1件の、変わることの行の名前 */
-export const rowKey = (u: Pick<UpdateItem, 'id'>, i: number): string => (i ? `${u.id}~${i + 1}` : u.id);
-/** 行の名前から、動き（か案件）のID */
-export const idOfKey = (key: string): string => key.replace(/~\d+$/, '');
+/** 動き1件の、変わることの行の名前と、行の名前から動き（か案件）のID（shared/changeWords.ts。AIのサーバーも、行をこの名前で言う） */
+export const { rowKey, idOfKey } = words;
 /** 中身がいくつもある動き（予算案・税制改正の大綱）の、行の名前が指す1つ。中身が1つだけの動きや、ほかの動きの行なら null */
 export function changeOfKey(u: UpdateItem, key: string | null): Change | null {
   if (!key || idOfKey(key) !== u.id || (u.changes?.length ?? 0) < 2) return null;
@@ -268,7 +243,7 @@ export function everydayName(m: Matter, upById: ReadonlyMap<string, UpdateItem>)
 }
 
 const rowsOf = (u: UpdateItem, m: Matter | null, today: string, decided: boolean): ChangeRow[] =>
-  (u.changes ?? []).map((c, i) => ({ key: rowKey(u, i), u, c, m, start: startView(c.start, today, { decided, once: isOnce(c) }) }));
+  (u.changes ?? []).map((c, i) => ({ key: rowKey(u, i), u, c, m, start: startView(c.start, today, { decided, once: words.isOnce(c) }) }));
 
 /**
  * 1つの国会でできた法律：本数と、変わること1件ずつの行（大事な順）、中身をまだ書いていないものの題（「AIに聞く」の「国会で何が決まった？」）。
@@ -386,7 +361,7 @@ function leadOf(rows: readonly ChangeRow[], today: string): Lead | null {
   if (!row?.c.lead) return null;
   const { c, start } = row;
   const on = c.start?.on;
-  const dated = !!c.from && !!on && !isOnce(c);
+  const dated = !!c.from && !!on && !words.isOnce(c);
   const text = dated ? nextMonth(row.c.lead, on, today) : row.c.lead;
   const at = toFace(c.to).kind === 'num' ? text.lastIndexOf(c.to) : -1;
   const parts = at < 0 ? [{ t: text, big: false }] : [{ t: text.slice(0, at), big: false }, { t: c.to, big: true }, { t: text.slice(at + c.to.length), big: false }].filter(p => p.t);
@@ -644,7 +619,7 @@ function startStop(c: Change | null, start: StartView | null, today: string, dec
   const begun = decided && !!start && (start.phase === 'begun' || start.phase === 'ended');
   // まだ決まっていない案の、分からない始まる日には、添えたことば（「公布から3か月後」）を出す
   const sub = !decided && c.start.none && c.start.note ? c.start.note : startPlain(c.start, today);
-  return [{ name: isOnce(c) ? '当日' : 'はじまる', sub, state: begun ? 'done' : 'next' }];
+  return [{ name: words.isOnce(c) ? '当日' : 'はじまる', sub, state: begun ? 'done' : 'next' }];
 }
 
 /**

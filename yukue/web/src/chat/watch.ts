@@ -8,10 +8,10 @@
  *   ・「締切が近いものは？」（ウォッチしている締切が無ければ、いま受付中の制度と補助金の、締切の近いもの）「いま何をウォッチしている？」「待ち受けって何？」
  * 「出たら」を含むだけの質問（「補助金が出たらどうなる？」）は、頼みごととしては受け取らない。
  */
+import { plainRecord } from '../../../shared/dietWords.ts';
 import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { eventDateLabel, fyLabel, fyOf } from '../lib/dates.ts';
-import { plainRecord } from '../lib/dietWords.ts';
 import { shortName } from '../lib/due.ts';
 import { isOver, statusLine } from '../lib/find.ts';
 import { hasStages, nextWord } from '../lib/matters.ts';

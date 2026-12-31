@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AppData } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
+import { startSay } from '../lib/changes.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { changesOf } from '../state/updatesPage.ts';
 import { addDays } from '../test/days.ts';
@@ -9,7 +10,6 @@ import { data as realData, lastDay, today as realDay } from '../test/realData.ts
 import type { Change, DietSession, Matter, UpdateItem } from '../types.ts';
 import { firstLinks } from './links.ts';
 import { localAnswer } from './local.ts';
-import { startSay } from './pageSays.ts';
 import { screenLabel } from './screen.ts';
 import type { ChatReply } from './types.ts';
 
@@ -164,7 +164,7 @@ describe('部品', () => {
   it('いつからか：始まる日が決まっていない・書かれていないなら、そのこと', () => {
     const say = (start?: Change['start']): string => startSay(change('手当', start ? { start } : {}), DAY);
     expect([say({ on: '2027-04-01' }), say({ none: '未定' }), say({ none: '記載なし' })]).toEqual(['2027年4月1日（木）から', '始まる日は、まだ決まっていません', '始まる日は、書かれていません']);
-    expect(startSay({ name: '手当', to: '新しくする', checked: DAY }, DAY)).toBe('');
+    expect(startSay({}, DAY)).toBe('');
   });
   it('出典は、1件に1つずつ、4つまで。名前が同じなら、並べた順の番号', () => {
     const u = (id: string, ...names: string[]): UpdateItem => update({ id, links: names.map((name, i) => ({ name, url: `https://example.go.jp/${id}/${i}` })) });

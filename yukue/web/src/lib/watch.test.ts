@@ -1812,7 +1812,7 @@ describe('審議が止まった案件の説明（ウォッチの案件の「審�
     for (const note of [stoppedNote(m, '2026-12-09'), stoppedNote({ origin: bill, events: m.events }, '2026-12-09')]) expect(note).not.toMatch(/この先|次の|見込み|進みません/);
   });
 
-  it('参議院で否決して「参議院議了」・「議決不要」も、記録だけを、ふだんのことばで言う（lib/dietWords.ts）。閉会中審査は止まっていない', () => {
+  it('参議院で否決して「参議院議了」・「議決不要」も、記録だけを、ふだんのことばで言う（shared/dietWords.ts）。閉会中審査は止まっていない', () => {
     const rejected = { origin: bill, stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
     expect(stoppedNote(rejected, '2026-12-17')).toBe('12月14日（月）に参議院で否決されました。いまの状況は「成立せず」です');
     const needless = { origin: bill, stop: '議決不要', events: [ev('2026-10-30', '提出'), ev('2026-12-14', '参議院で議決不要')] };

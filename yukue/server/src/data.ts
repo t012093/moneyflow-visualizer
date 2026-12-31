@@ -6,6 +6,7 @@ import type {
   BudgetSource,
   CalendarEntry,
   CatalogItem,
+  Change,
   DocLink,
   DocPoint,
   DrillItem,
@@ -66,6 +67,34 @@ const HttpsOrNull = z.string().refine(isHttps).nullable().catch(null);
 const Stage = z.object({ steps: z.array(z.string()).min(1), index: z.number().int().min(0), label: z.string().catch('') }).refine(s => s.index < s.steps.length);
 const Qa = z.object({ what: z.string(), who: z.string(), when: z.string() });
 const Doc = z.object({ title: z.string().catch(''), url: z.string().refine(isHttps), kind: z.enum(['pdf', 'sheet', 'csv', 'zip', 'doc', 'slide', 'other']).catch('other') });
+/** 法律や案で変わること（動きの changes）。始まる日の書き方は shared/types.ts の ChangeStart */
+const optYmd = Ymd.optional().catch(undefined);
+const ChangeStartS = z.object({
+  on: optYmd,
+  and: optYmd,
+  month: z.string().regex(/^\d{4}-\d{2}$/).optional().catch(undefined),
+  fy: z.number().int().optional().catch(undefined),
+  by: optYmd,
+  none: z.enum(['未定', '記載なし']).optional().catch(undefined),
+  until: optYmd,
+  note: optStr
+});
+const ChangeFactS = z.object({ k: z.string().min(1), v: optStr, list: z.array(z.object({ name: z.string(), v: z.string() })).optional().catch(undefined) });
+const ChangeS = z.object({
+  name: z.string().min(1),
+  aka: z.array(z.string()).optional().catch(undefined),
+  who: optStr,
+  start: ChangeStartS.optional().catch(undefined),
+  from: optStr,
+  to: z.string().min(1),
+  label: optStr,
+  note: optStr,
+  qa: z.object({ what: z.string(), who: optStr, when: z.string() }).optional().catch(undefined),
+  more: z.array(z.unknown()).optional().catch(undefined).transform(v => (v ? v.flatMap(f => { const r = ChangeFactS.safeParse(f); return r.success ? [r.data] : []; }) : undefined)),
+  group: optStr,
+  lead: optStr,
+  checked: z.string().catch('')
+});
 const Point = z.object({ text: z.string().min(1), doc: z.number().int().min(0), page: z.number().int().nullable().catch(null), quote: z.string().catch('') });
 
 /** 形の合わない項目を1件ずつ捨てて、並びを返す */
@@ -95,6 +124,7 @@ const UpdateS = z.object({
   stage: Stage.optional().catch(undefined),
   deadline: Ymd.optional().catch(undefined),
   qa: Qa.optional().catch(undefined),
+  changes: z.array(z.unknown()).optional().catch(undefined).transform(v => (v ? v.flatMap(c => { const r = ChangeS.safeParse(c); return r.success ? [r.data as Change] : []; }) : undefined)),
   links: Links,
   sourceId: z.string().catch(''),
   firstSeen: z.string().catch(''),
@@ -433,12 +463,21 @@ const parseBudget: Parser<Budget> = (raw, log) => {
   return { fy: fy.data, themes, src, use, sources: each(o.sources, BudgetSourceS, 'budget の出典', log), entries };
 };
 
+/** 変わることの中身の文（だれに・いくらに・くわしいこと）。ことばでさがすときだけに使う */
+const changeText = (c: Change): string =>
+  [c.who, c.from, c.to, c.note, c.start?.note, c.qa?.what, c.qa?.who, c.qa?.when, ...(c.more ?? []).flatMap(f => [f.k, f.v, ...(f.list ?? []).flatMap(x => [x.name, x.v])])].filter(Boolean).join('\n');
+
 const updateFields = (u: UpdateItem): Field[] => [
   field(u.title, 3),
+  // 変わることの名前（「飲食料品の消費税」）は、ふだんのことばで書いた短い名前なので、題より確か。ほかの呼び方（「議員定数」）は、題の次
+  ...(u.changes ?? []).flatMap(c => [field(c.name, 3.2), ...(c.aka ?? []).map(x => field(x, 2.8))]),
   field(u.originalTitle, 2.5),
   field(u.summary, 1.5),
   field(u.ministry, 1.2),
+  // 段階のことば（「衆議院で閉会中審査」「未了」）。ふだんのことば（「継続審議」「不成立」）でも当たる（shared/spellings.ts）
+  field(u.stage?.label, 1),
   field(u.qa ? `${u.qa.what}\n${u.qa.who}\n${u.qa.when}` : '', 1),
+  field((u.changes ?? []).map(changeText).join('\n'), 1),
   field(u.amount, 1)
 ];
 

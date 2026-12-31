@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { otherSpellings } from '../../../shared/spellings.ts';
 import { data, today } from '../test/realData.ts';
 import { buildModel } from '../data/model.ts';
-import { plainRecord, plainStage } from './dietWords.ts';
+import { plainRecord, plainStage } from '../../../shared/dietWords.ts';
 import { asRecorded } from './stale.ts';
 import { matterStageWord, updateStage } from './updates.ts';
 
