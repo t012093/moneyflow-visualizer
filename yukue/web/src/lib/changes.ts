@@ -293,8 +293,8 @@ export interface Lead {
   row: ChangeRow;
   /** 大きな1文。big の所を、数として大きく見せる */
   parts: { t: string; big: boolean }[];
-  /** その下の文 */
-  support: string[];
+  /** その下の文。strong は、いつから・あと何日（太字） */
+  support: { t: string; strong: boolean }[];
 }
 
 /** 期間：ちょうど何年かなら「2年間」。そうでなければ「2029年3月30日（金）まで」 */
@@ -302,26 +302,34 @@ function spanText(on: string, until: string, today: string): string {
   const a = dayParts(on);
   const end = new Date(Date.parse(`${until}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
   const b = dayParts(end);
-  return a && b && a.m === b.m && a.d === b.d && b.y > a.y ? `から${b.y - a.y}年間` : `から${dayText(until, today)}まで`;
+  return a && b && a.m === b.m && a.d === b.d && b.y > a.y ? `${b.y - a.y}年間` : `${dayText(until, today)}まで`;
+}
+
+/** 大きな1文の「2027年4月」は、次に来る4月のことなら（1年より先でなければ）、「4月」とだけ言う。年と日は、すぐ下の文にある */
+function nextMonth(text: string, on: string, today: string): string {
+  const d = dayParts(on);
+  const t = dayParts(today);
+  return d && t && (d.y - t.y) * 12 + d.m - t.m < 12 ? text.replace(`${d.y}年${d.m}月`, `${d.m}月`) : text;
 }
 
 /** 決まったことのうち、これからいちばん近く始まる、暮らしに広くかかわるもの（changes の lead が書かれたもの） */
 function leadOf(rows: readonly ChangeRow[], today: string): Lead | null {
   const row = rows.find(r => r.c.lead && r.start?.phase === 'ahead');
-  const text = row?.c.lead;
-  if (!row || !text) return null;
+  if (!row?.c.lead) return null;
   const { c, start } = row;
+  const on = c.start?.on;
+  const dated = !!c.from && !!on && !isOnce(c);
+  const text = dated ? nextMonth(row.c.lead, on, today) : row.c.lead;
   const at = toFace(c.to).kind === 'num' ? text.lastIndexOf(c.to) : -1;
   const parts = at < 0 ? [{ t: text, big: false }] : [{ t: text.slice(0, at), big: false }, { t: c.to, big: true }, { t: text.slice(at + c.to.length), big: false }].filter(p => p.t);
-  const support: string[] = [];
-  const on = c.start?.on;
-  if (c.from && on && !isOnce(c)) {
-    support.push(`いまは${c.from}です。`, `${dayText(on, today)}${c.start?.until ? spanText(on, c.start.until, today) : 'から'}、${c.to}になります。`);
-  } else {
-    const when = c.qa?.when ?? row.u.qa?.when;
-    if (when) support.push(when);
-  }
-  if (start?.state) support.push(`${start.state}${/(?:です|ます|ました)$/.test(start.state) ? '' : 'です'}。`);
+  const support: Lead['support'] = [];
+  const say = (t: string, strong = false): unknown => t && support.push({ t, strong });
+  if (dated) {
+    say(`いまは${c.from}です。`);
+    say(`${dayText(on, today)}から`, true);
+    say(`${c.start?.until ? spanText(on, c.start.until, today) : ''}、${c.to}になります。`);
+  } else say(c.qa?.when ?? row.u.qa?.when ?? '');
+  if (start?.state) say(`${start.state}${/(?:です|ます|ました)$/.test(start.state) ? '' : 'です'}。`, true);
   return { row, parts, support };
 }
 
@@ -341,8 +349,10 @@ export function sessionText(s: SessionLaws, recordedAt: string, today: string): 
 export interface ChangesPage {
   /** いちばん上の答え。これから始まる、広くかかわるものが無ければ null */
   lead: Lead | null;
-  /** いちばん新しい国会。会期が書かれていない・法案の記録が無いときは null */
-  session: SessionLaws | null;
+  /** いちばん新しい国会で、何本の法律ができたか（文）。会期が書かれていない・法案の記録が無いときは null */
+  session: string | null;
+  /** いちばん新しい国会の法案の記録が、いつまでのものか（日時。いちばん古いもの）。法案の記録が無ければ '' */
+  seen: string;
   laws: {
     /** 法律の数（1本の法律で2つ変わるものは、行は2つでも1本） */
     n: number;
@@ -487,22 +497,31 @@ export function changesPage(model: Model, today: string): ChangesPage {
 
   /* そのほかの発表：上に出したものと、同じ案件の知らせのほか */
   const shown = new Set<string>();
-  const seen = (u: UpdateItem | null, m: Matter | null): void => {
+  const addShown = (u: UpdateItem | null, m: Matter | null): void => {
     if (u) shown.add(u.id);
     for (const id of m ? [m.id, ...m.updateIds] : []) shown.add(id);
   };
-  for (const r of [...lawRows, ...plans, ...talkRows]) seen(r.u, r.m);
-  for (const l of [...lawLines.map(x => x.line), ...draftLines, ...talkLines, ...stopped]) seen(l.u, l.m);
-  for (const c of [...picked, ...rest]) seen(c.u, null);
+  for (const r of [...lawRows, ...plans, ...talkRows]) addShown(r.u, r.m);
+  for (const l of [...lawLines.map(x => x.line), ...draftLines, ...talkLines, ...stopped]) addShown(l.u, l.m);
+  for (const c of [...picked, ...rest]) addShown(c.u, null);
   const others = model.visibleUpdates.filter(u => !shown.has(u.id) && !shown.has(twinSeen(u, upById).twin?.item.id ?? ''));
 
   const days = [...lawRows, ...plans, ...talkRows].map(r => r.c.checked).sort();
   const planDays = new Set(plans.filter(r => r.m?.origin !== 'bill').map(r => r.u.date));
   const sessions = model.data.matters.sessions;
   const sessionNo = (no: number): DietSession | null => sessions?.find(s => s.no === no) ?? null;
+  const newestSession = latestSession(sessions, bills, today);
+  // いつまでの記録か：いちばん新しい国会の法案のうち、いちばん古いもの（人が一部だけを新しくしたときに、残りも新しいように言わない）
+  const lastSession = newest(bills);
+  const seen = bills.reduce((at, m) => {
+    if (billSession(m.id) !== lastSession) return at;
+    const own = model.recordedAt(m);
+    return !at || Date.parse(own) < Date.parse(at) ? own : at;
+  }, '');
   return {
     lead: leadOf(lawRows, today),
-    session: latestSession(sessions, bills, today),
+    session: newestSession && sessionText(newestSession, seen, today),
+    seen,
     laws: { n: laws, rows: lawRows, groups, only: older ? null : sessionNo(lawSession), begun: lawRows.some(r => phaseOf(r) === 'begun' || phaseOf(r) === 'ended') },
     drafts: { n: plans.length + draftLines.length, rows: plans, lines: draftLines, day: planDays.size === 1 ? [...planDays][0]! : null },
     undecided: { n: talkRows.length + talkLines.length + stopped.length, rows: talkRows, lines: talkLines, stopped, session: sessionNo(stopSession) },

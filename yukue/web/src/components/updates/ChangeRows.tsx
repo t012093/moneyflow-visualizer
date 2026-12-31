@@ -1,0 +1,144 @@
+/**
+ * 「政策の動き」の行。
+ *   ChangeRows … 変わること1つを、1行で：いつから ／ 何が・だれに ／ いくらから、いくらに ／ くわしく
+ *   ChangeLines … 名前と、何が変わるかだけの、短い行（小さな法律、法律にならなかった案、中身をまだ書いていない法律と案）
+ * どちらも、行のどこを押しても、その場で開く（押せるのは右はしの「くわしく」で、押せる所を行の全体に広げる：styles/changes.css）。
+ */
+import { fileUnsure } from '../../data/fileState.ts';
+import { talkView, type ChangeLine, type ChangeRow } from '../../lib/changes.ts';
+import { daysBetween } from '../../lib/dates.ts';
+import { aiTitle, twinSeen, updateStage } from '../../lib/updates.ts';
+import { NEAR_DAYS } from '../../lib/watch.ts';
+import { useApp } from '../../state/context.ts';
+import type { Matter } from '../../types.ts';
+import { Ic } from '../Icons.tsx';
+import { Ja, P } from '../Kit.tsx';
+import { AiTag } from '../UpdateBits.tsx';
+import { Acts } from './Acts.tsx';
+import { ChangeDetails, ChangeTrack, LawFoot } from './ChangeDetails.tsx';
+import { ChangeFace, StartDay } from './ChangeFace.tsx';
+import { bodyId, rowId, useRowOpen } from './openRows.ts';
+import { UpdateOpen } from './UpdateOpen.tsx';
+
+/** 行の右はしの「くわしく」。of は、行の名前（読み上げで、どの行のものか分かるように） */
+export function RowToggle({ open, controls, of, onClick }: { open: boolean; controls: string; of: string; onClick: () => void }) {
+  return (
+    <button className="chg-t" type="button" aria-expanded={open} aria-controls={controls} onClick={onClick}>
+      {open ? 'とじる' : 'くわしく'}
+      <Ic name="chev" />
+      <span className="sr">：{of}</span>
+    </button>
+  );
+}
+
+/** 始まる日が、2週間以内か（もうすぐ：朱） */
+const soonOf = (r: ChangeRow, today: string): boolean => {
+  const n = r.start?.state && r.start.sort ? daysBetween(today, r.start.sort) : null;
+  return n !== null && n >= 0 && n <= NEAR_DAYS;
+};
+
+function Item({ r, first, talk, today }: { r: ChangeRow; first: boolean; talk: boolean; today: string }) {
+  const { model } = useApp();
+  const { c, u, m, start } = r;
+  const [open, toggle] = useRowOpen(r.key, first);
+  const at = talk ? talkView(u, m, model.recordedAt(m ?? u), today) : start;
+  return (
+    <li className="chg" id={rowId(r.key)}>
+      {/* 文書の順は、名前から（見出しへ移って読むと、いつから・いくらに、と続く）。見える場所は styles が決める */}
+      <div className="chg-r">
+        <div className="chg-n">
+          <h3>
+            <Ja text={c.name} title />
+          </h3>
+          {c.who && <P className="chg-w">{c.who}</P>}
+        </div>
+        {at && <StartDay at={at} soon={!talk && soonOf(r, today)} />}
+        <ChangeFace c={c} start={talk ? null : start} />
+        <RowToggle open={open} controls={bodyId(r.key)} of={c.name} onClick={toggle} />
+      </div>
+      <div className="chg-d" id={bodyId(r.key)} hidden={!open}>
+        {open && <ChangeDetails c={c} u={u} m={m} start={start} today={today} />}
+      </div>
+    </li>
+  );
+}
+
+/** first は、はじめから開いておく行（帯の答えの行）。talk は、話し合いの続いている案（いつからの列に、いまどこで話し合っているか） */
+export function ChangeRows({ rows, first, talk = false, today, label, className }: { rows: readonly ChangeRow[]; first?: string | undefined; talk?: boolean; today: string; label?: string; className?: string }) {
+  if (!rows.length) return null;
+  return (
+    <ol className={className ? `chg-rows ${className}` : 'chg-rows'} aria-label={label}>
+      {rows.map(r => (
+        <Item key={r.key} r={r} first={r.key === first} talk={talk} today={today} />
+      ))}
+    </ol>
+  );
+}
+
+/* ---------- 短い行 ---------- */
+
+/** 動きの記録が、一覧の上限で落ちた法案：段階の線と、公式のページ、ウォッチ */
+function MatterOpen({ m, today }: { m: Matter; today: string }) {
+  return (
+    <>
+      <ChangeTrack c={null} u={null} m={m} start={null} today={today} />
+      <LawFoot m={m} u={null} links={m.links} />
+      <Acts u={null} matterId={m.id} today={today} />
+    </>
+  );
+}
+
+/** 中身の書かれているものは、変わることの行と同じ中身。書かれていないものは、動きの一覧の行を開いた中と同じ（集めたものだけ） */
+function LineOpen({ l, today }: { l: ChangeLine; today: string }) {
+  const { model } = useApp();
+  const { c, u, m, start } = l;
+  if (u && c) return <ChangeDetails c={c} u={u} m={m} start={start} today={today} />;
+  if (!u) return m && <MatterOpen m={m} today={today} />;
+  const { twin, borrowed } = twinSeen(u, model.upById);
+  return <UpdateOpen u={u} st={updateStage(u, m ?? undefined, fileUnsure(model.data, 'matters') !== null)} twin={twin} borrowed={!!borrowed} today={today} />;
+}
+
+function Line({ l, today }: { l: ChangeLine; today: string }) {
+  const [open, toggle] = useRowOpen(l.key);
+  return (
+    <li className="chg-l" id={rowId(l.key)}>
+      <div className="chg-lr">
+        <p className="chg-ln">
+          <Ja text={l.name} title />
+          {!l.c && l.u && aiTitle(l.u) && (
+            <>
+              {' '}
+              <AiTag />
+            </>
+          )}
+        </p>
+        <p className="chg-w">
+          <Ja text={l.to} />
+          {l.end && (
+            <>
+              {' '}
+              <b>
+                <Ja text={l.end} />
+              </b>
+            </>
+          )}
+        </p>
+        <RowToggle open={open} controls={bodyId(l.key)} of={l.name} onClick={toggle} />
+      </div>
+      <div className="chg-d" id={bodyId(l.key)} hidden={!open}>
+        {open && <LineOpen l={l} today={today} />}
+      </div>
+    </li>
+  );
+}
+
+export function ChangeLines({ lines, today }: { lines: readonly ChangeLine[]; today: string }) {
+  if (!lines.length) return null;
+  return (
+    <ul className="chg-ls">
+      {lines.map(l => (
+        <Line key={l.key} l={l} today={today} />
+      ))}
+    </ul>
+  );
+}

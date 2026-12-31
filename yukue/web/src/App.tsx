@@ -25,7 +25,7 @@ import { TipLayer } from './components/Tip.tsx';
 import { hideTip } from './components/tip.ts';
 import { UnsavedMark } from './components/Unsaved.tsx';
 import { ViewBoundary } from './components/ViewBoundary.tsx';
-import { VIEW_NAMES, type ViewId } from './content.ts';
+import { MOVES_LIST, VIEW_NAMES, type ViewId } from './content.ts';
 import { loadRsIndex, loadRsPayees } from './data/lazy.ts';
 import { DataLoadError, DATA_FILES, landFile, loadData, readOptional, waitFile, whenDataQuiet, type AppData, type Landing, type MissingFile, type OptionalKey } from './data/load.ts';
 import { buildModel } from './data/model.ts';
@@ -46,6 +46,7 @@ import { moveRowsWith } from './state/stayRows.ts';
 import { argText, unknownView } from './state/route.ts';
 import { AppStore, browserEnv, viewFromHash, type Reveal } from './state/store.ts';
 import { unknownViewTarget } from './state/target.ts';
+import { updatesPageOf } from './state/updatesPage.ts';
 import { AboutView } from './views/AboutView.tsx';
 import { applyTarget, ApplyView } from './views/ApplyView.tsx';
 import { ConnectView } from './views/ConnectView.tsx';
@@ -655,7 +656,7 @@ function useViewArrival(page: string, route: string, name: string, reveal: Revea
 }
 
 /**
- * ページの題。お金の流れの項目のページは、項目の名前（item）を入れる。事業・支出先は名前が読めたら名前を入れる（読めるまでは画面の名前だけ）。
+ * ページの題。お金の流れの項目のページは、項目の名前（item）を入れる（動きの一覧は、その名前）。事業・支出先は名前が読めたら名前を入れる（読めるまでは画面の名前だけ）。
  * 名前のファイルは、その画面が読むものと同じ（読み込みは1回だけ）。
  */
 function useDocTitle(view: ViewId, arg: string, item: string | null): void {
@@ -695,10 +696,12 @@ function Shell() {
   // 1件や条件を指すアドレスのまま、メニューでその画面を押したら（store の bareN）、別のページとして扱う。
   // 申請の準備は、制度の無いとき（準備の記録の一覧）と、1つの制度の準備とで、別のページ
   const list = st.view === 'apply' && !applyTarget(model.programs, st.arg, st.applyId).p;
-  const page = PAGE_PER_ARG.has(st.view) ? route : list ? 'apply:list' : `${st.view}:${st.bareN}`;
+  // 政策の動きは、ふだんのページと、動きの一覧とで、別のページ（条件を変えても、同じ一覧のページのまま）
+  const moves = st.view === 'updates' && updatesPageOf(model, st.arg, st.today).kind === 'list';
+  const page = PAGE_PER_ARG.has(st.view) ? route : list ? 'apply:list' : moves ? 'updates:list' : `${st.view}:${st.bareN}`;
   useScrollPlace(route, page);
-  // お金の流れの項目のページは、項目の名前を題にし、着いたことを読み上げる
-  const item = st.view === 'flow' ? flowTitle(model.budget, argText(st.arg)) : null;
+  // お金の流れの項目のページは、項目の名前を題にし、着いたことを読み上げる。動きの一覧も、その名前で
+  const item = st.view === 'flow' ? flowTitle(model.budget, argText(st.arg)) : moves ? MOVES_LIST : null;
   useDocTitle(st.view, st.arg, item);
 
   // 開いたままのタブで日付が変わったときも、届いたファイルと同じく、フォーカスと見ている所を保つ（holdPlace。state/dayHold.ts）

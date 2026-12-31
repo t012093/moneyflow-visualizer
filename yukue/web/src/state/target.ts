@@ -10,7 +10,7 @@
  * どの画面も、無い1件を指すアドレスを、読む人がこの1行を見る前に書きかえない。
  */
 import { billSession } from '../../../shared/session.ts';
-import { VIEW_NAMES } from '../content.ts';
+import { MOVES_LIST, VIEW_NAMES } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
 import { dayText, jstDayOf } from '../lib/dates.ts';
@@ -53,7 +53,7 @@ function fileWait(model: Pick<Model, 'data'>, key: OptionalKey): AddressTarget |
 export const UPDATES_KEEP_DAYS = { shortest: 7, longest: 60 } as const;
 
 /** 動きの一覧へ（どの「無い」にも、同じことばで） */
-const MOVES_WAY: Way = { href: routeHref('updates', UPDATES_LIST), label: '動きの一覧へ' };
+const MOVES_WAY: Way = { href: routeHref('updates', UPDATES_LIST), label: `${MOVES_LIST}へ` };
 
 /**
  * #updates/動き：一覧（updates/latest.json）に無い動き。古くなって一覧から外れたことを言う。

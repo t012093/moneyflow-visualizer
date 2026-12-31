@@ -1,12 +1,13 @@
 /**
- * 政策の動きの帯。答え（何件あるか）、えらんでいる条件の札（押すと外す）、数に入れていない発表の件数、「法律」に入っていない税の法律のありか、集めた日時。左に種類の切りかえ、右に絞り込みを開くボタン。
+ * 動きの一覧の帯。答え（何件あるか）、えらんでいる条件の札（押すと外す）、数に入れていない発表の件数、「法律」に入っていない税の法律のありか、集めた日時。左に種類の切りかえ、右に絞り込みを開くボタンと、ふだんの「政策の動き」のページへ戻るリンク。
  * 種類の数は、その種類をえらんだら何件出るか（ほかの条件はそのまま）
  */
-import { TYPES, TYPE_IDS } from '../../content.ts';
+import { MOVES_LIST, TYPES, TYPE_IDS } from '../../content.ts';
 import { routineLeft, taxLaws, typeCounts } from '../../lib/updates.ts';
 import { collectedText } from '../../lib/dates.ts';
 import { staleOf } from '../../lib/stale.ts';
 import { useApp, useUi } from '../../state/context.ts';
+import { routeHref } from '../../state/route.ts';
 import { Ic } from '../Icons.tsx';
 import { KeepDates } from '../KeepDates.tsx';
 import { Band, Local, P } from '../Kit.tsx';
@@ -46,7 +47,7 @@ interface Props {
   onOpen: () => void;
 }
 
-export function UpdatesBand({ n, conds, open, onOpen }: Props) {
+export function ListBand({ n, conds, open, onOpen }: Props) {
   const { store, model } = useApp();
   const st = useUi();
   const counts = typeCounts(model.updates, { type: 'all', theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
@@ -65,7 +66,7 @@ export function UpdatesBand({ n, conds, open, onOpen }: Props) {
   return (
     <Band
       className="up-band"
-      title="政策の動き"
+      title={MOVES_LIST}
       local={<Local className="chips up-types" label="種類" items={kinds.map(({ k, label }) => ({ label, n: counts.get(k) ?? 0, on: st.upType === k, go: () => store.setUpType(k) }))} />}
       answer={
         <>
@@ -103,10 +104,15 @@ export function UpdatesBand({ n, conds, open, onOpen }: Props) {
         </>
       }
       action={
-        <button className="btn" id="upF" type="button" aria-expanded={open} aria-controls={open ? 'upFP' : undefined} onClick={onOpen}>
-          絞り込む
-          <Ic name="chev" />
-        </button>
+        <>
+          <button className="btn" id="upF" type="button" aria-expanded={open} aria-controls={open ? 'upFP' : undefined} onClick={onOpen}>
+            絞り込む
+            <Ic name="chev" />
+          </button>
+          <a className="lnk" href={routeHref('updates')}>
+            政策の動きのページへ
+          </a>
+        </>
       }
     />
   );

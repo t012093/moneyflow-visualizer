@@ -46,11 +46,14 @@ export function staleBillText(mattersAt: string | null | undefined, updatesAt: s
   return `法律と法案の記録は、${s.day}までのものです（${s.age}日前）。そのあとの動きは、入っていません。`;
 }
 
-/** 受付中の補助金の数に添える：数は、集めた日までの分だけ（そのあとに始まったものは数えていない） */
-export function staleGrantsText(iso: string | null | undefined, today: string): string | null {
+/** 数や一覧に添える：集めた日までの分だけ。after は、入っていないもの（「に始まった募集」「の発表」） */
+export function staleSetText(iso: string | null | undefined, today: string, after: string): string | null {
   const s = staleOf(iso, today);
-  return s && `${s.day}までに集めた分です。そのあとに始まった補助金は、入っていません。`;
+  return s && `${s.day}までに集めた分です。そのあと${after}は、入っていません。`;
 }
+
+/** 受付中の補助金の数に添える：数は、集めた日までの分だけ（そのあとに始まったものは数えていない） */
+export const staleGrantsText = (iso: string | null | undefined, today: string): string | null => staleSetText(iso, today, 'に始まった補助金');
 
 /**
  * 集める仕組みが議案の説明に書く文の「いま」（「いまは参議院で審議中です。」「いまの状況は「参議院議了」です。」：collector/src/sources/shugiin.ts）を、

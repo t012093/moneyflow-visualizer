@@ -4,6 +4,7 @@
  * まだ届いていない・読めなかった数は、数の代わりに、そう書く（0 とは言わない）
  */
 import type { ReactNode } from 'react';
+import { MOVES_LIST } from '../../content.ts';
 import { fileStatus, OPTIONAL_KEYS, DATA_FILES } from '../../data/load.ts';
 import { CATALOG_SOURCE_ID, heldCount, listedCount, RS_SOURCE_ID, type RunRecords } from '../../data/runs.ts';
 import {
@@ -24,7 +25,7 @@ import { collectedText, dayText, jstDayOf } from '../../lib/dates.ts';
 import { pieces } from '../../lib/format.ts';
 import { filterJGrants } from '../../lib/jgrants.ts';
 import { useApp } from '../../state/context.ts';
-import { routeHref } from '../../state/route.ts';
+import { routeHref, updatesArg } from '../../state/route.ts';
 import type { SourceStatus } from '../../types.ts';
 import { SrcLink } from '../Bits.tsx';
 import { fileNames, fileWaits } from '../FileNote.tsx';
@@ -225,7 +226,7 @@ export function Sources({ records, status, today }: { records: RunRecords; statu
             ...(run ? [kindsText(upd.kinds), `新しく加わった動き\u00a0${count(run.totals.added)}件`, upd.lastOk && `最後に集めたのは ${collectedText(upd.lastOk, today)}`] : [groupLine(status.groups[0]!, today)]),
             routine > 0 && `ほかに${count(routine)}件の定例の発表（人事・入札・会見など）は、ふだんは出しません`
           ]}
-          go={{ label: '政策の動きを見る', href: routeHref('updates') }}
+          go={{ label: `${MOVES_LIST}を見る`, href: routeHref('updates', updatesArg()) }}
           failed={upd.failing > 0 && `${pieces(upd.failing)}の情報源は、集められませんでした。`}
         />
         <Subject

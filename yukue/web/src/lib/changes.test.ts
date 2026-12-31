@@ -301,9 +301,19 @@ describe('いちばん上の答え', () => {
   it('これからいちばん近く始まるもの。額の所を大きく。いまの額・期間・あと何日かは、記録ときょうから', () => {
     const lead = at(DAY).lead!;
     expect(lead.row.key).toBe('curated:vat');
-    expect(lead.parts).toEqual([{ t: '食料品の消費税は、2027年4月から', big: false }, { t: '1%', big: true }, { t: 'です。', big: false }]);
-    expect(lead.support).toEqual(['いまは8%です。', '2027年4月1日（木）から2年間、1%になります。', 'あと91日です。']);
-    expect(at('2027-03-31').lead!.support.at(-1)).toBe('あしたからです。');
+    // 次に来る4月なので、大きな1文は「4月」とだけ（年と日は、下の文にある）
+    expect(lead.parts).toEqual([{ t: '食料品の消費税は、4月から', big: false }, { t: '1%', big: true }, { t: 'です。', big: false }]);
+    expect(lead.support).toEqual([
+      { t: 'いまは8%です。', strong: false },
+      { t: '2027年4月1日（木）から', strong: true },
+      { t: '2年間、1%になります。', strong: false },
+      { t: 'あと91日です。', strong: true }
+    ]);
+    expect(at('2027-03-31').lead!.support.at(-1)).toEqual({ t: 'あしたからです。', strong: true });
+    // 1年より先なら、年も言う。年が明けたら、下の文の年は消える
+    expect(at('2026-04-30').lead!.parts[0]!.t).toBe('食料品の消費税は、2027年4月から');
+    expect(at('2026-05-01').lead!.parts[0]!.t).toBe('食料品の消費税は、4月から');
+    expect(at('2027-01-01').lead!.support[1]!.t).toBe('4月1日（木）から');
   });
 
   it('始まったら、次に始まるもの。無ければ null', () => {
@@ -312,21 +322,24 @@ describe('いちばん上の答え', () => {
     const only = buildModel(data({ updates: { generatedAt: '2026-12-16T19:30:00Z', items: UPDATES.map(u => (u.id === 'curated:vat' ? { ...u, changes: u.changes!.slice(1) } : u)) } }));
     const lead = at(DAY, only).lead!;
     expect(lead.parts).toEqual([{ t: '働く人への支援金が、2027年度に始まります。', big: false }]);
-    expect(lead.support).toEqual(['2027年度からです。']);
+    expect(lead.support).toEqual([{ t: '2027年度からです。', strong: false }]);
   });
 
   it('期間が、ちょうど何年かでなければ、終わる日を', () => {
     const odd = UPDATES.map(u => (u.id === 'curated:vat' ? { ...u, changes: [{ ...u.changes![0]!, start: { on: '2027-04-01', until: '2029-03-30' } }] } : u));
     const lead = at(DAY, buildModel(data({ updates: { generatedAt: '2026-12-16T19:30:00Z', items: odd } }))).lead!;
-    expect(lead.support[1]).toBe('2027年4月1日（木）から2029年3月30日（金）まで、1%になります。');
+    expect(lead.support.map(x => x.t).join('')).toContain('2027年4月1日（木）から2029年3月30日（金）まで、1%になります。');
   });
 
   it('国会のことは、会期と、法案の記録から。会期の途中までの記録なら、いつまでの数かを言う', () => {
-    const s = at(DAY).session!;
-    expect(s).toMatchObject({ closed: true, laws: 7, bills: 11 });
+    const s = { session: SESSIONS[0]!, closed: true, laws: 7, bills: 11 };
     expect(sessionText(s, '2026-12-31T03:30:00Z', DAY)).toBe('12月23日（水）に閉じた国会で、7本の法律ができました。');
     expect(sessionText(s, '2026-12-16T19:30:00Z', DAY)).toBe('10月5日（月）に始まった国会で、12月17日（木）までに、7本の法律ができました。');
     expect(sessionText({ ...s, closed: false, laws: 0 }, '2026-10-20T00:00:00Z', '2026-10-20')).toBe('10月5日（月）に始まった国会で、10月20日（火）までに、できた法律はありません。');
+    // その国会の法案の記録のうち、いちばん古いもので言う（人が一部だけを新しくしても、残りまで新しいようには言わない）
+    const read = (seen: string): string | null => at(DAY, buildModel(data({ matters: { generatedAt: seen, sessions: SESSIONS, items: [...MATTERS, bill('san-222-14', 0, '2026-12-04 0 提出')] } }))).session;
+    expect(read('2026-12-31T03:30:00Z')).toBe('12月23日（水）に閉じた国会で、7本の法律ができました。');
+    expect(read('2026-12-16T19:30:00Z')).toBe('10月5日（月）に始まった国会で、12月17日（木）までに、7本の法律ができました。');
     expect(at(DAY, buildModel(data({ matters: { generatedAt: '', items: MATTERS } }))).session).toBeNull();
   });
 });

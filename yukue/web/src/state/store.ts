@@ -566,6 +566,11 @@ export class AppStore {
     const openUp = !open ? (this.state.openUp === id ? null : this.state.openUp) : this.model.upById.has(id) ? id : null;
     if (openUp !== this.state.openUp) this.set({ openUp });
   };
+  /** 変わることのページの行（key は lib/changes.ts の行の名前）を、開いて見せる（帯の「くわしく見る」）。アドレスは変えない */
+  showChange = (key: string): void => {
+    const id = idOfKey(key);
+    this.set({ openUp: this.model.upById.has(id) ? id : null, reveal: this.nextReveal('up', key) });
+  };
 
   /** 種類と分野を決めて、動きの一覧を開く（チャットや、ホームのテーマから）。アドレスは #updates/条件。どちらも無ければ、変わることのページ（#updates） */
   showUpdates = (type: string, theme: string): void => {
