@@ -9,12 +9,12 @@
  * 「出たら」を含むだけの質問（「補助金が出たらどうなる？」）は、頼みごととしては受け取らない。
  */
 import { plainRecord } from '../../../shared/dietWords.ts';
+import { billNo } from '../../../shared/billNo.ts';
 import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { eventDateLabel, fyLabel, fyOf } from '../lib/dates.ts';
 import { shortName } from '../lib/due.ts';
 import { isOver, statusLine } from '../lib/find.ts';
-import { billNo } from '../lib/changes.ts';
 import { hasStages, nextWord } from '../lib/matters.ts';
 import { bareName, waitCond, waitWords } from '../lib/prep.ts';
 import {
@@ -225,7 +225,7 @@ export function nameScorer(body: string): (title: string) => number {
 
 function summaryOf(ctx: ChatContext): WatchSummary {
   const { model, state, today } = ctx;
-  return summarizeWatch(state.watch, model.watchIndex, { matterOf: model.matterOf, themeName: model.themeName }, today);
+  return summarizeWatch(state.watch, model.watchIndex, model, today);
 }
 
 const isWatched = (ctx: ChatContext, id: string): boolean => ctx.state.watch.matters.some(m => m.id === id);
@@ -428,7 +428,7 @@ const watchOnly = (name: string, quoted: string | undefined, ctx: ChatContext): 
 };
 
 /** 答えに添える、似た名前のほかの案件の1行。かっこの中は、いまの段階（stepNote） */
-const similarLine = (m: Matter, ctx: ChatContext): string => `似た名前の案件に、${titleOf(m, ctx)}（${stepNote(m, ctx)}）があります。`;
+const similarLine = (m: Matter, ctx: ChatContext): string => `似た名前の案件に、${quotedTitle(m, ctx)}${stepBeside(m, ctx)}があります。`;
 
 /**
  * 名前（body）から決めた案件 m の答えに添える行（0か1つ）：m の審議が止まっていれば、似た名前の、止まっていない案件。
@@ -463,7 +463,13 @@ const linksOf = (m: Matter): SourceLink[] | undefined => {
 };
 
 /** 案件の題（題をAIが書いた動きから写した案件には、ウォッチの行の札と同じ［AI要約］の印を前に） */
-const titleOf = (m: Matter, ctx: ChatContext): string => `${matterAiTitle(m, ctx.model.upById) ? AI_MARK_TEXT : ''}「${m.title}」`;
+const quotedTitle = (m: Matter, ctx: ChatContext): string => `${matterAiTitle(m, ctx.model.upById) ? AI_MARK_TEXT : ''}「${m.title}」`;
+/** 案件の題。同じ題の法案がほかにもあれば、議案の番号も（「「政治資金規正法の…法律案」（第221回国会・衆議院14号）」） */
+const titleOf = (m: Matter, ctx: ChatContext): string => `${quotedTitle(m, ctx)}${ctx.model.twinNo(m.id) && `（${ctx.model.twinNo(m.id)}）`}`;
+/** 並べる行の、題のあとのかっこ：いまの段階（stepNote）。同じ題の法案がほかにもあれば、議案の番号も（「（第221回国会・衆議院14号。衆議院で継続審議）」） */
+const stepBeside = (m: Matter, ctx: ChatContext): string => `（${[ctx.model.twinNo(m.id), stepNote(m, ctx)].filter(Boolean).join('。')}）`;
+/** 案件の題と、いまの段階（番号は、並べる行のはじめに言う：chat/billNumber.ts） */
+export const namedStep = (m: Matter, ctx: ChatContext): string => `${quotedTitle(m, ctx)}（${stepNote(m, ctx)}）`;
 /** 締切の札の1行（「・題：12月15日まで（あと11日）」）。題が、AIが書いた動きの題なら、札（［AI要約］）を前に */
 const deadlineLine = (d: DeadlineTile, today: string): string => `・${d.ai ? AI_MARK_TEXT : ''}${d.title}：${deadlinePhrase(d, today)}`;
 
@@ -562,38 +568,41 @@ const oneCase = (ms: Matter[], { model }: ChatContext): Matter[] =>
  *    （「…「題」は否決されたので、この法案を」「…「題」は不要です」）と、出し手のことばの前で、もう頼み終えているとき（「この法案をウォッチして。…」）は、2 へ
  * 2. 開いている項目・アドレスの案件（ctxMatter）がそのどれかなら、それ
  * 3. 聞いた文が院か内閣を1つだけ言っていて、それが出し手のことばなら、その法案（発表は、発表元が内閣府・内閣官房のものを、「内閣」だけで決める）
+ * 言われた出し手のものが2つ以上あれば（1つの国会に、衆議院議員が同じ題で2本出すことがある）、その中では決めず、その出し手のものだけを返す。
  * 題の中のことばは数えない。決まらなければ、同じ題の案件のすべて（m が先）。同じ件の知らせどうしなら（oneCase）、どちらでも同じ件なので、開いているもの、なければ m
  */
 function pickTwin(m: Matter, q: string, ctx: ChatContext, ask = ASK_WATCH): Matter | Matter[] {
   const twins = twinsOf(m, ctx);
   if (twins.length < 2) return m;
   const rest = nameKey(q).split(nameKey(m.title)).join('|');
-  /** 文が院か内閣を1つだけ言っていれば、その案件 */
-  const only = (text: string): Matter | null => {
-    const said = twins.filter(t => {
+  /** 文が院か内閣を1つだけ言っていれば、その案件（はじめの1つと、そのすべて） */
+  const only = (text: string): [Matter, ...Matter[]] | null => {
+    const [one, ...more] = twins.filter(t => {
       const house = houseOf(t, ctx);
       return !!house && text.includes(house);
     });
-    return said.length === 1 ? said[0]! : null;
+    return one && more.every(t => isBill(t, ctx) && houseOf(t, ctx) === houseOf(one, ctx)) ? [one, ...more] : null;
   };
+  /** 1つならそれ。2つ以上なら、開いているもの、なければ、そのすべて */
+  const pick = (his: [Matter, ...Matter[]]): Matter | Matter[] => (his.length === 1 ? his[0] : (his.find(t => t.id === ctxMatter(ctx)?.id) ?? his));
   const by = (t: Matter): string => submitWords(houseOf(t, ctx)!);
   const near = only(rest.replace(new RegExp(PLACE, 'g'), ''));
-  const hit = near && isBill(near, ctx) ? new RegExp(`^(.*?)${by(near)}(?:の?(?:(?:法律?|議|改正)?案|ほう|方))?の?、?(?:${PLACE}[^|、。]{0,10}?)?「?\\|」?(.*)$`).exec(rest) : null;
+  const hit = near && isBill(near[0], ctx) ? new RegExp(`^(.*?)${by(near[0])}(?:の?(?:(?:法律?|議|改正)?案|ほう|方))?の?、?(?:${PLACE}[^|、。]{0,10}?)?「?\\|」?(.*)$`).exec(rest) : null;
   /** 題のあと（tail）が、その法案だけのことの頼みか */
   const plain = (tail: string): boolean => {
     const at = /^と(?!いう)/.test(tail) ? null : new RegExp(`${ask}(.*)$`).exec(tail);
     return !!at && !ASK_MORE.test(at[1]!) && onlyName(tail.slice(0, at.index), '', TAIL_FILL);
   };
-  if (near && hit && !new RegExp(`${ask}[^。?!]*[。?!]`).test(hit[1]!) && plain(hit[2]!)) return near;
+  if (near && hit && !new RegExp(`${ask}[^。?!]*[。?!]`).test(hit[1]!) && plain(hit[2]!)) return pick(near);
   const here = twins.find(t => t.id === ctxMatter(ctx)?.id);
   if (here) return here;
   const cases = oneCase(twins, ctx);
   if (cases.length < 2) return m;
   const one = only(rest);
-  if (one && (!isBill(one, ctx) || new RegExp(by(one)).test(rest))) return one;
+  if (one && (!isBill(one[0], ctx) || new RegExp(by(one[0])).test(rest))) return pick(one);
   // 「「…」の参議院議員のほうをウォッチして」「「…」の内閣案は、その後どうなった？」（「参議院議員のほうは不要です」は、ちがう）
-  const his = one && new RegExp(`${submitter(houseOf(one, ctx)!)}の?(?:ほう|方|法律?案|案)\\)?(.*)$`).exec(rest);
-  return one && his && plain(his[1]!) ? one : cases;
+  const his = one && new RegExp(`${submitter(houseOf(one[0], ctx)!)}の?(?:ほう|方|法律?案|案)\\)?(.*)$`).exec(rest);
+  return one && his && plain(his[1]!) ? pick(one) : cases;
 }
 
 /**
@@ -671,11 +680,19 @@ function twinLines(ms: Matter[], ctx: ChatContext): string[] {
   const lines = ms.map((m, i) => `・${named(m, i)}：${stepSentence(m, ctx)}`);
   return lines.some(l => l.endsWith(REST)) ? [...lines.map(l => (l.endsWith(REST) ? l.slice(0, -REST.length) : l)), REST] : lines;
 }
-/** どれのことか、出し手を入れて聞き直してもらう1文（例は、はじめの案件の出し手。ほかにも同じ院・内閣のものがあれば、入れても決まらないので、一覧で開いてもらう） */
+/**
+ * どれのことか、出し手を入れて聞き直してもらう1文（例は、その出し手のものが1つだけの案件から）。同じ出し手の法案が2つ以上あれば、出し手では決まらないので、
+ * 番号でも（chat/billNumber.ts が読む）。法案でない、発表元も同じ案件なら、一覧で開いてもらう
+ */
 const twinAsk = (ms: Matter[], ctx: ChatContext): string => {
   const by = ms.map(m => houseOf(m, ctx));
-  const eg = by[0] && by.indexOf(by[0], 1) < 0 ? (isBill(ms[0]!, ctx) ? whoOf(ms[0]!, ctx)!.slice(0, -'法案'.length) : `${by[0]}の`) : null;
-  return eg ? `どれのことか、「${eg}」のように出し手を入れて、もう一度聞いてください。` : 'どれのことか、「政策の動き」でその項目を開いてから、もう一度聞いてください。';
+  const alone = (m: Matter): boolean => !!houseOf(m, ctx) && by.filter(h => h === houseOf(m, ctx)).length === 1;
+  // 番号を添えた行（twinLines）
+  const same = ms.find(m => isBill(m, ctx) && billNo(m.id) && ms.some(x => x !== m && whoOf(x, ctx) === whoOf(m, ctx)));
+  const one = alone(ms[0]!) ? ms[0]! : same && ms.find(alone);
+  const eg = one && (isBill(one, ctx) ? whoOf(one, ctx)!.slice(0, -'法案'.length) : `${houseOf(one, ctx)}の`);
+  const ways = [...(eg ? [`「${eg}」のように出し手を入れ`] : []), ...(same ? [`「${billNo(same.id)}」のように番号を入れ`] : [])];
+  return ways.length ? `どれのことか、${ways.join('るか、')}て、もう一度聞いてください。` : 'どれのことか、「政策の動き」でその項目を開いてから、もう一度聞いてください。';
 };
 
 /**
@@ -918,7 +935,7 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
     return {
       text: [
         `「${standPhrase(q)}」に似た名前の案件が、${even.length}件あります。どれのことか決められないので、ウォッチには足していません。`,
-        ...even.slice(0, EVEN_ROWS).map(m => `・${titleOf(m, ctx)}（${stepNote(m, ctx)}）`),
+        ...even.slice(0, EVEN_ROWS).map(m => `・${quotedTitle(m, ctx)}${stepBeside(m, ctx)}`),
         ...(even.length > EVEN_ROWS ? [`ほか${even.length - EVEN_ROWS}件`] : []),
         `案件の名前を、もう少し長く入れて、もう一度聞いてください。まだ出ていないものを待つなら、「${standPhrase(q)}が出たら教えて」と聞いてください。`
       ].join('\n')
@@ -929,7 +946,7 @@ function matterAnswer(q: string, ctx: ChatContext): ChatReply | null {
   const several = quoted || said || !found || saysTitle(name, found, ctx) ? [] : name.split(/と|や/).map(w => (w.length < 2 ? null : (pickMatter(w, undefined, LIKE_MIN, ctx, keep) ?? lawNamed(w, ctx))));
   if (several.length > 1 && several.every(Boolean) && new Set(several.map(m => m!.id)).size === several.length) {
     return {
-      text: [`名前に当たる案件が、${several.length}件あります。ウォッチには1件ずつ足せます（まだ、どれも足していません）。`, ...several.map(m => `・${titleOf(m!, ctx)}（${stepNote(m!, ctx)}）`), '案件の名前を1つだけ入れて、もう一度聞いてください。'].join('\n')
+      text: [`名前に当たる案件が、${several.length}件あります。ウォッチには1件ずつ足せます（まだ、どれも足していません）。`, ...several.map(m => `・${quotedTitle(m!, ctx)}${stepBeside(m!, ctx)}`), '案件の名前を1つだけ入れて、もう一度聞いてください。'].join('\n')
     };
   }
   const cm = ctxMatter(ctx);
@@ -1640,7 +1657,7 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
     const ms = sum.matters.map(v => v.m).filter((m): m is Matter => !!m);
     const rows = late
       ? sum.matters.map(v => `・${savedAi(v.w) ? AI_MARK_TEXT : ''}${v.w.title || v.w.id}（${late === 'waiting' ? '中身を読み込んでいます…' : '中身を読み込めませんでした'}）`)
-      : ms.map(m => `・${matterAiTitle(m, model.upById) ? AI_MARK_TEXT : ''}${m.title}（${stepNote(m, ctx)}）`);
+      : ms.map(m => `・${matterAiTitle(m, model.upById) ? AI_MARK_TEXT : ''}${m.title}${stepBeside(m, ctx)}`);
     // 前回からの動きを言い切るのに要るファイル（案件・受付中の補助金）が、まだ届いていない・読めなかったら、「動きはありません」とは言わない
     const unsure = fileWaits(model.data, watchNeeds(state.watch));
     // 何も置いていなければ、0件を並べず、ウォッチの画面と同じ文と、置けるもの（「前回」も、まだ無い）

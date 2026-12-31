@@ -1005,6 +1005,104 @@ describe('題だけを載せている法案（何が変わるかを、まだ書�
     expect(app('gian:shu-221-14').ask(`「${FUND}」は？`).text).toContain('いまの段階は「衆議院で継続審議」です。');
   });
 
+  it('題を引いて、出し手も言ったウォッチの頼みなら、足す。その出し手のものが2件あれば、足さずに、番号を聞く', () => {
+    for (const r of ['をウォッチして', 'が成立したら教えて']) {
+      expect(ask(`参議院議員提出の「${FUND}」${r}`).effects, r).toEqual([{ kind: 'watch-matter', id: 'gian:san-222-9' }]);
+      const a = ask(`衆議院議員提出の「${FUND}」${r}`);
+      expect(a.effects, r).toBeUndefined();
+      expect(a.text.split('\n'), r).toEqual([
+        `「${FUND}」という題の案件が、2件あります。どれのことか決められないので、ウォッチには足していません。`,
+        '・衆議院議員提出の法案（第221回国会・衆議院1号）：いまは「衆議院で継続審議」の段階です。',
+        '・衆議院議員提出の法案（第221回国会・衆議院14号）：いまは「衆議院で継続審議」の段階です。',
+        'どれのことか、「第221回国会・衆議院1号」のように番号を入れて、もう一度聞いてください。'
+      ]);
+    }
+  });
+
+  describe('議案の番号で言われた法案（同じ題の法案がほかにもあると、画面と答えは、題にこの番号を添える）', () => {
+    const NO14 = '第221回国会・衆議院14号';
+    const NOW14 = `「${FUND}」（${NO14}）は、いま「衆議院で継続審議」の段階です。`;
+
+    it('番号だけでも、題や出し手といっしょでも、その1本のこと', () => {
+      for (const n of [
+        ...[NO14, '衆議院14号', '衆法14号', '第221回国会 衆法 第14号', '第２２１回国会の衆議院１４号', '221回国会の衆議院議員提出の法案第14号', `${NO14}の法案`],
+        ...[`${NO14}の「${FUND}」`, `「${FUND}」（${NO14}）`, `「${FUND}（${NO14}）」`, `${FUND}（${NO14}）`, `衆議院14号の${FUND}`, '衆議院14号の政治資金規正法の改正案', `政治資金規正法の改正（${NO14}）`, `衆議院議員提出の法案（${NO14}）`]
+      ]) {
+        for (const r of ['', 'は？', 'は、その後どうなった？', 'はどうなりましたか']) expect(lines(n + r)[0], n + r).toBe(NOW14);
+        for (const r of ['をウォッチして', 'が成立したら教えて']) expect(ask(n + r).effects, n + r).toEqual([{ kind: 'watch-matter', id: 'gian:shu-221-14' }]);
+      }
+      for (const q of [`ウォッチに${NO14}を入れて`, `すみません、${NO14}の法案をウォッチして`]) expect(ask(q).effects, q).toEqual([{ kind: 'watch-matter', id: 'gian:shu-221-14' }]);
+      for (const q of [`いつ成立しますか、${NO14}は`, `昨日ニュースで見た${NO14}は？`]) expect(lines(q)[0], q).toBe(NOW14);
+    });
+
+    it('同じ題の法案は、どれも、画面に出る呼び名のまま聞ける', () => {
+      const twins = model.matters.filter(m => model.twinNo(m.id));
+      expect(twins.map(m => m.id).sort()).toEqual(['gian:san-222-9', 'gian:shu-221-1', 'gian:shu-221-14']);
+      for (const m of twins) expect(ask(`${model.nameOf(m)}をウォッチして`).effects, m.id).toEqual([{ kind: 'watch-matter', id: m.id }]);
+    });
+
+    it('中身を聞かれたら、その法案を開いて聞いたときと同じ答え。どの法案のことかを、先に言う', () => {
+      const opened = app('gian:san-222-9');
+      for (const r of ['の内容は？', 'は何が変わる？', 'はだれに関係する？', 'はいつから？']) {
+        expect(ask(`参議院9号${r}`).text, r).toBe(`第222回国会・参議院9号は、「${FUND}」です。\n${opened.ask(`この法案${r}`).text}`);
+      }
+      // 題も言っている答えなら、番号だけを。国会を言わなかったときに
+      expect(lines('衆法2号は？').slice(0, 2)).toEqual(['第221回国会・衆議院2号の法案のことです。', '「令和八年度における公債の発行の特例に関する法律案」は、いま「衆議院で継続審議」の段階です。']);
+      expect(lines('第221回国会・衆議院2号は？')[0]).toBe('「令和八年度における公債の発行の特例に関する法律案」は、いま「衆議院で継続審議」の段階です。');
+      // 画面では開いていないので、「いま開いている」とは言わない
+      expect(ask(`${NO14}のうらばなしは？`).text).not.toContain('いま開いている');
+    });
+
+    it('番号は国会ごとに付くので、2本に当たれば、どちらとも決めない。題も言っていれば、決まる', () => {
+      const want = [
+        '番号が「衆議院7号」の法案は、記録に2件あります（番号は、国会ごとに付くためです）。',
+        '・第222回国会・衆議院7号：「スポーツ競技不正対策の推進に関する法律」（成立）',
+        `・第221回国会・衆議院7号：「${HIGH}」（衆議院で継続審議）`
+      ];
+      const which = 'どれのことか、「第222回国会・衆議院7号」のように、どの国会のものかも入れて、もう一度聞いてください。';
+      expect(lines('衆議院7号は？')).toEqual([...want, which]);
+      const w = ask('衆議院7号をウォッチして');
+      expect(w.text.split('\n')).toEqual([...want, 'ウォッチには、まだ足していません。', which]);
+      expect(w.effects).toBeUndefined();
+      expect(ask(`衆議院7号の「${HIGH}」をウォッチして`).effects).toEqual([{ kind: 'watch-matter', id: 'gian:shu-221-7' }]);
+      expect(ask('第222回国会・衆議院7号をウォッチして').effects).toEqual([{ kind: 'watch-matter', id: 'gian:shu-222-7' }]);
+    });
+
+    it('番号が2つ以上なら、並べる。記録に無い番号と、題とちがう番号なら、そう言う。どれも、ウォッチには足さない', () => {
+      const rows = [`・第221回国会・衆議院1号：「${FUND}」（衆議院で継続審議）`, `・${NO14}：「${FUND}」（衆議院で継続審議）`];
+      for (const q of ['第221回国会・衆議院1号と14号をウォッチして', '第221回国会・衆議院1号と、第221回国会・衆議院14号をウォッチして']) {
+        const a = ask(q);
+        expect(a.text.split('\n').slice(0, 4), q).toEqual(['言われた番号の法案は、2件です。', ...rows, 'ウォッチには、まだ足していません。']);
+        expect(a.effects, q).toBeUndefined();
+      }
+      for (const [q, no] of [['参議院99号をウォッチして', '参議院99号'], ['第220回国会・衆議院14号をウォッチして', '第220回国会・衆議院14号'], ['閣法1号をウォッチして', '内閣1号']] as const) {
+        const a = ask(q);
+        expect(a.text, q).toMatch(new RegExp(`^「${no}」の法案は、このサイトの記録にはありません。`));
+        expect(a.text, q).toContain('ウォッチには、まだ足していません。');
+        expect(a.effects, q).toBeUndefined();
+      }
+      const other = ask(`衆議院14号の「${FAMILY}」をウォッチして`);
+      expect(other.text.split('\n').slice(0, 3)).toEqual(['言われた番号の法案は、言われた題のものとは、ちがいます。', rows[1], `・第221回国会・衆議院6号：「${FAMILY}」（衆議院で継続審議）`]);
+      expect(other.effects).toBeUndefined();
+      const unknown = ask('衆議院14号の「灯台の光を守る法律案」をウォッチして');
+      expect(unknown.text.split('\n').slice(0, 2)).toEqual(['言われた番号の法案は、言われた題のものとは、ちがいます。', rows[1]]);
+      expect(unknown.effects).toBeUndefined();
+    });
+
+    it('議案の番号ではないもの。つらい気持ちの文。案件のファイルを、まだ読み込んでいないとき', () => {
+      for (const q of ['衆議院14号室は？', '参議院9号会議室はどこ？', '衆議院予算委員会第14号', '内閣府令第14号は？', '政令第14号は？', '第14号台風', '衆議院14区は？']) {
+        const a = ask(q);
+        expect(a.text, q).not.toMatch(/の法案は、このサイトの記録|政治資金規正法/);
+      }
+      expect(lines('死にたい。衆議院14号は？')[0]).toBe(lines('死にたい')[0]);
+      const late = buildModel({ ...data, matters: { generatedAt: '', items: [] }, waiting: [DATA_FILES.matters] }, undefined, now.getTime());
+      const s = new AppStore(late, { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => now }).getState();
+      const a = localAnswer(`${NO14}をウォッチして`, { model: late, state: s, screen: screenLabel(late, s), today: DAY31 });
+      expect(a.text).toMatch(/^法案と予算の案件は、まだ読み込んでいるところです。/);
+      expect(a.effects).toBeUndefined();
+    });
+  });
+
   it('撤回された法案。「取り下げられた」でも同じ', () => {
     const want = ['12月31日（木）までの記録で、撤回された法案は1件です。', '・賃金上昇を上回る所得税の負担増加に対処するために所得税に関し講ずべき措置：撤回'];
     for (const q of ['撤回された法案は？', '取り下げられた法案は？', '取り下げになった法案は？', '取下げた法律案は？']) expect(lines(q), q).toEqual(want);

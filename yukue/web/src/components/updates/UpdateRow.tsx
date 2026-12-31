@@ -4,6 +4,7 @@
  * onToggle には、押した行の要素を渡す。anchor が false なら、id（up-動き）を付けない（「この動き」の節の中と、一覧の中の同じ動き。id は節に付ける）
  */
 import { useRef } from 'react';
+import { billNo, billWords } from '../../../../shared/billNo.ts';
 import { typeInfo } from '../../content.ts';
 import { fileUnsure } from '../../data/fileState.ts';
 import { callProgram } from '../../lib/callProgram.ts';
@@ -21,14 +22,17 @@ import { UpdateOpen } from './UpdateOpen.tsx';
 import { UpdateWhen } from './UpdateWhen.tsx';
 
 /** 題と要約の下の1行：分野、発表元、金額、ウォッチ中 */
-function Meta({ u, watched }: { u: UpdateItem; watched: boolean }) {
+function Meta({ u, watched, query }: { u: UpdateItem; watched: boolean; query: string }) {
   const { model } = useApp();
+  // 議案の番号：同じ題の法案がほかにもあるときと、番号でしぼっているとき（どれに当たったかが分かるように）
+  const no = model.twinNo(u.id) || (billWords(query) ? billNo(u.id) || billNo(model.matterIdOf(u.id)) : '');
   // ウォッチが保存できていないあいだ、このタブの中だけのことか（開いた中のボタンと同じ言い方にする）
   const kept = useWatchKept().matter(model.matterIdOf(u.id));
   return (
     <p className="up-meta">
       <span>{model.themeName(u.theme)}</span>
       {u.ministry && <span>{u.ministry}</span>}
+      {no && <span>{no}</span>}
       {u.amount && <b>{u.amount}</b>}
       {watched && (
         <span className="w-on">
@@ -96,7 +100,7 @@ export function UpdateRow({ u, open, today, watched, anchor = true, query = '', 
           </h3>
           {same && (
             <span id={sayId} hidden>
-              {[dayText(u.date, today), u.ministry, typeInfo(u.type).n, u.deadline && `締切 ${dayText(u.deadline, today)}`].filter(Boolean).join('、')}
+              {[dayText(u.date, today), u.ministry, model.twinNo(u.id), typeInfo(u.type).n, u.deadline && `締切 ${dayText(u.deadline, today)}`].filter(Boolean).join('、')}
             </span>
           )}
           {u.summary && (
@@ -112,7 +116,7 @@ export function UpdateRow({ u, open, today, watched, anchor = true, query = '', 
             </P>
           )}
           <HitIn u={u} query={query} />
-          <Meta u={u} watched={watched} />
+          <Meta u={u} watched={watched} query={query} />
         </div>
         <UpdateWhen due={due} stage={u.stage} st={st} call={call} type={typeInfo(u.type).n} />
         <span className="up-sign" aria-hidden="true">

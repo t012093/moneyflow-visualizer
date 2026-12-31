@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react';
 import type { OptionalKey } from '../../data/load.ts';
 import type { MatterView } from '../../lib/watch.ts';
+import { useApp } from '../../state/context.ts';
 import type { Matter } from '../../types.ts';
 import { FileNote } from '../FileNote.tsx';
 import { P, Rows, Section } from '../Kit.tsx';
@@ -70,6 +71,7 @@ interface Props extends WatchPart {
 }
 
 export function Matters({ views, n, seen, file, notes, others, onAdd, undo, focusLater }: Props) {
+  const { model } = useApp();
   // 未定の点の付いた段階があるときだけ、その下線の読み方も言う（読み上げでは、点が1つずつ自分で言う）
   const points = views.some(v => v.m?.open?.length && !goneOf(undo, 'matter', v.w.id));
   return (
@@ -96,7 +98,7 @@ export function Matters({ views, n, seen, file, notes, others, onAdd, undo, focu
         <Rows label="追っている案件">
           {views.map(v => {
             const gone = goneOf(undo, 'matter', v.w.id);
-            if (gone) return <GoneRow key={v.w.id} r={gone} undo={undo} name={v.m?.title || v.w.title || v.w.id} />;
+            if (gone) return <GoneRow key={v.w.id} r={gone} undo={undo} name={(v.m && model.nameOf(v.m)) || v.w.title || v.w.id} />;
             if (v.m) return <MatterRow key={v.w.id} v={{ ...v, m: v.m }} seen={seen} undo={undo} focusLater={focusLater} />;
             return file === 'ready' ? <LostMatter key={v.w.id} w={v.w} undo={undo} /> : <LaterMatter key={v.w.id} w={v.w} failed={file === 'missing'} />;
           })}

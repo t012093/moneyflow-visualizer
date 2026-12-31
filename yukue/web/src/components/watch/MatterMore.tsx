@@ -32,13 +32,13 @@ const Item = ({ title, id, children }: { title: ReactNode; id?: string; children
 function Ways({ m, ai }: { m: Matter; ai: boolean }) {
   const { store, chat, model } = useApp();
   /** 案件をいくつも開いているとき、どの案件のボタンかを、読み上げの名前で言う */
-  const of = `：${aiMarked(m.title, matterAiTitle(m, model.upById))}`;
+  const of = `：${aiMarked(model.nameOf(m), matterAiTitle(m, model.upById))}`;
   const u = m.updateIds.map(id => model.upById.get(id)).find(x => x != null);
   const ask = (): void => {
     // AIが書いた題は、聞いた文（自分の吹き出し）に引かない（札を付けられない）。人が書いた題の答えが動かすのと同じく、
     // この案件を指してウォッチの画面を開き（#watch/案件 を履歴に積むので、「戻る」で押す前の場所に戻る）、「この件」で聞く。
-    // 答えを待っているあいだは、人の題と同じく何もしない
-    if (!ai) return void chat.ask(`「${m.title}」は、その後どうなった？`);
+    // 答えを待っているあいだは、人の題と同じく何もしない。同じ題の法案がほかにもあるときも、題ではどれのことか分からないので、「この件」で聞く
+    if (!ai && !model.twinNo(m.id)) return void chat.ask(`「${m.title}」は、その後どうなった？`);
     if (chat.getState().busy) return;
     store.showMatter(m.id);
     void chat.ask('この件は、その後どうなった？');

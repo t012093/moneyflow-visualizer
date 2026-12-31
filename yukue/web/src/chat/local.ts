@@ -47,6 +47,7 @@ import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
 import { aboutMe, ANY_TOWN, bareThing, boughtFirst, briefAsk, CHANNEL_RE, cityIn, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, dueAsk, firmKindAsk, followAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, homeThing, howAsk, isNounLike, judgeAsk, latestAsk, listAsk, localMoney, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, paidAsk, plainNews, resultAsk, saysPlace, saysThing, sentAsk, spanSaid, stateAsk, taxedAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, WAGE_FLOOR_RE, type Follow, type VatAsk, type YearSaid, USE_RE, vatAsk, wasteAsk, watchHelpAsk, whoAsk, yearDigits, yearName, yearsSaid } from './asks.ts';
 import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
 import { basicAsk, saysNation, turnsAsk, type BasicAsk } from './basics.ts';
+import { billByNumber } from './billNumber.ts';
 import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billMentioned, enactedLine, lateBills, lawAside, lawsPassedIn, onOpened, saidSponsor, sponsorName, type BillHelp } from './bills.ts';
 import { changeNamed, changeSaid, changesFor, changesWith, spokenWords, type ChangeHit, type ChangeRef } from './changeSaid.ts';
 import { DRAFT_NAMES, draftBudget } from './draftBudget.ts';
@@ -374,6 +375,9 @@ const SAID_AS: readonly (readonly [RegExp, string])[] = [
 ];
 
 export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w => heldOrUnsure(w, ctx), rs: RsReader = NO_RS): ChatReply {
+  // 議案の番号を言っていれば、その法案を開いて聞いたときと同じ答え
+  const byNo = billByNumber(typed, ctx);
+  if (byNo) return 'reply' in byNo ? byNo.reply : byNo.tell(localAnswer(byNo.q, byNo.ctx, hits, rs));
   const { thin, ...a } = answerTo(typed, ctx, hits, rs);
   return thin ? besideThin(typed, a, thin, ctx, hits, rs) : a;
 }

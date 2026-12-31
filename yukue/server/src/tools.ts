@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CalendarEntry, CatalogItem, Change, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
+import { billNo, billWords, isBillOf } from '../../shared/billNo.ts';
 import { calendarDone } from '../../shared/calendar.ts';
 import { changeSay, idOfKey, rowKey, startSay } from '../../shared/changeWords.ts';
 import { plainRecord, plainStage } from '../../shared/dietWords.ts';
@@ -223,6 +224,29 @@ function rank<T>(list: readonly Indexed<T>[], ts: string[], tie: (a: T, b: T) =>
 
 const byDateDesc = (a: { date: string }, b: { date: string }): number => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
 
+/** 議案の番号（「衆議院14号」「第221回国会・衆議院14号」「衆法14号」）が入ったことばなら、その番号の法案かと、残りのことば。番号が無ければ null（決まりは、画面と同じ：shared/billNo.ts） */
+function byBillNo(query: string | undefined): { ts: string[]; asked: (id: string | undefined) => boolean } | null {
+  const no = billWords(query ?? '');
+  return no && { ts: terms(no.rest), asked: id => !!id && no.numbers.some(n => isBillOf(n, id)) };
+}
+
+/** 案件を、ことばか、議案の番号でさがす。ことばが無ければ、全部 */
+function findMatters(mt: MattersIdx, query: string | undefined, keep: (m: Matter) => boolean = () => true): Matter[] {
+  const tie = (a: Matter, b: Matter): number => (a.updatedAt < b.updatedAt ? 1 : -1);
+  const no = byBillNo(query);
+  const own = no ? rank(mt.list, no.ts, tie, m => keep(m) && no.asked(m.id)) : [];
+  const ts = terms(query);
+  return own.length ? own : ts.length ? rank(mt.list, ts, tie, keep) : mt.list.map(x => x.item).filter(keep);
+}
+
+/** 動きを、ことばか、議案の番号でさがす。ことばが無ければ、全部 */
+function findUpdates(data: DataStore, list: readonly Indexed<UpdateItem>[], query: string | undefined, keep: (u: UpdateItem) => boolean = () => true, boost?: (u: UpdateItem) => number): UpdateItem[] {
+  const no = byBillNo(query);
+  const own = no ? rank(list, no.ts, byDateDesc, u => keep(u) && (no.asked(u.id) || no.asked(ownerOf(data, u)?.id))) : [];
+  const ts = terms(query);
+  return own.length ? own : ts.length ? rank(list, ts, byDateDesc, keep, boost) : list.map(x => x.item).filter(keep);
+}
+
 /* ---------- 予算 ---------- */
 
 function budgetSources(b: Budget, ids: (string | undefined)[]): SourceLink[] {
@@ -435,6 +459,11 @@ const CALL_RULE =
   '公募・意見募集には、きょう（today）と締切をくらべて決めた状態（status・openNow）が付きます。' +
   'status のとおりに伝え、締切を過ぎたもの（openNow が false）を「公募中」「意見募集中」「受付中」と言わないでください。' +
   'openNow がないものは、受付中かどうかを言い切らないでください。';
+
+/** 議案の番号の伝え方（動き・案件を返す道具の説明に入れる） */
+const BILL_NO_RULE =
+  '国会の法案には、議案の番号（billNo。例：第221回国会・衆議院14号）が付きます。' +
+  '同じ題の法案が2つ以上あるときは、題に番号を添えて、どれのことかが分かるように伝えてください。番号（「衆議院14号」）でもさがせます。';
 
 /** 変わることの伝え方（動き・案件を返す道具の説明に入れる） */
 const CHANGES_RULE =
@@ -701,6 +730,9 @@ function changesOut(data: DataStore, u: UpdateItem | null, today: string): { cha
   return { changesStatus: changesStatus(data, u, are, today), changes: u.changes.map((c, i) => changeOut(u, c, i, are, today)) };
 }
 
+/** 国会の法案なら、議案の番号（同じ題の法案を見分けるため） */
+const billNoOut = (id: string | undefined): { billNo?: string } => (id && billNo(id) ? { billNo: billNo(id) } : {});
+
 function updateLite(data: DataStore, u: UpdateItem, clock: Clock) {
   return {
     id: u.id,
@@ -708,6 +740,7 @@ function updateLite(data: DataStore, u: UpdateItem, clock: Clock) {
     type: TYPE_NAMES[u.type] ?? u.type,
     theme: themeName(data, u.theme),
     title: u.title,
+    ...billNoOut(ownerOf(data, u)?.id ?? u.id),
     summary: clip(plainRecord(u.summary), 140),
     ministry: u.ministry,
     ...stageFields(data, u, clock),
@@ -765,6 +798,7 @@ function matterLite(data: DataStore, m: Matter, clock: Clock) {
   return {
     id: m.id,
     title: m.title,
+    ...billNoOut(m.id),
     type: TYPE_NAMES[m.type] ?? m.type,
     theme: themeName(data, m.theme),
     stage: now.word,
@@ -1091,14 +1125,13 @@ const listUpdates = tool({
     to: ymdArg('この日まで（YYYY-MM-DD）'),
     days: daysArg('きょうから数えて、さかのぼる日数（from の代わり）'),
     ministry: z.string().max(MAX.name).optional().describe('発表元（府省の名前の一部でよい）'),
-    query: wordsArg().optional().describe('ことば。空白で区切ると、すべてを含むもの'),
+    query: wordsArg().optional().describe('ことば。空白で区切ると、すべてを含むもの。議案の番号（「衆議院14号」）でもよい'),
     includeNoise: z.boolean().optional().describe('定型の発表も含める'),
     limit: limitArg
   }),
   handler: (q, { data, today, now }) => {
     const idx = data.updates();
     if (!idx) return unavailable('政策の動き');
-    const ts = terms(q.query);
     const from = q.from ?? (q.days != null ? addDays(today, -Math.max(0, Math.round(q.days))) : undefined);
     const keep = (u: UpdateItem) =>
       (q.includeNoise || !u.noise) &&
@@ -1107,7 +1140,7 @@ const listUpdates = tool({
       (!from || u.date >= from) &&
       (!q.to || u.date <= q.to) &&
       (!q.ministry || ofMinistry(u.ministry, q.ministry));
-    const hits = ts.length ? rank(idx.list, ts, byDateDesc, keep) : idx.list.map(x => x.item).filter(keep);
+    const hits = findUpdates(data, idx.list, q.query, keep);
     const limit = capLimit(q.limit);
     const items = hits.slice(0, limit);
     return {
@@ -1152,6 +1185,7 @@ const getUpdate = tool({
       theme: themeName(data, u.theme),
       title: u.title,
       ...(u.originalTitle && u.originalTitle !== u.title ? { originalTitle: u.originalTitle } : {}),
+      ...billNoOut(matter?.id ?? u.id),
       summary: plainRecord(u.summary),
       ministry: u.ministry,
       ...(u.amount ? { amount: u.amount } : {}),
@@ -1260,6 +1294,7 @@ const search = tool({
     'ことばで、政策の動き・制度と補助金・案件・予算の項目・行政事業レビューの事業・国のデータの目録をまとめて検索し、種類ごとに返します。' +
     '何について聞かれているか、どの道具で調べればよいかが分からないときに、最初に使います。空白で区切ると、すべてを含むものを探します（カタカナとひらがな、全角と半角は区別しません）。' +
     '法律や税が「いつから」「いくらに」変わるかを聞かれたときも、まずこれで探します（動きに changes が付きます）。' +
+    BILL_NO_RULE +
     CHANGES_RULE +
     CALL_RULE,
   input: z.object({
@@ -1277,7 +1312,7 @@ const search = tool({
     if (!up) groups.updates = unavailable('政策の動き');
     else {
       // 定型の発表は下げる
-      const hits = rank(up.list, ts, byDateDesc, () => true, u => (u.noise ? 0.4 : 1));
+      const hits = findUpdates(data, up.list, query, undefined, u => (u.noise ? 0.4 : 1));
       groups.updates = { total: hits.length, items: hits.slice(0, n).map(u => updateLite(data, u, clock)) };
       sources.push(...hits.slice(0, n).flatMap(u => u.links.slice(0, 1)));
     }
@@ -1303,7 +1338,7 @@ const search = tool({
     const mt = data.matters();
     if (!mt) groups.matters = unavailable('案件');
     else {
-      const hits = rank(mt.list, ts, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+      const hits = findMatters(mt, query);
       groups.matters = { total: hits.length, items: hits.slice(0, n).map(m => matterLite(data, m, clock)) };
       sources.push(...hits.slice(0, n).flatMap(m => m.links.slice(0, 1)));
     }
@@ -1360,6 +1395,7 @@ const listMatters = tool({
     '時間をかけて進む案件（国会に出ている法案、次の年度の予算・補正予算の編成など）を一覧します。いまの段階、次に起きること、まだ決まっていないことの数を返します。' +
     'いちばん新しい国会の会期と、できた法律の数（session）も返します。' +
     '「いま国会で審議中の法案は？」「予算の編成はどこまで進んだ？」「この国会で法律はいくつできた？」などを聞かれたら使います。1件をくわしく見るときは get_matter。' +
+    BILL_NO_RULE +
     CALL_RULE,
   input: z.object({
     type: z.enum(['law', 'budget', 'tax', 'system', 'grant']).optional().describe('種類'),
@@ -1371,9 +1407,7 @@ const listMatters = tool({
   handler: (q, { data, today, now }) => {
     const mt = data.matters();
     if (!mt) return unavailable('案件');
-    const ts = terms(q.query);
-    const keep = (m: Matter) => (!q.type || m.type === q.type) && (!q.theme || m.theme === q.theme) && (!q.active || !!m.top);
-    const hits = ts.length ? rank(mt.list, ts, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1), keep) : mt.list.map(x => x.item).filter(keep);
+    const hits = findMatters(mt, q.query, m => (!q.type || m.type === q.type) && (!q.theme || m.theme === q.theme) && (!q.active || !!m.top));
     const limit = capLimit(q.limit);
     const items = hits.slice(0, limit);
     return {
@@ -1419,6 +1453,7 @@ const getMatter = tool({
       today,
       id: m.id,
       title: m.title,
+      ...billNoOut(m.id),
       type: TYPE_NAMES[m.type] ?? m.type,
       theme: themeName(data, m.theme),
       origin: m.origin === 'bill' ? '国会の議案から自動で組み立てた' : '人が定義し、動きを自動でひも付けた',

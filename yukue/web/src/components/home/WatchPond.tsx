@@ -44,7 +44,7 @@ export function WatchPond() {
   // 外した行は、もとあった所に、もどすための1行として残す
   const gone = new Map(undo.gone.flatMap(r => (r.kind === 'deadline' ? [[r.item.key, r] as const] : [])));
   const whole = useMemo(
-    () => (undo.gone.length ? summarizeWatch(watchWith(watch, undo.gone), model.watchIndex, { matterOf: model.matterOf, themeName: model.themeName }, today).deadlines : null),
+    () => (undo.gone.length ? summarizeWatch(watchWith(watch, undo.gone), model.watchIndex, model, today).deadlines : null),
     [undo.gone, watch, model, today]
   );
   const due = (whole ? pondDeadlines(w.deadlines, whole, new Set(gone.keys())) : w.deadlines).map((d): Line => {

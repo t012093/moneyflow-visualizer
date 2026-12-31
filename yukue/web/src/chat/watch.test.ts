@@ -755,8 +755,10 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     const shu = twin('gian:shu-222-1', '衆議院議員提出の法案', '本院議了', '衆議院で否決');
     const san = twin('gian:san-222-3', '参議院議員提出の法案', undefined, '参議院の委員会に付託');
     const kaku = twin('gian:kaku-222-30', '内閣提出の法案', undefined, '衆議院の委員会に付託');
-    const SHU_NOW = `「${TITLE}」は、11月6日（金）に衆議院で否決されました。いまの状況は「成立せず」です。`;
-    const SAN_NOW = `「${TITLE}」は、いま「国会審議」の段階です。`;
+    // 題だけでは、どちらのことか分からないので、議案の番号も
+    const SHU_NOW = `「${TITLE}」（第222回国会・衆議院1号）は、11月6日（金）に衆議院で否決されました。いまの状況は「成立せず」です。`;
+    const SAN_NOW = `「${TITLE}」（第222回国会・参議院3号）は、いま「国会審議」の段階です。`;
+    const KAKU_NOW = `「${TITLE}」（第222回国会・内閣30号）は、いま「国会審議」の段階です。`;
     /** 1回だけ聞いた答えの、足す案件のID（足さなければ null） */
     const added = (q: string, ctx: ChatContext): string | null => {
       const e = watchAnswer(q, ctx)?.effects?.[0];
@@ -882,7 +884,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
           }
           for (const r of ['は、その後どうなった？', 'って、その後どうなった？', 'は、いまどうなった？', 'は結局どうなった？', 'について、その後どうなった？']) {
             expect(hint(n + r), n + r).toBe(by);
-            expect(watchAnswer(by + n + r, ctx())?.text.split('\n')[0], by + n + r).toBe(first === shu ? SHU_NOW : SAN_NOW);
+            expect(watchAnswer(by + n + r, ctx())?.text.split('\n')[0], by + n + r).toBe(first === shu ? SHU_NOW : first === kaku ? KAKU_NOW : SAN_NOW);
           }
         }
       }
@@ -1072,7 +1074,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
       }
     });
 
-    it('題も出し手も同じ法案が2つなら、出し手を入れても決まらないので、開いてもらう。開いていれば、それ', () => {
+    it('題も出し手も同じ法案が2つなら、出し手を入れても決まらないので、番号を入れてもらう。開いていれば、それ', () => {
       const old = twin('gian:kaku-221-5', '内閣提出の法案', undefined, '衆議院の委員会に付託');
       const { ctx, store } = setup([hosei, old, kaku]);
       for (const n of [`「${TITLE}」`, TITLE, '消費税の引き下げ法案']) {
@@ -1080,13 +1082,35 @@ describe('AIに聞く：ウォッチの聞き方', () => {
         for (const q of [`${n}をウォッチして`, `内閣提出の${n}をウォッチして`]) {
           const a = watchAnswer(q, ctx());
           expect(a?.effects, q).toBeUndefined();
-          expect(a?.text.split('\n').at(-1), q).toBe('どれのことか、「政策の動き」でその項目を開いてから、もう一度聞いてください。');
           // 出し手も同じなら、見分けられるように、議案の番号も
           expect(a?.text.match(/^・内閣提出の法案（第\d+回国会・内閣\d+号）：/gm), q).toHaveLength(2);
+          expect(a?.text.split('\n').at(-1), q).toMatch(/^どれのことか、「第22[12]回国会・内閣(?:5|30)号」のように番号を入れて、もう一度聞いてください。$/);
         }
         store.go('watch', { arg: old.id });
         expect(added(`内閣提出の${n}をウォッチして`, ctx()), n).toBe(old.id);
       }
+    });
+
+    it('言われた出し手の法案が2つ以上なら、その出し手のものだけを並べる。出し手が1つだけのものは、出し手で決まる', () => {
+      const old = twin('gian:shu-221-14', '衆議院議員提出の法案', undefined, '衆議院の委員会に付託');
+      const { ctx, store } = setup([hosei, san, shu, old]);
+      const NAMES = [`「${TITLE}」`, TITLE, '消費税の引き下げ法案'];
+      const both = 'どれのことか、「参議院議員提出の」のように出し手を入れるか、「第222回国会・衆議院1号」のように番号を入れて、もう一度聞いてください。';
+      for (const n of NAMES) {
+        expect(watchAnswer(`${n}をウォッチして`, ctx())?.text.split('\n').at(-1), n).toBe(both);
+        expect(added(`参議院議員提出の${n}をウォッチして`, ctx()), n).toBe(san.id);
+        for (const r of ['をウォッチして', 'が成立したら教えて', 'は、その後どうなった？']) {
+          const a = watchAnswer(`衆議院議員提出の${n}${r}`, ctx());
+          expect(a?.effects, n + r).toBeUndefined();
+          const said = a?.text.split('\n') ?? [];
+          expect(said[0], n + r).toContain(`「${TITLE}」という題の案件が、2件あります。`);
+          expect(said.slice(1, -1).map(l => l.split('：')[0]), n + r).toEqual(['・衆議院議員提出の法案（第222回国会・衆議院1号）', '・衆議院議員提出の法案（第221回国会・衆議院14号）']);
+          expect(said.at(-1), n + r).toBe('どれのことか、「第222回国会・衆議院1号」のように番号を入れて、もう一度聞いてください。');
+        }
+      }
+      // 開いていれば、それ
+      store.go('watch', { arg: old.id });
+      for (const n of NAMES) expect(added(`衆議院議員提出の${n}をウォッチして`, ctx()), n).toBe(old.id);
     });
 
     it('出し手のことばを除いた名前でさがすのは、その出し手の法案だけ。「ではなく」「…以外の」「…じゃないほう」「…の対案」「…は不要です」は、名前だけではないので、さがさない', () => {

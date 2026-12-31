@@ -18,7 +18,8 @@
  * もとは、国会の議案の案件（matters.json の origin が bill）。数と短い名前は、ホームの「法案のゆくえ」と同じ読み方（lib/flow2/bills.ts の billLines）、
  * 段階のことばは、画面のどこでも同じ matterStageWord。記録のことだけを言い、この先のことは言わない
  */
-import { billNo, everydayName } from '../lib/changes.ts';
+import { billNo } from '../../../shared/billNo.ts';
+import { everydayName } from '../lib/changes.ts';
 import { eventDateLabel, dayText, jstDayOf } from '../lib/dates.ts';
 import { billLines, billShort, type BillLine } from '../lib/flow2/bills.ts';
 import { staleBillText } from '../lib/stale.ts';
@@ -493,13 +494,14 @@ function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | 
   const quoted = /「(.+)」/.exec(typed)?.[1];
   const all = billsOf(ctx);
   const twins = quoted ? all.filter(b => b.l.title === quoted).length : 0;
-  // 同じ題の法案が2件以上あって、中身を聞いていれば（「「…」をわかりやすく説明して」）、下の ansContent
-  if (twins > 1 && asksContent(typed)) return null;
+  // 同じ題の法案が2件以上あって、中身を聞いていれば（「「…」をわかりやすく説明して」）、下の ansContent。ウォッチの頼み（「参議院議員提出の「…」を
+  // ウォッチして」）は、chat/watch.ts
+  if (twins > 1 && (asksContent(typed) || saysWatch(typed))) return null;
   // 出し手を言っていれば、その出し手のものを
   const same = twins > 1 && !!saidSponsor(typed);
   if (quoted && !same) {
     // 出し手を言っていなければ、どれも、いまの状態といっしょに。かぎかっこで引いた、ほかの動きの題と、開いているものの題には、local.ts（quotedTitle）がくわしく答える
-    if (twins > 1 && ctxMatter(ctx)?.title !== quoted && !saysWatch(typed)) return watchAnswer(`「${quoted}」は、その後どうなった？`, ctx);
+    if (twins > 1 && ctxMatter(ctx)?.title !== quoted) return watchAnswer(`「${quoted}」は、その後どうなった？`, ctx);
     if (ctx.model.updates.some(u => u.title === quoted)) return null;
   }
   const q = plain(typed).replace(/^「(.+)」/, '$1');

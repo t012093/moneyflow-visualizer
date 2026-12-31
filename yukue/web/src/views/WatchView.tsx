@@ -59,7 +59,7 @@ function useRows(sum: WatchSummary, undo: Undo): WatchSummary {
   const { model } = useApp();
   const { watch, today } = useUi();
   return useMemo(
-    () => (undo.gone.length ? summarizeWatch(watchWith(watch, undo.gone), model.watchIndex, { matterOf: model.matterOf, themeName: model.themeName }, today) : sum),
+    () => (undo.gone.length ? summarizeWatch(watchWith(watch, undo.gone), model.watchIndex, model, today) : sum),
     [sum, undo.gone, watch, model, today]
   );
 }

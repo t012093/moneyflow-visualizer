@@ -40,7 +40,7 @@ import {
 import { currentEntry } from '../lib/entryState.ts';
 import { arrivalLimit } from '../lib/projects.ts';
 import { storage } from '../lib/storage.ts';
-import { filterUpdates } from '../lib/updates.ts';
+import { filterUpdates, listFilter } from '../lib/updates.ts';
 import { putInto, type Removed } from '../lib/removed.ts';
 import {
   canonicalKey,
@@ -652,7 +652,7 @@ export class AppStore {
     const open = conds.open || null;
     let upLimit = arrivalLimit(currentEntry(), updatesListKey(st)) ?? PAGE_SIZE;
     if (open) {
-      const at = filterUpdates(this.model.updates, { type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll }).findIndex(u => u.id === open);
+      const at = filterUpdates(this.model.updates, listFilter(st, this.model)).findIndex(u => u.id === open);
       if (at >= 0) upLimit = Math.max(upLimit, Math.ceil((at + 1) / PAGE_SIZE) * PAGE_SIZE);
     }
     return { ...st, openUp: open, openRow: null, upLimit, ...(open && this.model.upById.has(open) ? { reveal: this.nextReveal('up', open) } : {}) };
@@ -961,7 +961,7 @@ export class AppStore {
     const watch = this.state.watch;
     const c = this.summaryCache;
     if (c && c.watch === watch && c.today === today) return c.sum;
-    const sum = summarizeWatch(watch, this.model.watchIndex, { matterOf: this.model.matterOf, themeName: this.model.themeName }, today);
+    const sum = summarizeWatch(watch, this.model.watchIndex, this.model, today);
     this.summaryCache = { watch, today, sum };
     return sum;
   };

@@ -57,7 +57,7 @@ export function StageTrack(props: { m: Matter; fresh: ReadonlySet<number>; today
   const late = nextPassed(m, today);
   const open = m.open ?? [];
   // ボタンの名前の終わりに、どの案件かを言う（ボタンからボタンへ移って聞く人には、一覧の名前は読まれない。同じ日に動いた案件が2つあると、同じ名前になる）
-  const title = aiMarked(m.title, matterAiTitle(m, model.upById));
+  const title = aiMarked(model.nameOf(m), matterAiTitle(m, model.upById));
   /** 出来事の日付のボタン（押す前に出る文は出来事の文。AIが書いた動きから作った文なら、これまでの経過の行の札と同じく、前に［AI要約］） */
   const dateButton = (idx: number, name: string, latest: boolean) => {
     const e = m.events[idx];

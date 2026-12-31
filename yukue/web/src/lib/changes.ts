@@ -13,6 +13,7 @@
  * 「AIに聞く」も、どこに出すものか（placeOf）と、行の名前・まとめ方（ChangesPage）を、ここから読む。
  */
 import * as words from '../../../shared/changeWords.ts';
+import { billNo } from '../../../shared/billNo.ts';
 import { billSession, hasPassed, latestSession, sessionOf, type SessionLaws } from '../../../shared/session.ts';
 import type { Model } from '../data/model.ts';
 import type { Change, ChangeStart, DietSession, Matter, UpdateItem } from '../types.ts';
@@ -226,9 +227,6 @@ function billOrder(id: string): number {
   const house = m ? HOUSE.indexOf(m[1]!) : -1;
   return m ? Number(m[2]) * 1e6 + (house < 0 ? HOUSE.length : house) * 1e5 + Number(m[3]) : Number.MAX_SAFE_INTEGER;
 }
-/** 議案の番号：「第221回国会・衆議院1号」 */
-const HOUSE_WORD: Readonly<Record<string, string>> = { kaku: '内閣', shu: '衆議院', san: '参議院' };
-export const billNo = (id: string): string => id.replace(/^gian:([a-z]+)-(\d+)-(\d+)$/, (_, house: string, no: string, n: string) => `第${no}回国会・${HOUSE_WORD[house] ?? ''}${n}号`);
 /** 国会に出た日。記録が無ければ '' */
 const submittedOn = (m: Matter): string => m.events.find(e => e.text === '提出')?.date ?? '';
 /** 内閣が出した法案か */

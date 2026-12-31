@@ -480,6 +480,53 @@ describe('search', () => {
   });
 });
 
+describe('国会の法案の、議案の番号（同じ題の法案を見分ける）', () => {
+  const TITLE = '港湾法の一部を改正する法律案';
+  const bill = (id: string, title = TITLE, updateIds = [`gian:${id}`]) => ({ id: `gian:${id}`, title, type: 'law', theme: 'other', steps: ['国会審議', '成立'], cur: 0, events: [{ date: '2026-11-20', at: 0, text: '提出' }], links: [], updateIds, origin: 'bill', updatedAt: '2026-11-20' });
+  const twins = <T>(fn: (d: ReturnType<typeof store>) => T): T =>
+    withData(file => {
+      file('matters.json', o => void o.items.push(bill('shu-221-14'), bill('shu-222-14'), bill('san-222-9', TITLE, ['curated:port'])));
+      file('updates/latest.json', o => {
+        const base = o.items.find(u => u.id === 'gian:kaku-222-14')!;
+        o.items.push({ ...base, id: 'gian:shu-221-14', title: TITLE }, { ...base, id: 'curated:port', title: '船が夜も港に入れるようにする法律案', enriched: 'curated', sourceId: 'curated' });
+      });
+    }, fn);
+  const ids = (r: { items?: { id: string }[] }): string[] => (r.items ?? []).map(x => x.id).sort();
+
+  test('動き・案件の一覧と、1件の全体と、検索の結果に付く。法案でなければ付けない', () => {
+    twins(d => {
+      const rows = call('list_matters', { limit: 50 }, d).items as { id: string; billNo?: string }[];
+      assert.equal(rows.find(m => m.id === 'gian:shu-221-14')!.billNo, '第221回国会・衆議院14号');
+      assert.equal('billNo' in rows.find(m => m.id === 'm:vat')!, false);
+      assert.equal(call('get_matter', { id: 'gian:san-222-9' }, d).billNo, '第222回国会・参議院9号');
+      assert.equal('billNo' in call('get_matter', { id: 'm:vat' }, d), false);
+      // 人が書いた動きにも、その法案の番号
+      const ups = call('list_updates', { limit: 50, query: '港' }, d).items as { id: string; billNo?: string }[];
+      assert.deepEqual(Object.fromEntries(ups.map(u => [u.id, u.billNo])), { 'gian:shu-221-14': '第221回国会・衆議院14号', 'curated:port': '第222回国会・参議院9号' });
+      assert.equal(call('get_update', { id: 'curated:port' }, d).billNo, '第222回国会・参議院9号');
+      assert.equal('billNo' in call('get_update', { id: 'curated:vat' }, d), false);
+      assert.equal(call('search', { query: '港湾法' }, d).groups.matters.items.every((m: { billNo?: string }) => !!m.billNo), true);
+    });
+  });
+
+  test('番号でさがせる：その番号の法案だけ。ほかのことばがあれば、両方に合うもの。番号の法案が無ければ、ふつうのことばとして', () => {
+    twins(d => {
+      const groups = (query: string) => call('search', { query }, d).groups as Record<string, { total: number; items: { id: string }[] }>;
+      for (const query of ['第221回国会・衆議院14号', '第221回国会 衆議院第１４号', '221回国会 衆法14号', '港湾法 第221回国会・衆議院14号']) {
+        assert.deepEqual([ids(groups(query).updates!), ids(groups(query).matters!)], [['gian:shu-221-14'], ['gian:shu-221-14']], query);
+        assert.deepEqual(ids(call('list_matters', { query }, d)), ['gian:shu-221-14'], query);
+        assert.deepEqual(ids(call('list_updates', { query }, d)), ['gian:shu-221-14'], query);
+        // ほかの種類は、これまでどおり、ことばでさがす（番号を除いたことばで、何でも当てない）
+        for (const g of ['programs', 'budget', 'projects', 'datasets']) assert.equal(groups(query)[g]!.total, 0, `${query} ${g}`);
+      }
+      assert.deepEqual(ids(call('list_matters', { query: '衆議院14号' }, d)), ['gian:shu-221-14', 'gian:shu-222-14']);
+      assert.deepEqual(ids(call('list_updates', { query: '参議院9号' }, d)), ['curated:port']);
+      assert.deepEqual(ids(call('list_matters', { query: '参議院9号', type: 'tax' }, d)), []);
+      assert.deepEqual(ids(call('list_matters', { query: '参議院99号' }, d)), []);
+    });
+  });
+});
+
 describe('公募・意見募集の、きょうの状態', () => {
   type Row = { id: string; stage?: unknown; status?: string; openNow?: boolean; deadline?: string; daysLeft?: number };
   /** 状態にかかわる欄だけ（ない欄は入れない） */

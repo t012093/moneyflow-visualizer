@@ -1,4 +1,5 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
+import { billWords, isBillOf } from '../../../shared/billNo.ts';
 import { plainStage } from '../../../shared/dietWords.ts';
 import { holdsWord } from '../../../shared/spellings.ts';
 import type { Briefing, Change, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
@@ -67,15 +68,26 @@ export interface UpdateFilter {
   query: string;
   /** 人事・入札・会見なども出す */
   showAll: boolean;
+  /** 動きのIDから、案件のIDを引く（data/model.ts の matterIdOf）。人が書いた動きも、議案の番号（「参議院9号」）でしぼれるように */
+  matterIdOf?: (updateId: string) => string;
 }
 
+/** 「動きの一覧」の画面の状態から、しぼりの条件を */
+export const listFilter = (
+  st: { upType: UpdateFilter['type']; upTheme: UpdateFilter['theme']; upQuery: string; upAll: boolean },
+  model: Required<Pick<UpdateFilter, 'matterIdOf'>>
+): UpdateFilter => ({ type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll, matterIdOf: model.matterIdOf });
+
 export function filterUpdates(items: readonly UpdateItem[], f: UpdateFilter): UpdateItem[] {
+  // 議案の番号は、その番号の法案の動きにだけ当てる。ほかのことばは、いつもの決まりで
+  const no = billWords(f.query);
+  const asked = (u: UpdateItem): boolean => !!no?.numbers.some(n => isBillOf(n, u.id) || isBillOf(n, f.matterIdOf?.(u.id) ?? '')) && matchesQuery(u, no.rest);
   return items.filter(
     u =>
       (f.showAll || !u.noise) &&
       (f.type === 'all' || u.type === f.type) &&
       (f.theme === 'all' || u.theme === f.theme) &&
-      matchesQuery(u, f.query)
+      (matchesQuery(u, f.query) || asked(u))
   );
 }
 

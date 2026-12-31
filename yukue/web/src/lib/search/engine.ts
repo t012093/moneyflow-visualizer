@@ -20,9 +20,11 @@
  *     正式な名前でもさがしたことは、画面で伝える（officeSay）
  *   ・同じことばの、ほかの書き方（「子供」「こども」「子ども」、「手当て」、「高校の無償化」と「高校無償化」。yukue/shared/spellings.ts）でも当たる
  *   ・13桁の法人番号（空白やハイフンが入っていてもよい）は、その支出先に直接当てる。6桁の事業IDも同じ
+ *   ・議案の番号（「衆議院14号」「第221回国会・衆議院14号」「衆法14号」。yukue/shared/billNo.ts）は、その番号の法案に直接当てる。ほかのことばは、いつもの決まりで
  *   ・ことばは QUERY_MAX 文字まで。それより長いことばは、はじめの QUERY_MAX 文字でさがし、切ったことを Query.clipped で伝える
  * 種類ごとの並べ方とは別に、種類（まとまり）の並べ方は orderKinds に書く。
  */
+import { billNo, billWords, isBillOf, type BillNumber } from '../../../../shared/billNo.ts';
 import { SHORT_NAMES } from '../../../../shared/offices.ts';
 import { holdsWord, otherSpellings, wordAt } from '../../../../shared/spellings.ts';
 import { foldText, foldWidth, markTerms, queryTerms, toHiragana, type TextPart } from '../text.ts';
@@ -57,12 +59,13 @@ export function rawField(v: FieldValue): string {
 }
 
 /** 1件を、さがしやすい形にする（そろえるのは、ここで1回だけ）。kana は、カタカナのことばのときだけ見る欄の番号（FieldSpec.kana） */
-export function makeDoc(values: readonly FieldValue[], rank: number, extra: { code?: string; noise?: boolean; kana?: number } = {}): Doc {
+export function makeDoc(values: readonly FieldValue[], rank: number, extra: { code?: string; bill?: string; noise?: boolean; kana?: number } = {}): Doc {
   const f = values.map((v, k) => foldField(k === extra.kana ? katakanaOnly(v) : v));
   const doc: Doc = { f, all: f.filter((v, k) => v && k !== extra.kana).join('\n'), rank: Number.isFinite(rank) ? rank : 0 };
   const kana = extra.kana === undefined ? '' : f[extra.kana];
   if (kana) doc.kana = kana;
   if (extra.code) doc.code = extra.code;
+  if (extra.bill) doc.bill = extra.bill;
   if (extra.noise) doc.noise = true;
   return doc;
 }
@@ -92,6 +95,8 @@ export interface Query {
   corp: string | null;
   /** 6桁の事業IDとして読めるとき、その数字 */
   projectId: string | null;
+  /** 議案の番号として読めるところがあるとき、その番号と、それを除いたことば */
+  bill: { numbers: readonly BillNumber[]; rest: Query } | null;
   /** 打ったことばが QUERY_MAX 文字より長く、はじめの QUERY_MAX 文字だけでさがした（text も、切ったあとのことば） */
   clipped: boolean;
 }
@@ -270,6 +275,7 @@ export function parseQuery(input: string): Query {
   const folded = foldText(text);
   // 全角の数字やハイフンは foldText（NFKC）で半角になる。区切りを取って、数字だけかを見る
   const compact = folded.replace(NUMBER_SEPARATORS, '');
+  const bill = billWords(text);
   return {
     text,
     terms,
@@ -282,6 +288,7 @@ export function parseQuery(input: string): Query {
     readings: [...new Set([terms.join(' '), ...readings])],
     corp: /^\d{13}$/.test(compact) ? compact : null,
     projectId: /^\d{6}$/.test(folded) ? folded : null,
+    bill: bill && { numbers: bill.numbers, rest: parseQuery(bill.rest) },
     clipped
   };
 }
@@ -294,6 +301,9 @@ export const hasAllWords = (all: string, q: MarkQuery): boolean => q.terms.every
 
 /** ことば全体が番号（13桁の法人番号・6桁の予算事業ID）で、その番号とぴったり同じか。番号の途中には当てない */
 export const isCodeOf = (code: string | undefined, q: Query): boolean => !!code && (code === q.corp || code === q.projectId);
+
+/** ことばの中の議案の番号が指す法案か（番号のほかにことばがあっても） */
+export const isBillAsked = (doc: Pick<Doc, 'bill'>, q: Pick<Query, 'bill'>): boolean => !!doc.bill && !!q.bill?.numbers.some(n => isBillOf(n, doc.bill!));
 
 /** 何かをさがせることばか（空白だけではないか） */
 export const hasQuery = (q: Query): boolean => q.terms.length > 0;
@@ -334,6 +344,10 @@ export const docHas = (doc: Doc, term: string, q: Query): boolean =>
 export function scoreDoc(doc: Doc, fields: readonly FieldSpec[], q: Query): Scored | null {
   if (isCodeOf(doc.code, q)) return { score: BONUS.exact * 2, exact: true, org: false, titled: true };
   if (!q.terms.length) return null;
+  if (q.bill && isBillAsked(doc, q)) {
+    const rest = q.bill.rest.terms.length ? scoreDoc(doc, fields, q.bill.rest) : { score: 0, org: false, titled: true };
+    if (rest) return { ...rest, score: rest.score + BONUS.exact * 2, exact: true };
+  }
   const { cut } = q;
   if (!q.terms.every(t => docHas(doc, t, q))) return null;
   let score = 0;
@@ -527,7 +541,11 @@ export function searchCorpus(corpus: Corpus, q: Query, limit: number = FIRST_LIM
   const hits: SearchHit[] = top.map(c => {
     const doc = docs[c.i] as Doc;
     const hit: SearchHit = { ...corpus.hit(c.i), score: c.score, exact: c.exact };
-    const excerpt = q.terms.length ? excerptOf(doc, fields, corpus.raw(c.i), q) : undefined;
+    // 番号で当たった法案：行に番号が出ていなければ、番号を見せる
+    const asked = doc.bill && isBillAsked(doc, q) ? q.bill : null;
+    const no = asked && !hit.context.includes(billNo(doc.bill!)) ? `議案の番号：${billNo(doc.bill!)}` : '';
+    const words = asked ? asked.rest : q;
+    const excerpt = [no, words.terms.length ? excerptOf(doc, fields, corpus.raw(c.i), words) : ''].filter(Boolean).join(' ／ ');
     if (excerpt) hit.excerpt = excerpt;
     return hit;
   });

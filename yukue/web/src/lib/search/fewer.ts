@@ -3,7 +3,7 @@
  * 「横浜市 子ども 手当」なら、「子ども 手当」「横浜市 手当」「横浜市 子ども」のうち、1件でも見つかるものと、その件数
  */
 import { foldText } from '../text.ts';
-import { docHas, parseQuery, searchCorpus, trimLongVowel, type Corpora } from './engine.ts';
+import { docHas, isBillAsked, parseQuery, searchCorpus, trimLongVowel, type Corpora } from './engine.ts';
 import type { Corpus } from './types.ts';
 
 /** 出す数の上限 */
@@ -35,7 +35,7 @@ function missingOne(corpora: readonly Corpus[], words: readonly string[]): numbe
       let gone = -1;
       for (let i = 0; i < parsed.length; i++) {
         const q = parsed[i];
-        if (!q || q.terms.every(t => docHas(doc, t, q))) continue;
+        if (!q || isBillAsked(doc, q) || q.terms.every(t => docHas(doc, t, q))) continue;
         gone = gone < 0 ? i : -2;
         if (gone === -2) break;
       }

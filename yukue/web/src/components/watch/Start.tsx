@@ -51,7 +51,7 @@ export function CandidateRow({ m, onAdd, idPre = 'wa' }: { m: Matter; onAdd: (id
       name={
         <button className="k-go" type="button" id={`${idPre}-${m.id}`} onClick={() => onAdd(m.id)}>
           <span className="sr">ウォッチに足す：</span>
-          <Ja text={m.title} title />
+          <Ja text={model.nameOf(m)} title />
           {matterAiTitle(m, model.upById) && <AiTag />}
         </button>
       }

@@ -1950,6 +1950,8 @@ export interface WatchSummary {
 export interface WatchDeps {
   matterOf: (id: string) => Matter | null;
   themeName: (t: ThemeId) => string;
+  /** 案件の名前（同じ題の法案がほかにもあれば、番号を添えたもの）。渡さなければ、題のまま（テスト） */
+  nameOf?: (m: Matter) => string;
 }
 
 /** 待ち受けに新しく合ったもの（それ自身が新しいもの）を言う1行。制度は、いまの受付の状態で言う（いつ始まったかは、データに無い） */
@@ -1968,6 +1970,7 @@ const hitText = (c: Candidate): string => {
  */
 export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps, today: string): WatchSummary {
   const seenDay = jstDayOf(w.seen) ?? today;
+  const nameOf = deps.nameOf ?? ((m: Matter): string => m.title);
   const matters = w.matters
     .map(x => ({ w: x, m: deps.matterOf(x.id) }))
     .sort((a, b) => {
@@ -2021,7 +2024,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       if (!fresh.has(i)) return;
       // 出来事の文は、もとになった動きの題（collector の derive/matters.ts）
       const eAi = !!index.upById && eventAi(e, index.upById);
-      push({ key: e.updateId ? canonicalKey(index, updateKey(e.updateId)) : `ev:${m.id}:${i}`, kind: 'matter', date: e.date, text: plainRecord(e.text), of: m.title, target: 'wm-' + m.id, ...aiOf(eAi && e.text, mAi && m.title) });
+      push({ key: e.updateId ? canonicalKey(index, updateKey(e.updateId)) : `ev:${m.id}:${i}`, kind: 'matter', date: e.date, text: plainRecord(e.text), of: nameOf(m), target: 'wm-' + m.id, ...aiOf(eAi && e.text, mAi && m.title) });
     });
     // 控えの段階は、いまの段階の並びの番号に読みかえてからくらべる（watchedAt。段階の並びが変わった議員の法案でも、同じ段階どうしをくらべる）
     const was = watchedAt(wm, m);
@@ -2037,7 +2040,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
         // いまの段階のことば（画面の段階の線・行の印と同じ：lib/updates.ts の matterStage。「公募中」は「公募」。
         // 公募・意見募集の、きょうの状態は、案件の札が締切の日付で言う）
         text: `段階が「${st?.word ?? matterStepName(m)}」に進みました`,
-        of: m.title,
+        of: nameOf(m),
         target: 'wm-' + m.id,
         ...aiOf(false, mAi && m.title)
       });
@@ -2092,7 +2095,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       // 次の節目・次の段階の言い方は、ウォッチの案件を開いた中の「次の節目」の欄・かんたん応答と同じ（lib/matters.ts の nextWord）
       const nw = nextWord(m, today, index.upById);
       if (!nw) return [];
-      const row = { date: null, of: m.title, kind: 'matter' as const, target: 'wm-' + m.id, ...ai };
+      const row = { date: null, of: nameOf(m), kind: 'matter' as const, target: 'wm-' + m.id, ...ai };
       if (nw.kind === 'next') return [{ ...row, text: nw.what, note: `${nw.when}${nw.past ? ` ・ ${NEXT_PAST_SHORT}` : ''}` }];
       // 次の段階の時期は、行の短い言い方（文にしない。くわしい文は、案件を開いた中の「次の節目」の欄：lib/matters.ts の nextWord）
       return [{ ...row, text: `次は「${nw.what}」`, note: nw.short }];

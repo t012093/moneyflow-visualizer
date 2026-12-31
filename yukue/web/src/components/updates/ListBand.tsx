@@ -3,7 +3,7 @@
  * 種類の数は、その種類をえらんだら何件出るか（ほかの条件はそのまま）
  */
 import { MOVES_LIST, TYPES, TYPE_IDS } from '../../content.ts';
-import { routineLeft, taxLaws, typeCounts } from '../../lib/updates.ts';
+import { listFilter, routineLeft, taxLaws, typeCounts } from '../../lib/updates.ts';
 import { collectedText } from '../../lib/dates.ts';
 import { staleOf } from '../../lib/stale.ts';
 import { useApp, useUi } from '../../state/context.ts';
@@ -50,11 +50,12 @@ interface Props {
 export function ListBand({ n, conds, open, onOpen }: Props) {
   const { store, model } = useApp();
   const st = useUi();
-  const counts = typeCounts(model.updates, { type: 'all', theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
+  const f = listFilter(st, model);
+  const counts = typeCounts(model.updates, f);
   /** 出していない、定例の発表（人事・入札・会見など。帯の件数にも、種類の数にも入れていない） */
-  const left = routineLeft(model.updates, { type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
+  const left = routineLeft(model.updates, f);
   /** 種類「法律」の一覧に入っていない、税の法律と法案（種類は「税」） */
-  const taxed = st.upType === 'law' ? taxLaws(model.updates, { type: 'tax', theme: st.upTheme, query: st.upQuery, showAll: st.upAll }) : 0;
+  const taxed = st.upType === 'law' ? taxLaws(model.updates, f) : 0;
   const kinds = [{ k: 'all' as const, label: 'すべて' }, ...TYPE_IDS.map(k => ({ k, label: TYPES[k].n }))];
   /** 一覧を減らす条件があるか（「定例の発表も」は、増やす条件） */
   const narrowed = conds.some(c => c.key !== 'all');

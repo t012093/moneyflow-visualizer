@@ -89,7 +89,8 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
   // 文書でも、幅に合わせてボタンの前かあとに置く（見える場所は、どちらに置いても styles が決める）
   const stacked = useStacked();
   const track = hasStages(m) && <StageTrack m={m} fresh={fresh} today={today} onEvent={i => showIn(`wev-${m.id}-${i}`)} onOpen={() => showIn(`wo-${m.id}`)} />;
-  const quoted = `${ai ? AI_MARK_TEXT : ''}「${m.title}」`;
+  const name = model.nameOf(m);
+  const quoted = `${ai ? AI_MARK_TEXT : ''}「${name}」`;
   const watchActs = preview && (
     <>
       <button className="btn" type="button" onClick={preview.onWatch}>
@@ -110,7 +111,7 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
       when={<MatterWhen m={m} call={call} moved={moved} />}
       name={
         <>
-          {m.title}
+          {name}
           {ai && <AiTag link />}
         </>
       }
@@ -138,7 +139,7 @@ export function MatterRow({ v, seen, focusLater, undo, preview }: Props) {
           <>
             <button className="btn btn-ghost" type="button" aria-expanded={open} aria-controls={logId} onClick={() => setOpen(!open)}>
               {open ? 'とじる' : '内容と経過を見る'}
-              <span className="sr">：{ai ? quoted : m.title}</span>
+              <span className="sr">：{ai ? quoted : name}</span>
             </button>
             <DropButton undo={undo} kind="matter" id={v.w.id} what={`${quoted}のウォッチをやめる`} />
           </>

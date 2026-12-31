@@ -9,6 +9,7 @@
  * 着いた段階とは分けて描き、言う（lib/updates.ts の matterStage。収集システムの決まりは docs/derive.md の「段階の読み方」）。
  * 段階の情報の無い発表1件から作った案件は、段階を持たない（steps が空。段階の線も、段階のことばも出さない）
  */
+import { billNo } from '../../../shared/billNo.ts';
 import type { Matter, UpdateItem } from '../types.ts';
 import { dayText, namesLaterDay } from './dates.ts';
 import { CABINET_PROMULGATION, matterStop, noStageText, safeLinks, stepLabel, STOPPED } from './updates.ts';
@@ -230,6 +231,15 @@ export interface MatterIndex {
   matterOf: (id: string) => Matter | null;
   /** 動きのIDから、それが属する案件のIDを引く（無ければ動きのIDのまま） */
   matterIdOf: (updateId: string) => string;
+  /** 同じ題の法案がほかにもある法案の、議案の番号（shared/billNo.ts）。ほかに無ければ '' */
+  twinNo: (id: string) => string;
+}
+
+/** 同じ題の法案がほかにもある法案のID（「政治資金規正法の一部を改正する法律案」は、1つの国会に何本も出る） */
+function twinBills(all: readonly Pick<Matter, 'id' | 'title'>[]): ReadonlySet<string> {
+  const byTitle = new Map<string, Set<string>>();
+  for (const { id, title } of all) if (billNo(id)) byTitle.set(title, (byTitle.get(title) ?? new Set()).add(id));
+  return new Set([...byTitle.values()].filter(ids => ids.size > 1).flatMap(ids => [...ids]));
 }
 
 /**
@@ -250,6 +260,7 @@ export function buildMatterIndex(
   for (const m of matters) for (const uid of m.updateIds) if (!byUpdate.has(uid)) byUpdate.set(uid, m.id);
   // その場で作った小さな案件は、同じものを返す（画面の描き直しで、毎回ちがうものにならないように）
   const small = new Map<string, Matter>();
+  const twins = twinBills([...matters, ...updates]);
   return {
     matters,
     matterOf(id) {
@@ -263,6 +274,7 @@ export function buildMatterIndex(
       small.set(id, made);
       return made;
     },
-    matterIdOf: updateId => byUpdate.get(updateId) ?? updateId
+    matterIdOf: updateId => byUpdate.get(updateId) ?? updateId,
+    twinNo: id => (twins.has(id) ? billNo(id) : '')
   };
 }

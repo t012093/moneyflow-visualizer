@@ -38,6 +38,10 @@ export interface Model {
   matterOf: (id: string) => Matter | null;
   /** 動きのIDから、それが属する案件のIDを引く（無ければ動きのIDのまま） */
   matterIdOf: (updateId: string) => string;
+  /** 同じ題の法案がほかにもある法案の、議案の番号（「第221回国会・衆議院1号」）。ほかに無ければ ''。題を出す行が、見分けられるように添える */
+  twinNo: (id: string) => string;
+  /** 案件の題。同じ題の法案がほかにもあれば、番号を添えて：「政治資金規正法の一部を改正する法律案（第221回国会・衆議院1号）」 */
+  nameOf: (m: Pick<Matter, 'id' | 'title'>) => string;
   /**
    * 動き・案件の記録が、いつまでのものか（日時。shared/recorded.ts）：ふつうは動きを集めた日時。国会の法律・法案は、議案の記録を読んだ日時。
    * 人が公式の資料で確かめて書いた動きは、確かめた日。どれも、集めた日時より前にはならない
@@ -77,6 +81,8 @@ export function buildModel(data: AppData, prev?: Model, now?: number): Model {
     matters: matters.matters,
     matterOf: matters.matterOf,
     matterIdOf: matters.matterIdOf,
+    twinNo: matters.twinNo,
+    nameOf: m => (matters.twinNo(m.id) ? `${m.title}（${matters.twinNo(m.id)}）` : m.title),
     ...record,
     watchIndex: buildWatchIndex({
       updates,
