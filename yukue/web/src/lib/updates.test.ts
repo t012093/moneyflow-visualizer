@@ -22,6 +22,7 @@ import {
   lastRecorded,
   marksStep,
   matchesQuery,
+  changesHit,
   eventAi,
   matterAi,
   matterAiTitle,
@@ -135,6 +136,32 @@ describe('政策の動き：並べ方と絞り込み', () => {
     expect(ids(filterUpdates(items, { ...ALL, type: 'news', showAll: true }))).toEqual(['d', 'f']);
     expect(ids(filterUpdates(items, { ...ALL, theme: 'social' }))).toEqual(['a', 'f']);
     expect(ids(filterUpdates(items, { ...ALL, type: 'law', theme: 'other' }))).toEqual([]);
+  });
+
+  it('キーワードは、変わること（法律や案の中身）も見る。行に出ている字に無いことばが、どれに書いてあるかも分かる', () => {
+    const u = update({
+      id: 'plan',
+      title: '税制改正の大綱を閣議決定',
+      summary: '税の変え方の案です。',
+      ministry: '財務省',
+      changes: [
+        { name: 'ベビーシッターと、家事サービス', to: '利用料の20%', qa: { what: '所得税から引く制度をつくります。', when: '2028年1月1日（土）からです。' }, checked: '2026-12-31' },
+        { name: '電気自動車の重量税', aka: ['EVの重量税'], to: '年3,000円から9,400円', more: [{ k: 'いくら', list: [{ name: '軽自動車', v: '年3,000円' }] }], checked: '2026-12-31' }
+      ]
+    });
+    const hit = (query: string): string => `${matchesQuery(u, query)} ${changesHit(u, query).map(c => c.name).join('／')}`;
+    // 名前・ほかの呼び方・説明・いくらの並び
+    expect(hit('ベビーシッター')).toBe('true ベビーシッターと、家事サービス');
+    expect(hit('ＥＶの重量税')).toBe('true 電気自動車の重量税');
+    expect(hit('所得税')).toBe('true ベビーシッターと、家事サービス');
+    expect(hit('軽自動車')).toBe('true 電気自動車の重量税');
+    // 行の字と、中身に分かれていてもよい。行の字だけで足りれば、どれに書いてあるかは言わない
+    expect(hit('大綱 軽自動車')).toBe('true 電気自動車の重量税');
+    expect(hit('財務省 大綱')).toBe('true ');
+    expect(hit('ベビーシッター 軽自動車')).toBe('true ベビーシッターと、家事サービス／電気自動車の重量税');
+    expect(hit('大綱 防衛')).toBe('false ');
+    expect(hit('')).toBe('true ');
+    expect(changesHit(update({ id: 'x', title: '題' }), '肝炎')).toEqual([]);
   });
 
   it('キーワードは、題・要約・発表元を見る。全角と半角、大文字と小文字は区別しない', () => {

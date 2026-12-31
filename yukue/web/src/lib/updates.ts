@@ -1,6 +1,6 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
 import { holdsWord } from '../../../shared/spellings.ts';
-import type { Briefing, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
+import type { Briefing, Change, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
 import { dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
 import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, statusWord, type Dated } from './find.ts';
 
@@ -18,12 +18,32 @@ export const withoutNoise = (items: readonly UpdateItem[]): UpdateItem[] => item
 /** 全角・半角、大文字・小文字のちがいをそろえる */
 export const normalizeText = (s: string): string => s.normalize('NFKC').toLowerCase();
 
-/** キーワード（空白で区切ると、すべてを含むもの）。題・要約・発表元を見る */
+/** 変わること（changes）1つに書いてあること：説明（だれに・いくらから、いくらに・いつから・つづきの項目） */
+export const changeDetails = (c: Change): string[] =>
+  [c.who, c.from, c.to, c.note, c.qa?.what, c.qa?.who, c.qa?.when, c.group, ...(c.more ?? []).map(f => `${f.k}：${f.v ?? (f.list ?? []).map(x => `${x.name} ${x.v}`).join('、')}`)].filter((x): x is string => !!x);
+/** 名前・ほかの呼び方と、説明。ことばでさがすときに見る字（動きの一覧の絞り込み・AIに聞く） */
+export const changeTexts = (c: Change): string[] => [c.name, ...(c.aka ?? []), ...changeDetails(c)];
+
+const termsOf = (query: string): string[] => normalizeText(query).split(/\s+/).filter(Boolean);
+const rowText = (u: UpdateItem): string => normalizeText(`${u.title}\n${u.summary}\n${u.ministry}`);
+
+/** キーワード（空白で区切ると、すべてを含むもの）。題・要約・発表元と、変わること（法律や案の中身）を見る */
 export function matchesQuery(u: UpdateItem, query: string): boolean {
-  const terms = normalizeText(query).split(/\s+/).filter(Boolean);
+  const terms = termsOf(query);
   if (!terms.length) return true;
-  const hay = normalizeText(`${u.title}\n${u.summary}\n${u.ministry}`);
-  return terms.every(t => holdsWord(hay, t));
+  const own = rowText(u);
+  const left = terms.filter(t => !holdsWord(own, t));
+  if (!left.length) return true;
+  const more = normalizeText((u.changes ?? []).flatMap(changeTexts).join('\n'));
+  return !!more && left.every(t => holdsWord(more, t));
+}
+
+/** キーワードのうち、行に出ている字（題・要約・発表元）に無いものが書いてある、変わること。行に、どこに当たったかを出すため。無ければ空 */
+export function changesHit(u: UpdateItem, query: string): Change[] {
+  if (!u.changes?.length) return [];
+  const own = rowText(u);
+  const left = termsOf(query).filter(t => !holdsWord(own, t));
+  return left.length ? u.changes.filter(c => left.some(t => holdsWord(normalizeText(changeTexts(c).join('\n')), t))) : [];
 }
 
 export interface UpdateFilter {
@@ -159,6 +179,9 @@ export function matterStop(m: Pick<Matter, 'stop' | 'events' | 'origin'> & Parti
   const hit = top ? STOPPED.exec(top.e.text) : null;
   return top && hit ? { label: hit[0], idx: top.idx } : null;
 }
+
+/** 動きが、止まった法案（成立しなかった案）のものか。案件の記録が無ければ、動きの段階のことばで読む */
+export const isStopped = (u: Pick<UpdateItem, 'stage'>, m: Parameters<typeof matterStop>[0] | null): boolean => (m ? !!matterStop(m) : STOPPED.test(u.stage?.label ?? ''));
 
 /**
  * 成立しなかった案が、どうなったか。国会の記録のことば（「未了」「本院議了」）を、ふだんのことばに。止まっていなければ空

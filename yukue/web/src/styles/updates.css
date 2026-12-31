@@ -62,6 +62,8 @@
 .up-meta b,.up-meta .w-on{color:var(--ink);font-weight:700}
 .up-meta .w-on .ic{width:14px;height:14px;margin-right:6px;stroke-width:3;vertical-align:-1px}
 .up-meta .keep-dot{margin-right:7px}
+/* 絞り込みのことばが、開いた中（変わること）にだけあるとき、どれに当たったか */
+.up-in{margin-top:4px;font-size:16px;line-height:1.7;word-break:keep-all;overflow-wrap:anywhere}
 /* いつまで・段階・種類 */
 .up-when .k-days{font-size:18px}
 .up-when .k-days .n{font-size:40px}
@@ -92,6 +94,10 @@
 .qa dd{word-break:keep-all;overflow-wrap:anywhere}
 .up-part .wo li:last-child{padding-bottom:0;border-bottom:0}
 .up-body .src{padding:12px 0}
+/* 変わることの並び：名前（「政策の動き」のページの行へのリンク）と、いくらから、いくらに */
+.up-chg{display:grid;gap:8px}
+.up-chg li{word-break:keep-all;overflow-wrap:anywhere}
+.up-chg li>span{display:block}
 .up-twin .lnk{margin-left:.4em}
 .up-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 28px;padding:12px 0}
 .up-acts :is(.tog,.lnk){font-size:17px}
@@ -163,8 +169,8 @@
   .up-part-b>.srcs{margin-top:0}
   .up-lifew .life{margin:10px 0 2px}
   /* 文字だけのリンクも、指で押せる高さに（行の高さは変えない） */
-  .docs{gap:14px}
-  .docs .lnk,.pt-p,.up-pt-go .lnk,.up-twin .lnk,.up-cut .lnk,.up-body>.ai-help .lnk{padding:10px 0}
+  .docs,.up-chg{gap:14px}
+  .docs .lnk,.pt-p,.up-pt-go .lnk,.up-twin .lnk,.up-cut .lnk,.up-chg .lnk,.up-body>:is(.ai-help,.src) .lnk{padding:10px 0}
   .feed-more .btn{width:100%;max-width:420px}
   #upFP .inp{max-width:none}
 }

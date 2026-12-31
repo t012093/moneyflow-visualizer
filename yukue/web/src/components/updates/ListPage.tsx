@@ -149,6 +149,7 @@ export function ListPage() {
           openId={pointed ? null : st.openUp}
           pointedId={pointedId}
           isWatched={isWatched}
+          query={st.upQuery}
           onToggle={(u, el) => {
             keep(el);
             store.toggleUp(u.id);

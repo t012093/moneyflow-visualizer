@@ -397,7 +397,9 @@ async function run() {
   console.log(`data: updates ${updates.items.length}, projects ${index.projects.length}, payees ${payees.items.length}, datasets ${catalog.items.length}; 「${WORD}」は少なくとも ${roughKinds} 種類に当たる`);
 
   // 当たるのが定例の発表だけのことば（題・府省・説明のどこにも、定例でない動きに当たらないもの。ほかの種類はページで確かめる）
-  const noiseHay = u => fold([u.title, u.originalTitle, u.ministry, u.summary, u.amount].join(' '));
+  // 人が書いた動きは、変わること（changes）の名前・ほかの呼び方・説明でも見つかる
+  const inChanges = u => (u.changes || []).map(c => JSON.stringify(c)).join(' ');
+  const noiseHay = u => fold([u.title, u.originalTitle, u.ministry, u.summary, u.amount, inChanges(u)].join(' '));
   const noiseWord = NOISE_CANDIDATES.find(w => {
     const f = fold(w);
     return updates.items.some(u => u.noise && noiseHay(u).includes(f)) && !updates.items.some(u => !u.noise && noiseHay(u).includes(f));

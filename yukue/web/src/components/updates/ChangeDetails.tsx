@@ -7,7 +7,7 @@ import { billSession, hasPassed } from '../../../../shared/session.ts';
 import { fileUnsure } from '../../data/fileState.ts';
 import { billTrack, draftTrack, lawName, linkName, type StartView, type TrackStop } from '../../lib/changes.ts';
 import { nextSentence } from '../../lib/matters.ts';
-import { matterStop, safeLinks, STOPPED, updateStage } from '../../lib/updates.ts';
+import { isStopped, safeLinks, updateStage } from '../../lib/updates.ts';
 import { useApp } from '../../state/context.ts';
 import type { Change, ChangeFact, Matter, SourceLink, UpdateItem } from '../../types.ts';
 import { SrcLinks } from '../Bits.tsx';
@@ -118,7 +118,7 @@ export function ChangeDetails({ c, u, m, start, today, of, seen }: { c: Change; 
     if (text?.trim()) rows.push([k, <Ja text={text} />]);
   };
   // 法律にならなかった案は、このあと変わらない
-  say((m ? matterStop(m) : STOPPED.test(u.stage?.label ?? '')) ? '案の中身' : '何が変わる', qa?.what);
+  say(isStopped(u, m) ? '案の中身' : '何が変わる', qa?.what);
   if (!seen || plainWho(qa?.who) !== plainWho(seen)) say('だれに関係', qa?.who);
   say('いつから', qa?.when);
   for (const f of c.more ?? []) {

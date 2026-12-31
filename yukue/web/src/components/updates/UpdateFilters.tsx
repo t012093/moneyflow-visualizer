@@ -51,7 +51,7 @@ export function UpdateFilters({ typed }: { typed: Typed }) {
           ことば
         </label>
         <div className="k-opts">
-          <input className="inp" id="upQ" type="search" placeholder="題・要約・発表元からさがす" autoComplete="off" value={typed.value} onChange={typed.onChange} onCompositionEnd={typed.onCompositionEnd} />
+          <input className="inp" id="upQ" type="search" placeholder="題・中身・発表元からさがす" autoComplete="off" value={typed.value} onChange={typed.onChange} onCompositionEnd={typed.onCompositionEnd} />
         </div>
       </div>
       <div className="k-field">

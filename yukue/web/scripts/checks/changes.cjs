@@ -8,6 +8,7 @@
  *   ・名前・だれに・いつから・いくらから・いくらに・開いた中の文は、データのとおり。案には「あと何日」「始まっています」を言わない
  *   ・どこでも同じ数：上のメニュー、節の見出し、「ほかの◯本を見る」を全部開いたときの行
  *   ・日が変わったら、読み直さなくても「きょうから」になり、いちばん上の答えは、次に始まるものに変わる
+ *   ・題に無いことば（「EVの重量税」「二重国籍」）でも、「さがす」と「動きの一覧」の絞り込みから、その行へ行ける
  */
 const fs = require('fs');
 const path = require('path');
@@ -801,4 +802,94 @@ async function acts(R) {
   }
 }
 
-module.exports = { walk, facts, address, firstScreen, fit, files, midnight, drafts, unwritten, marks, acts };
+/** 動きの一覧の行に出ている字（題・要約・発表元）と、変わること1つの字（名前・ほかの呼び方・開いた中の文） */
+const rowSays = u => flat([u.title, u.summary, u.ministry].join(' '));
+const changeSays = c =>
+  flat([c.name, ...(c.aka || []), c.who, c.from, c.to, c.note, c.group, ...Object.values(c.qa || {}), ...(c.more || []).flatMap(f => [f.k, f.v, ...(f.list || []).flatMap(x => [x.name, x.v])])].filter(Boolean).join(' '));
+
+/**
+ * 中身のことばで見つかる：題・要約に無い、ふだんの呼び方（データの aka）で。「さがす」では、政策の動きの先頭が、その行。押すと「政策の動き」の、その行が開く。
+ * 「動きの一覧」のことばの欄では、その動きが残り、題の下に、どの変わることに当たったかを言う。変わることが2つ以上ある動きは、
+ * 開いた中に、変わることの全部が名前で並び、押すと、その行へ
+ */
+async function words(R) {
+  const { data, today } = R;
+  const want = wantOf(data, today);
+  const shown = data.updates.items.filter(u => !u.noise);
+  const all = shown.flatMap(u => (u.changes || []).map((c, i) => ({ u, c, i, key: i ? `${u.id}~${i + 1}` : u.id, one: u.changes.length === 1 })));
+  // どの動きの行の字にも、ほかの動きの中身にも無いことばだけを使う（先頭と、残る行が、1つに決まる）
+  const own = x => (x.c.aka || []).find(w => !shown.some(u => rowSays(u).includes(flat(w)) || (u !== x.u && (u.changes || []).some(c => changeSays(c).includes(flat(w))))));
+  const onPage = x => want.rows.has(x.key);
+  const picks = [
+    ['2つめからの変わること', all.find(x => x.i > 0 && onPage(x) && own(x))],
+    ['成立しなかった案', all.find(x => x.one && onPage(x) && want.rows.get(x.key).stop && own(x))],
+    ['まとまりの中の1行', all.find(x => x.one && onPage(x) && want.rows.get(x.key).line && !want.rows.get(x.key).stop && own(x))]
+  ];
+  for (const frame of FRAMES) {
+    const where = `政策の動きの、中身のことば/${frame[0]}/${frame[2]}`;
+    console.log(`\n== ${where} ==`);
+    const { page, done } = await openPage(R, where, frame, { touch: frame[0] < 1024 });
+    for (const [name, x] of picks) {
+      if (!x) {
+        skip(where, `${name}を、ふだんの呼び方でさがす`, 'データに無い');
+        continue;
+      }
+      const w = own(x);
+      const enc = encodeURIComponent(w);
+      const row = `[id="up-${x.key}"]`;
+      await page.evaluate(h => (location.hash = h), 'search/' + enc);
+      const first = page.locator('#v-search .sx-g:has(#sx-g-updates) .sx-row').first();
+      await first.waitFor({ timeout: 15000 }).catch(() => undefined);
+      const got = (await first.count()) ? await first.evaluate(li => ({ href: li.querySelector('a.k-go').getAttribute('href'), all: li.innerText })) : null;
+      check(where, `${name}：「さがす」で「${w}」をさがすと、政策の動きの先頭に、その行（${x.key}）が、当たった所と一緒に出る`, !!got && got.href === '#updates/' + encodeURIComponent(x.key) && flat(got.all).includes(flat(x.i ? x.c.name : x.u.title)) && flat(got.all).includes(flat(w)), got);
+      if (!got) continue;
+      await first.locator('a.k-go').click();
+      await page.waitForSelector(`${row} > .chg-d > *`, { timeout: 8000 }).catch(() => undefined);
+      await page.waitForTimeout(400);
+      const win = await windowOf(page);
+      const at = await page.evaluate(sel => {
+        const li = document.querySelector(sel);
+        if (!li) return null;
+        const b = li.querySelector('.chg-r, .chg-lr').getBoundingClientRect();
+        return { top: Math.round(b.top), open: li.querySelector('.chg-t').getAttribute('aria-expanded'), h1: document.querySelector('#v-updates h1').textContent };
+      }, row);
+      check(where, `${name}：押すと、「政策の動き」の、その行が開いて見える所に出る`, !!at && at.open === 'true' && at.h1 === '政策の動き' && at.top >= win.top - 1 && at.top <= win.bottom, { at, win });
+      // 動きの一覧の、ことばの欄
+      await page.evaluate(h => (location.hash = h), 'updates/q=' + enc);
+      await page.waitForFunction(id => [...document.querySelectorAll('#v-updates .feed article.up')].map(a => a.id).join() === id, `up-${x.u.id}`, { timeout: 8000 }).catch(() => undefined);
+      const list = await page.locator('#v-updates .feed article.up').evaluateAll(as => as.map(a => ({ id: a.id.slice(3), in: (a.querySelector('.up-in') || {}).innerText || '' })));
+      check(
+        where,
+        `${name}：動きの一覧を「${w}」で絞ると、その動きだけが残り、題の下に「${want.rows.get(x.key).stop ? '案の中身' : '変わること'}：「${x.c.name}」」`,
+        list.length === 1 && list[0].id === x.u.id && flat(list[0].in) === flat(`${want.rows.get(x.key).stop ? '案の中身' : '変わること'}：「${x.c.name}」`),
+        list
+      );
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      check(where, `${name}：絞った一覧が、横にはみ出さない`, over <= 0, over);
+      if (!x.i || !list.length) continue;
+      // 開いた中：変わることの全部が、名前で並ぶ
+      await page.locator('#v-updates .feed article.up button.up-h').first().click();
+      const items = page.locator('#v-updates .feed article.up .up-chg > li');
+      await items.first().waitFor({ timeout: 5000 }).catch(() => undefined);
+      const lis = await items.evaluateAll(as => as.map(li => ({ name: (li.querySelector('.lnk, b') || {}).textContent, href: (li.querySelector('.lnk') || { getAttribute: () => null }).getAttribute('href'), h: li.querySelector('.lnk') ? Math.round(li.querySelector('.lnk').getBoundingClientRect().height) : null, say: (li.querySelector('span') || {}).textContent })));
+      check(
+        where,
+        `${name}：開いた中に、変わること${x.u.changes.length}つが、名前と、いくらから・いくらにで並び、行のあるものは、その行へのリンク`,
+        lis.length === x.u.changes.length &&
+          lis.every((li, i) => {
+            const c = x.u.changes[i];
+            const k = i ? `${x.u.id}~${i + 1}` : x.u.id;
+            return flat(li.name) === flat(c.name) && flat(li.say).includes(flat(c.to)) && (!c.from || flat(li.say).includes(flat(c.from).replace(/から$/, ''))) && li.href === (want.rows.has(k) ? '#updates/' + encodeURIComponent(k) : null);
+          }),
+        lis
+      );
+      if (frame[0] < 1024) check(where, `${name}：電話では、名前のリンクが指で押せる高さ（44px から）`, lis.every(li => li.h === null || li.h >= 43.5), lis.map(li => li.h));
+      await items.nth(x.i).locator('.lnk').click();
+      await page.waitForSelector(`${row} > .chg-d > *`, { timeout: 8000 }).catch(() => undefined);
+      check(where, `${name}：その名前を押すと、「政策の動き」の、その行が開く`, (await page.locator(`${row} .chg-t[aria-expanded="true"]`).count()) === 1, await page.evaluate(() => decodeURIComponent(location.hash)));
+    }
+    await done();
+  }
+}
+
+module.exports = { walk, facts, address, firstScreen, fit, files, midnight, drafts, unwritten, marks, acts, words };

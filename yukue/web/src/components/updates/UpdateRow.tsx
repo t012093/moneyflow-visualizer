@@ -9,7 +9,7 @@ import { fileUnsure } from '../../data/fileState.ts';
 import { callProgram } from '../../lib/callProgram.ts';
 import { dayText } from '../../lib/dates.ts';
 import { asRecorded } from '../../lib/stale.ts';
-import { aiTitle, aiWritten, callState, twinSeen, updateStage } from '../../lib/updates.ts';
+import { aiTitle, aiWritten, callState, changesHit, isStopped, twinSeen, updateStage } from '../../lib/updates.ts';
 import { rowDue } from '../../lib/updateRow.ts';
 import { useApp } from '../../state/context.ts';
 import type { UpdateItem } from '../../types.ts';
@@ -40,18 +40,30 @@ function Meta({ u, watched }: { u: UpdateItem; watched: boolean }) {
   );
 }
 
+/** 絞り込みのことばが、題や要約ではなく、変わること（開いた中）にあるとき：どれに当たったか */
+const HITS_SHOWN = 3;
+function HitIn({ u, query }: { u: UpdateItem; query: string }) {
+  const { model } = useApp();
+  const hits = changesHit(u, query);
+  if (!hits.length) return null;
+  const names = hits.slice(0, HITS_SHOWN).map(c => `「${c.name}」`).join('');
+  return <P className="up-in">{`${isStopped(u, model.matterOf(u.id)) ? '案の中身' : '変わること'}：${names}${hits.length > HITS_SHOWN ? `ほか${hits.length - HITS_SHOWN}つ` : ''}`}</P>;
+}
+
 interface Props {
   u: UpdateItem;
   open: boolean;
   today: string;
   watched: boolean;
   anchor?: boolean;
+  /** 一覧の絞り込みのことば */
+  query?: string;
   /** 一覧に同じ題の動きがほかにもある：題のボタンに、日付・発表元・種類の説明を添える（見出しの名前は、題だけのまま） */
   same?: boolean;
   onToggle: (el: HTMLElement | null) => void;
 }
 
-export function UpdateRow({ u, open, today, watched, anchor = true, same = false, onToggle }: Props) {
+export function UpdateRow({ u, open, today, watched, anchor = true, query = '', same = false, onToggle }: Props) {
   const { model } = useApp();
   const row = useRef<HTMLElement>(null);
   // 同じ件の知らせ（別の情報源が出した、同じ件の動き）が、締切や段階のことばをくわしく記録していれば、それで言う（lib/updates.ts の twinSeen）
@@ -99,6 +111,7 @@ export function UpdateRow({ u, open, today, watched, anchor = true, same = false
               )}
             </P>
           )}
+          <HitIn u={u} query={query} />
           <Meta u={u} watched={watched} />
         </div>
         <UpdateWhen due={due} stage={u.stage} st={st} call={call} type={typeInfo(u.type).n} />

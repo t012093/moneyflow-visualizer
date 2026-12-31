@@ -6,6 +6,9 @@ import files from '../../data/files.json';
 import lazyFiles from '../../data/lazy-files.json';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../../data/load.ts';
 import { buildModel, type Model } from '../../data/model.ts';
+import { routeHref, textArg } from '../../state/route.ts';
+import { updatesPageOf } from '../../state/updatesPage.ts';
+import { rowKey } from '../changes.ts';
 import { filterJGrants } from '../jgrants.ts';
 import { corpRows, filterCorps, filterProjects, ministryNames, projectRows } from '../projects.ts';
 import { namesTown } from '../place.ts';
@@ -100,7 +103,8 @@ describe('実際のデータ：そろえるのは1回だけ', () => {
     expect(corpora.payees!.docs.length).toBe(payees.items.length);
     expect(corpora.datasets!.docs.length).toBe(catalog.items.length);
     expect(corpora.matters!.docs.length).toBe(model.matters.length);
-    expect(corpora.updates!.docs.length).toBe(model.updates.length);
+    // 変わることが2つ以上ある動きは、2つめから、それぞれ1行
+    expect(corpora.updates!.docs.length).toBe(model.updates.reduce((n, u) => n + Math.max(1, u.changes?.length ?? 0), 0));
     // 何千件もある：遅さを確かめる意味がある大きさ
     expect(corpora.projects!.docs.length + corpora.payees!.docs.length + corpora.datasets!.docs.length).toBeGreaterThan(20000);
   });
@@ -525,6 +529,32 @@ describe('実際のデータ：結果の形', () => {
     const r = searchCorpus(corpora.programs!, parseQuery('補助金'), 500);
     const hrefs = r.hits.map(h => h.href);
     expect(new Set(hrefs).size).toBe(hrefs.length);
+  });
+});
+
+describe('実際のデータ：法律や案の中身（人が書いた、変わること）', () => {
+  const all = model.updates.flatMap(u => (u.changes ?? []).map((c, i) => ({ u, c, key: rowKey(u, i) })));
+
+  it('どの「ほかの呼び方」でさがしても、政策の動きの先頭に、その行が出る（同じ中身の案が2つあれば、どちらも）', () => {
+    expect(all.length).toBeGreaterThan(40);
+    const bad: string[] = [];
+    for (const { c, key } of all) {
+      for (const w of c.aka ?? []) {
+        const same = all.filter(x => x.c.aka?.includes(w)).length;
+        const hits = searchCorpus(corpora.updates!, parseQuery(w), same).hits;
+        if (!hits.some(h => h.id === key && h.exact)) bad.push(`${w}: ${hits.map(h => h.id).join(' ')}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('その行の行き先は、ページにある行（#updates/動き~番号）か、動きの一覧の、その動き', () => {
+    for (const { u, key } of all) {
+      const i = corpora.updates!.docs.findIndex((_, k) => corpora.updates!.hit(k).id === key);
+      expect(corpora.updates!.hit(i).href, key).toBe(routeHref('updates', textArg(key)));
+      const at = updatesPageOf(model, textArg(key), TODAY);
+      expect(at.kind === 'changes' ? at.key !== null : at.pointed === u.id, key).toBe(true);
+    }
   });
 });
 

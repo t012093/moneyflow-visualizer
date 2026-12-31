@@ -15,6 +15,7 @@ import * as real from '../../test/realData.ts';
 import type { Change, Matter, MatterEvent, UpdateItem } from '../../types.ts';
 import { PlainLinks } from './CallList.tsx';
 import { ChangesPage } from './ChangesPage.tsx';
+import { ListPage } from './ListPage.tsx';
 
 const NOW = '2026-12-31T03:00:00Z';
 const storeOf = (m: Model, hash = 'updates', now = NOW): AppStore =>
@@ -241,5 +242,37 @@ describe('実際の記録で', () => {
       }
     }
     expect(acts.size).toBeGreaterThan(keys.length / 2);
+  });
+});
+
+describe('動きの一覧の、変わることの出し方', () => {
+  const list = (hash: string, m: Model = model): string =>
+    renderToStaticMarkup(createElement(AppContext.Provider, { value: { store: storeOf(m, hash), model: m, chat: {} as ChatController } }, createElement(ListPage)));
+  const row = (h: string, id: string): string => /^[\s\S]*?<\/article>/.exec(h.slice(h.indexOf(`<article class="up" id="up-${id}"`)))![0];
+
+  it('変わることが2つ以上ある動きを開くと、1つずつ、いくらから、いくらに・いつから。名前は「政策の動き」のページの、その行へのリンク', () => {
+    const h = row(list('updates/open=curated:vat'), 'curated:vat');
+    const part = between(h, '<ul class="up-chg">', '</ul>');
+    expect([...part.matchAll(/<a class="lnk" href="([^"]+)">([\s\S]*?)<\/a><span>([\s\S]*?)<\/span>/g)].map(m => [m[1], textOf(m[2]!), textOf(m[3]!)])).toEqual([
+      ['#updates/curated%3Avat', '飲食料品の消費税', '8%から1%に（2027年4月1日（木）から2029年3月31日（土）まで）'],
+      ['#updates/curated%3Avat~2', '働く人への支援金', '最大2.7万円（2027年度から）']
+    ]);
+    expect(textOf(h)).toContain('変わること');
+  });
+
+  it('変わることが1つだけの動きは、3つの答えがもう言っているので、ページへのリンクだけ。変わることの無い動きには、何も足さない', () => {
+    const one = row(list('updates/open=curated:teate'), 'curated:teate');
+    expect(one).not.toContain('up-chg');
+    expect(one).toContain('<a class="lnk" href="#updates/curated%3Ateate">「政策の動き」のページで、くわしく見る</a>');
+    expect(row(list('updates/open=curated:denki'), 'curated:denki')).not.toContain('くわしく見る');
+  });
+
+  it('絞り込みのことばが、開いた中にだけあるとき、どれに当たったかを、題の下に言う。成立しなかった案は「案の中身」', () => {
+    const h = list('updates/q=支援金');
+    expect([...h.matchAll(/<article class="up" id="up-([^"]+)"/g)].map(m => m[1])).toEqual(['curated:vat']);
+    expect(textOf(between(h, '<p class="up-in">', '</p>'))).toBe('変わること：「働く人への支援金」');
+    expect(textOf(between(list('updates/q=子どもの手当'), '<p class="up-in">', '</p>'))).toBe('案の中身：「子どもの手当」');
+    // 題や発表元に当たったときは、言わない
+    expect(list('updates/q=財務省')).not.toContain('up-in');
   });
 });

@@ -10,14 +10,15 @@ import type { Lazy } from '../../data/lazy.ts';
 import type { Model } from '../../data/model.ts';
 import { CATALOG_SOURCE_ID, heldCount, RS_SOURCE_ID, type HeldKey } from '../../data/runs.ts';
 import { routeHref, textArg } from '../../state/route.ts';
-import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, RunReport, UpdateItem } from '../../types.ts';
+import type { BudgetFile, CatalogFile, Change, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, RunReport, UpdateItem } from '../../types.ts';
 import { callProgram } from '../callProgram.ts';
+import { changeSay, rowKey, toFace } from '../changes.ts';
 import { grantDue, programDue, rowAmt } from '../due.ts';
 import { cutNextText, cutoffOf, statusWord, withDeadline } from '../find.ts';
 import { amountParts, choOf } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
 import { asRecorded } from '../stale.ts';
-import { aiTitle, aiWritten, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterAiTitle, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
+import { aiTitle, aiWritten, callKind, changeDetails, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterAiTitle, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
 import { fmtYen } from '../yen.ts';
 import { makeDoc, rawField, type Corpora } from './engine.ts';
@@ -106,11 +107,30 @@ const UPDATE_FIELDS: readonly FieldSpec[] = [
   { key: 'ministry', w: W.meta, org: true },
   { key: 'type', w: W.meta },
   { key: 'summary', w: W.text, ex: true, label: '要約' },
-  { key: 'amount', w: W.text, ex: true, label: '金額' }
+  { key: 'amount', w: W.text, ex: true, label: '金額' },
+  // 人が書いた、法律や案の中身（changes）。どこに当たったかは、呼び方より、説明のことばで見せる。変わることの名前は、名前がぴったり同じとは数えない
+  // （「ひとり親手当」は、制度の呼び方。「ひとり親の手当」を変える案より、制度を先に出す）
+  { key: 'change', w: W.name, ex: true, label: '変わること' },
+  { key: 'details', w: W.text, ex: true, label: '説明' },
+  { key: 'aka', w: W.name, name: true, ex: true, label: 'ほかの呼び方' },
+  // 2つめからの変わることの行（下）：どの動きの中身か。行の説明に出すので、抜き出さない
+  { key: 'of', w: W.meta }
 ];
 
+/** 1つの動きの、2つめからの変わること（予算案の中の「2人目からの、2歳児の保育料」）。1つめと、変わることが1つの動きは、動きの行に入れる */
+interface ChangeOf {
+  u: UpdateItem;
+  c: Change;
+  i: number;
+}
+const changeRows = (u: UpdateItem): ChangeOf[] => (u.changes ?? []).map((c, i) => ({ u, c, i })).slice(1);
+/** その行の題：名前と、いくらから、いくらに（「新築マンションを、早く売ったときの税金：39%から52%に」）。長い句は付けない */
+const changeTitle = (c: Change): string => (toFace(c.to).kind === 'text' ? c.name : `${c.name}：${changeSay(c)}`);
+const changeValues = (c: Change | undefined): FieldValue[] => [c?.name, c && changeDetails(c).join(' '), c?.aka];
+
 /**
- * 政策の動き。同じ点数なら新しい順（同じ日なら重要度の高い順）。人事・入札・会見などは noise の印を付ける。
+ * 政策の動き。1つの動きに変わることが2つ以上あれば、2つめからは、それぞれ1行（行き先は「政策の動き」のページの、その行：lib/changes.ts の rowKey）。
+ * 府省や種類の名前では、動きの行だけに当てる（「財務省」とさがして、予算案の中身が何行も並ばないように）。同じ点数なら新しい順（同じ日なら重要度の高い順）。人事・入札・会見などは noise の印を付ける。
  * 段階は、説明の文には書かず stage に入れる（行の印。ことばは政策の動きの行と同じ updateStage の word）。
  * 公募・意見募集の段階にあるものは、段階と締切を call に入れる（きょうの状態は、画面が日付で決める）。
  * 公募と同じ公募の、人が確かめた制度（progOf。lib/callProgram.ts の callProgram）も call に入れる（締切より前の手順の期限を言うため）。
@@ -129,13 +149,17 @@ export function updatesCorpus(
   unsure = false,
   say: (text: string, of: UpdateItem | Matter) => string = same
 ): Corpus {
-  return corpus(
+  return corpus<UpdateItem | ChangeOf>(
     'updates',
     UPDATE_FIELDS,
-    items,
-    u => [u.title, u.originalTitle, u.ministry, typeInfo(u.type).n, say(u.summary, u), u.amount],
-    (u, v) => makeDoc(v, ymdNumber(u.date) * 1000 + Math.max(0, Math.min(999, Math.round(u.importance))), { noise: u.noise }),
-    u => {
+    items.flatMap(u => [u, ...changeRows(u)]),
+    x => ('c' in x ? [changeTitle(x.c), null, null, null, null, null, ...changeValues(x.c), x.u.title] : [x.title, x.originalTitle, x.ministry, typeInfo(x.type).n, say(x.summary, x), x.amount, ...changeValues(x.changes?.[0])]),
+    (x, v) => {
+      const u = 'c' in x ? x.u : x;
+      return makeDoc(v, ymdNumber(u.date) * 1000 + Math.max(0, Math.min(999, Math.round(u.importance))), { noise: u.noise });
+    },
+    x => {
+      const [u, one] = 'c' in x ? [x.u, x] : [x, null];
       const t = typeInfo(u.type);
       const seen = twinSeen(u, upById).item;
       const prog = seen.stage && callKind(seen) ? progOf(seen) : null;
@@ -144,11 +168,11 @@ export function updatesCorpus(
       const stage = updateStage(seen, owner, unsure);
       const out: HitBase = {
         kind: 'updates',
-        id: u.id,
-        title: u.title,
-        context: join([u.ministry]),
+        id: one ? rowKey(u, one.i) : u.id,
+        title: one ? changeTitle(one.c) : u.title,
+        context: join([u.ministry, one && u.title]),
         badge: { text: t.n },
-        href: routeHref('updates', textArg(u.id)),
+        href: routeHref('updates', textArg(one ? rowKey(u, one.i) : u.id)),
         external: false,
         ...(stage ? { stage } : {}),
         ...(call ? { call } : {}),

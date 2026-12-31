@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildModel } from '../data/model.ts';
 import { appData, matter, update } from '../test/fixtures.ts';
 import type { Change, Matter, MatterEvent, UpdateItem } from '../types.ts';
-import { billTrack, changesPage, draftTrack, fromWord, idOfKey, keyFor, lawName, linkName, sessionText, startPlain, startsIn, startView, startWords, talkView, toFace, type ChangesPage, type TrackStop } from './changes.ts';
+import { billTrack, changeSay, changesPage, draftTrack, fromWord, idOfKey, keyFor, lawName, linkName, sessionText, startPlain, startsIn, startView, startWords, talkView, toFace, type ChangesPage, type TrackStop } from './changes.ts';
 import { endWord } from './updates.ts';
 
 const DAY = '2026-12-31';
@@ -38,6 +38,20 @@ describe('文の中で言う「いつから」', () => {
     // 年度と「…までに」は、その月に始まるとは決まっていない
     for (const s of [{ fy: 2027 }, { by: '2027-04-20' }, { on: '2027-05-01' }, { month: '2027-10' }]) expect([inApril(s), in2027(s)], JSON.stringify(s)).toEqual([false, true]);
     for (const s of [{ on: '2028-01-01' }, { fy: 2028 }, { by: '2028-06-17' }, { none: '未定' as const }, undefined]) expect([inApril(s), in2027(s)], JSON.stringify(s)).toEqual([false, false]);
+  });
+});
+
+describe('文の中で言う「いくらから、いくらに」', () => {
+  it('前の額があれば「…から…に」。札（上乗せ・追加・これから）の意味も言い、日付や「…から」どうしは、読みちがえない形に', () => {
+    expect(changeSay({ from: '8%', to: '1%' })).toBe('8%から1%に');
+    expect(changeSay({ from: '10万円未満', to: '13万円未満' })).toBe('10万円未満から13万円未満に');
+    expect(changeSay({ from: '2027年3月31日', to: '2032年3月31日' })).toBe('2027年3月31日から、2032年3月31日に');
+    expect(changeSay({ from: '18歳から', to: '15歳になった後の、最初の4月から' })).toBe('「18歳から」を「15歳になった後の、最初の4月から」に');
+    // 上乗せする額を、「3,000円から9,400円に変わる」と読ませない
+    expect(changeSay({ to: '年3,000円から9,400円', label: '上乗せ' })).toBe('年3,000円から9,400円を上乗せ');
+    expect(changeSay({ to: '14.1兆円', label: '追加' })).toBe('14.1兆円を追加');
+    expect(changeSay({ to: '無料', label: 'これから' })).toBe('無料に');
+    expect([changeSay({ to: '最大2.7万円' }), changeSay({ to: '国の許可が要る区域をつくる' }), changeSay({ to: '4月11日', label: '決まった日' })]).toEqual(['最大2.7万円', '国の許可が要る区域をつくる', '4月11日']);
   });
 });
 
