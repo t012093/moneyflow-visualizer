@@ -76,7 +76,7 @@ export function stageNow(word: string, fresh: string, ctx: Ctx, of?: Matter | Up
   return old ? `${old.day}までの記録では、「${word}」の段階です。${REST}` : fresh;
 }
 
-/** 審議が止まった案件の状況の文。古ければ「12月17日（木）までの記録では、状況は「参議院議了」です。そのあとの動きは、入っていません。」 */
+/** 審議が止まった案件の状況の文。古ければ「12月17日（木）までの記録では、状況は「成立せず」です。そのあとの動きは、入っていません。」 */
 export function statusNow(label: string, ctx: Ctx, of?: Matter | UpdateItem): string {
   const old = oldOf(ctx, of);
   return old ? `${old.day}までの記録では、状況は「${label}」です。${REST}` : `いまの状況は「${label}」です。`;

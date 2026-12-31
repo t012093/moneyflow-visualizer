@@ -2,6 +2,7 @@
 import { holdsWord } from '../../../shared/spellings.ts';
 import type { Briefing, Change, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
 import { dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
+import { plainStage } from './dietWords.ts';
 import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, statusWord, type Dated } from './find.ts';
 
 /** 新しい日付が先。同じ日のなかでは、重要度の高い順（同じなら元の順） */
@@ -241,7 +242,7 @@ export interface MatterStage {
   latest: { date: string; idx: number } | null;
   /**
    * 審議が止まった案件か（matterStop）。止まった案件は、先の段階へ進めているところとしては描かず（toward は null）、
-   * 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」。審議状況の「本院議了」ではなく）
+   * 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」。審議状況の「本院議了」ではなく）。ふだんのことばで（lib/dietWords.ts）
    */
   stopped: boolean;
   /**
@@ -306,10 +307,12 @@ export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 
     .filter((u): u is UpdateItem => !!u?.stage && u.stage.steps[u.stage.index] === m.steps[at])
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
   const step = stepLabel(m.steps[at] ?? '');
-  // 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」）。審議状況のことば（「本院議了」）は、ウォッチの案件の「審議の状況」の欄で言う
+  // 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」）。無ければ、止まった状態のことば（「未了」）。
+  // どちらも、国会だけのことばは、ふだんのことばで（「参議院で採決せず」「成立せず」：lib/dietWords.ts）
   const stopEvent = stop?.idx != null ? m.events[stop.idx] : null;
-  const label = stopEvent && stopEvent.at === at ? stopEvent.text : own?.stage ? stepLabel(own.stage.label.trim() || step) : step;
-  const word = toward != null && label === step ? `${step}に向けて進行中` : label;
+  const said = own?.stage?.label.trim() ?? '';
+  const label = stopEvent && stopEvent.at === at ? stopEvent.text : stop && !STOPPED.test(said) ? stop.label : said ? stepLabel(said) : step;
+  const word = toward != null && label === step ? `${step}に向けて進行中` : plainStage(label);
   const reachedOn = m.steps.map((name, i) => {
     if (i > reached) return null;
     // 税の法案の段階には「公布」が無く、公布の記録は成立の段階に置く。公布の日は成立した日ではないので、成立した日が記録に無ければ、日付は出さない
@@ -351,6 +354,7 @@ export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Part
  * 収集より先に進んだ、人が書いた動きだけ（書いたままの段階を出す。docs/derive.md の「先に進んでいる」。「…法律が施行」を「施行に向けて進行中」とは言わない）。
  * 案件が審議の止まった案件（matterStop）なら、進めているところとしては描かず、動きの呼び名が止まった審議状況のことば（「本院議了」）で、
  * 止まったことを記録した出来事が同じ名前の段階にあれば、ことばはその出来事の文（「衆議院で否決」。案件の段階の線の matterStage と同じ）。
+ * 国会だけのことば（「本院議了」「未了」）は、ふだんのことばで出す（lib/dietWords.ts）。
  * 案件の種類（origin）の無い owner は、国会の議案の案件としては読まない（止まった印が無ければ、出来事の文からは止まったと読まない：matterStop）。
  * 動きの呼び名が止まった審議状況のことばなら stopped（その先の段階は、案件の段階の線と同じ止まった形）。止まっていなければ stopped は付けない。
  * 案件が、この動きそのものの記録（同じ id。国会の議案の動きと、その案件）で、記録に出来事があるのに、この動きの段階（名前で引く）に置いた出来事が
@@ -369,7 +373,7 @@ export function updateStage(
   const n = s.steps.length;
   const at = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(s.index) ? s.index : 0)));
   const step = stepLabel(s.steps[at] ?? '');
-  const word = stepLabel(stageName(u) ?? s.steps[at] ?? '');
+  const word = plainStage(stepLabel(stageName(u) ?? s.steps[at] ?? ''));
   // 種類の分からない案件は、国会の議案の案件としては読まない（人が定義した案件と同じく、止まった印だけを見る）
   const stop = owner?.events ? matterStop({ stop: owner.stop, events: owner.events, origin: owner.origin ?? 'curated', steps: owner.steps, cur: owner.cur }) : null;
   const stopEvent = stop?.idx != null ? owner?.events?.[stop.idx] : null;
@@ -378,7 +382,7 @@ export function updateStage(
   // 段階ごとの記録の有無（属する案件の出来事。段階は名前で引く）
   const recorded = owner?.events?.length ? s.steps.map(name => owner.events!.some(e => owner.steps[e.at] === name)) : [];
   const rec = { ...(recorded.some(Boolean) ? { recorded } : {}), ...(unsure ? { unsure } : {}) };
-  if (stopped && stopEvent && owner?.steps[stopEvent.at] === s.steps[at]) return { n, reached: at, at, word: stopEvent.text, stopped, ...rec };
+  if (stopped && stopEvent && owner?.steps[stopEvent.at] === s.steps[at]) return { n, reached: at, at, word: plainStage(stopEvent.text), stopped, ...rec };
   const same = !stop && !!owner && owner.origin !== 'bill' && owner.steps.length === n && owner.steps.every((x, i) => x === s.steps[i]);
   const reached = same ? Math.min(at, Math.max(0, Math.round(Number.isFinite(owner.cur) ? owner.cur : 0))) : at;
   // その段階へ進めているときの呼び名（「政府案を編成中」）は、案件がその段階に着いたら、段階の名前で言う

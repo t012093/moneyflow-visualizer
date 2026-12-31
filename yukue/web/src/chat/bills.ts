@@ -735,7 +735,7 @@ export function billAnswer(typed: string, ctx: ChatContext, { laws, gone, hits }
   if (ask.ahead) lines.push('この先の見通しは、載せていません。');
   // 「継続審議の法案は？」：国会が閉じているあいだだけ、審議状況が「閉会中審査」になる
   const kept = ask.kept ? open.filter(b => /閉会中|継続/.test(matterStageWord(b.m, model.upById) ?? '')) : [];
-  if (kept.length) return { text: [...lines, `${till}${place}継続審議の法案は${kept.length}件です。`, ...rows(kept, openRow)].join('\n'), actions: [searchFor('閉会中審査'), list] };
+  if (kept.length) return { text: [...lines, `${till}${place}継続審議の法案は${kept.length}件です。`, ...rows(kept, openRow)].join('\n'), actions: [searchFor('継続審議'), list] };
   if (ask.kept) lines.push(`${till}${place}継続審議となった法案はありません。`);
   lines.push(`${ask.kept ? '' : till}${place}審議中の法案は${open.length ? `${open.length}件です。` : 'ありません。'}`, ...rows(open, openRow));
   if (ask.want === 'all') {

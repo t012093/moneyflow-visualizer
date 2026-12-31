@@ -5,6 +5,7 @@
 import { Fragment } from 'react';
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT, aiMarked } from '../../lib/aiMark.ts';
 import { eventDateLabel, trackDate } from '../../lib/dates.ts';
+import { plainRecord } from '../../lib/dietWords.ts';
 import { NEXT_PAST, NEXT_UNDATED_SHORT, nextPassed } from '../../lib/matters.ts';
 import { eventAi, matterAiTitle, matterStage, stepLabel } from '../../lib/updates.ts';
 import { BASIS } from '../../lib/watch.ts';
@@ -65,7 +66,7 @@ export function StageTrack(props: { m: Matter; fresh: ReadonlySet<number>; today
       <button
         className={latest ? 'tk-d tk-b tk-new' : 'tk-d tk-b'}
         type="button"
-        title={`${eventAi(e, model.upById) ? AI_MARK_TEXT : ''}${e.text}`}
+        title={`${eventAi(e, model.upById) ? AI_MARK_TEXT : ''}${plainRecord(e.text)}`}
         onClick={() => props.onEvent(idx)}
       >
         {latest && <span className="tk-lt">最新 </span>}

@@ -11,6 +11,7 @@
 import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.ts';
 import { callProgram } from '../lib/callProgram.ts';
 import { eventDateLabel, fyLabel, fyOf } from '../lib/dates.ts';
+import { plainRecord } from '../lib/dietWords.ts';
 import { shortName } from '../lib/due.ts';
 import { isOver, statusLine } from '../lib/find.ts';
 import { hasStages, nextWord } from '../lib/matters.ts';
@@ -460,7 +461,7 @@ const noStageSentence = (m: Matter, ctx: ChatContext): string => noStageText(m, 
 const stepSentence = (m: Matter, ctx: ChatContext): string => {
   const call = callOf(m, ctx);
   if (call) return call.sentence;
-  // 審議が止まった案件は、ウォッチの案件の「審議の状況」の欄と同じく、記録だけ（「12月14日に参議院で否決されました。いまの状況は「参議院議了」です。」：lib/watch.ts の stoppedNote）
+  // 審議が止まった案件は、ウォッチの案件の「審議の状況」の欄と同じく、記録だけ（「12月14日に参議院で否決されました。いまの状況は「成立せず」です。」：lib/watch.ts の stoppedNote）
   const stop = hasStages(m) ? stoppedNote(m, ctx.today) : null;
   if (stop) return `${stop}。`.replace(/いまの状況は「([^」]*)」です。$/, (_, label: string) => statusNow(label, ctx, m));
   const word = matterStageWord(m, ctx.model.upById);
@@ -1392,7 +1393,7 @@ function nowLines(m: Matter, ctx: ChatContext): string[] {
   const call = callOf(m, ctx);
   if (call) return [`${titleOf(m, ctx)}の${call.sentence}`, ...oldRecord(ctx, m)];
   // 審議が止まった案件（撤回・廃案でないもの）は、ウォッチの案件の「審議の状況」の欄と同じく、記録だけを言う
-  // （「…は、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。」。この先のことも、次の段階も言わない：lib/watch.ts の stoppedRecord）
+  // （「…は、11月6日に衆議院で否決されました。いまの状況は「成立せず」です。」。この先のことも、次の段階も言わない：lib/watch.ts の stoppedRecord）
   const stop = hasStages(m) ? stoppedRecord(m, ctx.today) : null;
   if (stop && !('end' in stop)) return [`${titleOf(m, ctx)}${stop.told ? `は、${stop.told}。` : 'の、'}${statusNow(stop.label, ctx, m)}`];
   const word = hasStages(m) ? matterStageWord(m, ctx.model.upById) : null;
@@ -1691,7 +1692,7 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
       .reverse()
       .slice(0, 3)
       // 出来事の文は、もとになった動きの題。AIが書いた題なら、札を前に（ウォッチの案件の「これまでの動き」と同じ）
-      .map(e => `・${eventDateLabel(e.date, today)} ${eventAi(e, model.upById) ? AI_MARK_TEXT : ''}${e.text}`)
+      .map(e => `・${eventDateLabel(e.date, today)} ${eventAi(e, model.upById) ? AI_MARK_TEXT : ''}${plainRecord(e.text)}`)
   ];
   // 案件のファイルを待っている・読めなかったときの m は、動き1件だけの代わり。未定の点・次の節目は「無い」とは言わず、まだ分からないと言う
   if (late) lines.push(LATER_CONTENT[late]);

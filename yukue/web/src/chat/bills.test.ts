@@ -187,7 +187,7 @@ describe('答え', () => {
     const kept = [...BILLS, bill('san-222-7', '森の法律案', '参議院で閉会中審査', { events: [{ date: '2026-12-10', at: 0, text: '提出' }] })];
     const later = asker(appData({ matters: { generatedAt: '2026-12-16T19:30:00.000Z', items: kept.map(x => x.m) }, updates: { generatedAt: '2026-12-16T19:30:00.000Z', items: kept.map(x => x.u) } }), DAY);
     for (const q of ['継続審議の法案は？', '継続審議になった法案は？', '閉会中審査の法案は？', '継続審査になっている法案は？'])
-      expect(later(q).text, q).toBe('12月17日（木）までの記録で、継続審議の法案は1件です。\n・森の法律案：参議院で閉会中審査');
+      expect(later(q).text, q).toBe('12月17日（木）までの記録で、継続審議の法案は1件です。\n・森の法律案：参議院で継続審議');
     // 審議中のうちなので、審議中の法案にも入る
     expect(later('審議中の法案は？').text).toContain('審議中の法案は4件です。');
   });
@@ -230,7 +230,7 @@ describe('答え', () => {
       const has = (said: string, m: Matter): boolean => said.split('\n').some(l => l.startsWith(`・${calledAs(m)}`) && (!twin(m) || l.includes(sent(m))));
       for (const m of [...passed, ...stopped]) expect(has(a, m), m.title).toBe(false);
       for (const m of open.length <= 8 ? open : []) expect(has(a, m), m.title).toBe(true);
-      for (const l of a.split('\n').filter(x => x.startsWith('・'))) expect(l).toMatch(/：[衆参]議院で(?:審議中|閉会中審査)/);
+      for (const l of a.split('\n').filter(x => x.startsWith('・'))) expect(l).toMatch(/：[衆参]議院で(?:審議中|継続審議)/);
       const no = real('否決された法案は？').text;
       for (const m of [...passed, ...open]) expect(has(no, m), m.title).toBe(false);
       for (const m of stopped.filter(x => /否決/.test(text(x)))) expect(has(no, m), m.title).toBe(true);
@@ -387,7 +387,7 @@ describe('話題や名前を言った法案', () => {
         expect(rows.length, w).toBe(Math.min(8, mine.length));
         // 行のどこかに、聞いたことばがある（ふだんの呼び方に無ければ、法律の名前を添える）
         for (const x of rows) expect(x, w).toContain(w);
-        for (const x of rows) expect(x, w).toMatch(/：(?:[衆参]議院で(?:審議中|閉会中審査)|(?:\d{4}年)?\d+月\d+日（.）(?:成立|公布|に[衆参]議院で(?:否決|、採決しないことに))|撤回|話し合いが終わらず、成立せず)/);
+        for (const x of rows) expect(x, w).toMatch(/：(?:[衆参]議院で(?:審議中|継続審議)|(?:\d{4}年)?\d+月\d+日（.）(?:成立|公布|に[衆参]議院で(?:否決|、採決しないことに))|撤回|話し合いが終わらず、成立せず)/);
         expect(a.action, w).toBeUndefined();
         expect(a.actions?.[0]?.run, w).toEqual({ kind: 'search', query: w });
       }

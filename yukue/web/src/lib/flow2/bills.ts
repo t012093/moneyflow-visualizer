@@ -4,6 +4,7 @@
  */
 import type { Matter, MatterEvent } from '../../types.ts';
 import { eventDateLabel } from '../dates.ts';
+import { plainRecord } from '../dietWords.ts';
 import { PROMULGATION_UNDATED_SHORT, isBill } from '../matters.ts';
 import { phrases } from '../phrase.ts';
 import { endWord, matterStop } from '../updates.ts';
@@ -85,7 +86,7 @@ export function billEvents(m: BillMatter, today: string): BillLine['events'] {
   return m.events.flatMap((e, i, all) => {
     const cabinet = (x: MatterEvent | undefined): boolean => x?.text === '閣議で法律案を決定';
     if (cabinet(e) && all[i + 1]?.text === '提出' && all[i + 1]?.date === e.date) return [];
-    const text = e.text !== '提出' ? e.text : cabinet(all[i - 1]) && all[i - 1]?.date === e.date ? '閣議で決め、国会に提出' : `${house ?? '国会'}に提出`;
+    const text = e.text !== '提出' ? plainRecord(e.text) : cabinet(all[i - 1]) && all[i - 1]?.date === e.date ? '閣議で決め、国会に提出' : `${house ?? '国会'}に提出`;
     return [{ when: eventDateLabel(e.date, today), text }];
   });
 }

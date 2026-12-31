@@ -296,7 +296,7 @@ describe('載せている情報が古いとき：案件の段階は「いま」�
   const REST = 'そのあとの動きは、入っていません。';
   /** 同じ題の案件がほかに無い（あれば、並べて、どれのことかを聞く：下の「同じ題の案件を並べるときは」） */
   const alone = (m: { title: string }): boolean => model.matters.filter(x => x.title === m.title).length === 1;
-  const bills = model.matters.filter(m => m.steps.length && !m.stop && alone(m) && /(?:審議中|閉会中審査)$/.test(matterStageWord(m, model.upById) ?? ''));
+  const bills = model.matters.filter(m => m.steps.length && !m.stop && alone(m) && /(?:審議中|継続審議)$/.test(matterStageWord(m, model.upById) ?? ''));
   const stopped = model.matters.filter(m => m.steps.length && m.stop && alone(m) && !/撤回|廃案/.test(m.stop));
 
   it('「どうなった？」：段階の文に、記録の日と、そのあとは入っていないこと。新しければ、これまでどおり「いま」', () => {

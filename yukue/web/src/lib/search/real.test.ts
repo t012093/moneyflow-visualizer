@@ -600,7 +600,7 @@ describe('実際のデータ：日によって変わる文', () => {
         expect(now, `${kind} ${last}`).toMatch(/いまは参議院で審議中です。[^]*いまの状況は「/);
         expect(then, `${kind} ${old}`).not.toMatch(/いまは[^。「」]*審議中|いまの状況は/);
         expect(then, `${kind} ${old}`).toContain(`${on}の時点では、参議院で審議中です。`);
-        expect(then, `${kind} ${old}`).toContain(`${on}の時点の状況は「参議院議了」です。`);
+        expect(then, `${kind} ${old}`).toContain(`${on}の時点の状況は「成立せず」です。`);
       }
     }
   });

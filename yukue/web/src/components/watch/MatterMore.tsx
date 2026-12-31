@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { typeInfo } from '../../content.ts';
 import { aiMarked } from '../../lib/aiMark.ts';
 import { dayText, eventDateLabel } from '../../lib/dates.ts';
+import { plainRecord } from '../../lib/dietWords.ts';
 import { hasStages, matterQa, nextWord } from '../../lib/matters.ts';
 import { asRecorded } from '../../lib/stale.ts';
 import { eventAi, matterAi, matterAiTitle, safeLinks } from '../../lib/updates.ts';
@@ -62,7 +63,7 @@ function Ways({ m, ai }: { m: Matter; ai: boolean }) {
 }
 
 /**
- * 次の節目。審議が止まった案件は、代わりに記録にある審議の状況：止まったことを記録した日、一覧の審議状況のことば（「参議院議了」）、
+ * 次の節目。審議が止まった案件は、代わりに記録にある審議の状況：止まったことを記録した日、いまの状況（「成立せず」）、
  * その出来事（「参議院で否決」）。この先のことは言わず、先の段階の記録が無いことだけを言う
  */
 function NextItem({ m, stopped }: { m: Matter; stopped: ReturnType<typeof stoppedState> }) {
@@ -121,10 +122,10 @@ function Events({ m, fresh }: { m: Matter; fresh: ReadonlySet<number> }) {
                 {isNew && <NewMark />}
                 {isNew ? (
                   <b>
-                    <KeepDates text={e.text} />
+                    <KeepDates text={plainRecord(e.text)} />
                   </b>
                 ) : (
-                  <KeepDates text={e.text} />
+                  <KeepDates text={plainRecord(e.text)} />
                 )}
                 {/* 出来事の文は、もとになった動きの題。その題をAIが書いたなら、文のすぐあとに札（札の説明へのリンク） */}
                 {eventAi(e, model.upById) && <AiTag link />}

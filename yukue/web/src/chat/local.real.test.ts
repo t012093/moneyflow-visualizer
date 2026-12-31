@@ -7,6 +7,7 @@ import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type
 import { buildModel, type Model } from '../data/model.ts';
 import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { dayText, fyLabel, fyOf, jstDayOf } from '../lib/dates.ts';
+import { plainStage } from '../lib/dietWords.ts';
 import { nextBudgetLine } from '../test/realData.ts';
 import { confirmNow, fitList, groupPrograms, isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
@@ -695,7 +696,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   ];
   const wordsNow = (b: ChatReply): ChatReply => {
     const act = <A extends ReplyAction | undefined>(a: A): A => (a && a.label === '制度をさがす を表示' ? { ...a, label: '「制度をさがす」を表示' } : a);
-    return { ...b, text: WORDS.reduce((t, [re, to]) => t.replace(re, to), b.text), ...(b.source ? { source: b.source.replace(/^それぞれの一次情報は、/, 'それぞれの公式ページは、') } : {}), ...(b.action ? { action: act(b.action) } : {}), ...(b.actions ? { actions: b.actions.map(act) } : {}) };
+    return { ...b, text: WORDS.reduce((t, [re, to]) => t.replace(re, to), b.text).replace(/(?<=（[^（）\n]*・)(未了|本院議了|参議院議了|議決不要|閉会中審査)(?=）$)/gm, plainStage), ...(b.source ? { source: b.source.replace(/^それぞれの一次情報は、/, 'それぞれの公式ページは、') } : {}), ...(b.action ? { action: act(b.action) } : {}), ...(b.actions ? { actions: b.actions.map(act) } : {}) };
   };
 
   const TAX_ONLY = new Map([

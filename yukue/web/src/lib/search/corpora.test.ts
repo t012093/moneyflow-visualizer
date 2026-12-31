@@ -290,7 +290,7 @@ describe('結果の形（種類ごと）', () => {
     const m = matter({ id: u.id, title: u.title, type: 'tax', steps: MEMBER_TAX, cur: 0, stop: '議決不要', events, updateIds: [u.id] });
     const row = first(mattersCorpus([m], new Map([[u.id, u]])), '消費税');
     expectUniform(row);
-    expect(row.stage).toEqual({ n: 3, reached: 0, at: 0, word: '参議院で議決不要', stopped: true, recorded: [true, false, false] });
+    expect(row.stage).toEqual({ n: 3, reached: 0, at: 0, word: '参議院で採決せず', stopped: true, recorded: [true, false, false] });
     expect(first(updatesCorpus([u], () => null, x => (x.id === u.id ? m : null)), '消費税').stage).toEqual(row.stage);
     // 動いている案件には、止まった印を付けない
     expect(first(mattersCorpus([{ ...m, stop: undefined, events: events.slice(0, 1) }], new Map()), '消費税').stage).toEqual({ n: 3, reached: 0, at: 0, word: '国会審議', recorded: [true, false, false] });

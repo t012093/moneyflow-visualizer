@@ -66,7 +66,7 @@ export const TERMS: readonly Term[] = [
   { word: '公布', say: '公布は、成立した法律や、政令などを、国の「官報」に載せて、広く知らせることです。', laws: ['constitution', 'gazette'] },
   { word: '施行', say: '施行は、法律や政令の決まりが、実際に使われ始めることです。始まる日を法律で決めていなければ、公布から20日たった日に施行されます。', laws: ['force'] },
   { word: '可決|(?:法律の)?成立', say: VOTED, laws: ['constitution'] },
-  { word: '継続審議|閉会中審査|廃案|審議未了', say: LEFT, laws: ['diet'] },
+  { word: '継続審[議査]|閉会中審査|廃案|(?:審議)?未了', say: LEFT, laws: ['diet'] },
   { word: '意見募集|意見公募(?:手続き?)?|パブリック・?コメント|パブコメ', say: '意見募集（パブリックコメント）は、国の機関が、政令や省令などを決める前に案を公表して、だれからでも意見を受け付けることです。', laws: ['procedure'], more: 'comments' },
   { word: '通常国会|臨時国会|特別国会|常会|臨時会|特別会', say: SESSIONS, laws: ['constitution', 'diet'] },
   { word: '採択', say: '採択は、補助金に応募したものが審査を通り、補助金を出す相手に選ばれることです。そのあとに、交付申請などの手続きが続きます。', pages: [JGRANTS] },

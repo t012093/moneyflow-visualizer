@@ -872,18 +872,20 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
   it('参議院で否決（「参議院議了」）・「議決不要」で止まった議員の法案：ことばは止まったことを記録した出来事。動きの行も同じ', () => {
     const MEMBER_LAW = ['国会審議', '成立', '公布', '施行'];
     const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
-    for (const [stop, text, steps, old] of [
-      ['参議院議了', '参議院で否決', MEMBER_LAW, LAW],
-      ['議決不要', '参議院で議決不要', MEMBER_TAX, TAX]
+    for (const [stop, text, word, steps, old] of [
+      ['参議院議了', '参議院で否決', '参議院で否決', MEMBER_LAW, LAW],
+      ['議決不要', '参議院で議決不要', '参議院で採決せず', MEMBER_TAX, TAX]
     ] as const) {
       const item = update({ id: 'gian:san-222-9', date: '2026-12-14', stage: { steps: old, index: old.indexOf('国会審議'), label: stop } });
       const m = matter({ id: item.id, steps, cur: 0, origin: 'bill', stop, events: [{ date: '2026-11-11', at: 0, text: '提出' }, { date: '2026-12-14', at: 0, text }], updateIds: [item.id] });
-      expect(matterStage(m, new Map([[item.id, item]])), stop).toMatchObject({ at: 0, toward: null, word: text, stopped: true });
-      expect(updateStage(item, m)?.word, stop).toBe(text);
+      expect(matterStage(m, new Map([[item.id, item]])), stop).toMatchObject({ at: 0, toward: null, word, stopped: true });
+      expect(updateStage(item, m)?.word, stop).toBe(word);
       // 印の無い前のファイルでも
       const { stop: _s, ...plain } = m;
-      expect(matterStage(plain, new Map([[item.id, item]]))?.word, stop).toBe(text);
-      expect(updateStage(item, plain)?.word, stop).toBe(text);
+      expect(matterStage(plain, new Map([[item.id, item]]))?.word, stop).toBe(word);
+      expect(updateStage(item, plain)?.word, stop).toBe(word);
+      // 止まったことを記録した出来事も、動きの呼び名も無ければ、止まった印のことば（「国会審議」とは言わない）
+      expect(matterStage({ ...m, events: m.events.slice(0, 1) }, new Map())?.word, stop).toBe('成立せず');
     }
   });
 
@@ -1005,12 +1007,12 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
     expect(updateStage(rejectedItem, old)).toEqual({ n: 6, reached: 3, at: 3, word: '衆議院で否決', stopped: true, recorded: ON_DIET });
     // 案件の種類（origin）の分からない案件は、議案としては読まない：印が無ければ、出来事の文の「否決」からは止まったと読まない
     const { origin: _o, ...noOrigin } = old;
-    expect(updateStage(rejectedItem, noOrigin)).toEqual({ n: 6, reached: 3, at: 3, word: '本院議了', recorded: ON_DIET });
-    // 止まった印はあるが、止まったことを記録した出来事が無い案件でも、止まった審議状況の動きは止まった形（ことばは動きの呼び名のまま）
-    expect(updateStage(rejectedItem, { ...rejected, events: rejected.events.slice(0, 1) })).toEqual({ n: 6, reached: 3, at: 3, word: '本院議了', stopped: true, recorded: ON_DIET });
-    // 案件が無い・出来事の無い案件なら、動きの呼び名のまま
-    expect(updateStage(rejectedItem, null)?.word).toBe('本院議了');
-    expect(updateStage(rejectedItem, { steps: MEMBER_TAX, cur: 0 })?.word).toBe('本院議了');
+    expect(updateStage(rejectedItem, noOrigin)).toEqual({ n: 6, reached: 3, at: 3, word: '成立せず', recorded: ON_DIET });
+    // 止まった印はあるが、止まったことを記録した出来事が無い案件でも、止まった審議状況の動きは止まった形（ことばは、動きの呼び名を、ふだんのことばにしたもの）
+    expect(updateStage(rejectedItem, { ...rejected, events: rejected.events.slice(0, 1) })).toEqual({ n: 6, reached: 3, at: 3, word: '成立せず', stopped: true, recorded: ON_DIET });
+    // 案件が無い・出来事の無い案件でも、同じ
+    expect(updateStage(rejectedItem, null)?.word).toBe('成立せず');
+    expect(updateStage(rejectedItem, { steps: MEMBER_TAX, cur: 0 })?.word).toBe('成立せず');
     // 止まった案件の、審議状況でない呼び名の動き（審議中だったころの動き）は、その呼び名のまま
     const earlier = update({ id: 'x', stage: { steps: MEMBER_TAX, index: 0, label: '衆議院で審議中' } });
     expect(updateStage(earlier, rejected)).toEqual({ n: 3, reached: 0, at: 0, word: '衆議院で審議中', recorded: [true, false, false] });

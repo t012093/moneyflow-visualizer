@@ -6,6 +6,7 @@
  */
 import type { LaterRecords } from '../../../shared/recorded.ts';
 import { dayText, daysBetween, jstDayOf } from './dates.ts';
+import { plainRecord } from './dietWords.ts';
 
 /** 集めた日から、この日数を過ぎたら古い（7日前までは言わない） */
 export const STALE_DAYS = 7;
@@ -66,11 +67,13 @@ export const staleGrantsText = (iso: string | null | undefined, today: string): 
 
 /**
  * 集める仕組みが議案の説明に書く文の「いま」（「いまは参議院で審議中です。」「いまの状況は「参議院議了」です。」：collector/src/sources/shugiin.ts）を、
- * 古ければ、集めた日のことに（「12月17日（木）の時点では、参議院で審議中です。」）。新しければ、そのまま
+ * 古ければ、集めた日のことに（「12月17日（木）の時点では、参議院で審議中です。」）。新しければ、そのまま。
+ * 国会だけのことば（「参議院議了」）は、どちらでも、ふだんのことばに（lib/dietWords.ts）
  */
 export function asRecorded(text: string, iso: string | null | undefined, today: string): string {
   const s = staleOf(iso, today);
-  return s ? text.replace(/いまは(?=[^。「」]*審議中(?:です)?。)/g, `${s.day}の時点では、`).replace(/いまの状況は/g, `${s.day}の時点の状況は`) : text;
+  const plain = plainRecord(text);
+  return s ? plain.replace(/いまは(?=[^。「」]*審議中(?:です)?。)/g, `${s.day}の時点では、`).replace(/いまの状況は/g, `${s.day}の時点の状況は`) : plain;
 }
 
 /** 案件の段階に添える：「12月17日（木）までの記録です。」 */

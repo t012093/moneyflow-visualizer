@@ -9,6 +9,7 @@ import { holdsWord, otherSpellings } from '../../../shared/spellings.ts';
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
 import { dayText, daysBetween, eventDateLabel, isUsableIso, jstDayOf, leftText, parseYmd } from './dates.ts';
+import { plainRecord, plainStage } from './dietWords.ts';
 import { cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, withDeadline } from './find.ts';
 import { fmtYen, pieces } from './format.ts';
 import { areaParts } from './jgrants.ts';
@@ -2020,7 +2021,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       if (!fresh.has(i)) return;
       // 出来事の文は、もとになった動きの題（collector の derive/matters.ts）
       const eAi = !!index.upById && eventAi(e, index.upById);
-      push({ key: e.updateId ? canonicalKey(index, updateKey(e.updateId)) : `ev:${m.id}:${i}`, kind: 'matter', date: e.date, text: e.text, of: m.title, target: 'wm-' + m.id, ...aiOf(eAi && e.text, mAi && m.title) });
+      push({ key: e.updateId ? canonicalKey(index, updateKey(e.updateId)) : `ev:${m.id}:${i}`, kind: 'matter', date: e.date, text: plainRecord(e.text), of: m.title, target: 'wm-' + m.id, ...aiOf(eAi && e.text, mAi && m.title) });
     });
     // 控えの段階は、いまの段階の並びの番号に読みかえてからくらべる（watchedAt。段階の並びが変わった議員の法案でも、同じ段階どうしをくらべる）
     const was = watchedAt(wm, m);
@@ -2116,8 +2117,8 @@ const recordDay = (d: string, today: string): string => eventDateLabel(d, today)
 /**
  * 審議が止まった案件（lib/updates.ts の matterStop）の記録。撤回・廃案は、そのことば（end）。ほかの止まり方（否決・審議未了・本院議了など）は、
  * 止まったことを記録した出来事とその日の文（told：「11月6日に衆議院で否決されました」。出来事の文が審議状況のことばと同じ・記録が無ければ null。
- * 「未了」は、国会だけのことばなので、その意味を言う：LAPSED）と、
- * 一覧の審議状況のことば（label：「本院議了」）。この先のことは言わない（記録だけ）。動いている案件は null。
+ * 「未了」は、その意味を言う：LAPSED）と、いまの状況（label：審議状況の「本院議了」「未了」は「成立せず」）。
+ * 国会だけのことばは、ふだんのことばで言う（lib/dietWords.ts）。この先のことは言わない（記録だけ）。動いている案件は null。
  * 案件の種類（origin）も受け取る：止まった印の無い前のファイルで、いちばん新しい出来事の文から止まったと読むのは、国会の議案の案件だけだから
  * （人が定義した案件の出来事の文には、集めた発表の題も入るので読まない：matterStop）
  */
@@ -2127,13 +2128,13 @@ export function stoppedRecord(m: Pick<Matter, 'stop' | 'events' | 'origin'>, tod
   const end = /撤回|廃案/.exec(stop.label);
   if (end) return { end: end[0] };
   const e = stop.idx != null ? m.events[stop.idx] : null;
-  const told = e && e.text !== stop.label ? `${recordDay(e.date, today)}に${e.text}${DONE_BY.test(e.text) ? 'されました' : 'となりました'}` : /未了/.test(stop.label) ? LAPSED : null;
-  return { told, label: stop.label };
+  const told = e && e.text !== stop.label ? `${recordDay(e.date, today)}に${plainRecord(`${e.text}${DONE_BY.test(e.text) ? 'されました' : 'となりました'}`)}` : /未了/.test(stop.label) ? LAPSED : null;
+  return { told, label: plainStage(stop.label) };
 }
 
 /**
  * 審議が止まった案件の説明の文（かんたん応答の答え：chat/watch.ts）。撤回・廃案は「この案件は「撤回」となり、この先の段階には進みません」。
- * ほかの止まり方は、記録だけ：「11月6日に衆議院で否決されました。いまの状況は「本院議了」です」（stoppedRecord）。動いている案件は null
+ * ほかの止まり方は、記録だけ：「11月6日に衆議院で否決されました。いまの状況は「成立せず」です」（stoppedRecord）。動いている案件は null
  */
 export const stoppedNote = (m: Pick<Matter, 'stop' | 'events' | 'origin'>, today: string): string | null => {
   const r = stoppedRecord(m, today);
@@ -2144,8 +2145,9 @@ export const stoppedNote = (m: Pick<Matter, 'stop' | 'events' | 'origin'>, today
 
 /**
  * 審議が止まった案件の、ウォッチの案件を開いた中の「審議の状況」の欄（次の節目の欄の代わり）に、文にせず形で出すもの：
- * 止まったことを記録した出来事の日（date：「2026-12-14」、day：「12月14日」。記録が無ければ null）、一覧の審議状況のことば（label：止まった印「参議院議了」。
+ * 止まったことを記録した出来事の日（date：「2026-12-14」、day：「12月14日」。記録が無ければ null）、いまの状況（label：止まった印「参議院議了」は「成立せず」。
  * 印の無い前のファイルの国会の議案の案件では、出来事の文の中のことば「否決」）、その出来事の文（event：「参議院で否決」。審議状況のことばと同じ・記録が無ければ null。「未了」は、その意味：LAPSED）。
+ * 国会だけのことばは、ふだんのことばで（lib/dietWords.ts）。
  * 要約（内容の欄）が同じことを文で言うので、文はくり返さない。この先のことは言わない（記録だけ）。動いている案件は null。
  * 案件の種類（origin）を受け取るわけは、stoppedRecord と同じ
  */
@@ -2153,5 +2155,5 @@ export function stoppedState(m: Pick<Matter, 'stop' | 'events' | 'origin'>, toda
   const stop = matterStop(m);
   if (!stop) return null;
   const e = stop.idx != null ? m.events[stop.idx] : null;
-  return { date: e?.date ?? null, day: e ? recordDay(e.date, today) : null, label: stop.label, event: e && e.text !== stop.label ? e.text : /未了/.test(stop.label) ? LAPSED : null };
+  return { date: e?.date ?? null, day: e ? recordDay(e.date, today) : null, label: plainStage(stop.label), event: e && e.text !== stop.label ? plainRecord(e.text) : /未了/.test(stop.label) ? LAPSED : null };
 }
