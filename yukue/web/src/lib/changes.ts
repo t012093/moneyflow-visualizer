@@ -7,7 +7,7 @@
  *   政府の案           … 閣議で決めた予算・税の案と、内閣が出して、国会で話し合っている法律案。まだ決まりではない
  *   決まっていないこと … 議員が出した案で、法律になっていないもの。成立しなかった案は、どの党の案も、同じ形で全部
  *   意見を出せること   … 受付中の意見募集
- *   そのほかの発表     … 上のどれにも出していないもの（日ごと）
+ *   そのほかの発表     … 上のどれにも出していないもの。中身（何が変わる・だれに・いつから）の書かれた大事なものを先に、のこりは日ごと
  * 「変わること」がまだ書かれていない法律と案は、題だけを1行で並べる（抜かない）。
  * 「あと何日」「始まっています」「この国会で」は、きょう（画面の日）と記録から出す。データには書かない。
  */
@@ -16,6 +16,7 @@ import type { Model } from '../data/model.ts';
 import type { Change, ChangeStart, DietSession, Matter, UpdateItem } from '../types.ts';
 import { dayParts, dayPlain, dayText, daysBetween, fyOf, jstDayOf } from './dates.ts';
 import { COUNT_DAYS } from './due.ts';
+import { NEWS_DAYS } from './homeNews.ts';
 import { staleOf } from './stale.ts';
 import { callState, groupByDay, isPassedLaw, matterStop, safeLinks, STOPPED, twinSeen, type CallState, type DayGroup } from './updates.ts';
 
@@ -287,6 +288,21 @@ function openCalls(model: Model, today: string): { picked: CallRow[]; rest: Call
   return { picked: rows.filter(r => r.u.sourceId === 'curated'), rest: rows.filter(r => r.u.sourceId !== 'curated') };
 }
 
+/* ---------- そのほかの発表のうち、おもなもの ---------- */
+
+/** 法律でも案でもない発表（予備費の支援、組織の発足など）のうち、先に並べる大事さと、数。日数は、ホームの「新しい動き」と同じ */
+const MAIN_WEIGHT = 60;
+const MAIN_MAX = 6;
+
+/** 中身（何が変わる・だれに・いつから）の書かれた、大事で新しいもの。大事な順。受付のあるもの（募集）は、締切のある所で見せる */
+function mainNews(others: readonly UpdateItem[], model: Model, today: string): ChangeLine[] {
+  return others
+    .filter(u => u.qa && !u.deadline && u.importance >= MAIN_WEIGHT && (daysBetween(u.date, today) ?? Infinity) <= NEWS_DAYS)
+    .sort((a, b) => b.importance - a.importance || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))
+    .slice(0, MAIN_MAX)
+    .map(u => ({ key: u.id, name: u.title, to: [dayText(u.date, today), u.ministry].filter(Boolean).join('・'), end: '', u, c: null, m: model.matterOf(u.id) ?? null, start: null }));
+}
+
 /* ---------- いちばん上の答え ---------- */
 
 export interface Lead {
@@ -382,7 +398,9 @@ export interface ChangesPage {
     session: DietSession | null;
   };
   calls: { n: number; picked: CallRow[]; rest: CallRow[] };
-  /** そのほかの発表。新しい日から */
+  /** そのほかの発表のうち、中身の書かれた大事なもの */
+  main: ChangeLine[];
+  /** そのほかの発表ののこり。新しい日から */
   days: DayGroup[];
   /** 中身を公式の資料で確かめた日（いちばん古い日と、新しい日） */
   checked: { from: string; to: string } | null;
@@ -505,6 +523,8 @@ export function changesPage(model: Model, today: string): ChangesPage {
   for (const l of [...lawLines.map(x => x.line), ...draftLines, ...talkLines, ...stopped]) addShown(l.u, l.m);
   for (const c of [...picked, ...rest]) addShown(c.u, null);
   const others = model.visibleUpdates.filter(u => !shown.has(u.id) && !shown.has(twinSeen(u, upById).twin?.item.id ?? ''));
+  const main = mainNews(others, model, today);
+  const mainIds = new Set(main.map(l => l.key));
 
   const days = [...lawRows, ...plans, ...talkRows].map(r => r.c.checked).sort();
   const planDays = new Set(plans.filter(r => r.m?.origin !== 'bill').map(r => r.u.date));
@@ -526,7 +546,8 @@ export function changesPage(model: Model, today: string): ChangesPage {
     drafts: { n: plans.length + draftLines.length, rows: plans, lines: draftLines, day: planDays.size === 1 ? [...planDays][0]! : null },
     undecided: { n: talkRows.length + talkLines.length + stopped.length, rows: talkRows, lines: talkLines, stopped, session: sessionNo(stopSession) },
     calls: { n: picked.length + rest.length, picked, rest },
-    days: groupByDay(others),
+    main,
+    days: groupByDay(others.filter(u => !mainIds.has(u.id))),
     checked: days.length ? { from: days[0]!, to: days[days.length - 1]! } : null
   };
 }
@@ -536,7 +557,7 @@ export function changesPage(model: Model, today: string): ChangesPage {
 /** この行（1行だけのものも）を指す名前：動きのIDか、その法案のID（gian:…）。ページに無ければ null */
 export function keyFor(page: ChangesPage, model: Pick<Model, 'matterIdOf'>, id: string): string | null {
   const rows = [...page.laws.rows, ...page.drafts.rows, ...page.undecided.rows].map(r => ({ key: r.key, u: r.u, m: r.m }));
-  const lines = [...page.laws.groups.flatMap(g => g.lines), ...page.drafts.lines, ...page.undecided.lines, ...page.undecided.stopped].map(l => ({ key: l.key, u: l.u, m: l.m }));
+  const lines = [...page.laws.groups.flatMap(g => g.lines), ...page.drafts.lines, ...page.undecided.lines, ...page.undecided.stopped, ...page.main].map(l => ({ key: l.key, u: l.u, m: l.m }));
   const all = [...rows, ...lines];
   const own = all.find(x => x.key === id) ?? all.find(x => x.u?.id === id);
   if (own) return own.key;

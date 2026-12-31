@@ -297,6 +297,36 @@ describe('意見募集と、そのほかの発表', () => {
   });
 });
 
+describe('おもな発表', () => {
+  const qa = { what: '出します。', who: '家庭です。', when: '12月からです。' };
+  const news = (id: string, date: string, importance: number, over: Partial<UpdateItem> = {}): UpdateItem => update({ id, title: `${id}の題`, date, importance, ministry: '経済産業省', qa, ...over });
+  const withNews = (...list: UpdateItem[]): ReturnType<typeof buildModel> => buildModel(data({ updates: { generatedAt: '2026-12-16T19:30:00Z', items: [...UPDATES, ...list] } }));
+
+  it('中身の書かれた、大事なものを、大事な順に。いつ・どこの発表かを添える。日ごとの並びには、もう出さない', () => {
+    const p = at(DAY, withNews(news('kessan', '2026-11-20', 72), news('denki', '2026-11-13', 80), news('new', '2026-12-10', 72)));
+    expect(p.main.map(l => [l.name, l.to])).toEqual([
+      ['denkiの題', '11月13日（金）・経済産業省'],
+      ['newの題', '12月10日（木）・経済産業省'],
+      ['kessanの題', '11月20日（金）・経済産業省']
+    ]);
+    expect(p.days.flatMap(d => d.items.map(u => u.id))).toEqual(['mof:1', 'pubcomment:3']);
+    expect(keyFor(p, model, 'denki')).toBe('denki');
+  });
+
+  it('中身の無いもの・小さなもの・締切のあるもの・60日より前のものは、日ごとの並びに', () => {
+    const p = at(DAY, withNews(news('noqa', '2026-12-10', 90, { qa: undefined }), news('small', '2026-12-10', 59), news('due', '2026-12-10', 90, { deadline: '2027-01-31' }), news('old', '2026-10-31', 90), news('edge', '2026-11-01', 60)));
+    expect(p.main.map(l => l.key)).toEqual(['edge']);
+    expect(new Set(p.days.flatMap(d => d.items.map(u => u.id)))).toEqual(new Set(['noqa', 'small', 'due', 'old', 'mof:1', 'pubcomment:3']));
+  });
+
+  it('多くても6件。それより下のものは、日ごとの並びに残る（消さない）', () => {
+    const list = Array.from({ length: 8 }, (_, i) => news(`n${i}`, '2026-12-10', 90 - i));
+    const p = at(DAY, withNews(...list));
+    expect(p.main.map(l => l.key)).toEqual(['n0', 'n1', 'n2', 'n3', 'n4', 'n5']);
+    expect(p.days.find(d => d.date === '2026-12-10')!.items.map(u => u.id).sort()).toEqual(['n6', 'n7']);
+  });
+});
+
 describe('いちばん上の答え', () => {
   it('これからいちばん近く始まるもの。額の所を大きく。いまの額・期間・あと何日かは、記録ときょうから', () => {
     const lead = at(DAY).lead!;

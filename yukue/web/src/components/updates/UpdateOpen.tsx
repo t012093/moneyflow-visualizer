@@ -47,9 +47,11 @@ interface Props {
   /** 締切が、同じ件の知らせの記録か */
   borrowed: boolean;
   today: string;
+  /** 行の名前（いくつもの行を同時に開けるページでだけ渡す。Acts へ） */
+  of?: string;
 }
 
-export function UpdateOpen({ id, u, st, twin, borrowed, today }: Props) {
+export function UpdateOpen({ id, u, st, twin, borrowed, today, of }: Props) {
   const { model } = useApp();
   const matterId = model.matterIdOf(u.id);
   const matter = model.matterOf(matterId);
@@ -74,7 +76,7 @@ export function UpdateOpen({ id, u, st, twin, borrowed, today }: Props) {
           <FileNote keys={['matters']} />
         </OpenPart>
       )}
-      <Acts u={u} matterId={matterId} today={today} />
+      <Acts u={u} matterId={matterId} today={today} of={of} />
       <DocList docs={docs} />
       <DocPoints docs={docs} points={u.points ?? []} />
       {formal && (

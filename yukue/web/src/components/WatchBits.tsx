@@ -90,8 +90,11 @@ export function useEntry(kept: boolean): { act: (fn: () => unknown) => void; des
   };
 }
 
-/** 「ウォッチする／ウォッチ中」。id は案件のID（動きのIDなら、それが属する案件に読みかえてから渡す） */
-export function WatchButton({ id }: { id: string }) {
+/**
+ * 「ウォッチする／ウォッチ中」。id は案件のID（動きのIDなら、それが属する案件に読みかえてから渡す）。
+ * of は、行の名前（いくつもの行を同時に開ける所で、読み上げで、どの行のボタンかが分かるように）
+ */
+export function WatchButton({ id, of }: { id: string; of?: string | undefined }) {
   const { store } = useApp();
   const st = useUi();
   const kept = useWatchKept().matter(id);
@@ -102,6 +105,7 @@ export function WatchButton({ id }: { id: string }) {
       <button className="tog" type="button" aria-pressed={on} aria-describedby={describedBy} onClick={() => act(() => store.toggleMatter(id))}>
         <Ic name={on ? 'check' : 'plus'} />
         {on ? watchingLabel(kept) : 'ウォッチする'}
+        {of && <span className="sr">：{of}</span>}
       </button>
       {notes}
     </>
@@ -110,10 +114,10 @@ export function WatchButton({ id }: { id: string }) {
 
 /**
  * 「締切をウォッチ／ウォッチ中」。dkey は jg:… / up:… / prog:…。
- * name は、行の名前の要素のID（読み上げで、どの補助金・制度のボタンかが分かるように、説明に添える）。
+ * name は、行の名前の要素のID（読み上げで、どの補助金・制度のボタンかが分かるように、説明に添える）。of は、行の名前そのもの。
  * word は、していないときの言い方（ウォッチできるものが締切だけの、制度をさがすの行では「ウォッチする」）
  */
-export function DeadlineButton({ dkey, name, word = '締切をウォッチ' }: { dkey: string; name?: string; word?: string }) {
+export function DeadlineButton({ dkey, name, of, word = '締切をウォッチ' }: { dkey: string; name?: string; of?: string | undefined; word?: string }) {
   const { store } = useApp();
   const st = useUi();
   const kept = useWatchKept().deadline(dkey);
@@ -126,6 +130,7 @@ export function DeadlineButton({ dkey, name, word = '締切をウォッチ' }: {
       <button className="tog" type="button" aria-pressed={on} aria-describedby={desc} onClick={() => act(() => store.toggleDeadline(dkey))}>
         <Ic name={on ? 'check' : 'plus'} />
         {on ? watchingLabel(kept) : word}
+        {of && <span className="sr">：{of}</span>}
       </button>
       {notes}
     </>

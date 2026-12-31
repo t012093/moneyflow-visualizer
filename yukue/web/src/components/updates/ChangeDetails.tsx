@@ -7,7 +7,7 @@ import { billSession, hasPassed } from '../../../../shared/session.ts';
 import { fileUnsure } from '../../data/fileState.ts';
 import { billTrack, draftTrack, lawName, linkName, type StartView, type TrackStop } from '../../lib/changes.ts';
 import { nextSentence } from '../../lib/matters.ts';
-import { safeLinks, updateStage } from '../../lib/updates.ts';
+import { matterStop, safeLinks, STOPPED, updateStage } from '../../lib/updates.ts';
 import { useApp } from '../../state/context.ts';
 import type { Change, ChangeFact, Matter, SourceLink, UpdateItem } from '../../types.ts';
 import { SrcLinks } from '../Bits.tsx';
@@ -105,18 +105,21 @@ export function ChangeTrack({ c, u, m, start, today }: { c: Change | null; u: Up
   );
 }
 
-export function ChangeDetails({ c, u, m, start, today }: { c: Change; u: UpdateItem; m: Matter | null; start: StartView | null; today: string }) {
+/** 「食料品を買う、すべての人。」と「食料品を買う、すべての人です。」は、同じことを言っている */
+const plainWho = (s: string | undefined): string => (s ?? '').trim().replace(/(?:です)?。?$/, '');
+
+/** seen は、開くまえの行に出ている「だれに」（同じことを、開いた中でくり返さない） */
+export function ChangeDetails({ c, u, m, start, today, seen }: { c: Change; u: UpdateItem; m: Matter | null; start: StartView | null; today: string; seen?: string | undefined }) {
   const { model } = useApp();
   const passed = !!m && hasPassed(m);
   const qa = c.qa ?? u.qa;
-  // だれに：行の名前の下に出ているもの（c.who）と同じなら、くり返さない
-  const who = c.qa ? c.qa.who : u.qa?.who;
   const rows: [string, ReactNode][] = [];
   const say = (k: string, text: string | undefined): void => {
     if (text?.trim()) rows.push([k, <Ja text={text} />]);
   };
-  say('何が変わる', qa?.what);
-  say('だれに関係', who);
+  // 法律にならなかった案は、このあと変わらない
+  say((m ? matterStop(m) : STOPPED.test(u.stage?.label ?? '')) ? '案の中身' : '何が変わる', qa?.what);
+  if (!seen || plainWho(qa?.who) !== plainWho(seen)) say('だれに関係', qa?.who);
   say('いつから', qa?.when);
   for (const f of c.more ?? []) {
     if (f.list) rows.push([f.k, <FactList list={f.list} />]);
@@ -139,7 +142,7 @@ export function ChangeDetails({ c, u, m, start, today }: { c: Change; u: UpdateI
         </dl>
       )}
       <LawFoot m={m} u={u} links={u.links} />
-      <Acts u={u} matterId={model.matterIdOf(u.id)} today={today} />
+      <Acts u={u} matterId={model.matterIdOf(u.id)} today={today} of={c.name} />
     </>
   );
 }

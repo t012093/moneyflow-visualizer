@@ -3,7 +3,7 @@ import { staleNote } from '../../../server/src/text.ts';
 import { addDays } from '../test/days.ts';
 import { data } from '../test/realData.ts';
 import { jstDayOf } from './dates.ts';
-import { asRecorded, laterText, staleBillText, staleGrantsText, staleRecordText, staleText } from './stale.ts';
+import { asRecorded, laterText, staleBillText, staleGrantsText, staleRecordText, staleSetText, staleText } from './stale.ts';
 
 /** 日本時間の 12月17日（木）4:30 */
 const AT = '2026-12-16T19:30:00Z';
@@ -60,6 +60,9 @@ describe('載せている情報が古いこと（集めてから7日を過ぎた
   it('受付中の補助金の数と、案件の段階に添える文も、同じ日から', () => {
     expect(staleGrantsText(AT, '2026-12-24')).toBeNull();
     expect(staleGrantsText(AT, '2026-12-25')).toBe('12月17日（木）までに集めた分です。そのあとに始まった補助金は、入っていません。');
+    // 政策の動きの節に添える文も、同じ形（入っていないものの名前だけがちがう）
+    expect(staleSetText(AT, '2026-12-24', 'の発表')).toBeNull();
+    expect(staleSetText(AT, '2027-01-05', 'の発表')).toBe('2026年12月17日（木）までに集めた分です。そのあとの発表は、入っていません。');
     expect(staleRecordText(AT, '2026-12-24')).toBeNull();
     expect(staleRecordText(AT, '2027-04-01')).toBe('2026年12月17日（木）までの記録です。');
   });

@@ -12,7 +12,7 @@ import { dayParts } from './dates.ts';
 const DAYS = [today, lastDay, addDays(lastDay, 1), addDays(lastDay, 15), addDays(lastDay, 60), addDays(lastDay, 91), addDays(lastDay, 200), addDays(lastDay, 600)];
 const pages: [string, ChangesPage][] = DAYS.map(d => [d, changesPage(model, d)]);
 const bills = model.matters.filter(m => m.origin === 'bill');
-const linesOf = (p: ChangesPage) => [...p.laws.groups.flatMap(g => g.lines), ...p.drafts.lines, ...p.undecided.lines, ...p.undecided.stopped];
+const linesOf = (p: ChangesPage) => [...p.laws.groups.flatMap(g => g.lines), ...p.drafts.lines, ...p.undecided.lines, ...p.undecided.stopped, ...p.main];
 const rowsOf = (p: ChangesPage) => [...p.laws.rows, ...p.drafts.rows, ...p.undecided.rows];
 
 describe('「政策の動き」のページ（実際のデータ）', () => {

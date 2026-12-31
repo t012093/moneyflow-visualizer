@@ -57,7 +57,7 @@ function Item({ r, first, talk, today }: { r: ChangeRow; first: boolean; talk: b
         <RowToggle open={open} controls={bodyId(r.key)} of={c.name} onClick={toggle} />
       </div>
       <div className="chg-d" id={bodyId(r.key)} hidden={!open}>
-        {open && <ChangeDetails c={c} u={u} m={m} start={start} today={today} />}
+        {open && <ChangeDetails c={c} u={u} m={m} start={start} today={today} seen={c.who} />}
       </div>
     </li>
   );
@@ -78,12 +78,12 @@ export function ChangeRows({ rows, first, talk = false, today, label, className 
 /* ---------- 短い行 ---------- */
 
 /** 動きの記録が、一覧の上限で落ちた法案：段階の線と、公式のページ、ウォッチ */
-function MatterOpen({ m, today }: { m: Matter; today: string }) {
+function MatterOpen({ m, today, of }: { m: Matter; today: string; of: string }) {
   return (
     <>
       <ChangeTrack c={null} u={null} m={m} start={null} today={today} />
       <LawFoot m={m} u={null} links={m.links} />
-      <Acts u={null} matterId={m.id} today={today} />
+      <Acts u={null} matterId={m.id} today={today} of={of} />
     </>
   );
 }
@@ -93,9 +93,9 @@ function LineOpen({ l, today }: { l: ChangeLine; today: string }) {
   const { model } = useApp();
   const { c, u, m, start } = l;
   if (u && c) return <ChangeDetails c={c} u={u} m={m} start={start} today={today} />;
-  if (!u) return m && <MatterOpen m={m} today={today} />;
+  if (!u) return m && <MatterOpen m={m} today={today} of={l.name} />;
   const { twin, borrowed } = twinSeen(u, model.upById);
-  return <UpdateOpen u={u} st={updateStage(u, m ?? undefined, fileUnsure(model.data, 'matters') !== null)} twin={twin} borrowed={!!borrowed} today={today} />;
+  return <UpdateOpen u={u} st={updateStage(u, m ?? undefined, fileUnsure(model.data, 'matters') !== null)} twin={twin} borrowed={!!borrowed} today={today} of={l.name} />;
 }
 
 function Line({ l, today }: { l: ChangeLine; today: string }) {

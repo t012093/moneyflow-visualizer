@@ -41,7 +41,7 @@ export function ChangesBand({ page, today }: { page: ChangesPage; today: string 
     ...(page.drafts.n ? [{ label: '政府の案', n: page.drafts.n, to: SEC.gov }] : []),
     ...(page.undecided.n ? [{ label: '決まっていないこと', short: '未定', n: page.undecided.n, unit: '本', to: SEC.yet }] : []),
     ...(page.calls.n ? [{ label: '意見を出せること', short: '意見', n: page.calls.n, to: SEC.say }] : []),
-    ...(page.days.length ? [{ label: 'そのほかの発表', short: '発表', to: SEC.day }] : []),
+    ...(page.main.length + page.days.length ? [{ label: 'そのほかの発表', short: '発表', to: SEC.day }] : []),
     { label: MOVES_LIST, short: '一覧', href: routeHref('updates', updatesArg()) }
   ];
   /** 答えの行を開いて見せる（動かすのは App.tsx の reveal。フォーカスは、その行の見出しへ） */

@@ -6,7 +6,7 @@ import { Num } from '../Kit.tsx';
 import { PlainLink } from './CallList.tsx';
 import { RowToggle } from './ChangeRows.tsx';
 
-function Day({ g, today }: { g: DayGroup; today: string }) {
+function Day({ g, H, today }: { g: DayGroup; H: 'h3' | 'h4'; today: string }) {
   const [open, toggle] = useOpened(`up-day:${g.date}`, () => false);
   const d = dayParts(g.date);
   const id = `chg-day-${g.date}`;
@@ -14,10 +14,10 @@ function Day({ g, today }: { g: DayGroup; today: string }) {
   return (
     <li className="chg">
       <div className="chg-r">
-        <h3 className="chg-n">
+        <H className="chg-n">
           <span className="sr">{text}：</span>
           <Num n={g.items.length} after="件" />
-        </h3>
+        </H>
         <p className="chg-day" aria-hidden="true">
           <b>{d ? d.md : text}</b>
           {d && <span>（{d.dow}）</span>}
@@ -37,11 +37,12 @@ function Day({ g, today }: { g: DayGroup; today: string }) {
   );
 }
 
-export function DayRows({ days, today }: { days: readonly DayGroup[]; today: string }) {
+/** under は、上に小見出しがあるか（あれば、日の見出しを1つ下げる） */
+export function DayRows({ days, under = false, today }: { days: readonly DayGroup[]; under?: boolean; today: string }) {
   return (
     <ol className="chg-rows is-days">
       {days.map(g => (
-        <Day key={g.date} g={g} today={today} />
+        <Day key={g.date} g={g} H={under ? 'h4' : 'h3'} today={today} />
       ))}
     </ol>
   );

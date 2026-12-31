@@ -30,7 +30,7 @@ const onStacked = (onChange: () => void): (() => void) => {
  * 窓の幅のメディアクエリだけでは足りない：縦のスクロールバーが場所を取る窓では、本文は窓よりせまい（幅1440px の画面を200%に拡大すると、
  * 窓は720px、本文はそれより下）。紙に刷るときは、メディアクエリが紙の幅で答える。「AIに聞く」を横に開いた本文は、いつも720px より広い
  */
-export const useStacked = (): boolean => useSyncExternalStore(onStacked, isStacked);
+export const useStacked = (): boolean => useSyncExternalStore(onStacked, isStacked, () => false);
 
 /** 動きを減らす設定にしているか（呼んだ時点の値） */
 export const prefersReducedMotion = (): boolean =>

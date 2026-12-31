@@ -41,6 +41,8 @@ function Rest({ name, what, keys = [], first = false, children }: { name: string
         <button className="btn btn-ghost" type="button" aria-expanded={open} aria-controls={id} onClick={toggle}>
           {`ほかの${what}を${open ? 'とじる' : '見る'}`}
         </button>
+        {/* 紙にはボタンを刷らない：刷っていないものがあることを、文で */}
+        {!open && <span className="chg-pr">{`ほかに、${what}あります。`}</span>}
       </div>
       <div className="chg-more" id={id} hidden={!open}>
         {open && children}
@@ -170,9 +172,29 @@ function Calls({ page, wide, today }: { page: Page; wide: 0 | 1; today: string }
 
 function Others({ page, wide, today }: { page: Page; wide: 0 | 1; today: string }) {
   const { model } = useApp();
+  const old = staleSetText(model.data.updates.generatedAt, today, 'の発表');
   return (
-    <Section id={SEC.day} title="そのほかの発表" note={says('会議、調べた結果、表彰、職員の募集などです。', '日ごとにまとめています。', staleSetText(model.data.updates.generatedAt, today, 'の発表'))}>
-      <DayRows days={split(page.days, FIRST.day[wide])[0]} today={today} />
+    <Section
+      id={SEC.day}
+      title="そのほかの発表"
+      note={
+        page.main.length
+          ? says('暮らしや国のお金に、広くかかわるものを先に載せています。', page.days.length > 0 && '会議、調べた結果、表彰、職員の募集などは、日ごとにまとめています。', old)
+          : says('会議、調べた結果、表彰、職員の募集などです。', '日ごとにまとめています。', old)
+      }
+    >
+      {page.main.length > 0 && (
+        <div className="chg-g">
+          <h3 className="k-h3">おもな発表</h3>
+          <ChangeLines lines={page.main} today={today} />
+        </div>
+      )}
+      {page.days.length > 0 && (
+        <div className={page.main.length ? 'chg-g' : undefined}>
+          {page.main.length > 0 && <h3 className="k-h3">日ごと</h3>}
+          <DayRows days={split(page.days, FIRST.day[wide])[0]} under={page.main.length > 0} today={today} />
+        </div>
+      )}
       <p className="k-rest">
         <a className="btn btn-ghost" href={routeHref('updates', updatesArg())}>
           {`${MOVES_LIST}で、全部を見る`}
@@ -202,7 +224,7 @@ export function ChangesPage() {
       {page.drafts.n > 0 && <Drafts page={page} wide={wide} today={today} />}
       {page.undecided.n > 0 && <Undecided page={page} wide={wide} today={today} />}
       {page.calls.n > 0 && <Calls page={page} wide={wide} today={today} />}
-      {page.days.length > 0 && <Others page={page} wide={wide} today={today} />}
+      {page.main.length + page.days.length > 0 && <Others page={page} wide={wide} today={today} />}
       {checked && (
         <div className="chg-end">
           <P className="k-note">{`法律と案の中身は、${dayText(checked, today)}に、公式の資料で確かめました。`}</P>
