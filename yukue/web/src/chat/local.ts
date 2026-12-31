@@ -13,6 +13,7 @@ import { apiBase } from '../lib/api.ts';
 import { APPLY_HELPS, applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
+import { startsIn, startWords } from '../lib/changes.ts';
 import { calendarEnd, dayText, daysBetween, fyLabel, fyOf, jstDayOf, parseYmd, spanAhead } from '../lib/dates.ts';
 import { rowAmt, rowWho } from '../lib/due.ts';
 import { confirmNow, cutNextText, cutoffOf, fitList, groupPrograms, isOpenNow, isOver, namesDate, programsFor, statusLine, statusWord, type ProgramGroups } from '../lib/find.ts';
@@ -32,14 +33,15 @@ import { anyMatch, hasQuery, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
 import { tidyText } from '../lib/text.ts';
 import { myApps } from '../lib/me.ts';
-import { aiTitle, aiWritten, callKind, callState, isHttps, isPassedLaw, normalizeText, safeLinks, pickByTheme, resolveBriefing, twinSeen, updateStage, type CallState } from '../lib/updates.ts';
+import { aiTitle, aiWritten, callKind, callState, isHttps, isPassedLaw, matterStop, normalizeText, safeLinks, pickByTheme, resolveBriefing, STOPPED, twinSeen, updateStage, type CallState } from '../lib/updates.ts';
 import { HELPLINES } from '../../../shared/helplines.ts';
+import { sessionKindName, sessionName } from '../../../shared/session.ts';
 import { vatDescOn, vatRates, type VatRates } from '../../../shared/vatRate.ts';
 import { deadlinePhrase, deadlineTile, programKey } from '../lib/watch.ts';
 import { fmtYen } from '../lib/yen.ts';
 import { argText, textArg } from '../state/route.ts';
 import { applyProgramOf, currentFlow } from '../state/store.ts';
-import type { Briefing, BudgetFile, DrillItem, FlowSource, FlowUse, JGrant, Matter, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
+import type { Briefing, BudgetFile, DietSession, DrillItem, FlowSource, FlowUse, JGrant, Matter, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
 import { aboutMe, ANY_TOWN, bareThing, boughtFirst, briefAsk, CHANNEL_RE, cityIn, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, dueAsk, firmKindAsk, followAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, homeThing, howAsk, isNounLike, judgeAsk, latestAsk, listAsk, localMoney, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, paidAsk, plainNews, resultAsk, saysPlace, saysThing, sentAsk, spanSaid, stateAsk, taxedAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, WAGE_FLOOR_RE, type Follow, type VatAsk, type YearSaid, USE_RE, vatAsk, wasteAsk, watchHelpAsk, whoAsk, yearDigits, yearName, yearsSaid } from './asks.ts';
 import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
@@ -3699,24 +3701,37 @@ function ansChanges(q: string, ctx: ChatContext): ChatReply | null {
   // 「4月から」は、その月のうち
   const [from, to] = [span.on ? span.from.slice(0, 7) : span.from, span.on ? `${span.from.slice(0, 7)}-31` : span.to];
   const within = (d: string): boolean => (d.length === 7 ? from.slice(0, 7) <= d && d <= to.slice(0, 7) : (from.length === 7 ? `${from}-01` : from) <= d && d <= to);
-  const hit = model.visibleUpdates.flatMap(u => {
-    const at = datesIn(/から/.test(u.title) ? u.title : '').find(within);
-    if (u.qa?.when && datesIn(u.qa.when).some(within)) return [{ u, line: u.qa.when }];
-    return at ? [{ u, line: '' }] : [];
+  /** 1件ずつ：plan は、まだ決まっていないもの（政府や議員の案、意見を集めている案） */
+  const hit = model.visibleUpdates.flatMap((u): { u: UpdateItem; plan: boolean; name: string; line: string }[] => {
+    const m = model.matterOf(u.id);
+    // 成立しなかった法案は、これから変わることではない
+    if (STOPPED.test(u.stage?.label ?? '') || (m && matterStop(m))) return [];
+    const plan = !isPassedLaw(u) && !!u.stage && u.type !== 'grant';
+    // 何が・いくらから・いくらに・いつからを書いた記録（政策の動きのページと同じ）は、変わること1つずつ
+    if (u.changes?.length) {
+      const own = u.changes.filter(c => startsIn(c.start, from.length === 7 ? `${from}-01` : from, to));
+      return own.map(c => ({ u, plan, name: c.name, line: `${c.from ? `${c.from.replace(/から$/, '')}から${c.to}に` : c.to}（${startWords(c, today)}）` }));
+    }
+    if (u.qa?.when && datesIn(u.qa.when).some(within)) return [{ u, plan, name: `${aiMark(aiTitle(u))}${u.title}`, line: u.qa.when }];
+    return datesIn(/から/.test(u.title) ? u.title : '').some(within) ? [{ u, plan, name: `${aiMark(aiTitle(u))}${u.title}`, line: '' }] : [];
   });
   const only = '日付まで書いてある記録だけを見ています。ほかにも変わることがあるかもしれません。';
-  const head = `${oldLead(ctx)}${span.said}${span.on ? '' : 'に'}変わることは、記録に`;
-  if (!hit.length) return { text: `${head}ありません。${only}`, actions: [ALL_MOVES] };
-  // 「いつから」を書いた記録を先に
-  hit.sort((a, b) => Number(!a.line) - Number(!b.line));
+  const when = `${oldLead(ctx)}${span.said}${span.on ? '' : 'に'}変わること`;
+  if (!hit.length) return { text: `${when}は、記録にありません。${only}`, actions: [ALL_MOVES] };
+  // 暮らしに広くかかわるものから（同じ重さなら、一覧の順）
+  hit.sort((a, b) => b.u.importance - a.u.importance);
+  const [sure, plans] = [hit.filter(x => !x.plan), hit.filter(x => x.plan)];
+  const rows = (xs: typeof hit): string[] => [...xs.slice(0, UPDATE_ROWS).map(x => `・${x.name}${x.line && `：${x.line}`}`), ...moreLine(xs.length - UPDATE_ROWS)];
+  // ボタンと出典は、並べた順に。1つの動きは1回だけ
+  const top = [...sure.slice(0, UPDATE_ROWS), ...plans.slice(0, UPDATE_ROWS)].filter((x, i, xs) => xs.findIndex(y => y.u.id === x.u.id) === i);
   return {
     text: [
-      `${head}${hit.length}件あります。${only}`,
-      ...hit.slice(0, UPDATE_ROWS).map(({ u, line }) => `・${aiMark(aiTitle(u))}${u.title}${line ? `：${line}` : ''}`),
-      ...moreLine(hit.length - UPDATE_ROWS)
+      `${when}で、決まっているのは、${sure.length ? `記録に${sure.length}件あります` : '記録にありません'}。${only}`,
+      ...rows(sure),
+      ...(plans.length ? [`まだ案のものは、${plans.length}件です。このとおりに決まると、変わります。`, ...rows(plans)] : [])
     ].join('\n'),
-    actions: [...hit.slice(0, 2).map(({ u }) => openUpdate(u)), ALL_MOVES],
-    sources: updateLinks(hit.slice(0, UPDATE_ROWS).map(x => x.u))
+    actions: [...top.slice(0, 2).map(x => ({ ...openUpdate(x.u), label: `「${x.name}」を開く` })), ALL_MOVES],
+    sources: updateLinks(top.map(x => x.u))
   };
 }
 
@@ -3799,6 +3814,30 @@ function ansSettled(year: YearSaid | null, tax: boolean, ctx: ChatContext): Chat
 }
 
 const SESSION_LIST: SourceLink = { name: '衆議院「国会会期一覧」', url: 'https://www.shugiin.go.jp/internet/itdb_annai.nsf/html/statics/shiryo/kaiki.htm' };
+/**
+ * 国会の会期。記録にあるのは、召集された国会だけで、そのあとに次の国会が始まったかどうかは分からないので、「記録にある、いちばん新しい国会」と言い、
+ * 次の国会の日は載せていないと言う
+ */
+function ansSession({ next, of, year }: Extract<BasicAsk, { kind: 'session' }>, ctx: ChatContext): ChatReply {
+  const { model, today } = ctx;
+  const all = (model.data.matters.sessions ?? []).filter(s => s.from <= today);
+  const said = all.filter(s => !next && (!of || s.kind === of) && (year === null || s.from.startsWith(`${year}-`)));
+  const says = (s: DietSession): string =>
+    today <= s.to ? `${dayText(s.from, today)}に始まりました。会期は、${dayText(s.to, today)}までです（延長されることがあります）。` : `${dayText(s.from, today)}に始まり、${dayText(s.to, today)}に閉じました。`;
+  const last = all[0];
+  const newest = last && `${today <= last.to ? 'いまの国会' : '記録にある、いちばん新しい国会'}は、${sessionName(last)}です。${says(last)}`;
+  const what = `${year ? `${year}年の` : next || !last ? '次の' : ''}${of ? sessionKindName(of) : '国会'}`;
+  const lines =
+    !said.length ? [`${all.length ? what : '国会'}の会期や日程は、このサイトには載せていません。衆議院の「国会会期一覧」で確かめてください。`, ...(newest ? [newest] : [])]
+    : of || year !== null ? said.map(s => `${sessionName(s)}は、${says(s)}`)
+    : [newest!, ...(today <= last!.to ? [] : ['次の国会の日程は、載せていません。衆議院の「国会会期一覧」で確かめてください。'])];
+  return {
+    text: [...lines, SESSIONS].join('\n'),
+    actions: [{ label: '政策の動きを表示', run: { kind: 'updates', type: 'law', theme: 'all' } }],
+    sources: [SESSION_LIST]
+  };
+}
+
 /** 聞かれた質問の答え。このサイトの記録で答えられなければ null（ほかの規則が答える） */
 function ansBasic(ask: BasicAsk, ctx: ChatContext): ChatReply | null {
   const { model } = ctx;
@@ -3812,11 +3851,7 @@ function ansBasic(ask: BasicAsk, ctx: ChatContext): ChatReply | null {
     case 'stopped':
       return billAnswer(ask.said ? `${ask.said}された法案は？` : '成立しなかった法案は？', ctx, () => ansUpdates(undefined, true, ctx), NO_HITS);
     case 'session':
-      return {
-        text: `国会の会期や日程は、このサイトには載せていません。衆議院の「国会会期一覧」で確かめてください。\n${SESSIONS}`,
-        actions: [{ label: '政策の動きを表示', run: { kind: 'updates', type: 'law', theme: 'all' } }],
-        sources: [SESSION_LIST]
-      };
+      return ansSession(ask, ctx);
     case 'use':
       return withRequest(ask.year ? [ask.year] : [], ansTotal(ctx), ctx);
     case 'income':

@@ -114,6 +114,33 @@ export function startPlain(s: ChangeStart, today: string): string {
   return `日は${s.none ?? '未定'}`;
 }
 
+/** 文の中で言う、始まる日：「2027年4月1日（木）から2029年3月31日（土）まで」「2027年4月から1年間」「2027年度から」「2028年6月までに始まります」。日が決まっていなければ '' */
+export function startWords(c: Pick<Change, 'label' | 'start'>, today: string): string {
+  const s = c.start;
+  if (!s) return '';
+  const till = s.until ? `${dayText(s.until, today)}まで` : '';
+  if (s.on) {
+    const next = dayParts(s.and);
+    if (next) return `${dayText(s.on, today)}と、${dayText(s.and!, today)}`;
+    return isOnce(c) ? dayText(s.on, today) : `${dayText(s.on, today)}から${till}`;
+  }
+  const ym = /^(\d{4})-(\d{2})/.exec(s.month ?? s.by ?? '');
+  if (ym) return `${ym[1]}年${Number(ym[2])}月${s.month ? `から${s.note ?? till}` : 'までに始まります'}`;
+  return s.fy === undefined ? '' : s.note ? `${s.fy}年度。${s.note}` : `${s.fy}年度から${till}`;
+}
+
+/**
+ * 始まる日が、from から to のあいだに入るか。1か月より短いあいだを聞かれたときは、その月に始まると書いてあるものだけ
+ * （「2027年度」「2027年6月までに」は、その月に始まるとは決まっていない）
+ */
+export function startsIn(s: ChangeStart | undefined, from: string, to: string): boolean {
+  if (!s) return false;
+  const within = (d: string | undefined): boolean => !!d && from <= d && d <= to;
+  if (within(s.on) || within(s.and)) return true;
+  if (s.month) return from.slice(0, 7) <= s.month && s.month <= to.slice(0, 7);
+  return from.slice(0, 7) !== to.slice(0, 7) && (within(s.fy === undefined ? undefined : `${s.fy}-04-01`) || within(s.by));
+}
+
 /** その日だけのこと（投票日など）か：札が「決まった日」のもの */
 const ONCE = '決まった日';
 export const isOnce = (c: Pick<Change, 'label' | 'start'>): boolean => c.label === ONCE || !!c.start?.and;

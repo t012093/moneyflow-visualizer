@@ -584,6 +584,8 @@ export interface Matter {
 export interface DietSession {
   /** 国会の回次（222）。法案の案件のID（gian:kaku-222-1）の、まん中の番号と同じ */
   no: number;
+  /** 国会の種類（一覧の書き方のまま）。画面と答えでは、ふだんのことば（「通常国会」「臨時国会」「特別国会」）で言う */
+  kind?: '常会' | '臨時会' | '特別会';
   /** 召集の日（YYYY-MM-DD） */
   from: string;
   /** 会期の終わりの日（YYYY-MM-DD）。開いているあいだに延長されたら、書き直す */

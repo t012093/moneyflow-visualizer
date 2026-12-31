@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildModel } from '../data/model.ts';
 import { appData, matter, update } from '../test/fixtures.ts';
 import type { Change, Matter, MatterEvent, UpdateItem } from '../types.ts';
-import { billTrack, changesPage, draftTrack, endWord, fromWord, idOfKey, keyFor, lawName, linkName, sessionText, startPlain, startView, talkView, toFace, type ChangesPage, type TrackStop } from './changes.ts';
+import { billTrack, changesPage, draftTrack, endWord, fromWord, idOfKey, keyFor, lawName, linkName, sessionText, startPlain, startsIn, startView, startWords, talkView, toFace, type ChangesPage, type TrackStop } from './changes.ts';
 
 const DAY = '2026-12-31';
 const SESSIONS = [
@@ -14,6 +14,31 @@ const view = (s: Parameters<typeof startView>[0], today: string, decided = true,
   const v = startView(s, today, { decided, once });
   return v ? [v.top, v.main, v.sub, v.state ?? '', v.phase].join('|') : 'null';
 };
+
+describe('文の中で言う「いつから」', () => {
+  it('始まる日を、1つの句で。終わる日・添えることばがあれば、それも', () => {
+    const say = (start: Change['start'], label?: '決まった日'): string => startWords({ ...(label ? { label } : {}), ...(start ? { start } : {}) }, DAY);
+    expect(say({ on: '2027-04-01', until: '2029-03-31' })).toBe('2027年4月1日（木）から2029年3月31日（土）まで');
+    expect(say({ on: '2026-12-16' })).toBe('12月16日（水）から');
+    expect(say({ on: '2027-07-25' }, '決まった日')).toBe('2027年7月25日（日）');
+    expect(say({ on: '2027-04-11', and: '2027-04-25' }, '決まった日')).toBe('2027年4月11日（日）と、2027年4月25日（日）');
+    expect(say({ month: '2027-04', until: '2028-03-31', note: '1年間' })).toBe('2027年4月から1年間');
+    expect(say({ month: '2027-10' })).toBe('2027年10月から');
+    expect(say({ fy: 2027 })).toBe('2027年度から');
+    expect(say({ fy: 2027, note: '始まる月は、書かれていません' })).toBe('2027年度。始まる月は、書かれていません');
+    expect(say({ by: '2027-06-08' })).toBe('2027年6月までに始まります');
+    expect([say({ none: '未定' }), say(undefined)]).toEqual(['', '']);
+  });
+
+  it('言われたあいだに始まるか。1か月だけを聞かれたら、その月に始まると書いてあるものだけ', () => {
+    const inApril = (s: Change['start']): boolean => startsIn(s, '2027-04-01', '2027-04-31');
+    const in2027 = (s: Change['start']): boolean => startsIn(s, '2027-01-01', '2027-12-31');
+    for (const s of [{ on: '2027-04-01' }, { on: '2027-03-30', and: '2027-04-25' }, { month: '2027-04' }]) expect([inApril(s), in2027(s)], JSON.stringify(s)).toEqual([true, true]);
+    // 年度と「…までに」は、その月に始まるとは決まっていない
+    for (const s of [{ fy: 2027 }, { by: '2027-04-20' }, { on: '2027-05-01' }, { month: '2027-10' }]) expect([inApril(s), in2027(s)], JSON.stringify(s)).toEqual([false, true]);
+    for (const s of [{ on: '2028-01-01' }, { fy: 2028 }, { by: '2028-06-17' }, { none: '未定' as const }, undefined]) expect([inApril(s), in2027(s)], JSON.stringify(s)).toEqual([false, false]);
+  });
+});
 
 describe('いつから', () => {
   it('始まる日：年・月日・曜日を分け、決まったことには、きょうから見て何日かを言う', () => {

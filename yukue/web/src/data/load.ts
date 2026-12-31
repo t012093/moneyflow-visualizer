@@ -838,13 +838,16 @@ function cleanMatter(v: unknown): Matter | null {
   };
 }
 
-/** 国会の会期。新しいものから。番号と日付が読めないものは捨てる */
+const SESSION_KINDS = ['常会', '臨時会', '特別会'] as const;
+
+/** 国会の会期。新しいものから。番号と日付が読めないものは捨てる（種類は、読めなければ、その印だけを捨てる） */
 function cleanSessions(v: unknown): DietSession[] {
   if (!Array.isArray(v)) return [];
   const out = v.flatMap((s): DietSession[] => {
     if (!isObj(s) || !isInt(s.no)) return [];
     const [from, to] = [ymd(s.from), ymd(s.to)];
-    return from && to && from <= to ? [{ no: s.no, from, to }] : [];
+    const kind = SESSION_KINDS.find(k => k === s.kind);
+    return from && to && from <= to ? [{ no: s.no, ...(kind ? { kind } : {}), from, to }] : [];
   });
   return out.sort((a, b) => b.no - a.no);
 }

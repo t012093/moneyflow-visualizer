@@ -51,9 +51,13 @@ function onCalendar(v: string | undefined): boolean {
   return !Number.isNaN(t) && new Date(t).toISOString().startsWith(v);
 }
 
+/** 国会の種類（衆議院の「国会会期一覧」の書き方） */
+const SESSION_KINDS: readonly unknown[] = ['常会', '臨時会', '特別会'] satisfies DietSession['kind'][];
+
 /** 国会の会期の書きまちがい。無ければ null */
 function sessionProblem(s: Partial<DietSession>): string | null {
   if (!Number.isInteger(s.no) || (s.no as number) < 1) return '国会の会期の no（回次）が、番号ではありません';
+  if (s.kind !== undefined && !SESSION_KINDS.includes(s.kind)) return `第${s.no}回国会の kind（種類）が、${SESSION_KINDS.join('・')} のどれでもありません`;
   for (const [k, v] of [['from', s.from], ['to', s.to]] as const) if (!onCalendar(v)) return `第${s.no}回国会の ${k} が、暦にある日付（YYYY-MM-DD）ではありません`;
   return s.from! > s.to! ? `第${s.no}回国会の会期の終わりが、召集の日より前です` : null;
 }
@@ -76,7 +80,7 @@ export function loadCuratedMatters(file: string): { defs: CuratedMatterDef[]; se
   for (const s of raw.sessions ?? []) {
     const problem = sessionProblem(s) ?? (sessions.some(x => x.no === s.no) ? `第${s.no}回国会の会期が、2つあります` : null);
     if (problem) errors.push(problem);
-    else sessions.push({ no: s.no, from: s.from, to: s.to });
+    else sessions.push({ no: s.no, ...(s.kind ? { kind: s.kind } : {}), from: s.from, to: s.to });
   }
   sessions.sort((a, b) => b.no - a.no);
   for (const d of raw.items ?? []) {

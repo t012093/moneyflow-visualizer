@@ -756,8 +756,10 @@ export function pickByTheme(
     const age = daysBetween(u.date, today);
     return age != null && age <= days;
   };
-  const recent = pool.filter(isRecent).sort(byWeight);
+  // 会期の終わりに、成立しなかった法案がまとめて「未了」になる。新しいというだけで、その分野の動きとして先に出さない
+  const fresh = (u: UpdateItem): boolean => isRecent(u) && !STOPPED.test(u.stage?.label ?? '');
+  const recent = pool.filter(fresh).sort(byWeight);
   if (recent.length >= count) return recent.slice(0, count);
-  const older = pool.filter(u => !isRecent(u)).sort(byWeight);
+  const older = pool.filter(u => !fresh(u)).sort(byWeight);
   return [...recent, ...older].slice(0, count);
 }

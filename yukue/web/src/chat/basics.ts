@@ -5,6 +5,7 @@
  */
 import { yearsSaid, type YearSaid } from './asks.ts';
 import { spentAsk } from './flowAsk.ts';
+import type { DietSession } from '../types.ts';
 import { plain } from './only.ts';
 import { PAST, pastSpan, type Past } from './past.ts';
 
@@ -17,8 +18,8 @@ export type BasicAsk =
   | { kind: 'stopped'; said: string }
   /** 国会で、いま話し合っていること。house は、言われた院（どちらとも言っていなければ ''） */
   | { kind: 'debate'; house: '衆議院' | '参議院' | '' }
-  /** 国会の会期・日程 */
-  | { kind: 'session' }
+  /** 国会の会期・日程。next は「次の国会」、of は言われた国会の種類（「臨時国会はいつまで？」）、year は言われた年（「来年の国会はいつから？」） */
+  | { kind: 'session'; next: boolean; of: NonNullable<DietSession['kind']> | ''; year: number | null }
   /** 国のお金の、使いみち（year は、言われた年度）・入り口・足りているか */
   | { kind: 'use'; year: YearSaid | null }
   | { kind: 'income' }
@@ -62,8 +63,15 @@ const OPENED =
 const SESSION_RE = full(
   `${NEXT}${DIET}(?:は|って|が|の)?(?:もう|まだ|いま|今|現在|きょう|今日|年内(?:は|に)?)*${OPENED}`,
   `${NEXT}${DIET}(?:の|は|って|が)?(?:会期末?|日程|予定|スケジュール|期間)(?:は|って)?(?:いつ(?:まで|から|ごろ)?|何日(?:まで|から|間)?|どう(?:なって(?:い)?る)?)?`,
-  `${NEXT}${DIET}(?:は|って|が|の)?(?:いつ|何日|何月)(?:まで|から|ごろ|に)?(?:開(?:く|か(?:れる|れます))|ひらく|始ま(?:る|ります)|はじまる|終わ(?:る|ります)|おわる|閉(?:じる|じます|会(?:する|します)?)|ある|あります|やって(?:い)?る|続く|続きます)?`
+  `${NEXT}${DIET}(?:は|って|が|の)?(?:いつ|何日|何月)(?:まで|から|ごろ|に)?(?:開(?:く|いた|き(?:ます|ました)|か(?:れる|れます|れた|れました))|ひらく|始ま(?:る|った|り(?:ます|ました))|はじま(?:る|った)|終わ(?:る|った|り(?:ます|ました))|おわ(?:る|った)|閉(?:じ(?:る|た|ます|ました)|会(?:する|した|します|しました)?)|ある|あります|やって(?:い)?る|続く|続きます)?`
 );
+/** 言われた国会：何回めの国会かは言わないので、種類と年で読む */
+function sessionSaid(s: string, today: string): BasicAsk {
+  const of = s.includes('通常') ? '常会' : s.includes('臨時') ? '臨時会' : s.includes('特別') ? '特別会' : '';
+  const y = /^(?:(再来年|来年|今年)|令和(\d+)年|(\d{4})年)/.exec(s);
+  const now = Number(today.slice(0, 4));
+  return { kind: 'session', next: /^(?:次|つぎ)/.test(s), of, year: !y ? null : y[1] ? now + { 再来年: 2, 来年: 1, 今年: 0 }[y[1]]! : y[2] ? 2018 + Number(y[2]) : Number(y[3]) };
+}
 /** 「閣議決定は？」「きょうの閣議は？」「内閣の動きは？」「25日の閣議で決まった政令の件名だけ一覧で」 */
 const MEETING_RE = full(`${WHEN}(?:[0-9]+月)?(?:[0-9]+日の)?閣議で(?:決まった|決めた|決定した)(?:法律|法案|政令|条約|もの|こと|案件|件名|題名?|の|と|や|、)*(?:だけ|一覧|件名|を|は|で|に|して)*`, `${WHEN}(?:${CABINET}(?:の|で|が))?${WHEN}(?:新しい|最新の)?閣議(?:決定)?(?:した|された)?(?:の?(?:こと|もの|一覧|内容|事項|案件|結果))?`, `${WHEN}(?:内閣|高市(?:内閣|政権)|政権)の${WHEN}動き`, `${WHEN}${CABINET}の${WHEN}(?:新しい|最新の)?決定(?:した|された)?(?:事項|内容|こと|もの)?`);
 /** 「国会で何が決まった？」「政府は最近何をした？」「国会で何があった？」[1] が国会、[2] が政府 */
@@ -149,7 +157,7 @@ export function basicAsk(q: string, today: string): BasicAsk | null {
   if (REQUEST_RE.test(s)) return { kind: 'request', year };
   // 「予算の使い残しは？」「国の予算はちゃんと使われた？」：使った額と、使わずに残った額は、決算の記録にある
   if (SETTLED_RE.test(s) || (/予算|国の|政府/.test(s) && spentAsk(s))) return { kind: 'settled', year, tax: s.includes('税収') };
-  if (SESSION_RE.test(s)) return { kind: 'session' };
+  if (SESSION_RE.test(s)) return sessionSaid(s, today);
   if (DEBATE_RE.test(s)) return { kind: 'debate', house: /衆/.test(s) ? '衆議院' : /参/.test(s) ? '参議院' : '' };
   const past = pastIn(s, today);
   if (MEETING_RE.test(s)) return { kind: 'decided', by: 'cabinet', past, of: '' };

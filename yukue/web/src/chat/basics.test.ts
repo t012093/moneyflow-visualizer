@@ -44,7 +44,10 @@ describe('このサイトの中心の質問を読む', () => {
     const SAID: [BasicAsk, string[]][] = [
       [{ kind: 'debate', house: '' }, ['国会で何をしている？', '国会は何をしている？', '国会で何を話し合っている？', '国会で審議しているのは？', '国会の動きは？', '国会はどうなってる？', '国会がやっていることは？']],
       [{ kind: 'debate', house: '参議院' }, ['参議院で何をしている？', '参議院の動きは？']],
-      [{ kind: 'session' }, ['国会はいつまで？', '国会の会期は？', '臨時国会はいつまで？', '次の国会はいつ？', '通常国会はいつから？', '国会の日程は？']],
+      [{ kind: 'session', next: false, of: '', year: null }, ['国会はいつまで？', '国会の会期は？', '国会の日程は？', '国会はいつ終わった？', '国会はいつ閉じましたか？']],
+      [{ kind: 'session', next: false, of: '臨時会', year: null }, ['臨時国会はいつまで？', '臨時国会はいつ始まった？', '臨時国会はいつ閉会した？']],
+      [{ kind: 'session', next: false, of: '常会', year: null }, ['通常国会はいつから？']],
+      [{ kind: 'session', next: true, of: '', year: null }, ['次の国会はいつ？', '次の国会はいつ始まる？']],
       [{ kind: 'use', year: null }, ['国のお金は何に使われている？', '国は何にお金を使っている？', '国はお金を何に使っているの', '予算の内訳は？', '予算は何に使う？', '国の予算の使いみちは？']],
       [{ kind: 'income' }, ['国はどうやってお金を集めている？', '国のお金はどこから来るの？', '国の財源は？', '国の収入は何？']],
       [{ kind: 'short' }, ['国は赤字？', '国のお金は足りている？', '国の財政は？', '財政赤字は？']],
@@ -87,7 +90,9 @@ describe('このサイトの中心の質問を読む', () => {
     for (const q of ['会議で決まったことは？', '会社で決まったことは？', '家族で決めたことは？', '話し合いで決まったことは？']) expect(read(q), q).toBeNull();
   });
   it('国会が、いま開いているか・終わったか・いつ始まるか', () => {
-    for (const q of ['国会は今やってる？', '今国会開いてる？', '国会は終わった？', '国会は休み？', '国会は延長された？', '来年の国会はいつから？', '2027年の通常国会はいつ？', '次の国会はいつ始まる？']) expect(read(q), q).toEqual({ kind: 'session' });
+    for (const q of ['国会は今やってる？', '今国会開いてる？', '国会は終わった？', '国会は休み？', '国会は延長された？']) expect(read(q), q).toEqual({ kind: 'session', next: false, of: '', year: null });
+    // 言われた年と、国会の種類
+    for (const [q, of, year] of [['来年の国会はいつから？', '', 2027], ['2027年の通常国会はいつ？', '常会', 2027], ['令和8年の特別国会はいつ？', '特別会', 2026]]) expect(read(q as string), q as string).toEqual({ kind: 'session', next: false, of, year });
   });
   it('ほかのことを聞いている質問は、読まない', () => {
     const OTHER = [
@@ -173,12 +178,32 @@ describe('決まったことの答え', () => {
 });
 
 describe('国会と、国のお金の答え', () => {
-  it('国会で話し合っていることは、審議中の法案。会期は、載せていないことと、衆議院の一覧', () => {
+  it('国会で話し合っていることは、審議中の法案', () => {
     expect(ask('国会で何をしている？').text).toBe(ask('審議中の法案は？').text);
     expect(ask('参議院の動きは？').text).toBe(ask('参議院で審議中の法案は？').text);
-    const when = ask('国会はいつまで？');
-    expect(when.text).toContain('国会の会期や日程は、このサイトには載せていません。');
-    expect(when.sources).toEqual([{ name: '衆議院「国会会期一覧」', url: expect.stringMatching(/^https:\/\/www\.shugiin\.go\.jp\//) }]);
+  });
+  it('国会の会期は、記録にある国会の日付。次の国会のことは、載せていないことと、衆議院の一覧', () => {
+    const sessions = [{ no: 222, kind: '臨時会' as const, from: '2026-10-05', to: '2026-12-23' }, { no: 221, kind: '特別会' as const, from: '2026-02-18', to: '2026-07-25' }];
+    const say = (q: string, day: string, own: typeof sessions | undefined = sessions) => {
+      const m = makeModel(appData({ matters: { generatedAt: `${day}T04:30:00+09:00`, ...(own?.length ? { sessions: own } : {}), items: [] } }));
+      return localAnswer(q, { ...ctxOf(open(), day), model: m });
+    };
+    const first = (q: string, day: string, own?: typeof sessions): string => say(q, day, own).text.split('\n')[0]!;
+    const [late, mid] = ['2026-12-31', '2026-11-20'];
+    // 開いているあいだと、閉じたあと。閉じたあとは、次の国会がもう始まったかは分からないので、「記録にある」と言う
+    expect(first('国会はいつまで？', mid)).toBe('いまの国会は、臨時国会（第222回）です。10月5日（月）に始まりました。会期は、12月23日（水）までです（延長されることがあります）。');
+    for (const q of ['国会はいつまで？', '国会は今やってる？', '国会はいつ終わった？']) expect(first(q, late), q).toBe('記録にある、いちばん新しい国会は、臨時国会（第222回）です。10月5日（月）に始まり、12月23日（水）に閉じました。');
+    expect(say('国会はいつまで？', late).text).toContain('\n次の国会の日程は、載せていません。衆議院の「国会会期一覧」で確かめてください。');
+    expect(say('国会はいつまで？', mid).text).not.toContain('載せていません');
+    // 種類や年を言っていれば、その国会。記録に無ければ、載せていないこと
+    expect(first('臨時国会はいつ終わった？', late)).toBe('臨時国会（第222回）は、10月5日（月）に始まり、12月23日（水）に閉じました。');
+    expect(first('2026年の特別国会はいつ？', late)).toBe('特別国会（第221回）は、2月18日（水）に始まり、7月25日（土）に閉じました。');
+    expect(first('次の国会はいつ？', late)).toBe('次の国会の会期や日程は、このサイトには載せていません。衆議院の「国会会期一覧」で確かめてください。');
+    expect(first('通常国会はいつから？', late)).toBe('通常国会の会期や日程は、このサイトには載せていません。衆議院の「国会会期一覧」で確かめてください。');
+    expect(first('来年の国会はいつから？', late)).toBe('2027年の国会の会期や日程は、このサイトには載せていません。衆議院の「国会会期一覧」で確かめてください。');
+    // 会期の記録が無いとき（まだ届いていないときも）
+    expect(say('国会はいつまで？', late, []).text).toMatch(/^国会の会期や日程は、このサイトには載せていません。/);
+    expect(say('国会はいつまで？', late).sources).toEqual([{ name: '衆議院「国会会期一覧」', url: expect.stringMatching(/^https:\/\/www\.shugiin\.go\.jp\//) }]);
   });
   it('使いみち・入り口・足りているかは、お金の流れの額で', () => {
     const total = ask('国の予算はいくら？').text;

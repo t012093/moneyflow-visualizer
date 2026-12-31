@@ -7,6 +7,12 @@ import type { DietSession, Matter } from './types.ts';
 /** 法案の案件のID（gian:kaku-222-1）が言う、国会の回次。法案でなければ null */
 export const billSession = (id: string): number | null => Number(/^gian:[a-z]+-(\d+)-\d+$/.exec(id)?.[1]) || null;
 
+const KIND_NAMES = { 常会: '通常国会', 臨時会: '臨時国会', 特別会: '特別国会' } as const;
+/** ふだんの呼び名：「臨時国会（第222回）」。種類が書かれていなければ「第222回国会」 */
+export const sessionName = (s: Pick<DietSession, 'no' | 'kind'>): string => (s.kind ? `${KIND_NAMES[s.kind]}（第${s.no}回）` : `第${s.no}回国会`);
+/** 国会の種類の、ふだんの呼び名（「常会」→「通常国会」） */
+export const sessionKindName = (k: NonNullable<DietSession['kind']>): string => KIND_NAMES[k];
+
 /** 成立した案件か（段階の並びに「成立」があり、そこまで着いている） */
 export const hasPassed = (m: Pick<Matter, 'steps' | 'cur'>): boolean => {
   const at = m.steps.indexOf('成立');

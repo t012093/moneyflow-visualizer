@@ -252,6 +252,9 @@ describe('ホームに出す分', () => {
     expect(ids(pickByTheme(list, 'social', 2, '2026-11-25', 3))).toEqual(['opinion', 'visit']);
     expect(ids(pickByTheme(list, 'industry', 2, '2026-11-25'))).toEqual(['other']);
     expect(pickByTheme(list, 'defense', 2, '2026-11-25')).toEqual([]);
+    // 成立しなかった法案は、新しくても、先に出さない（前の月の動きといっしょに、重要度の高い順）
+    const dead = update({ id: 'dead', date: '2026-11-24', theme: 'social', importance: 60, title: '法律案、成立せず', stage: { steps: ['国会審議', '成立'], index: 0, label: '未了' } });
+    expect(ids(pickByTheme([...list, dead], 'social', 6, '2026-11-25'))).toEqual(['bill', 'law', 'opinion', 'visit', 'old', 'dead']);
     // 元の配列は並べ替えない
     expect(ids(list)).toEqual(['visit', 'law', 'bill', 'opinion', 'old', 'jinji', 'other']);
   });

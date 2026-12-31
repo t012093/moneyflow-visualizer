@@ -280,17 +280,18 @@ test('国会の会期：人が書いた回次と日付を、新しいものか�
   const dir = mkdtempSync(join(tmpdir(), 'yukue-sessions-'));
   const file = join(dir, 'curated.json');
   writeFileSync(file, JSON.stringify({
-    sessions: [{ no: 221, from: '2026-02-18', to: '2026-07-25' }, { no: 222, from: '2026-10-05', to: '2026-12-23', memo: 'x' }, { no: 0, from: '2026-01-01', to: '2026-01-02' }, { no: 223, from: '2027年1月', to: '2027-06-20' }, { no: 224, from: '2027-08-10', to: '2027-08-01' }, { no: 225, from: '2027-02-30', to: '2027-08-01' }, { no: 222, from: '2026-10-05', to: '2026-12-24' }],
+    sessions: [{ no: 221, from: '2026-02-18', to: '2026-07-25' }, { no: 222, kind: '臨時会', from: '2026-10-05', to: '2026-12-23', memo: 'x' }, { no: 0, from: '2026-01-01', to: '2026-01-02' }, { no: 223, from: '2027年1月', to: '2027-06-20' }, { no: 224, from: '2027-08-10', to: '2027-08-01' }, { no: 225, from: '2027-02-30', to: '2027-08-01' }, { no: 222, from: '2026-10-05', to: '2026-12-24' }, { no: 220, kind: '通常国会', from: '2026-01-23', to: '2026-01-23' }],
     items: []
   }));
   const r = loadCuratedMatters(file);
-  assert.deepEqual(r.sessions, [{ no: 222, from: '2026-10-05', to: '2026-12-23' }, { no: 221, from: '2026-02-18', to: '2026-07-25' }]);
+  assert.deepEqual(r.sessions, [{ no: 222, kind: '臨時会', from: '2026-10-05', to: '2026-12-23' }, { no: 221, from: '2026-02-18', to: '2026-07-25' }]);
   assert.deepEqual(r.errors, [
     '国会の会期の no（回次）が、番号ではありません',
     '第223回国会の from が、暦にある日付（YYYY-MM-DD）ではありません',
     '第224回国会の会期の終わりが、召集の日より前です',
     '第225回国会の from が、暦にある日付（YYYY-MM-DD）ではありません',
-    '第222回国会の会期が、2つあります'
+    '第222回国会の会期が、2つあります',
+    '第220回国会の kind（種類）が、常会・臨時会・特別会 のどれでもありません'
   ]);
   // 会期を書いていないファイルも、いままでどおり読める
   writeFileSync(file, JSON.stringify({ items: [hosei] }));

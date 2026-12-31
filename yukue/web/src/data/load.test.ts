@@ -308,8 +308,8 @@ describe('案件（matters.json）', () => {
     const file = cleanMatters({
       items: [],
       sessions: [
-        { no: 221, from: '2026-02-18', to: '2026-07-25' },
-        { no: 222, from: '2026-10-05', to: '2026-12-23' },
+        { no: 221, kind: 'なぞの会', from: '2026-02-18', to: '2026-07-25' },
+        { no: 222, kind: '臨時会', from: '2026-10-05', to: '2026-12-23' },
         { no: '223', from: '2027-01-20', to: '2027-06-18' },
         { no: 224, from: '2027-02-30', to: '2027-06-18' },
         { no: 225, from: '2027-06-18', to: '2027-01-20' },
@@ -318,8 +318,9 @@ describe('案件（matters.json）', () => {
         null
       ]
     });
+    // 国会の種類は、一覧の3つのどれでもなければ、その印だけを捨てる
     expect(file?.sessions).toEqual([
-      { no: 222, from: '2026-10-05', to: '2026-12-23' },
+      { no: 222, kind: '臨時会', from: '2026-10-05', to: '2026-12-23' },
       { no: 221, from: '2026-02-18', to: '2026-07-25' }
     ]);
     for (const sessions of [undefined, [], 'x', [{ no: 222 }]]) expect(cleanMatters({ items: [], sessions })).not.toHaveProperty('sessions');

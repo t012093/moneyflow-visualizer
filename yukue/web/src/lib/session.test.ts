@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { billSession, hasPassed, latestSession } from '../../../shared/session.ts';
+import { billSession, hasPassed, latestSession, sessionName } from '../../../shared/session.ts';
 
 /** 国会の会期と、その国会の法案（shared/session.ts）。画面とAIのサーバーが同じものを使う */
 const SESSIONS = [
@@ -23,6 +23,15 @@ describe('法案の国会', () => {
     expect(hasPassed(bill('shu-222-3', 1))).toBe(true);
     expect(hasPassed(bill('shu-222-3', 2))).toBe(true);
     expect(hasPassed({ steps: ['検討', '決定'], cur: 1 })).toBe(false);
+  });
+});
+
+describe('国会の呼び名', () => {
+  it('種類が書いてあれば、ふだんのことばで。無ければ、回次だけ', () => {
+    expect(sessionName({ no: 222, kind: '臨時会' })).toBe('臨時国会（第222回）');
+    expect(sessionName({ no: 220, kind: '常会' })).toBe('通常国会（第220回）');
+    expect(sessionName({ no: 221, kind: '特別会' })).toBe('特別国会（第221回）');
+    expect(sessionName({ no: 221 })).toBe('第221回国会');
   });
 });
 
