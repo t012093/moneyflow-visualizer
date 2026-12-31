@@ -6,7 +6,7 @@ const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { COL, PHONES, STEP, widths } = require('../lib/steps.cjs');
-const { BASE, check, skip, listedGrants, getJson, fontsSettled } = require('../lib/kit.cjs');
+const { BASE, check, skip, listedGrants, getJson, fontsSettled, UP_LIST, listOnly, viewSel } = require('../lib/kit.cjs');
 const { sameNames } = require('./shared/names.cjs');
 const { pagesOf, storageOf, savedOf, toPage, calm, still } = require('./shared/pages.cjs');
 const { openSaved, people } = require('./shared/records.cjs');
@@ -375,11 +375,12 @@ async function names(R) {
   const EVENT = '確かめ用の同じ日の決定';
   const bills = ((data.matters && data.matters.items) || []).filter(m => m.origin === 'bill' && !m.stop).slice(0, 2);
   const moved = bills.map(m => ({ ...m, cur: m.steps.length - 1, events: [...m.events, { date: today, at: m.steps.length - 1, text: EVENT, links: m.links }], updatedAt: today }));
-  const [first] = data.updates.items.filter(u => !u.noise);
+  // 同じ題の動きが2つ（出したところだけがちがう）：動きの一覧の、いちばん上に。変わることを書いた動きは写さない（「政策の動き」に、同じ行が2つ出てしまう）
+  const first = { ...data.updates.items.find(u => !u.noise && listOnly(data, u)), date: today };
   const twin = { ...first, id: `${cases.SYN}same-title`, ministry: '環境省', links: [{ name: '発表', url: 'https://www.example.go.jp/same' }] };
   const files = {
     'matters.json': { ...data.matters, items: [...moved, ...data.matters.items.filter(m => !bills.includes(m))] },
-    'updates/latest.json': { ...data.updates, items: [first, twin, ...data.updates.items.filter(u => u !== first)] }
+    'updates/latest.json': { ...data.updates, items: [first, twin, ...data.updates.items.filter(u => u.id !== first.id)] }
   };
   const saved = savedOf(R);
   saved['yukue.watch'] = { ...saved['yukue.watch'], matters: moved.map(m => ({ id: m.id, cur: m.cur - 1, title: m.title })) };
@@ -570,7 +571,7 @@ function cutInside(held) {
 
 async function phrases(R) {
   const { browser, deepViews } = R;
-  const views = ['home', 'flow', 'flow/social', 'flow/defense', 'updates', 'find/all', 'projects', ...deepViews.map(d => `${d.view}/${d.id}`), 'about', 'connect'];
+  const views = ['home', 'flow', 'flow/social', 'flow/defense', 'updates', UP_LIST, 'find/all', 'projects', ...deepViews.map(d => `${d.view}/${d.id}`), 'about', 'connect'];
   for (const width of [1440, 1024, 390, 320]) {
     const where = `文節のまとまり/${width}`;
     console.log(`\n== ${where} ==`);
@@ -579,7 +580,7 @@ async function phrases(R) {
     const page = await context.newPage();
     for (const view of views) {
       await page.goto(BASE + '#' + view);
-      await page.waitForSelector(`section.view[data-view="${view.split('/')[0]}"]`);
+      await page.waitForSelector(viewSel(view));
       await calm(page);
       await fontsSettled(page);
       await page.waitForTimeout(300);
@@ -704,10 +705,10 @@ async function squeezed(R) {
   // はじめて来た人の、帯の答え。いちばんせまい電話でも、語の途中で折れない
   const where = 'せまい所の文/はじめての人/320';
   const { page, go, done } = await openSaved(R, where, { width: 320 });
-  for (const view of ['watch', 'me', 'find', 'apply', 'updates', 'projects', 'search']) {
+  for (const view of ['watch', 'me', 'find', 'apply', 'updates', UP_LIST, 'projects', 'search']) {
     await go(view);
     await fontsSettled(page);
-    const ans = await page.evaluate(linesOf, `#v-${view} .k-ans`);
+    const ans = await page.evaluate(linesOf, `#v-${view.split('/')[0]} .k-ans`);
     check(where, `${view}：帯の答えは、語の途中で折れない`, ans.every(x => x.cut.length === 0), ans);
   }
   await done();
@@ -782,6 +783,7 @@ async function menus(R) {
   const OPEN = [
     ['政策の動き', 'updates', `updates/${encodeURIComponent(move.id)}`],
     ['政策の動き（しぼり込み）', 'updates', 'updates/type=law'],
+    ['動きの一覧', 'updates', UP_LIST],
     ['ウォッチ', 'watch', `watch/${encodeURIComponent(item.id)}`],
     ['マイページ', 'me', 'me/staff'],
     ['事業と支出先', 'projects', 'projects/m=m24'],
@@ -861,7 +863,7 @@ async function pressed(R) {
       );
     const bad = [];
     let went = 0;
-    for (const view of ['home', 'me', 'watch', 'updates']) {
+    for (const view of ['home', 'me', 'watch', 'updates', UP_LIST]) {
       await go(view);
       for (const { i, text } of await plain()) {
         const btn = page.locator('#main button').nth(i);

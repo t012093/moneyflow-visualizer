@@ -22,6 +22,7 @@ import { billShort } from '../lib/flow2/bills.ts';
 import { POOL_ID } from '../lib/flowModel.ts';
 import { flowPageOf, pageItem, pageLead, type FlowPage } from '../lib/flowPage.ts';
 import { amountText, choOf, fmtCho, pieces, sharePct, totalOf } from '../lib/format.ts';
+import { bigMovesSince } from '../lib/homeNews.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { changeWords } from '../lib/money/words.ts';
 import { levelText, matchPrograms, type ProgramMatch } from '../lib/match.ts';
@@ -1518,7 +1519,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   const pct = /(?<!\d)\d+%/.exec(q.normalize('NFKC'))?.[0];
   const rateNow = !!pct && !!rateLaw && !!srcName && !!model.srcById.get(srcName.id)?.desc.includes(pct) && !`${rateLaw.title}${rateLaw.summary}`.includes(pct);
   if (rateLaw && !rateNow && RATE_CHANGE_RE.test(rest) && !/動き|ニュース|税収|いくら/.test(rest)) return ansUpdate(rateLaw, ctx);
-  if (briefAsk(rest, !!theme || !!topicWords(q, model.programs).split(' ').filter(x => !plainNews(x))[0])) return ansBrief(ctx);
+  if (briefAsk(rest, !!theme || !!topicWords(q, model.programs).split(' ').filter(x => !plainNews(x))[0])) return ansBrief(q, ctx);
   // 「減税の法律は？」「税制改正は？」「防衛増税はいつから？」：そのことばがサイトに無ければ、かわりに税の動きを並べる（予算の税収や、防衛の動きではなく）
   const taxTalk = names.some(n => n.kind === 'src') || /税収|財源/.test(rest) ? undefined : /[\p{Script=Han}\p{Script=Katakana}ー]*(?:増税|減税|税制)[\p{Script=Han}]*/u.exec(q)?.[0];
   if (/法案/.test(rest) && !names.length && !theme && !topicWords(q, model.programs)) return ansUpdates(undefined, false, ctx, 'law');
@@ -2492,10 +2493,13 @@ const BRIEF_LATE = {
 /**
  * 「きょうのまとめは？」。まとめのファイルが、まだ届いていない・読めなかったときは、そう言ってから、
  * 集めた動きから選んだもの（resolveBriefing。はじめの文は、そこから選んだと言う：briefLead）を答える。
- * 読めなかったときは、答えの下に、まとめだけを読み直すボタン（retryAct）
+ * 読めなかったときは、答えの下に、まとめだけを読み直すボタン（retryAct）。
+ * 動きを集めた日より後に、法律・法案や予算のおもな動きが入っていれば（model.later）、そちらの大きなものを答える（日付を言って聞かれたときは、その日のまとめ）
  */
-function ansBrief(ctx: ChatContext): ChatReply {
+function ansBrief(q: string, ctx: ChatContext): ChatReply {
   const { model } = ctx;
+  const newer = /\d日/.test(q) ? null : ansSinceBrief(ctx);
+  if (newer) return newer;
   const late = fileUnsure(model.data, 'briefing');
   const retry = late === 'failed' ? { actions: [retryAct('briefing')] } : {};
   const tops = resolveBriefing(model.data.briefing, model.updates).slice(0, 3);
@@ -2515,6 +2519,23 @@ function ansBrief(ctx: ChatContext): ChatReply {
     ...retry,
     source: names.length ? `出典：${names.join('、')}` : undefined,
     sources: updateLinks(tops.map(t => t.update))
+  };
+}
+
+/** 動きを集めた日より後に入った、人が書いた大きな動き5件まで（まとめのファイルは使わない）。無ければ null */
+function ansSinceBrief(ctx: ChatContext): ChatReply | null {
+  const { model, today } = ctx;
+  const day = jstDayOf(model.data.updates.generatedAt);
+  const later = model.later && jstDayOf(model.later.at);
+  const rows = day && later ? bigMovesSince(model.updates, day, today, 5) : [];
+  if (!rows.length || !later) return null;
+  const till = later < today ? later : today;
+  const old = oldLead(ctx);
+  return {
+    text: `${old}${old ? 'そのあとの分' : `${dayText(till, today)}までの動き`}のうち、とくに大きなものは次の${rows.length}件です。\n${rows.map(u => updateRow(u, ctx)).join('\n')}`,
+    action: { label: '政策の動きを表示', run: { kind: 'updates', type: 'all', theme: 'all' } },
+    // 出典は、1件に1つずつ（はじめの1件のページだけが並ばないように）
+    sources: updateLinks(rows.map(u => ({ ...u, links: safeLinks(u.links).slice(0, 1) })))
   };
 }
 

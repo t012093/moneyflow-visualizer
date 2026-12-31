@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { fyLabel, fyOf } from '../lib/dates.ts';
+import { fyLabel, fyOf, jstDayOf } from '../lib/dates.ts';
 import { isOver, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants, nearArea } from '../lib/jgrants.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
-import { acts, ask, data, model, nextBudgetLine, open, prog, today } from '../test/realData.ts';
+import { acts, ask, data, lastDay, model, nextBudgetLine, open, prog, today } from '../test/realData.ts';
 import { worked } from '../test/worked.ts';
 import { aboutMe, bareThing, cityIn, doItForMeAsk, firmKindAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, howAsk, localMoney, needAsk, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, wasteAsk, watchHelpAsk, whoAsk, yearDigits } from './asks.ts';
 import { prefShort } from './grants.ts';
 import { ansSelf, nounWords } from './local.ts';
+import { BRIEF_QUESTION } from './screen.ts';
 import { NEEDS } from './needs.ts';
 import { withoutLead } from './only.ts';
 
@@ -18,6 +19,18 @@ const UNKNOWN = 'この質問には、決まった規則では答えられませ
 describe('まとめ：「今日」だけ、または動きのことばといっしょのときだけ', () => {
   it('まとめを答える', () => {
     for (const q of ['今日の動きは？', '今日のニュースを教えて', '今日のまとめ', 'まとめを見せて', '今日何があった？', '今日は？', 'けさの発表は？', '今週の政策のまとめは？', '今日の政治ニュース']) expect(ask(q).text, q).toMatch(/発表された動きのうち/);
+  });
+  it('「最近の大きな動きをまとめて教えて」：動きを集めた日より後に、人が書いた大きな動き（法律・予算など）があれば、そのいちばん大事なものから答える', () => {
+    const from = jstDayOf(data.updates.generatedAt)!;
+    const big = model.visibleUpdates.filter(u => u.sourceId === 'curated' && !u.deadline && u.importance >= 60 && u.date > from && u.date <= lastDay);
+    const a = ask(BRIEF_QUESTION, open(), lastDay);
+    const rows = a.text.split('\n').filter(l => l.startsWith('・'));
+    expect(rows.length).toBeGreaterThan(0);
+    if (!big.length) return;
+    expect(rows).toHaveLength(Math.min(5, big.length));
+    const top = Math.max(...big.map(u => u.importance));
+    for (const u of big.filter(u => u.importance === top)) expect(a.text).toContain(u.title);
+    expect(a.sources).toHaveLength(Math.min(4, rows.length));
   });
   it('天気・株価などは、答えられないと言い、何なら答えられるかを言う。空のさがし先へのボタンは出さない', () => {
     for (const q of ['今日の天気は？', '今日は何の日？', '今日の運勢', '今日もありがとう', '今日ひま']) {

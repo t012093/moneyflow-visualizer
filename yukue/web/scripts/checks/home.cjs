@@ -505,22 +505,30 @@ async function figures(R) {
   }
 }
 
-/* ---------- ホーム：「新しい動きについてAIに聞く」は、まとめの日の言い方で聞く（何日も前のまとめを「きょう」と呼ばない）。見出しは日を言わない ---------- */
+/*
+ * ---------- ホーム：「新しい動きについてAIに聞く」は、まとめの日の言い方で聞く（何日も前のまとめを「きょう」と呼ばない）。見出しは日を言わない ----------
+ * 動きを集めたのが前で、そのあとに法律や予算のおもな動きが入っているときは、まとめの日ではなく、「最近の大きな動き」を聞く（まとめは、そのあとの分を知らない）
+ */
 async function askBrief(R) {
-  const { browser, data, NOW_MS } = R;
-  for (const [label, ago] of [
-    ['8日前のまとめ', 8],
-    ['きょうのまとめ', 0]
+  const { browser, data, today, NOW_MS } = R;
+  const isoAgo = days => new Date(NOW_MS - days * 86400000).toISOString();
+  for (const [label, ago, later] of [
+    ['8日前のまとめ', 8, false],
+    ['きょうのまとめ', 0, false],
+    ['8日前のまとめと、きょうの法律', 8, true]
   ]) {
     const where = `ホームのまとめを聞く/${label}`;
     console.log(`\n== ${where} ==`);
     const date = new Date(NOW_MS + 9 * 3600 * 1000 - ago * 86400000).toISOString().slice(0, 10);
     const brief = { ...(data.briefing || { method: 'rules', items: [] }), date };
+    const law = data.updates.items.find(u => u.sourceId === 'curated' && u.importance >= 60 && !u.deadline);
+    const updates = { ...data.updates, generatedAt: isoAgo(later ? ago : 0), items: data.updates.items.map(u => (later && u === law ? { ...u, date: today } : u)) };
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ja-JP' });
     await context.route('**/*', route => {
       const url = route.request().url();
       if (!url.startsWith(BASE)) return route.abort();
       if (url.endsWith('/data/briefing.json')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(brief) });
+      if (url.endsWith('/data/updates/latest.json')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(updates) });
       return route.continue();
     });
     const page = await context.newPage();
@@ -528,13 +536,13 @@ async function askBrief(R) {
     page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
     await page.goto(BASE + '#home');
     await page.waitForSelector('section.view[data-view="home"]');
-    const want = ago === 0 ? 'きょうの動き' : `${forms.dayText(date, jst(new Date(NOW_MS).toISOString()).ymd)}の動き`;
+    const want = later ? '最近の大きな動き' : ago === 0 ? 'きょうの動き' : `${forms.dayText(date, jst(new Date(NOW_MS).toISOString()).ymd)}の動き`;
     const heading = await page.locator('#homeBriefH').innerText();
     check(where, '見出しは、いつのまとめでも、日を言わない（行ごとに日付がある）', heading === '新しい動き' && (await page.locator('#v-home .hm-news .f2-turn ol > li').count()) > 0, heading);
     await page.click('#v-home .brief-foot button:has-text("新しい動きについてAIに聞く")');
     await page.waitForSelector('.dock .msg.user .bub');
     const asked = (await page.locator('.dock .msg.user .bub').last().innerText()).trim();
-    check(where, '「新しい動きについてAIに聞く」の質問は、まとめの日の言い方', asked === `${want}をまとめて教えて` && (ago === 0 || !asked.includes('きょう')), asked);
+    check(where, later ? '「新しい動きについてAIに聞く」の質問は、まとめの日ではなく「最近の大きな動き」' : '「新しい動きについてAIに聞く」の質問は、まとめの日の言い方', asked === `${want}をまとめて教えて` && (ago === 0 || !asked.includes('きょう')), asked);
     check(where, 'ページのエラーがない', errors.length === 0, errors);
     await context.close();
   }

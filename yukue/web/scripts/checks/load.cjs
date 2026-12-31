@@ -72,6 +72,7 @@ function pagesOf(R) {
     ...VIEWS.map(v => ({ hash: v, view: v })),
     ...(use ? [{ hash: `flow/${use.id}`, view: 'flow' }] : []),
     { hash: 'find', view: 'find', grants: true },
+    { hash: 'updates/list', view: 'updates' },
     ...(program ? ['check', 'needs', 'submit', 'draft'].map(s => ({ hash: `apply/${program.id}/${s}`, view: 'apply' })) : []),
     ...(matter ? [{ hash: `watch/${encodeURIComponent(matter.id)}`, view: 'watch' }] : []),
     ...(data.updates.items[0] ? [{ hash: `updates/${encodeURIComponent(data.updates.items[0].id)}`, view: 'updates' }] : []),

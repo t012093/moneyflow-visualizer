@@ -80,7 +80,8 @@ async function walk(v) {
     // まとめの答えは、いつ集めたものかを書く（まとめの日がきょうでなくても「けさ」とは言わない）
     const lead = (await page.locator('.dock .msg.ai .bub').last().innerText()).split('\n')[0];
     const bday = data.briefing && /^\d{4}-\d{2}-\d{2}$/.test(data.briefing.date) ? data.briefing.date : null;
-    const dated = lead.includes('集めた中で') ? !!bday && lead.includes(forms.dayText(bday, today)) : /1週間に発表された|最近の動き|いちばん新しいまとめ/.test(lead);
+    // 動きを集めた日より後の大きな動き（法律・予算など）が入っていれば、そちらを答える：いつまでの情報かを、はじめに言う
+    const dated = lead.includes('集めた中で') ? !!bday && lead.includes(forms.dayText(bday, today)) : /1週間に発表された|最近の動き|いちばん新しいまとめ|^載せている情報は、.+までのものです|までの動きのうち/.test(lead);
     check(where, 'チャット：まとめの答えは、集めた日を書く（「けさ」とは言わない）', !lead.includes('けさ') && dated, lead);
   }
   check(where, 'チャット：入力欄は空に戻る', (await page.locator('#q').inputValue()) === '', undefined);
@@ -461,8 +462,10 @@ if (lateMatter) {
     const brief = await askChat(page, briefQ);
     check(
       where,
-      `チャット：まとめを聞かれたら、まとめのファイルが${mode === 'waiting' ? 'まだ届いていない' : '読めなかった'}と先に言う（${mode}）`,
-      brief.text.startsWith(mode === 'waiting' ? '新しい動きは、まだ読み込んでいるところです' : '新しい動きを読み込めませんでした') && (mode === 'waiting' || brief.buttons.includes('新しい動きをもう一度読み込む')),
+      `チャット：まとめを聞かれたら、まとめのファイルが${mode === 'waiting' ? 'まだ届いていない' : '読めなかった'}と先に言う。まとめを使わない答え（集めた日より後の大きな動き）なら、言わない（${mode}）`,
+      brief.text.includes('とくに大きなものは次の') && /^載せている情報は、|までの動きのうち/.test(brief.text)
+        ? !/まだ読み込んでいる|読み込めませんでした/.test(brief.text) && /\n・/.test(brief.text)
+        : brief.text.startsWith(mode === 'waiting' ? '新しい動きは、まだ読み込んでいるところです' : '新しい動きを読み込めませんでした') && (mode === 'waiting' || brief.buttons.includes('新しい動きをもう一度読み込む')),
       brief
     );
     const dl = await askChat(page, '締切が近いものは？');

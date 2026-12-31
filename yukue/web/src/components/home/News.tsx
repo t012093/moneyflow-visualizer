@@ -3,6 +3,7 @@
  * 動きのまとめが届くまでは、代わりの動きも出さない（届いたときに、押せるものが入れかわらないように）
  */
 import { useMemo, useRef } from 'react';
+import { BRIEF_QUESTION } from '../../chat/screen.ts';
 import { typeInfo } from '../../content.ts';
 import { fileUnsure } from '../../data/fileState.ts';
 import { fileStatus } from '../../data/load.ts';
@@ -70,7 +71,7 @@ export function News() {
             政策の動きをすべて見る
           </a>
           {rows.length > 0 && (
-            <button className="lnk" type="button" onClick={() => void chat.ask(briefQuestion(briefHeading(data.briefing?.date, today)))}>
+            <button className="lnk" type="button" onClick={() => void chat.ask(later ? BRIEF_QUESTION : briefQuestion(briefHeading(data.briefing?.date, today)))}>
               新しい動きについてAIに聞く
             </button>
           )}

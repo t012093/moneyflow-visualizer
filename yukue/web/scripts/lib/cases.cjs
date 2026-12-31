@@ -565,21 +565,36 @@ function goingCase(data, today) {
 /**
  * 衆議院で議決したあと、参議院の出来事がある、審議中の法案。国会の議案の実際の案件で、いまの段階の出来事に
  * 衆議院での議決があり、そのあとに参議院の出来事が無いものを写し、データの日の前の日（その案件のいちばん新しい出来事より前なら、その日）に、
- * 参議院の委員会への付託を1つ足す。ok(作った案件) が true になる最初のもの（呼ぶ側の、その確かめの決まり）。無ければ null
+ * 参議院の委員会への付託を1つ足す。国会が閉じていて、審議中のものが1つも無ければ、成立した法案を、参議院へ送られたところまでもどして作る
+ * （衆議院の可決までの出来事だけにし、段階をその出来事の段階に。「参議院で審議中」と言う動きも、その案件の動きを写して1つ作る）。
+ * ok(作った案件, 作った動き) が true になる最初のもの（呼ぶ側の、その確かめの決まり）。無ければ null
  */
 function houseToCouncillors(data, today, ok = () => true) {
   const items = (data.matters && data.matters.items) || [];
+  const make = (base, cur, events) => {
+    const last = events[events.length - 1].date;
+    const day = addDays(today, -1) > last ? addDays(today, -1) : last;
+    return { ...copy(base), id: SYN + base.id, title: MARK + base.title, cur, updatedAt: day, events: [...copy(events), { date: day, at: cur, text: '参議院の委員会に付託' }] };
+  };
+  const withItem = item => ({ 'matters.json': { ...data.matters, items: [item, ...items] } });
   for (const base of items) {
     if (base.origin !== 'bill') continue;
     const evs = base.events.filter(e => e.at === base.cur);
     const shu = evs.findIndex(e => /^衆議院で/.test(e.text));
     if (shu < 0 || evs.slice(shu + 1).some(e => /参議院/.test(e.text)) || base.events.some(e => /撤回|廃案|否決|未了|成立/.test(e.text || ''))) continue;
-    const item = copy(base);
-    const last = item.events[item.events.length - 1].date;
-    const day = addDays(today, -1) > last ? addDays(today, -1) : last;
-    Object.assign(item, { id: SYN + base.id, title: MARK + base.title, updatedAt: day });
-    item.events.push({ date: day, at: base.cur, text: '参議院の委員会に付託' });
-    if (ok(item)) return { item, from: base.id, files: { 'matters.json': { ...data.matters, items: [item, ...items] } } };
+    const item = make(base, base.cur, base.events);
+    if (ok(item)) return { item, from: base.id, files: withItem(item) };
+  }
+  for (const base of items) {
+    const shu = base.events.findIndex(e => e.at < base.cur && /^衆議院で(?:修正のうえ)?可決/.test(e.text));
+    const src = (base.updateIds || []).map(id => data.updates.items.find(u => u.id === id)).find(u => u && u.stage);
+    if (base.origin !== 'bill' || base.stop || shu < 0 || !src) continue;
+    const cur = base.events[shu].at;
+    const item = make(base, cur, base.events.slice(0, shu + 1));
+    const update = { ...copy(src), id: SYN + 'sangiin:' + src.id, title: item.title, date: item.updatedAt, stage: { steps: [...base.steps], index: cur, label: '参議院で審議中' } };
+    for (const key of ['noise', 'changes', 'qa']) delete update[key];
+    item.updateIds = [update.id];
+    if (ok(item, update)) return { item, update, from: `${base.id}・${src.id}`, files: { ...withItem(item), ...withUpdates(data, update) } };
   }
   return null;
 }

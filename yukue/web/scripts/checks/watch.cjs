@@ -10,7 +10,7 @@ const cases = require('../lib/cases.cjs');
 const { STEP, COL, under, widths, PHONES } = require('../lib/steps.cjs');
 const {
   BASE, SHOTS, SIZES, SCHEMES, DAY_MS, JARGON, check, skip, upFill, listedGrants, pickByTheme, STOPPED, stopOf, isMovingMatter,
-  daysUntil, jst, fontsSettled
+  daysUntil, jst, fontsSettled, newestAt, UP_LIST, upAt, viewSel
 } = require('../lib/kit.cjs');
 const { lookedAt } = require('../lib/visit.cjs');
 const { NOW_WORDS, openCalls } = require('./shared/calls.cjs');
@@ -166,10 +166,13 @@ const askPlaces = page =>
     for (const a of rows) a.querySelector('.k-act button[aria-expanded="false"]')?.click();
     await drawn();
     const out = rows.map(a => {
-      const box = a.querySelector('[id^="wlog-"]').getBoundingClientRect();
+      const wlog = a.querySelector('[id^="wlog-"]');
+      const box = wlog.getBoundingClientRect();
+      // 載せている記録が古い案件だけは、段階の線のすぐ下に、いつの記録かの1行がある（components/StaleLine.tsx の StaleRecord）。その分は除いて測る
+      const old = wlog.firstElementChild && wlog.firstElementChild.matches('.life-asof') ? wlog.firstElementChild.getBoundingClientRect().bottom - box.top : 0;
       const r = [...a.querySelectorAll('[id^="wlog-"] button')].find(x => x.textContent.includes('その後は'))?.getBoundingClientRect();
       const px = v => Math.round(v * 10) / 10;
-      return { id: a.id, left: r ? px(r.left - box.left) : null, top: r ? px(r.top - box.top) : null, seen: !!r && r.height > 0 };
+      return { id: a.id, left: r ? px(r.left - box.left) : null, top: r ? px(r.top - box.top - old) : null, seen: !!r && r.height > 0 };
     });
     for (const a of rows) a.querySelector('.k-act button[aria-expanded="true"]')?.click();
     await drawn();
@@ -460,7 +463,7 @@ async function walk(v) {
   await go('watch');
   await page.click('#v-watch .k-band-b button:has-text("確認ずみにする")');
   // 画面の時計は、データを集めたあと。確認ずみにした時よりあとの情報はまだ無いので、「動きはありません」とは言い切らない
-  const unread = forms.unread(data.updates.generatedAt, today);
+  const unread = forms.unread(newestAt(data), today);
   check(
     where,
     'ウォッチ：「確認ずみにする」で、新しい情報はまだ無いと言い、数を消す（大きな0は出さない）',
@@ -482,7 +485,7 @@ async function walk(v) {
   // 政策の動きにも「ウォッチ中」の印
   const watchedUp = (mfile ? [...(mfile.updateIds || []), ...mfile.events.map(e => e.updateId)] : [mid]).find(id => id && data.updates.items.some(u => u.id === id && !u.noise));
   if (watchedUp) {
-    await go('updates');
+    await go(UP_LIST);
     await upFill(page, data.updates.items.find(u => u.id === watchedUp).title);
     check(where, '政策の動き：ウォッチしている案件に「ウォッチ中」の印', (await page.locator(`[id="up-${watchedUp}"] .w-on`).count()) === 1, watchedUp);
     await upFill(page, '');
@@ -586,7 +589,7 @@ async function sizes(R) {
         await page.evaluate(v => {
           window.location.hash = v;
         }, view);
-        await page.waitForSelector(`section.view[data-view="${view}"]`);
+        await page.waitForSelector(viewSel(view));
         await page.waitForTimeout(100);
       };
       const closeDock = async () => {
@@ -685,7 +688,7 @@ async function sizes(R) {
       }
       await go('home');
       await noOverflow('home（ウォッチ中の動き）');
-      await go('updates');
+      await go(UP_LIST);
       const h = page.locator('#v-updates .up .up-h').first();
       await h.click();
       await noOverflow('updates（ウォッチのボタン）');
@@ -720,6 +723,18 @@ async function track(R) {
       '政府案を｜編成中',
       '参議院で｜審議中',
       '衆議院で｜審議中',
+      // 「政策の動き」のふだんのページの、段階の線の名前（lib/changes.ts の billTrack・draftTrack と、lib/updates.ts の endWord）
+      '内閣が｜提出',
+      '衆議院で｜可決',
+      '参議院で｜可決、｜成立',
+      '衆議院で｜可決、｜成立',
+      '政府案を｜閣議決定',
+      '国会で｜話し合い',
+      '政府の案',
+      'はじまる',
+      '話し合いが｜終わらず',
+      '参議院で、｜採決しないことに',
+      '取り下げ',
       // 審議が止まった法案のいまの段階のことば（止まったことを記録した出来事の文）
       '衆議院で｜否決',
       '参議院で｜否決',
@@ -1095,11 +1110,13 @@ async function track(R) {
           if (!groups.has(k)) groups.set(k, u);
         }
         const up = { opened: 0, phrases: 0, tight: [], broken: [], unknown: [] };
-        for (const u of groups.values()) {
-          await page.goto(BASE + '#updates/' + encodeURIComponent(u.id));
-          const sel = `[id="up-${u.id}"] .up-life`;
+        // 一覧で開いた中と、ふだんのページの行（ある動きだけ）を開いた中の、両方で見る
+        for (const [u, hash, must] of [...groups.values()].flatMap(u => [[u, upAt(u.id, !!u.noise), true], [u, `updates/${encodeURIComponent(u.id)}`, false]])) {
+          await page.goto(BASE + '#' + hash);
+          const sel = must ? `.feed [id="up-${u.id}"] .up-life` : `.chg-d:not([hidden]) .up-life`;
+          if (!must && !(await page.waitForSelector('.chg-rows, .up-pt', { timeout: 8000 }).then(() => page.locator('.chg-rows').count()).catch(() => 0))) continue;
           if (!(await page.waitForSelector(sel, { timeout: 8000 }).then(() => true).catch(() => false))) continue;
-          up.opened++;
+          if (must) up.opened++;
           await fontsSettled(page);
           const r = await page.evaluate(
             ([sel, phrases]) => {
@@ -2452,7 +2469,7 @@ async function notHere(R) {
     const title = 'この案件は、いまのデータにありません。';
     const r = await arrive('watch/zz-もう無い案件', 'watch');
     check(where, 'ウォッチ：無い案件を指すと、いちばん上に1行（「読み込んでいます」とは言わない）', r.lines === 1 && r.line.startsWith(title) && (await page.locator('#v-watch #w-this, #v-watch [aria-busy="true"]').count()) === 0, r);
-    check(where, 'ウォッチ：行き先はウォッチの一覧と政策の動き', JSON.stringify(r.ways) === JSON.stringify([['#watch', 'ウォッチの一覧へ'], ['#updates', '政策の動きの一覧へ']]), r.ways);
+    check(where, 'ウォッチ：行き先はウォッチの一覧と政策の動き', JSON.stringify(r.ways) === JSON.stringify([['#watch', 'ウォッチの一覧へ'], ['#updates/list', '動きの一覧へ']]), r.ways);
     check(where, 'ウォッチ：アドレスは書きかえず、1回だけ読み上げる', r.hash === '#watch/zz-もう無い案件' && once(r.said, sayOf(title, 'ウォッチの一覧か、政策の動きから、いま動いている案件をさがせます。')), r);
     await done();
   }
@@ -2461,7 +2478,7 @@ async function notHere(R) {
 /** 段階の線・候補の行・「その後は？」・段階の無い発表（checks/shared/stages.cjs）。実データのどの案件もウォッチして、データの読み方と比べる */
 async function stages(R) {
   const { data, today, NOW_MS } = R;
-  const { staged, want, stageOf, going, goingC, goingW, BARE0, BARE, bare, bareC } = stageFacts(R);
+  const { upById, staged, want, stageOf, going, goingC, goingW, BARE0, BARE, bare, bareC } = stageFacts(R);
   for (const frame of STAGE_FRAMES) {
     const s = await openStages(R, frame);
     if (!s) continue;
@@ -2590,7 +2607,10 @@ async function stages(R) {
     };
     // データに無ければ、衆議院で議決した審議中の法案を写し、参議院の委員会への付託を1つ足して作り、それだけをウォッチした、作った場合の文脈で見る
     const movedReal = cases.real(want.find(w => isMoved(w, staged.find(x => x.id === w.id))));
-    const movedC = movedReal ? null : cases.houseToCouncillors(data, today, m => isMoved(stageOf(m), m));
+    const movedC = movedReal ? null : cases.houseToCouncillors(data, today, (m, u) => {
+      if (u) upById.set(u.id, u);
+      return isMoved(stageOf(m), m);
+    });
     const moved = movedReal || (movedC && { id: movedC.item.id, title: movedC.item.title, ...stageOf(movedC.item) });
     if (moved) cases.ran(where, '衆議院から参議院へ進んだ法案の段階の線', moved, '実データに、衆議院での議決のあと参議院の出来事がある、審議中の法案が無い', movedC && movedC.from);
     else check(where, '衆議院から参議院へ進んだ法案の段階の線（作った場合）：データから、作るもとの法案が見つかる', false, '衆議院で議決し、いまの段階のことばが「参議院…」の、審議中の法案が無い');
@@ -2692,6 +2712,8 @@ async function stopped(R) {
   const { data, today } = R;
   const { staged, want, recordedStops, stopped, sw } = stageFacts(R);
   const DONE_BY = /(?:提出|付託|可決|否決|修正|議決|公布)$/;
+  /** 採決まで行かなかった法案（「未了」）の、ことばの意味 */
+  const LAPSED = '国会が閉じるまでに、話し合いが終わりませんでした';
   const ymdOf = d => /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || '');
   /** 記録の日付（「11月6日（金）」。きょうと年がちがえば年も。月までの日付は「6月」「2025年6月」：docs/dates.md） */
   const recordDay = d => {
@@ -2728,7 +2750,7 @@ async function stopped(R) {
       /** 要約の文と同じ形の、止まった記録の文（lib/watch.ts の stoppedNote。「12月14日に参議院で否決されました。いまの状況は「参議院議了」です」）。行では、くり返さない */
       const noteOf = (m, st) => {
         const ev = st.idx != null ? m.events[st.idx] : null;
-        const told = ev && ev.text !== st.label ? `${recordDay(ev.date)}に${ev.text}${DONE_BY.test(ev.text) ? 'されました' : 'となりました'}` : null;
+        const told = ev && ev.text !== st.label ? `${recordDay(ev.date)}に${ev.text}${DONE_BY.test(ev.text) ? 'されました' : 'となりました'}` : /未了/.test(st.label) ? LAPSED : null;
         return `${told ? `${told}。` : ''}いまの状況は「${st.label}」です`;
       };
       /**
@@ -2737,7 +2759,7 @@ async function stopped(R) {
        */
       const stateOf = (m, st) => {
         const ev = st.idx != null ? m.events[st.idx] : null;
-        const small = `${ev && ev.text !== st.label ? `${ev.text}。` : ''}この先の段階の記録はありません。`;
+        const small = `${ev && ev.text !== st.label ? `${ev.text}。` : /未了/.test(st.label) ? `${LAPSED}。` : ''}この先の段階の記録はありません。`;
         return { date: ev ? ev.date : null, day: ev ? recordDay(ev.date) : null, b: st.label, small, text: `${ev ? `${recordDay(ev.date)}　` : ''}${st.label}${small}` };
       };
       /** 開いた中身の「審議の状況」の欄の中身と、欄の見出し */
@@ -3461,7 +3483,7 @@ async function moved(R) {
     await page.locator('#v-watch .k-band button', { hasText: '確認ずみにする' }).click();
     await page.waitForFunction(() => !document.querySelector('#w-moved'));
     await agree('確認ずみにしたあと', 0);
-    check(where, '確認ずみにしたら、帯は「新しい情報は、まだありません。」', (await page.locator('#w-digest .k-ans').innerText()).replace(/\s+/g, '') === forms.unread(data.updates.generatedAt, today).answer, undefined);
+    check(where, '確認ずみにしたら、帯は「新しい情報は、まだありません。」', (await page.locator('#w-digest .k-ans').innerText()).replace(/\s+/g, '') === forms.unread(newestAt(data), today).answer, undefined);
     await page.locator('[data-drop="deadline:up:yk-off1"]').click();
     await page.waitForSelector('#v-watch li.w-gone');
     await agree('確認ずみのあと、外したあと', 0);
@@ -3694,7 +3716,7 @@ async function matches(R) {
  */
 async function unread(R) {
   const { data, today } = R;
-  const at = [data.updates.generatedAt, data.jgrants && data.jgrants.generatedAt].filter(Boolean).sort().pop();
+  const at = newestAt(data);
   const said = forms.unread(at, today);
   const m = data.matters && data.matters.items.find(x => isMovingMatter(x) && !x.top && x.updatedAt < addDays(today, -3));
   if (!m) return skip('ウォッチの約束：新しい情報が無いとき', '帯の文', '3日より前から動きの無い案件が無い');

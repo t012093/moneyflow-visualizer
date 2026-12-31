@@ -253,7 +253,7 @@ async function boot(R) {
   check(where, 'リンク先に、どのページから来たかを送らない（referrer）', meta.referrer === 'no-referrer', meta.referrer);
   // style の属性は許さない（画面の色や長さは要素の style に直接書くので、決まりにかからない）。どの画面でも止められるものがない
   check(where, '安全の決まり（CSP）：style の属性を許す決まりは書かない', !rules.has('style-src-attr') && !/'unsafe-inline'/.test(meta.csp || ''), meta.csp);
-  const cspViews = ['home', 'flow', 'updates', 'find', 'watch', 'me', 'apply', 'connect', 'about', 'projects', 'search/' + encodeURIComponent('子育て')];
+  const cspViews = ['home', 'flow', 'updates', 'updates/list', 'find', 'watch', 'me', 'apply', 'connect', 'about', 'projects', 'search/' + encodeURIComponent('子育て')];
   for (const v of cspViews) {
     await p2.evaluate(h => {
       window.location.hash = h;
@@ -423,6 +423,7 @@ const MAIN_FILE = {
   お金の流れ: 'budget/fy2026.json',
   使いみち1つ: 'budget/fy2026.json',
   政策の動き: 'updates/latest.json',
+  動きの一覧: 'updates/latest.json',
   制度をさがす: 'programs/curated.json',
   すべての制度: 'programs/curated.json',
   受付中の補助金: 'programs/jgrants.json',

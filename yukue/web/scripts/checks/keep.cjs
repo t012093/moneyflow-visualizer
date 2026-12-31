@@ -6,7 +6,7 @@ const path = require('path');
 const cases = require('../lib/cases.cjs');
 const { openSettings, readField, setField } = require('../lib/settings.cjs');
 const { STEP } = require('../lib/steps.cjs');
-const { BASE, SHOTS, SIZES, check, skip, upFill, progRules } = require('../lib/kit.cjs');
+const { BASE, SHOTS, SIZES, check, skip, upFill, progRules, UP_LIST, viewSel } = require('../lib/kit.cjs');
 const { wipeAll } = require('./shared/records.cjs');
 /* ---------- 保存できないとき（保存を止める設定・空きがない）：変えたところでそう言い、「保存しました」と言わない。左下の印から、何が残っていないかと「ファイルに保存」 ---------- */
 async function saving(R) {
@@ -48,7 +48,7 @@ async function saving(R) {
     page.on('pageerror', e => pageErrors.push(String(e)));
     const go = async view => {
       await page.evaluate(v => (window.location.hash = v), view);
-      await page.waitForSelector(`section.view[data-view="${view.split('/')[0]}"]`);
+      await page.waitForSelector(viewSel(view));
     };
     await page.goto(BASE + '#me');
     await page.waitForSelector('section.view[data-view="me"]');
@@ -118,7 +118,7 @@ async function saving(R) {
     await mark.click();
     // 政策の動き：押した「ウォッチする」が「ウォッチ中（このタブだけ）」になり、すぐあとに1行と「ファイルに保存」（ボタンの説明として読み上げる）
     {
-      await go('updates');
+      await go(UP_LIST);
       // まだウォッチしていない項目（押すと「ウォッチ中」の印が付くので、id で押さえておく）
       const rowId = await page.locator('#v-updates article.up:not(:has(.w-on))').first().getAttribute('id');
       const row = page.locator(`[id="${rowId}"]`);
@@ -166,7 +166,7 @@ async function saving(R) {
       }
       if (!two) check(where, `${at}：政策の動き：2つのボタン（作った場合）：データから、作るもとの動きが見つかる`, false, undefined);
       if (two) {
-        await go('updates');
+        await go(UP_LIST);
         await upFill(page, two.title);
         const row = page.locator(`[id="up-${two.id}"]`);
         const openRow = async () => {
@@ -193,7 +193,7 @@ async function saving(R) {
         const v2 = await look();
         check(where, `${at}：政策の動き：項目を閉じて開き直しても「ウォッチ中（このタブだけ）」と1行のまま`, want(v2), v2);
         await go('home');
-        await go('updates');
+        await go(UP_LIST);
         await upFill(page, two.title);
         await openRow();
         const v3 = await look();
@@ -370,7 +370,7 @@ async function tabs(R) {
     // deaf：ほかのタブからの知らせ（storage）が、まだ届いていないタブ
     if (deaf) await p.addInitScript(() => window.addEventListener('storage', e => e.stopImmediatePropagation(), true));
     await p.goto(BASE + '#' + view);
-    await p.waitForSelector(`section.view[data-view="${view.split('/')[0]}"]`);
+    await p.waitForSelector(viewSel(view));
     return p;
   };
   const go = async (p, view) => {
@@ -460,7 +460,7 @@ async function tabs(R) {
   // 「すべて消す」の前に、知らせが届かないタブを3つ開いておく（それぞれ、消す前の画面のまま押す）：
   // E：マイページで「個人」をえらんだまま／F：政策の動きで「ウォッチ中」を出したまま／G：申請の準備で答えを書いたまま
   const e = await open('me', true);
-  const f = await open('updates', true);
+  const f = await open(UP_LIST, true);
   const target = gReal || gCase.item;
   cases.ran(where, '申請の準備（G）：知らせが届いていないタブで書いた答え', target, `${today} に受付中で下書きのある制度が、データに無い`, gCase && gCase.from);
   const g = await open('apply/' + target.id, true);

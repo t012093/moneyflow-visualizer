@@ -3,7 +3,7 @@
  * 文に入るはずの名前と数は、データのファイルから作る（画面の関数は使わず、決まりを別に書く。お金は shared/flow.cjs の factsOf）。
  */
 const { factsOf } = require('./flow.cjs');
-const { listedGrants, progRules, yenText } = require('../../lib/kit.cjs');
+const { listedGrants, progRules, yenText, staleAt, jst } = require('../../lib/kit.cjs');
 /** 日付の書き方の決まり（docs/dates.md）を、確かめの側で別に書いたもの */
 const forms = require('../../date-forms.cjs');
 
@@ -55,6 +55,12 @@ function answersOf({ data, today, visible }) {
     for (const x of sheet ? sheet.payees : []) if (x.direct) sums.set(x.name, (sums.get(x.name) || 0) + (x.amount || 0));
     return [...sums].sort((x, y) => y[1] - x[1]);
   };
+  /** 受付中の補助金の数の文。集めたのが前なら（7日を過ぎた）、いつまでに集めた分の数かも言う */
+  const grantsSaid = () => {
+    const n = listedGrants(data, today).length;
+    const old = staleAt(data.jgrants.generatedAt, today);
+    return old ? `${old.day}までに集めた補助金（Jグランツ）のうち、いま受付中は${n}件です` : `受付中の補助金（Jグランツ）は${n}件`;
+  };
   const useNamed = name => use.find(u => u.name === name || u.long === name || name.startsWith(u.name));
 
   return function answer(q, place = {}) {
@@ -101,6 +107,10 @@ function answersOf({ data, today, visible }) {
       return { has: ['成立・公布された法律'], more: t => newsRows(t, passed), to: passed.slice(0, 4).some(x => x.type === 'tax') ? '#updates' : '#updates/type=law' };
     }
     if (/大きな動きをまとめて教えて$/.test(q)) {
+      // 動きを集めた日より後に、人が確かめて書いた大きな動き（重要度60から。締切のあるものは別）が入っていれば、大事な順に5件まで。無ければ、まとめの3件
+      const from = jst(data.updates.generatedAt).ymd;
+      const since = visible.filter(x => x.sourceId === 'curated' && !x.deadline && x.importance >= 60 && x.date > from).sort((a, b) => b.importance - a.importance || (a.date < b.date ? 1 : -1)).slice(0, 5);
+      if (since.length) return { has: ['とくに大きなものは次の', ...since.map(x => x.title)], more: t => (rows(t).length === since.length ? '' : `行は ${rows(t).length}`), to: '#updates' };
       const items = data.briefing ? data.briefing.items.filter(i => visible.some(u => u.id === i.id)) : [];
       return { has: items.slice(0, 3).map(i => i.text), more: t => (rows(t).length >= 1 && rows(t).length <= 3 && (!items.length || rows(t).length === Math.min(3, items.length)) ? '' : `行は ${rows(t).length}`), to: '#updates' };
     }
@@ -122,7 +132,7 @@ function answersOf({ data, today, visible }) {
       const closed = list.filter(p => p.status === 'closed').length;
       const past = list.filter(p => p.status !== 'closed' && isOverP(p)).length;
       return {
-        has: [`対象の制度は${list.length}件です`, ...(past ? [`締切を過ぎました ${past}件`] : []), ...(closed ? [`受付終了 ${closed}件`] : []), ...(aud[1] === 'family' ? [] : [`受付中の補助金（Jグランツ）は${listedGrants(data, today).length}件`])],
+        has: [`対象の制度は${list.length}件です`, ...(past ? [`締切を過ぎました ${past}件`] : []), ...(closed ? [`受付終了 ${closed}件`] : []), ...(aud[1] === 'family' ? [] : [grantsSaid()])],
         more: t => {
           const odd = rows(t).find(r => !list.some(p => r.startsWith(p.name)));
           return rows(t).length !== Math.min(5, list.length) ? `行は ${rows(t).length}` : odd ? `その立場の制度でない行：${odd}` : '';
