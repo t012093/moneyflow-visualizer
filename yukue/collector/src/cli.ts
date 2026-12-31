@@ -12,7 +12,7 @@ import { loadCuratedMatters, matterChanges, mattersAhead, rewordMatters, session
 import { createClaudeOpenPointWriter } from './derive/openPoints.ts';
 import { PageCache, forgetPages } from './derive/pages.ts';
 import { createPointsClient, writePoints } from './derive/points.ts';
-import { billUrlsOf, countMatters, makeMatters, rememberBills } from './derive/run.ts';
+import { billNosOf, billUrlsOf, countMatters, makeMatters, rememberBills } from './derive/run.ts';
 import { createClaudeEnricher, enrichItems } from './enrich.ts';
 import { findFeedLinks, parseFeed } from './feeds.ts';
 import { PoliteClient } from './http.ts';
@@ -94,7 +94,7 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   const http = newClient(state);
   const curated = readJson<UpdatesFile>(join(DATA_DIR, 'updates/curated.json'), { generatedAt: '', items: [] }).items;
   // 人が書いた動きが指す法案は、案件を実際の経過から組み立てられるよう、経過を読んでおく
-  const ctx: Ctx = { http, now, state, log: msg => console.log(`    ${msg}`), wantBills: billUrlsOf(curated) };
+  const ctx: Ctx = { http, now, state, log: msg => console.log(`    ${msg}`), wantBills: billUrlsOf(curated), numberedBills: billNosOf(curated) };
   const registered = allSources();
   const sources = registered.filter(s => !opts.only || opts.only.includes(s.id));
   if (!sources.length) { console.error('実行する情報源がありません。`sources` で一覧を確認してください。'); return 2; }
@@ -139,7 +139,7 @@ async function collect(opts: { only?: string[]; dryRun: boolean; enrich: boolean
   for (const st of statuses) st.added = merged.addedIds.filter(id => items.find(i => i.id === id)?.sourceId === st.id).length;
   // 前の回まで陰にしていて、今回は陰にしない法案（陰にした動きの最初のリンクが、その法案の経過のページを指さなくなった：動きが
   // curated.json から消えた・リンクを外したか、ほかのページにした・2つ目以降のリンクで触れているだけになった。経過のページのURLが移って
-  // （法案を読み直して、法案の項目のURLが新しくなったあと）、動きの最初のリンクが前のURLのままになったときも）。
+  // （法案を読み直して、法案の項目のURLが新しくなったあと）、動きの最初のリンクが前のURLのままで、議案の番号（本文のリンク）も持たないときも）。
   // 陰の法案は保管用ファイルに書いていないので、下で書く（一覧に戻ったものは最後の姿で、一覧からも外れたものは陰にしていたときの姿で
   // ＝ページが移ったときは前のURLのまま。
   // 書かないと、議案の記録の項目は rememberBills が消すので、一覧から外れたあと、法案の項目がどこにも残らない）。

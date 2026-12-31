@@ -58,6 +58,11 @@ export interface Ctx {
    * まだ出来事を記録していない法案なら、審議状況が変わっていなくても1回だけ経過を読む（案件を実際の経過から組み立てるため）
    */
   wantBills?: Set<string>;
+  /**
+   * 人が書いた動きが、議案の番号でも指している法案（gian:shu-221-7。derive/run.ts の billNosOf）。経過のページのURLが変わっても、番号で結びつくので、
+   * リンクを書き直す合図を記録に書かない
+   */
+  numberedBills?: Set<string>;
 }
 
 export interface SourceResult {

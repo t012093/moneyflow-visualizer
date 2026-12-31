@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { Matter, MattersFile, UpdateItem } from '../../../shared/types.ts';
 import { billEventsFromSummary } from '../sources/shugiin.ts';
 import type { BillState } from '../sources/types.ts';
-import { readJson } from '../store.ts';
+import { billNoOf, readJson } from '../store.ts';
 import { buildMatters, hiddenBills, loadCuratedMatters } from './matters.ts';
 import { addOpenPoints, type OpenPointWriter } from './openPoints.ts';
 import type { PageGetter } from './pages.ts';
@@ -14,6 +14,19 @@ import type { PageGetter } from './pages.ts';
 /** 人が書いた動き（updates/curated.json）が指している、議案の経過ページのURL */
 export function billUrlsOf(curated: UpdateItem[]): Set<string> {
   return new Set(curated.flatMap(c => c.links.map(l => l.url)).filter(u => /shugiin\.go\.jp\/.*\/keika\//.test(u)));
+}
+
+/**
+ * 人が書いた動きが、議案の番号でも指している法案（gian:shu-221-7。store.ts の billNoOf）。経過のページのURLが変わっても、番号で結びつき、一覧の写しの
+ * リンクも新しいURLになるので（liveHand）、curated.json のリンクを書き直さなくてよい（sources/shugiin.ts は、書き直す合図を書かない）。
+ * 番号の無い動きや、2つ目以降のリンクも同じページを指しているときは、入れない（そのリンクは、前のページを指したまま残るので、書き直す合図が要る）
+ */
+export function billNosOf(curated: UpdateItem[]): Set<string> {
+  const fixed = billUrlsOf(curated.map(c => (billNoOf(c) ? { ...c, links: c.links.slice(1) } : c)));
+  return new Set(curated.flatMap(c => {
+    const no = billNoOf(c);
+    return no && !fixed.has(c.links[0]!.url) ? [no] : [];
+  }));
 }
 
 /**
