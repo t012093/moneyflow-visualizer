@@ -1569,6 +1569,8 @@ async function run() {
     const LATE = /\/data\/(matters\.json|programs\/jgrants\.json)$/;
     /** 大きなデータ（事業・支出先・国のデータ）だけを読み終わるまで待つ（法案と予算の案件は、わざと待たせている） */
     const bigLoaded = page => page.waitForFunction(() => ['projects', 'payees', 'datasets'].every(k => { const t = document.getElementById('sx-t-' + k); return !t || !t.classList.contains('is-loading'); }), null, { timeout: 15000 }).catch(() => {});
+    /** 打ったことばの結果に、大きなデータの件数が入るまで待つ（大きなデータは、打ってから読みはじめる。待たないと、帯は、それも「読み込み中」と言う） */
+    const bigFound = page => page.waitForFunction(() => ['projects', 'payees', 'datasets'].every(k => { const n = document.querySelector('#sx-k-' + k + ' .n'); return !n || !n.textContent.startsWith('…'); }), null, { timeout: 20000 }).catch(() => {});
     /** 読み上げの文（そのことばについての文になるまで待つ） */
     const said = (page, q) => page.waitForFunction(w => { const t = (document.querySelector('#v-search p.sr[role="status"]') || {}).textContent || ''; return t.startsWith(w + '：') && t; }, q, { timeout: 5000 }).then(h => h.jsonValue()).catch(() => '');
     const kindOf = async (page, id) => (await kindsOf(page)).find(k => k.id === id) || { n: '', sr: '' };
@@ -1605,6 +1607,7 @@ async function run() {
         // ふつうなら法案と予算の案件にも当たることば
         await page.fill('#sxQ', WORD);
         await page.waitForSelector('#v-search .sx-g');
+        await bigFound(page);
         const mc = await kindOf(page, 'matters');
         check(where, '結果：法案と予算の案件の件数は 0 ではなく、読み込み中・読み込めなかったと伝える', mc.n === (mode === 'waiting' ? '…' : '—') && mc.sr === (mode === 'waiting' ? '読み込み中…' : '読み込めませんでした'), mc);
         const pc = await kindOf(page, 'programs');
