@@ -102,6 +102,27 @@ function answersOf({ data, today, visible }) {
       return { has: [`${m[1]}に関係する動きです`], more: t => newsRows(t, visible.filter(x => x.theme === u.theme)), to: `#updates/theme=${u.theme}` };
     }
     if (/成立した法律は？$/.test(q)) {
+      // 法律のできた、いちばん新しい国会の分：何本できたかと、おもなもの5つ（残りが1つなら6つ）が、何から何に変わるか。中身がまだ書かれていない法律は、題だけ。
+      // 画面は動かさず、その行を開くボタンと、「政策の動き」を開くボタンを付ける
+      const no = x => Number((/^gian:[a-z]+-(\d+)-\d+$/.exec(x.id) || [])[1]) || 0;
+      const done = matters.filter(x => no(x) && x.steps.includes('成立') && x.cur >= x.steps.indexOf('成立'));
+      const laws = done.filter(x => no(x) === Math.max(...done.map(no)));
+      const ups = laws.map(x => [x.id, ...x.updateIds].map(id => visible.find(u => u.id === id)).filter(Boolean));
+      const says = ups.flatMap(us => (us.find(u => u.changes && u.changes.length) || {}).changes || []);
+      if (says.length) {
+        const named = ups.flatMap((us, i) => [laws[i].title, ...us.map(u => u.title)]);
+        const right = r => named.includes(r) || says.some(c => r.startsWith(`${c.name}：`) && r.includes(c.to) && (!c.from || r.includes(c.from)));
+        return {
+          ...here,
+          has: [`${laws.length}本`],
+          more: t => {
+            const got = rows(t);
+            const odd = got.find(r => !right(r));
+            return odd ? `データに無い行：${odd}` : got.length < Math.min(5, says.length) || got.length > 6 ? `行は ${got.length}（変わることは ${says.length}）` : '';
+          }
+        };
+      }
+      // どの法律の中身（何が変わるか）も、まだ書かれていなければ：成立・公布された動きを、新しい順に。
       // 税の法律（種類は「税」）も、成立まで進んでいれば並ぶ。はじめの4件に税の法律があれば、開く一覧は種類を絞らない
       const passed = visible.filter(x => (x.type === 'law' || x.type === 'tax') && x.stage && /成立|公布|施行/.test(`${x.stage.label}${x.stage.steps[x.stage.index]}`));
       return { has: ['成立・公布された法律'], more: t => newsRows(t, passed), to: passed.slice(0, 4).some(x => x.type === 'tax') ? '#updates' : '#updates/type=law' };
