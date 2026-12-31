@@ -525,7 +525,7 @@
 /* ---------- 印刷：帯は塗らずに、文字だけ。行は紙の境目で切らない ---------- */
 @media print{
   .k-band{background:none;color:var(--ink);padding:0 0 10px}
-  .k-ans,.k-sup,.k-sup b,.k-local a,.k-local button,.k-local .n{color:var(--ink)}
+  .k-ans,.k-sup,.k-sup b,.k-sup.k-stale,.k-local a,.k-local button,.k-local .n{color:var(--ink)}
   .k-rim,.k-local,.k-band-b,.k-ask{display:none}
   .k-ans{font-size:26px}
   .k-ans .n{font-size:1.6em}

@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { MOVES_LIST } from '../../content.ts';
 import type { ChangeRow, ChangesPage as Page } from '../../lib/changes.ts';
 import { dayText } from '../../lib/dates.ts';
-import { useStacked } from '../../lib/hooks.ts';
+import { useStackedOnScreen } from '../../lib/hooks.ts';
 import { staleSetText } from '../../lib/stale.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, updatesArg } from '../../state/route.ts';
@@ -209,7 +209,7 @@ export function ChangesPage() {
   const st = useUi();
   const { today } = st;
   const page = changesOf(model, today);
-  const wide = useStacked() ? 0 : 1;
+  const wide = useStackedOnScreen() ? 0 : 1;
   const checked = page.checked?.to;
   return (
     <section className="view" id="v-updates" data-view="updates">

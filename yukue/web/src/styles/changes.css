@@ -184,8 +184,9 @@
   /* 節の説明は、紙では行のすぐ上に来る */
   .k-b>.chg-rows>.chg:first-child>.chg-r{padding-top:16px}
   .k-b>.chg-g:first-child{margin-top:18px}
-  /* 募集のページの住所は長い：細いボタンの列ではなく、名前の下に */
+  /* 募集のページの住所は長い：細いボタンの列ではなく、名前の下に。紙は電話の幅の形になるので、置き場所を、どれも決め直す */
   .is-call .chg-r{grid-template-columns:154px minmax(0,1fr)}
-  .is-call .chg-day{grid-row:1/span 2}
+  .is-call .chg-day{grid-area:1/1/span 2/auto}
+  .is-call .chg-n{grid-area:1/2;margin-top:0}
   .is-call .chg-go{grid-area:2/2;display:block;min-height:0;margin:4px 0 0;padding:0;border:0;font-size:16px;text-align:left}
 }

@@ -5,7 +5,6 @@
 import { MOVES_LIST, TYPES, TYPE_IDS } from '../../content.ts';
 import { routineLeft, taxLaws, typeCounts } from '../../lib/updates.ts';
 import { collectedText } from '../../lib/dates.ts';
-import { useStacked } from '../../lib/hooks.ts';
 import { staleOf } from '../../lib/stale.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref } from '../../state/route.ts';
@@ -51,7 +50,6 @@ interface Props {
 export function ListBand({ n, conds, open, onOpen }: Props) {
   const { store, model } = useApp();
   const st = useUi();
-  const stacked = useStacked();
   const counts = typeCounts(model.updates, { type: 'all', theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
   /** 出していない、定例の発表（人事・入札・会見など。帯の件数にも、種類の数にも入れていない） */
   const left = routineLeft(model.updates, { type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
@@ -106,7 +104,7 @@ export function ListBand({ n, conds, open, onOpen }: Props) {
             </P>
           )}
           {/* 古くなったら、いつまでの情報かの1行に替える（同じ日付を2回言わない）。電話の幅では短く（1件めの題を、最初の画面に） */}
-          {staleOf(model.data.updates.generatedAt, st.today) ? <StaleLine short={stacked} /> : <Collected today={st.today} />}
+          {staleOf(model.data.updates.generatedAt, st.today) ? <StaleLine /> : <Collected today={st.today} />}
         </>
       }
       action={
