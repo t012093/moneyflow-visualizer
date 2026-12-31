@@ -51,6 +51,7 @@ const { pinFrom } = require('./lib/pin.cjs');
 const { STEP } = require('./lib/steps.cjs');
 const { setField } = require('./lib/settings.cjs');
 const { progRules, stopOf, plainWord, saidDone, DIET_WORDS, staleAt, staleLineOf } = require('./lib/kit.cjs');
+const { namer } = require('./checks/shared/bills.cjs');
 const { openAllRows, readRows, sectionCounts, FIT, LV_WORD } = require('./checks/shared/programs.cjs');
 const { wipeAll } = require('./checks/shared/records.cjs');
 // 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
@@ -1640,7 +1641,9 @@ async function runOne(browser, c, size, scheme, where) {
           const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec((e && e.date) || '');
           const day = ymd ? forms.dayText(e.date, `${year}-01-01`) : null;
           const told = e && day && e.text !== st.label ? `${day}に${saidDone(e.text)}` : null;
-          return told ? `「${m.title}」は、${told}。いまの状況は「${plainWord(st.label)}」です。` : `「${m.title}」の、いまの状況は「${plainWord(st.label)}」です。`;
+          // 同じ題の法案がほかにもあれば、かぎかっこのあとに議案の番号
+          const name = `「${m.title}」${namer({ matters: { items }, updates: dataJson('updates/latest.json') })(m).slice(m.title.length)}`;
+          return told ? `${name}は、${told}。いまの状況は「${plainWord(st.label)}」です。` : `${name}の、いまの状況は「${plainWord(st.label)}」です。`;
         };
         const first = firstOf(stopOf(m));
         // 保存したウォッチに足し（ほかのものはそのまま）、読み込み直す

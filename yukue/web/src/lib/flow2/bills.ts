@@ -15,10 +15,12 @@ export type BillMatter = Pick<Matter, 'id' | 'title' | 'steps' | 'cur' | 'events
 
 export interface BillLine {
   id: string;
-  /** 公式の名前 */
+  /** 公式の名前。同じ題の法案がほかにもあるときは、終わりに番号（no）を添える */
   title: string;
-  /** 決まりで短くした名前（billShort） */
+  /** 決まりで短くした名前（billShort）。番号は title と同じ */
   name: string;
+  /** 同じ題の法案を見分ける番号「（第221回国会・衆議院14号）」（かっこも入れて。同じ題のものが無ければ空） */
+  no: string;
   gate: Gate;
   /** 審議が止まった法案の、その状態のことば（「否決」）。動いていれば null */
   stop: string | null;
@@ -91,8 +93,8 @@ export function billEvents(m: BillMatter, today: string): BillLine['events'] {
   });
 }
 
-/** 案件（matters.json）から、国会の議案だけを、線1本ずつの形にする */
-export function billLines(items: readonly BillMatter[], today: string): BillLine[] {
+/** 案件（matters.json）から、国会の議案だけを、線1本ずつの形にする。twinNo は、同じ題の法案がほかにもあるときの、議案の番号（lib/matters.ts） */
+export function billLines(items: readonly BillMatter[], today: string, twinNo: (id: string) => string = () => ''): BillLine[] {
   return items
     .filter(m => m.origin === 'bill' && isBill({ id: m.id, sourceId: '' }))
     .map(m => {
@@ -117,7 +119,8 @@ export function billLines(items: readonly BillMatter[], today: string): BillLine
       const l = m.links[0];
       const passed = m.events.find(e => PASSED.test(e.text))?.text;
       const first = !passed ? null : passed.startsWith('参議院') ? '参議院' : '衆議院';
-      return { id: m.id, title: m.title, name: billShort(m.title), gate, stop: stopped ? word : null, house, first, when, brief, at: (stopEvent ?? event)?.date ?? '', movedAt: m.updatedAt, events: billEvents(m, today), link: l ? { name: l.name, url: l.url } : null };
+      const no = twinNo(m.id) && `（${twinNo(m.id)}）`;
+      return { id: m.id, title: m.title + no, name: billShort(m.title) + no, no, gate, stop: stopped ? word : null, house, first, when, brief, at: (stopEvent ?? event)?.date ?? '', movedAt: m.updatedAt, events: billEvents(m, today), link: l ? { name: l.name, url: l.url } : null };
     });
 }
 

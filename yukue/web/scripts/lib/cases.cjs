@@ -621,6 +621,26 @@ function collectedBills(data) {
 }
 
 /**
+ * いまの段階の日付が記録に無い法案：成立しているのに、成立させた議決の日が、まだ記録に無いもの。成立の日のある実際の法律と、その動き
+ * （同じ id の動き。人が中身を書いた法律では、collectedBills で一覧にもどしたもの）を写し、成立させた議決の出来事だけを外す
+ * （日付は、残ったうちのいちばん新しい出来事の日）。閣議で公布を決めたことは、成立した日の記録ではないので、残す
+ */
+function undatedLaw(data) {
+  const items = (data.matters && data.matters.items) || [];
+  for (const base of items) {
+    const passed = e => e.at === base.cur && e.text !== '閣議で公布を決定';
+    const src = data.updates.items.find(u => u.id === base.id && u.stage && !u.noise);
+    const events = copy(base.events.filter(e => !passed(e)));
+    if (base.origin !== 'bill' || base.steps[base.cur] !== '成立' || events.length === base.events.length || !events.length || !src) continue;
+    const updatedAt = events.reduce((top, e) => (e.date > top ? e.date : top), '');
+    const item = { ...copy(base), id: SYN + base.id, title: MARK + base.title, events, updatedAt, updateIds: [SYN + base.id] };
+    const update = { ...copy(src), id: item.id, title: item.title, date: updatedAt };
+    return { item, update, from: base.id, files: { 'matters.json': { ...data.matters, items: [item, ...items] }, ...withUpdates(data, update) } };
+  }
+  return null;
+}
+
+/**
  * 受付の始まりと締切を決めた、Jグランツの補助金（ウォッチの締切の札の並び：制度の手順の期限と締切のあいだに締切のある補助金）。
  * 実際の補助金（採択のあとの手続き・練習用の窓口でないもの）を写し、受付の始まりを start、締切を end にする
  */
@@ -728,4 +748,4 @@ function report() {
   }
 }
 
-module.exports = { FORCE, real, reals, SYN, MARK, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, timedProgram, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, collectedBills, fileOf, serve, open, ran, report };
+module.exports = { FORCE, real, reals, SYN, MARK, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, timedProgram, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, collectedBills, undatedLaw, fileOf, serve, open, ran, report };

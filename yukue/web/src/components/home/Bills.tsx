@@ -30,7 +30,7 @@ export function Bills() {
   const home = useHome();
   const state = fileStatus(model.data, 'matters').state;
   // 前の国会で終わった法案は、記録に残っていても、数えない・描かない（「政策の動き」のページと同じ範囲）
-  const bills = useMemo(() => billLines(currentBills(model.matters, model.data.matters.sessions), today), [model, today]);
+  const bills = useMemo(() => billLines(currentBills(model.matters, model.data.matters.sessions), today, model.twinNo), [model, today]);
   const layout = useMemo(() => gatesLayout(bills, latestBill(bills)?.id ?? null), [bills]);
   if (state === 'waiting' || (state === 'missing' && !bills.length))
     return (

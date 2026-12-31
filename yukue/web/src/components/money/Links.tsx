@@ -81,7 +81,7 @@ function Move({ u }: { u: UpdateItem }) {
       </p>
       <h4 id={nameId}>
         <a href={routeHref('updates', textArg(u.id))}>
-          <Ja text={u.title} title />
+          <Ja text={model.nameOf(u)} title />
           {aiTitle(u) && <AiTag />}
         </a>
       </h4>

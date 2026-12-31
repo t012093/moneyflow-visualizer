@@ -795,18 +795,22 @@ async function run() {
   {
     const collected = await getJson('updates/latest.json');
     const matters = await getJson('matters.json').catch(() => null);
-    // どの法案も、人が中身を書いた動きに代わっていれば、集めたままの動きを一覧にもどした形で見る（cases.cjs の collectedBills）
-    const backC = collected.items.some(x => /^gian:/.test(x.id) && x.stage) ? null : cases.collectedBills({ updates: collected, matters });
-    const latest = backC ? backC.updates : collected;
-    if (backC) console.log(`関連する動きの段階の印：集めたままの法案の動きを、一覧にもどして見る（${backC.from}）`);
-    const upOf = id => latest.items.find(x => x.id === id && !x.noise && x.stage && x.stage.steps && x.stage.steps.length);
     const items = matters ? matters.items : [];
-    const candidates = items.filter(x => /^gian:/.test(x.id) && stopOf(x) && stopOf(x).idx != null && upOf(x.id));
-    const m = candidates.find(x => (x.stop || '').trim()) || candidates[0];
+    /** その動きの一覧で見る、止まった法案と、その動き */
+    const pick = latest => {
+      const upOf = id => latest.items.find(x => x.id === id && !x.noise && x.stage && x.stage.steps && x.stage.steps.length);
+      const candidates = items.filter(x => /^gian:/.test(x.id) && stopOf(x) && stopOf(x).idx != null && upOf(x.id));
+      const m = candidates.find(x => (x.stop || '').trim()) || candidates[0];
+      return m && { latest, m, u: upOf(m.id) };
+    };
+    // 人が中身を書いた法案は、集めた動きが一覧に無い。止まった法案がどれもそうなら、集めたままの動きを一覧にもどした形で見る（cases.cjs の collectedBills）
+    const asIs = pick(collected);
+    const backC = asIs ? null : cases.collectedBills({ updates: collected, matters });
+    if (backC) console.log(`関連する動きの段階の印：集めたままの法案の動きを、一覧にもどして見る（${backC.from}）`);
+    const { latest, m, u } = asIs || (backC && pick(backC.updates)) || {};
     const use = budget.use.find(x => x.theme);
     if (!m || !use) skip('関連する動きの段階の印', '関連する動きの行の、審議が止まった法案のことば', !m ? '実データ（matters.json）に、動きのある、審議が止まった法案が無い' : '予算のデータに、分野の付いた使いみちが無い');
     else {
-      const u = upOf(m.id);
       const s = stopOf(m);
       const e = s.idx != null ? m.events[s.idx] : null;
       const i = Math.min(u.stage.steps.length - 1, Math.max(0, Math.round(u.stage.index)));

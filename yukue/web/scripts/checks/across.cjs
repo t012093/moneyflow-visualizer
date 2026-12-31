@@ -367,14 +367,17 @@ async function hour(R) {
 
 /*
  * ---------- 読み上げの名前：行き先のちがうボタン（押すと開く <summary> も）が、同じ名前にならない（1440px・390px。閉じたままと、ぜんぶ開いて） ----------
- * 重なりやすい形で見る：同じ日に同じことが起きた2つの法案を追っていて（ウォッチとホームに、同じ文の行が2つ並ぶ）、
+ * 重なりやすい形で見る：同じ題の2つの法案（同じ法律の改正案。議案の番号で見分ける）を追っていて、同じ日に同じことが起き（ウォッチとホームに、同じ文の行が2つ並ぶ）、
  * 同じ題の意見募集を2つの府省が出している（政策の動き）
  */
 async function names(R) {
   const { browser, data, today } = R;
   const EVENT = '確かめ用の同じ日の決定';
-  const bills = ((data.matters && data.matters.items) || []).filter(m => m.origin === 'bill' && !m.stop).slice(0, 2);
-  const moved = bills.map(m => ({ ...m, cur: m.steps.length - 1, events: [...m.events, { date: today, at: m.steps.length - 1, text: EVENT, links: m.links }], updatedAt: today }));
+  const open = ((data.matters && data.matters.items) || []).filter(m => m.origin === 'bill' && !m.stop);
+  const twins = open.map(m => open.filter(x => x.title === m.title)).find(xs => xs.length > 1);
+  // 同じ題の法案が無ければ、2つめの題を、1つめと同じにする
+  const bills = (twins || open).slice(0, 2);
+  const moved = bills.map(m => ({ ...m, title: bills[0].title, cur: m.steps.length - 1, events: [...m.events, { date: today, at: m.steps.length - 1, text: EVENT, links: m.links }], updatedAt: today }));
   // 同じ題の動きが2つ（出したところだけがちがう）：動きの一覧の、いちばん上に。変わることを書いた動きは写さない（「政策の動き」に、同じ行が2つ出てしまう）
   const first = { ...data.updates.items.find(u => !u.noise && listOnly(data, u)), date: today };
   const twin = { ...first, id: `${cases.SYN}same-title`, ministry: '環境省', links: [{ name: '発表', url: 'https://www.example.go.jp/same' }] };

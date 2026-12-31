@@ -13,6 +13,7 @@ const {
   daysUntil, jst, fontsSettled, newestAt, UP_LIST, upAt, viewSel
 } = require('../lib/kit.cjs');
 const { lookedAt } = require('../lib/visit.cjs');
+const { namer } = require('./shared/bills.cjs');
 const { NOW_WORDS, openCalls } = require('./shared/calls.cjs');
 const { cutoffCase, cutoffOn, openCutoff } = require('./shared/cutoffs.cjs');
 const { lateMatterOf, lateWatch, holdReading, holdStill } = require('./shared/late.cjs');
@@ -522,7 +523,7 @@ async function walk(v) {
       where,
       'ウォッチ：まだウォッチしていない案件をアドレスで開くと、その中身を、帯のすぐ下に出す',
       (await count(`[id="wa-${pm.id}"]`)) === 1 &&
-        (await text(`${pv} h3`)) === pm.title &&
+        (await text(`${pv} h3`)) === namer(data)(pm) &&
         (await count(`${pv} ol.life > li`)) === pm.steps.length &&
         (await page.locator(`${pv} [id="wlog-${pm.id}"]`).isVisible()) &&
         (await count(`${pv} button:has-text("ウォッチする")`)) >= 1 &&
@@ -2964,7 +2965,7 @@ async function stopped(R) {
       // 進んだ日の読み上げの全文：見えている日付のうしろに「、「国会に提出」の段階に進んだ日（6月3日（水））の内容を見る：〈案件の題〉」
       const card = await openPreview(rw.id);
       const names = await page.locator(`${card} ol.life .tk-b:not(.tk-new)`).evaluateAll(bs => bs.map(b => b.textContent.trim().replace(b.querySelector('time').textContent, '').replace((b.querySelector('.w-new') || {}).textContent || '', '')));
-      const wantNames = rw.reachedOn.map((d, i) => (d ? `、「${rw.steps[i]}」の段階に進んだ日（${eventDay(d)}）の内容を見る：${data.matters.items.find(m => m.id === rw.id).title}` : null)).filter(Boolean);
+      const wantNames = rw.reachedOn.map((d, i) => (d ? `、「${rw.steps[i]}」の段階に進んだ日（${eventDay(d)}）の内容を見る：${namer(data)(data.matters.items.find(m => m.id === rw.id))}` : null)).filter(Boolean);
       check(where, `進んだ日の読み上げの全文（#watch/${rw.id}）：「「段階の名前」の段階に進んだ日（日付）の内容を見る：案件の題」`, wantNames.length > 0 && JSON.stringify(names) === JSON.stringify(wantNames), { names, wantNames });
     }
     await done();
@@ -3780,7 +3781,7 @@ async function laws(R) {
       const u = handOf(m);
       const row = page.locator(`#w-m li[id="wm-${m.id}"]`);
       const says = u && u.title !== m.title ? squash(u.title) : null;
-      check(where, `${m.id}：名前は正式な名前のまま、下に人が書いた題`, (await flat(row.locator('h3'))) === squash(m.title) && (await flat(row.locator('.w-plain'))) === says, await flat(row.locator('.k-sub')));
+      check(where, `${m.id}：名前は正式な名前のまま（同じ題の法案があれば、議案の番号も）、下に人が書いた題`, (await flat(row.locator('h3'))) === squash(namer(data)(m)) && (await flat(row.locator('.w-plain'))) === says, await flat(row.locator('.k-sub')));
       const nx = m.steps[m.cur + 1];
       const dated = u && later(u.qa.when) ? squash(u.qa.when) : null;
       const sub = await flat(row.locator('.k-sub'));

@@ -11,7 +11,7 @@ const cases = require('../lib/cases.cjs');
 const { PHONES, STEP, COL } = require('../lib/steps.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { BASE, SHOTS, SITE, SIZES, DAY_MS, JARGON, check, skip, listedGrants, daysUntil, jst, heldOf, groupAt, agoAt, staleAt, newestAt, stopOf, plainSaid } = require('../lib/kit.cjs');
-const { currentBills } = require('./shared/bills.cjs');
+const { currentBills, namer } = require('./shared/bills.cjs');
 const { callFacts, openCalls } = require('./shared/calls.cjs');
 const { holdReading, holdStill } = require('./shared/late.cjs');
 const { openMade } = require('./shared/made.cjs');
@@ -1116,7 +1116,13 @@ async function walkBills(v) {
     const drawnStops = drawnIds.filter(id => stopOf(byId.get(id)));
     const barWrong = byX.filter(({ n, line, bar }) => bar.length !== (stopOf(byId.get(n.id)) ? 1 : 0) || (bar.length && Math.abs(bar[0].y - line[0].y) > 1.5));
     check(where, '法案：止まった法案だけが、止まった所で太い棒に終わる', lines.stops.length === drawnStops.length && stopSaid === drawnStops.length && barWrong.length === 0, { stopSaid, stops: lines.stops.length, barWrong: barWrong.slice(0, 2) });
-    check(where, '法案：線の名前は、読み上げでは、法案の名前の全部と、いつ・どうなったか', lines.names.every(n => n.said.startsWith(`${byId.get(n.id).title}：`) && (stopOf(byId.get(n.id)) ? plainEnd(n.said.slice(byId.get(n.id).title.length)) : true) && /\d+日|日付/.test(n.said)), lines.names.filter(n => !n.said.startsWith(byId.get(n.id).title) || (stopOf(byId.get(n.id)) && !plainEnd(n.said.slice(byId.get(n.id).title.length)))).slice(0, 2));
+    const name = namer(data);
+    const badSaid = lines.names.filter(n => {
+      const m = byId.get(n.id);
+      const rest = n.said.slice(name(m).length);
+      return !n.said.startsWith(`${name(m)}：`) || !/\d+日|日付/.test(rest) || (stopOf(m) && !plainEnd(rest));
+    });
+    check(where, '法案：線の名前は、読み上げでは、法案の名前の全部（同じ題の法案は、議案の番号も）と、いつ・どうなったか', badSaid.length === 0, badSaid.slice(0, 2));
     const on = lines.names.filter(n => n.on);
     check(where, '法案：はじめは、いちばん新しく動いた法案をえらんである。朱い線も、それだけ', on.length === 1 && byId.get(on[0].id).updatedAt === latest && lines.lines.filter(l => l.on).length === 1 && Math.abs(lines.lines.find(l => l.on).x - on[0].x) < 1.2, { on, red: lines.lines.filter(l => l.on) });
   } else {

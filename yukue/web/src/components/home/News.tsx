@@ -118,7 +118,7 @@ function Meta({ u, today }: { u: UpdateItem; today: string }) {
         </span>
       )}
       <span>
-        <KeepDates text={[typeInfo(u.type).n, u.ministry].filter(Boolean).join('・')} />
+        <KeepDates text={[typeInfo(u.type).n, u.ministry, model.twinNo(u.id)].filter(Boolean).join('・')} />
       </span>
     </span>
   );
