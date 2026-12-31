@@ -40,7 +40,7 @@ const soonOf = (r: ChangeRow, today: string): boolean => {
 
 function Item({ r, first, talk, today }: { r: ChangeRow; first: boolean; talk: boolean; today: string }) {
   const { model } = useApp();
-  const { c, u, m, start } = r;
+  const { c, u, m, name, start } = r;
   const [open, toggle] = useRowOpen(r.key, first);
   const at = talk ? talkView(u, m, model.recordedAt(m ?? u), today) : start;
   return (
@@ -49,16 +49,16 @@ function Item({ r, first, talk, today }: { r: ChangeRow; first: boolean; talk: b
       <div className="chg-r">
         <div className="chg-n">
           <h3>
-            <Ja text={c.name} title />
+            <Ja text={name} title />
           </h3>
           {c.who && <P className="chg-w">{c.who}</P>}
         </div>
         {at && <StartDay at={at} soon={!talk && soonOf(r, today)} />}
         <ChangeFace c={c} start={talk ? null : start} />
-        <RowToggle open={open} controls={bodyId(r.key)} of={c.name} onClick={toggle} />
+        <RowToggle open={open} controls={bodyId(r.key)} of={name} onClick={toggle} />
       </div>
       <div className="chg-d" id={bodyId(r.key)} hidden={!open}>
-        {open && <ChangeDetails c={c} u={u} m={m} start={start} today={today} of={c.name} seen={c.who} />}
+        {open && <ChangeDetails c={c} u={u} m={m} start={start} today={today} of={name} seen={c.who} />}
       </div>
     </li>
   );

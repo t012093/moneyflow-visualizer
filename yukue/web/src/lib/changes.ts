@@ -172,6 +172,8 @@ export const changeSay = words.changeSay;
 export interface ChangeRow {
   /** 行の名前（画面の id に使う）：動きのID。1つの動きの2つめからは「…~2」 */
   key: string;
+  /** 画面に出す名前（変わることの名前）。話し合っている案に、同じ名前のものがほかにもあれば、見分けることばを添えたもの（apart） */
+  name: string;
   u: UpdateItem;
   c: Change;
   /** 属する案件（法律・予算）。無ければ、その動きだけの案件 */
@@ -248,7 +250,7 @@ export function everydayName(m: Matter, upById: ReadonlyMap<string, UpdateItem>)
 }
 
 const rowsOf = (u: UpdateItem, m: Matter | null, today: string, decided: boolean): ChangeRow[] =>
-  (u.changes ?? []).map((c, i) => ({ key: rowKey(u, i), u, c, m, start: startView(c.start, today, { decided, once: words.isOnce(c) }) }));
+  (u.changes ?? []).map((c, i) => ({ key: rowKey(u, i), name: c.name, u, c, m, start: startView(c.start, today, { decided, once: words.isOnce(c) }) }));
 
 /**
  * 1つの国会でできた法律：本数と、変わること1件ずつの行（大事な順）、中身をまだ書いていないものの題（「AIに聞く」の「国会で何が決まった？」。AIが書いた題には、印を付ける）。
@@ -270,15 +272,16 @@ const plainLine = (u: UpdateItem | null, m: Matter): ChangeLine => ({ key: u?.id
 /** 変わること1つを、1行に */
 const lineOf = (r: ChangeRow, end = ''): ChangeLine => ({ key: r.key, name: r.c.name, to: r.c.to, end, u: r.u, c: r.c, m: r.m, start: r.start });
 
+/** 名前を見分けるときに見るもの（1件ずつの行も、1行だけのものも） */
+type Named = Pick<ChangeLine, 'name' | 'u' | 'm'>;
 /**
  * 同じ名前の行を見分けられるように、国会に出た日を添える：「障害のある子どもの手当（11月18日に出た案）」。出た日が同じか、記録に無ければ、議案の番号を：
  * 「政治資金規正法の一部を改正する法律案（第221回国会・衆議院1号）」。議案の記録が無ければ、名前の代わりに、動きの題（人が、見分けられるように書いたもの）。
- * rows は、1件ずつの行（名前は、そのまま出す）
+ * list は、名前を見分けるもの。taken は、それとは別に、もう使われている名前（そちらは、名前だけのまま出す）
  */
-function apart(lines: readonly ChangeLine[], rows: readonly ChangeRow[], today: string): (l: ChangeLine) => ChangeLine {
-  const same = new Map<string, ChangeLine[]>();
-  for (const l of lines) same.set(l.name, [...(same.get(l.name) ?? []), l]);
-  const taken = new Set(rows.map(r => r.c.name));
+function apart(list: readonly Named[], taken: ReadonlySet<string>, today: string): <T extends Named>(l: T) => T {
+  const same = new Map<string, Named[]>();
+  for (const l of list) same.set(l.name, [...(same.get(l.name) ?? []), l]);
   return l => {
     const all = same.get(l.name) ?? [];
     if (all.length < 2 && !taken.has(l.name)) return l;
@@ -590,8 +593,11 @@ export function changesPage(model: Model, today: string): ChangesPage {
   const plans = draftRows.sort(byPlan);
   talkRows.sort(weightier);
 
-  /* 1行だけのもの：同じ名前のものが2つ以上あるときは、見分けられることばを添える（どの節のものでも） */
-  const named = apart([...lawLines.map(x => x.line), ...draftLines, ...talkLines, ...stoppedLines], [...lawRows, ...plans, ...talkRows], today);
+  /* 名前：同じ名前のものが2つ以上あるときは、見分けられることばを添える（どの節のものでも）。1件ずつの行は、名前だけのまま。ただし、話し合い中の案どうし（か、決まったこと・政府の案の行）と同じ名前のものには、添える */
+  const kept = [...lawRows, ...plans].map(r => r.name);
+  const [same, sole] = [true, false].map(want => talkRows.filter(r => (kept.includes(r.name) || talkRows.some(x => x !== r && x.name === r.name)) === want)) as [ChangeRow[], ChangeRow[]];
+  const named = apart([...lawLines.map(x => x.line), ...draftLines, ...talkLines, ...stoppedLines, ...same], new Set([...kept, ...sole.map(r => r.name)]), today);
+  const talks = talkRows.map(r => (same.includes(r) ? named(r) : r));
   const [draftList, talkList, stopped] = [draftLines.map(named), talkLines.map(named), stoppedLines.map(named)];
 
   /* まとまり：本数の多いものから。「そのほか」は、いちばん下 */
@@ -610,7 +616,7 @@ export function changesPage(model: Model, today: string): ChangesPage {
     if (u) shown.add(u.id);
     for (const id of m ? [m.id, ...m.updateIds] : []) shown.add(id);
   };
-  for (const r of [...lawRows, ...plans, ...talkRows]) addShown(r.u, r.m);
+  for (const r of [...lawRows, ...plans, ...talks]) addShown(r.u, r.m);
   const lines = [...groups.flatMap(g => g.lines), ...draftList, ...talkList, ...stopped];
   for (const l of lines) addShown(l.u, l.m);
   for (const c of [...picked, ...rest]) addShown(c.u, null);
@@ -618,7 +624,7 @@ export function changesPage(model: Model, today: string): ChangesPage {
   const main = mainNews(others, model, today);
   const mainIds = new Set(main.map(l => l.key));
 
-  const days = [...lawRows, ...plans, ...talkRows, ...lines].flatMap(r => r.c?.checked ?? []).sort();
+  const days = [...lawRows, ...plans, ...talks, ...lines].flatMap(r => r.c?.checked ?? []).sort();
   /** 案の日：閣議で決めた日。国会に出した法律案は、ほかの日に決めたもの（日は、段階の線にある） */
   const planDays = new Set([...plans, ...draftList].map(r => (r.m?.origin === 'bill' ? '' : (r.u?.date ?? ''))));
   const sessionNo = (no: number): DietSession | null => sessions?.find(s => s.no === no) ?? null;
@@ -638,12 +644,12 @@ export function changesPage(model: Model, today: string): ChangesPage {
     laws: { n: laws, rows: lawRows, groups, only: older ? null : sessionNo(lawSession), begun: lawRows.some(r => phaseOf(r) === 'begun' || phaseOf(r) === 'ended') },
     drafts: { n: plans.length + draftList.length, rows: plans, lines: draftList, day: (planDays.size === 1 && [...planDays][0]) || null },
     undecided: {
-      n: talkRows.length + talkList.length + stopped.length,
-      rows: talkRows,
+      n: talks.length + talkList.length + stopped.length,
+      rows: talks,
       lines: talkList,
       stopped,
       session: sessionNo(stopSession),
-      same: [...talkRows, ...talkList].every(x => x.m && noOf(x.m) === stopSession)
+      same: [...talks, ...talkList].every(x => x.m && noOf(x.m) === stopSession)
     },
     calls: { n: picked.length + rest.length, picked, rest },
     main,

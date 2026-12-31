@@ -47,9 +47,9 @@ describe('「政策の動き」のページ（実際のデータ）', () => {
     for (const m of bills) if (inPage.has(m.id) && !home.has(m.id)) expect(hasPassed(m) && (sessionOf(m, data.matters.sessions) ?? 0) < newest, m.title).toBe(true);
   });
 
-  it('同じ名前の行は無い（1行だけのものは、国会に出た日か議案の番号で見分けられる）', () => {
+  it('同じ名前の行は無い（同じ名前の案がいくつもあれば、国会に出た日か議案の番号で見分けられる）', () => {
     for (const [day, p] of pages) {
-      const names = [...rowsOf(p).map(r => r.c.name), ...linesOf(p).map(l => l.name)];
+      const names = [...rowsOf(p), ...linesOf(p)].map(x => x.name);
       expect(names.filter((n, i) => names.indexOf(n) !== i), day).toEqual([]);
     }
   });
