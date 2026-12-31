@@ -90,6 +90,12 @@ describe('いつから何が変わるか', () => {
     expect([0, 1, 2, 3].map(i => at(i).includes('まだ案のもの'))).toEqual([true, true, false, false]);
   });
 
+  it('題の日付は「…から」と言っているものだけ。「…から…までの間の豪雨」のような、あいだのことは、変わることではない', () => {
+    const titled = (title: string): string => answer('来年から何が変わる？', [update({ id: 'x', title, type: 'news', date: '2026-12-01' })]).text;
+    for (const title of ['橋の料金を令和9年4月から変更します', '２０２７年４月１日（木）から、窓口の時間が変わります']) expect(titled(title), title).toContain(`・${title}`);
+    for (const title of ['令和9年5月23日から9月30日までの間の豪雨による災害について', '令和9年4月の会議から：資料を公表', '2027年度の調査から分かったこと']) expect(titled(title), title).toContain('変わることは、記録にありません。');
+  });
+
   it('決まっているものが無ければ、そう言ってから、案を並べる。どちらも無ければ、無いとだけ', () => {
     expect(answer('4月から何が変わる？', ITEMS.filter(u => u.id === 'plan')).text.split('\n')).toEqual([
       `2027年4月から変わることで、決まっているのは、記録にありません。${ONLY}`,

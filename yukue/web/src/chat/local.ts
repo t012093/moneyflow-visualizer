@@ -3758,6 +3758,9 @@ function ansDecided({ by, past, of, diet }: Extract<BasicAsk, { kind: 'decided' 
 /** 文の中の日付（「2027年4月1日」「令和9年4月」）。年を書いたものだけ */
 const datesIn = (text: string): string[] =>
   [...text.normalize('NFKC').matchAll(/(?:(\d{4})|令和(\d{1,2}))年(\d{1,2})月(?:(\d{1,2})日)?/g)].map(m => `${m[1] ?? 2018 + Number(m[2])}-${m[3]!.padStart(2, '0')}${m[4] ? `-${m[4].padStart(2, '0')}` : ''}`);
+/** 題が「（年と月）から」と言っている日：「令和9年4月から変更します」。「令和8年5月23日から9月30日までの間の豪雨」は、そのあいだのこと（変わることではない） */
+const fromSaid = (title: string): string[] =>
+  (title.normalize('NFKC').match(/(?:\d{4}|令和\d{1,2})年\d{1,2}月(?:\d{1,2}日)?(?:\(.\))?から(?!.{0,16}まで)/g) ?? []).flatMap(datesIn);
 /** もう決まった段階の名前（「決定」「開始」「成立」「執行」）。「閣議決定」は、案を決めただけのことがある */
 const DONE_STEP = /^(?:決定|開始|成立|公布|施行|執行|決算)$/;
 /**
@@ -3793,7 +3796,7 @@ function ansChanges(q: string, ctx: ChatContext): ChatReply | null {
     }
     const row = { u, id: u.id, plan: !sure && !!u.stage && u.type !== 'grant' && !DONE_STEP.test(u.stage.steps[u.stage.index] ?? ''), name: `${aiMark(aiTitle(u))}${u.title}` };
     if (u.qa?.when && datesIn(u.qa.when).some(within)) return [{ ...row, line: u.qa.when }];
-    return datesIn(/から/.test(u.title) ? u.title : '').some(within) ? [{ ...row, line: '' }] : [];
+    return fromSaid(u.title).some(within) ? [{ ...row, line: '' }] : [];
   });
   const only = `${ahead ? '中身を確かめた記録だけを見ています' : '日付まで書いてある記録だけを見ています'}。ほかにも変わることがあるかもしれません。`;
   const when = `${oldLead(ctx)}${span.said}${span.on || ahead ? '' : 'に'}変わること`;
