@@ -14,7 +14,7 @@ import type { Matter } from '../types.ts';
 import { AGO, billAsk, billBy, billContent, billMentioned, billTopic, lawOnly, lawTimeAsk } from './bills.ts';
 import { changeSaid } from './changeSaid.ts';
 import { localAnswer } from './local.ts';
-import { screenLabel } from './screen.ts';
+import { exampleParts, screenLabel, suggestions } from './screen.ts';
 import type { ChatContext, ChatReply } from './types.ts';
 
 const DAY = '2026-12-18';
@@ -1049,6 +1049,28 @@ describe('題だけを載せている法案（何が変わるかを、まだ書�
         `・${FUND}（${NO14}。衆議院で継続審議）`,
         `・${FUND}（第221回国会・衆議院1号。衆議院で継続審議）`
       ].sort());
+    });
+
+    it('「いま見ている画面」の1行と、質問の例でも、番号で見分ける。例は、押せばその1本のこと', () => {
+      const label = (id: string, watch: boolean): string => {
+        const { store } = app();
+        if (watch) store.showMatter(id);
+        else store.openUpdate(id);
+        return screenLabel(model, store.getState());
+      };
+      expect(label('gian:shu-221-14', true)).toBe(`ウォッチ › ${FUND}（${NO14}）`);
+      expect(label('gian:shu-221-14', false)).toBe(`政策の動き › ${FUND}（${NO14}）`);
+      expect(label('gian:shu-221-7', true)).toBe(`ウォッチ › ${HIGH}`);
+      const example = (id: string): string => {
+        const { store } = app();
+        store.watchMatter(id);
+        store.go('watch');
+        return suggestions(model, store.getState(), DAY31)[0]!;
+      };
+      const q = example('gian:shu-221-14');
+      expect(exampleParts(q)).toEqual([`${NO14}の「${FUND}」は、`, 'その後どうなった？']);
+      expect(lines(q)[0]).toBe(NOW14);
+      expect(example('gian:shu-221-7')).toBe(`「${HIGH}」は、その後どうなった？`);
     });
 
     it('中身を聞かれたら、その法案を開いて聞いたときと同じ答え。どの法案のことかを、先に言う', () => {
