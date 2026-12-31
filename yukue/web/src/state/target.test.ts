@@ -6,7 +6,7 @@ import { POOL_ID } from '../lib/flowModel.ts';
 import { appData, jgrant, makeModel, matter, update } from '../test/fixtures.ts';
 import { buildModel } from '../data/model.ts';
 import { textArg } from './route.ts';
-import { applyStepTarget, findTarget, flowTarget, unknownViewTarget, UPDATES_KEEP_DAYS, updatesTarget, watchTarget } from './target.ts';
+import { applyStepTarget, findTarget, flowTarget, openTarget, unknownViewTarget, UPDATES_KEEP_DAYS, updatesTarget, watchTarget } from './target.ts';
 
 const TODAY = '2026-12-09';
 
@@ -24,7 +24,24 @@ describe('アドレスが指す1件が、いまのデータにあるか（「こ
     if (t.kind !== 'missing') return;
     // 日数は、集めた日から数える
     expect(t.text).toBe('政策の動きの一覧には、集めた日の12月9日（水）までの、7〜60日の動きを並べています（大事な動きほど長く残します）。それより前の動きは、一覧から外れます。');
-    expect(t.ways.map(w => w.href)).toEqual(['#updates', '#search']);
+    expect(t.ways.map(w => w.href)).toEqual(['#updates/list', '#search']);
+    // 一覧（条件の形）は、1件を指していない。その中の、開いている動き（open=）が無いときは、同じ1行
+    expect(updatesTarget(m, 'list', TODAY)).toEqual({ kind: 'none' });
+    expect(updatesTarget(m, 'type=law&open=no-such', TODAY)).toEqual({ kind: 'none' });
+    expect(openTarget(m, '', TODAY)).toEqual({ kind: 'none' });
+    expect(openTarget(m, 'u1', TODAY)).toEqual({ kind: 'found' });
+    expect(openTarget(m, 'no-such', '2026-12-24')).toEqual(t);
+  });
+
+  it('政策の動き：法案のIDは、案件のファイルを待っている・読めなかったときは言い切らない。届けば、その法案の行がある', () => {
+    const law = matter({ id: 'gian:kaku-222-1', origin: 'bill', type: 'law', steps: ['国会審議', '成立', '公布', '施行'], cur: 2 });
+    const none = appData({ matters: { generatedAt: '', items: [] } });
+    const arg = textArg(law.id);
+    expect(updatesTarget(buildModel(late(none, 'matters', 'waiting')), arg, TODAY)).toEqual({ kind: 'waiting', key: 'matters' });
+    expect(updatesTarget(buildModel(late(none, 'matters', 'failed')), arg, TODAY)).toEqual({ kind: 'failed', key: 'matters' });
+    expect(updatesTarget(buildModel(appData({ matters: { generatedAt: '2026-12-09T00:00:00Z', items: [law] } })), arg, TODAY)).toEqual({ kind: 'found' });
+    // ほかの動きは、案件のファイルを待たない
+    expect(updatesTarget(buildModel(late(none, 'matters', 'waiting')), 'mhlw%3Aa1', TODAY).kind).toBe('missing');
   });
 
   it('一覧に残す日数は、収集の決まり（collector/src/config.ts）と同じ', () => {
@@ -77,7 +94,7 @@ describe('アドレスが指す1件が、いまのデータにあるか（「こ
     expect(watchTarget(buildModel(late(base, 'matters', 'failed')), textArg('m:zz'))).toEqual({ kind: 'failed', key: 'matters' });
     const t = watchTarget(m, textArg('m:zz'));
     expect(t.kind).toBe('missing');
-    if (t.kind === 'missing') expect(t.ways.map(w => w.href)).toEqual(['#watch', '#updates']);
+    if (t.kind === 'missing') expect(t.ways.map(w => w.href)).toEqual(['#watch', '#updates/list']);
   });
 
   it('お金の流れ：使いみち・財源・まとめの柱・内訳の項目は found、図に無い項目は missing', () => {

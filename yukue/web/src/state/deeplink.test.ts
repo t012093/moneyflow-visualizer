@@ -278,7 +278,7 @@ describe('1件を指すアドレス', () => {
       }
       const { store, env } = setup('updates/t=law');
       store.clearUpConds();
-      expect([env.hash, store.getState().bareN]).toEqual(['updates', 0]);
+      expect([env.hash, store.getState().bareN]).toEqual(['updates/list', 0]);
       // 条件から条件・1件から別の1件は、同じページ（位置を動かさない）
       store.show('#updates/t=tax');
       store.show('#updates/u3');

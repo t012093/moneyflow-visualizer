@@ -21,6 +21,7 @@ import { fileStatus, type OptionalKey } from '../data/load.ts';
 import type { Model } from '../data/model.ts';
 import { cleanAppRecords, doneMark, localDraft, newAppRecord, type AppRecord, type AppRecords } from '../lib/apply.ts';
 import { repairWatchDates } from '../lib/backup.ts';
+import { idOfKey } from '../lib/changes.ts';
 import { todayJst } from '../lib/dates.ts';
 import { flowPageOf, type FlowPage } from '../lib/flowPage.ts';
 import type { Unit } from '../lib/format.ts';
@@ -60,7 +61,9 @@ import {
   type WatchSummary
 } from '../lib/watch.ts';
 import { watchDayInBrowser } from './day.ts';
-import { applyArgOf, argText, parseRoute, routePath, textArg, updatesArg, updatesCondsOf } from './route.ts';
+import { applyArgOf, argText, parseRoute, routePath, textArg, updatesArg, updatesCondsOf, UPDATES_LIST } from './route.ts';
+import { updatesTarget } from './target.ts';
+import { updatesPageOf } from './updatesPage.ts';
 import type { Matter, Program, ThemeId, UpdateType } from '../types.ts';
 
 export type FindMode = 'match' | 'all' | 'jgrants';
@@ -246,13 +249,13 @@ export function findModeOf(st: Pick<UiState, 'findMode' | 'pf'>): FindMode {
 }
 
 /**
- * 政策の動きで、アドレスが1件を指す形（#updates/動き）のとき、その動きのID。条件の形（#updates/type=…）・空・知らない動きなら null。
- * そのときは、一覧の上の「この動き」の節に、その動きだけを開いて出す（views/UpdatesView.tsx）
+ * 動きの一覧で、アドレスが1件を指す形（#updates/動き）のとき、その動きのID。条件の形（#updates/list・#updates/type=…）・知らない動きと、
+ * 変わることのページで見せる動き（state/updatesPage.ts）なら null。
+ * そのときは、一覧の上の「この動き」の節に、その動きだけを開いて出す（components/updates/ListPage.tsx）
  */
-export function pointedUpdateId(model: Model, st: Pick<UiState, 'view' | 'arg'>): string | null {
-  if (st.view !== 'updates' || !st.arg || updatesCondsOf(st.arg)) return null;
-  const id = argText(st.arg);
-  return model.upById.has(id) ? id : null;
+export function pointedUpdateId(model: Model, st: Pick<UiState, 'view' | 'arg' | 'today'>): string | null {
+  const page = st.view === 'updates' ? updatesPageOf(model, st.arg, st.today) : null;
+  return page?.kind === 'list' ? page.pointed : null;
 }
 
 /**
@@ -263,7 +266,7 @@ export function updatesListKey(st: Pick<UiState, 'upType' | 'upTheme' | 'upQuery
   return updatesArg({ type: st.upType === 'all' ? '' : st.upType, theme: st.upTheme === 'all' ? '' : st.upTheme, q: st.upQuery, all: st.upAll });
 }
 
-/** 政策の動きの、絞り込みも開いた動きもない状態（アドレス #updates） */
+/** 政策の動きの、絞り込みも開いた動きもない状態（アドレス #updates と #updates/list） */
 const UPDATES_PLAIN: Partial<UiState> = { upType: 'all', upTheme: 'all', upQuery: '', upAll: false, openUp: null, upLimit: PAGE_SIZE };
 
 /** ストアの外から入れるもの */
@@ -278,7 +281,7 @@ export class AppStore {
   private readonly env: Env;
   private readonly deps: StoreDeps;
   /**
-   * アドレスが指していた相手（#watch/案件、#find/補助金）が、起動のときには、まだ届いていないファイルの中にあったときの、そのアドレス。
+   * アドレスが指していた相手（#watch/案件、#updates/法案、#find/補助金）が、起動のときには、まだ届いていないファイルの中にあったときの、そのアドレス。
    * 届いたときに、読む人がまだ何もしていなければ、その相手を見せる（replaceModel）
    */
   private pendingArg: { view: ViewId; arg: string } | null = null;
@@ -401,11 +404,12 @@ export class AppStore {
   retryFile = (key: OptionalKey): void => this.deps.retryFile?.(key);
 
   /**
-   * アドレスの相手（#watch/案件、#find/補助金でも制度でもないもの）が見つからず、それが入っているかもしれないファイルを、まだ待っているか
+   * アドレスの相手（#watch/案件、#updates/法案、#find/補助金でも制度でもないもの）が見つからず、それが入っているかもしれないファイルを、まだ待っているか
    */
   private waitsForArg(view: ViewId, arg: string): boolean {
     if (!arg) return false;
     const id = argText(arg);
+    if (view === 'updates') return updatesTarget(this.model, arg, this.state.today).kind === 'waiting';
     if (view === 'watch') return !this.model.matterOf(id) && fileStatus(this.model.data, 'matters').state === 'waiting';
     if (view === 'find')
       return !this.model.programs.some(p => p.id === id) && !this.model.data.jgrants.items.some(g => g.id === id) && fileStatus(this.model.data, 'jgrants').state === 'waiting';
@@ -415,7 +419,7 @@ export class AppStore {
   /**
    * 起動のあとに届いたファイル（App.tsx）を入れて作り直した model にかえる。画面の状態（開いているもの・打った文字・絞り込み・
    * スクロール）は変えない。追っている案件のIDは、届いた案件の一覧にそろえ直す（保存はしない。起動のときと同じ）。
-   * アドレスが、まだ届いていなかったものを指していたら（#watch/案件、#find/補助金）、reveal が true（読む人がまだ何もしていない）のときだけ、
+   * アドレスが、まだ届いていなかったものを指していたら（#watch/案件、#updates/法案、#find/補助金）、reveal が true（読む人がまだ何もしていない）のときだけ、
    * それが見える状態にする
    */
   replaceModel = (model: Model, opt: { reveal?: boolean } = {}): void => {
@@ -525,18 +529,20 @@ export class AppStore {
 
   /* ---------- 政策の動き ---------- */
   /*
-   * アドレスの形（state/route.ts の updatesArg・updatesCondsOf）：
-   *   #updates                        絞り込みなし
-   *   #updates/type=law&q=…&open=…    絞り込み（種類・分野・ことば・定例の発表）と、一覧の中で開いている動き
-   *   #updates/動き                   1件を指す形。一覧の上の「この動き」の節に、その動きを開いて出す。一覧は上から（絞り込みなし）
-   * 押してえらぶ条件（種類・分野・定例の発表・条件を外す）は履歴に積み（「戻る」で前の条件へ）、打ったことばと、行を開く・たたむのは
+   * アドレスの形（state/route.ts の updatesArg・updatesCondsOf。どのページで開くかは state/updatesPage.ts）：
+   *   #updates                        変わることのページ。行の開け閉めは、アドレスに書かない
+   *   #updates/list                   動きの一覧（絞り込みなし）
+   *   #updates/type=law&q=…&open=…    一覧の絞り込み（種類・分野・ことば・定例の発表）と、一覧の中で開いている動き
+   *   #updates/動き                   1件を指す形。変わることのページに行があれば、その行を開いて見せる。
+   *                                   無ければ、一覧の上の「この動き」の節に、その動きを開いて出す（一覧は上から、絞り込みなし）
+   * 一覧で押してえらぶ条件（種類・分野・定例の発表・条件を外す）は履歴に積み（「戻る」で前の条件へ）、打ったことばと、行を開く・たたむのは
    * 積まずに書きかえる。1件を指す形から条件を変えたり、一覧の行を開いたりすると、条件の形になる（「この動き」の節は消える）。
-   * 「もっと見る」の深さは、履歴の項目が覚える（views/UpdatesView.tsx が書く。来たときに読む：updatesArrival）
+   * 「もっと見る」の深さは、履歴の項目が覚える（components/updates/ListPage.tsx が書く。来たときに読む：updatesArrival）
    */
 
   setUpType = (upType: UpdateType | 'all'): void => this.chooseUp({ upType, openUp: null });
   setUpTheme = (upTheme: ThemeId | 'all'): void => this.chooseUp({ upTheme, openUp: null });
-  /** 打ったことば（日本語の変換中の文字は来ない：views/UpdatesView.tsx の useTypedWords）。履歴は積まない */
+  /** 打ったことば（日本語の変換中の文字は来ない：components/updates/ListPage.tsx の useTypedWords）。履歴は積まない */
   setUpQuery = (upQuery: string): void => this.replaceUp({ upQuery, upLimit: PAGE_SIZE });
   setUpAll = (upAll: boolean): void => this.chooseUp({ upAll });
   /** 条件の札の「×」：ことばの条件を外す（打ち直しではなく、えらんで外すので、履歴に積む） */
@@ -555,8 +561,15 @@ export class AppStore {
   toggleHere = (id: string): void => this.set({ openUp: this.state.openUp === id ? null : id });
   moreUpdates = (): void => this.set({ upLimit: this.state.upLimit + PAGE_SIZE });
 
-  /** 絞り込みを決めて「政策の動き」を開く（チャットや、ホームのテーマから）。アドレスは #updates/条件 */
+  /** 変わることのページの行を開いた・閉じた：いま読んでいる動きとして覚える（「AIに聞く」の「この件」が、これを指す）。アドレスは変えない */
+  readChange = (id: string, open: boolean): void => {
+    const openUp = !open ? (this.state.openUp === id ? null : this.state.openUp) : this.model.upById.has(id) ? id : null;
+    if (openUp !== this.state.openUp) this.set({ openUp });
+  };
+
+  /** 種類と分野を決めて、動きの一覧を開く（チャットや、ホームのテーマから）。アドレスは #updates/条件。どちらも無ければ、変わることのページ（#updates） */
   showUpdates = (type: string, theme: string): void => {
+    if (!isUpdateType(type) && !isThemeId(theme)) return this.go('updates');
     const patch: Partial<UiState> = {
       upType: isUpdateType(type) ? type : 'all',
       upTheme: isThemeId(theme) ? theme : 'all',
@@ -568,12 +581,12 @@ export class AppStore {
     this.go('updates', { ...patch, arg: this.updatesArgOf({ ...this.state, ...patch }) });
   };
 
-  /** いまアドレスが1件を指す形（#updates/動き）なら、その動きのID */
+  /** いま、一覧の上の「この動き」に出している動きのID（アドレスが1件を指す形のとき） */
   private pointedUp(): string | null {
     return pointedUpdateId(this.model, this.state);
   }
 
-  /** 絞り込みと開いている動きを、アドレスの条件の形にする（何も無ければ空：#updates） */
+  /** 絞り込みと開いている動きを、アドレスの条件の形にする（何も無ければ #updates/list） */
   private updatesArgOf(st: Pick<UiState, 'upType' | 'upTheme' | 'upQuery' | 'upAll' | 'openUp'>): string {
     return updatesArg({ type: st.upType === 'all' ? '' : st.upType, theme: st.upTheme === 'all' ? '' : st.upTheme, q: st.upQuery, all: st.upAll, open: st.openUp ?? '' });
   }
@@ -610,11 +623,9 @@ export class AppStore {
    * 開いている動き（open=）が一覧のうしろのほうなら、そこまで出して、そこまで動かす。知らない1件のIDなら、何も変えない（画面が「見つからない」の1行）
    */
   private updatesArrival(arg: string): Partial<UiState> {
-    const conds = arg ? updatesCondsOf(arg) : { type: '', theme: '', q: '', all: false, open: '' };
-    if (!conds) {
-      const id = argText(arg);
-      return this.model.upById.has(id) ? this.updatePatch(id, arrivalLimit(currentEntry(), '') ?? PAGE_SIZE) : {};
-    }
+    if (!arg) return UPDATES_PLAIN;
+    const conds = updatesCondsOf(arg);
+    if (!conds) return this.pointPatch(argText(arg), arrivalLimit(currentEntry(), UPDATES_LIST) ?? PAGE_SIZE) ?? {};
     const st: Pick<UiState, 'upType' | 'upTheme' | 'upQuery' | 'upAll'> = {
       upType: isUpdateType(conds.type) ? conds.type : 'all',
       upTheme: isThemeId(conds.theme) ? conds.theme : 'all',
@@ -631,16 +642,22 @@ export class AppStore {
   }
 
   /**
-   * 1件を指す形（#updates/動き）の状態：その動きを「この動き」の節に開いて出し、そこまで動かす。
-   * 一覧は上から、絞り込みなし（ふだん外している発表でも、節には出す。一覧はふだんのまま）。limit は一覧の深さ
+   * 1件を指す形（#updates/動き）の状態。いまのデータに無い1件なら null。
+   *   変わることのページに行がある：その行まで動かす（行は、指されたら開く：components/updates/openRows.ts）
+   *   無い：その動きを、一覧の上の「この動き」の節に開いて出し、そこまで動かす。
+   *         一覧は上から、絞り込みなし（ふだん外している発表でも、節には出す。一覧はふだんのまま）。limit は一覧の深さ
    */
-  private updatePatch(id: string, limit: number): Partial<UiState> {
-    return { upType: 'all', upTheme: 'all', upQuery: '', upAll: false, upLimit: limit, openUp: id, reveal: this.nextReveal('up', id) };
+  private pointPatch(id: string, limit: number): Partial<UiState> | null {
+    const page = updatesPageOf(this.model, textArg(id), this.state.today);
+    const row = page.kind === 'changes' ? page.key : page.pointed;
+    if (row === null) return null;
+    const read = page.kind === 'changes' ? idOfKey(row) : row;
+    return { ...UPDATES_PLAIN, upLimit: limit, openUp: this.model.upById.has(read) ? read : null, reveal: this.nextReveal('up', row) };
   }
 
   /** 1件の動きを開く。アドレスは #updates/動き になる（新しい履歴の項目なので、一覧は最初の60件から） */
   openUpdate = (id: string): void => {
-    this.go('updates', { ...this.updatePatch(id, PAGE_SIZE), arg: textArg(id) });
+    this.go('updates', { ...(this.pointPatch(id, PAGE_SIZE) ?? UPDATES_PLAIN), arg: textArg(id) });
   };
 
   /* ---------- 制度をさがす ---------- */

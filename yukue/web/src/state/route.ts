@@ -7,7 +7,8 @@
  *   #search/%E7%9C%81%E3%82%A8%E3%83%8D   さがすことば（encodeURIComponent したもの）
  *   #projects/q=...&m=m24      条件つきの一覧（URLSearchParams の形）
  *   #apply/jizoku-p/needs      申請の準備の、1つの段階（applyArg・applyArgOf。段階のない #apply/制度 も使える）
- *   #updates/type=law&open=…   政策の動きの絞り込みと、開いている動き（updatesArg・updatesCondsOf。#updates/動き は1件の動き）
+ *   #updates/list              全部の動きの一覧（#updates だけなら、決まったことと、これから変わることのページ）
+ *   #updates/type=law&open=…   一覧の絞り込みと、開いている動き（updatesArg・updatesCondsOf。#updates/動き は1件の動き）
  *
  * arg は、URL に書かれたままの文字列で持つ（% の形のまま）。読むときは argText / argParams を、
  * 作るときは textArg / paramsArg を使う。こうしておくと、条件の中に & や = が入っても壊れない。
@@ -116,11 +117,15 @@ export function paramsArg(params: Readonly<Record<string, string | null | undefi
 }
 
 /**
- * 政策の動きのアドレスの arg（#updates/そのさき）の、条件の形。どれも、あるときだけ書く：
+ * 政策の動きのアドレス（#updates/そのさき）は、4つ：
+ *   #updates          何が、いつから、いくらから、いくらに変わるかのページ（components/updates/ChangesPage.tsx）
+ *   #updates/list     全部の動きの一覧（components/updates/ListPage.tsx）。条件は無い
+ *   #updates/条件     一覧を、条件で絞ったもの（下の UpdatesConds）
+ *   #updates/動き     1件の動き（ホーム・さがす・AIの答えのリンク）。どちらのページで見せるかは state/updatesPage.ts が決める
+ * 条件の形は、あるときだけ書く：
  *   type  種類（law など。すべてなら書かない）     theme  分野（すべてなら書かない）
  *   q     打ったことば                              all    1 なら「定例の発表も出す」
  *   open  開いている動きのID
- * #updates/動き（1件の動きのID）は、前からの1件を指す形（ホーム・さがす・AIの答えのリンク）で、これとは別に読む
  */
 export interface UpdatesConds {
   type: string;
@@ -130,16 +135,20 @@ export interface UpdatesConds {
   open: string;
 }
 
+/** 一覧の、条件の無いアドレスの arg（#updates/list）。動きのIDには「:」が入るので、重ならない（state/route.test.ts） */
+export const UPDATES_LIST = 'list';
+
 /** 条件の形に書く名前（この順に書く） */
 export const UPDATES_KEYS = ['type', 'theme', 'q', 'all', 'open'] as const;
 
 /**
- * #updates/そのさき を、条件の形として読む。「名前=値」を & でつないだもので、名前がどれも上の5つ（同じ名前は1回まで）のときだけ。
- * そうでなければ null（空、または1件の動きのID）。動きのIDに = は入らない（入っても、リンクは textArg で %3D になる）ので、
+ * #updates/そのさき を、一覧の条件として読む。list だけなら、条件なし。あとは「名前=値」を & でつないだもので、名前がどれも上の5つ
+ * （同じ名前は1回まで）のときだけ。そうでなければ null（空、または1件の動きのID）。動きのIDに = は入らない（入っても、リンクは textArg で %3D になる）ので、
  * 1件の動きのアドレスを条件と読みちがえない（state/route.test.ts で、集めたすべての動きのIDで確かめる）
  */
 export function updatesCondsOf(arg: string): UpdatesConds | null {
   if (!arg) return null;
+  if (arg === UPDATES_LIST) return { type: '', theme: '', q: '', all: false, open: '' };
   const seen = new Set<string>();
   for (const part of arg.split('&')) {
     const cut = part.indexOf('=');
@@ -151,7 +160,7 @@ export function updatesCondsOf(arg: string): UpdatesConds | null {
   return { type: p.get('type') ?? '', theme: p.get('theme') ?? '', q: p.get('q') ?? '', all: p.get('all') === '1', open: p.get('open') ?? '' };
 }
 
-/** 条件を #updates/そのさき にする。空の条件は書かない（何も無ければ空文字：#updates）。ことばは、空白だけなら書かない */
-export function updatesArg(c: Partial<UpdatesConds>): string {
-  return paramsArg({ type: c.type, theme: c.theme, q: c.q && c.q.trim() ? c.q : '', all: c.all ? '1' : '', open: c.open });
+/** 一覧の条件を #updates/そのさき にする。空の条件は書かない（何も無ければ list：#updates/list）。ことばは、空白だけなら書かない */
+export function updatesArg(c: Partial<UpdatesConds> = {}): string {
+  return paramsArg({ type: c.type, theme: c.theme, q: c.q && c.q.trim() ? c.q : '', all: c.all ? '1' : '', open: c.open }) || UPDATES_LIST;
 }

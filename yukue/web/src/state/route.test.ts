@@ -13,6 +13,7 @@ import {
   routePath,
   textArg,
   unknownView,
+  UPDATES_LIST,
   updatesArg,
   updatesCondsOf
 } from './route.ts';
@@ -125,10 +126,15 @@ describe('申請の準備のアドレス（#apply/制度/段階）', () => {
   });
 });
 
-describe('政策の動きのアドレス（#updates/条件 と #updates/動き）', () => {
+describe('政策の動きのアドレス（#updates/list・#updates/条件 と #updates/動き）', () => {
+  it('条件の無い一覧は #updates/list。画面だけのアドレス（#updates）は、一覧ではない', () => {
+    expect(updatesArg()).toBe(UPDATES_LIST);
+    expect(updatesArg({ type: '', theme: '', q: '', all: false, open: '' })).toBe(UPDATES_LIST);
+    expect(updatesCondsOf(UPDATES_LIST)).toEqual({ type: '', theme: '', q: '', all: false, open: '' });
+    expect(updatesCondsOf('')).toBeNull();
+  });
+
   it('条件は、あるものだけを決まった順に書き、読み戻すと同じ', () => {
-    expect(updatesArg({})).toBe('');
-    expect(updatesArg({ type: '', theme: '', q: '', all: false, open: '' })).toBe('');
     const arg = updatesArg({ open: 'mhlw:a1', all: true, q: '子育て 支援', theme: 'social', type: 'law' });
     expect(arg).toBe('type=law&theme=social&q=' + new URLSearchParams({ q: '子育て 支援' }).toString().slice(2) + '&all=1&open=mhlw%3Aa1');
     expect(updatesCondsOf(arg)).toEqual({ type: 'law', theme: 'social', q: '子育て 支援', all: true, open: 'mhlw:a1' });
@@ -136,11 +142,10 @@ describe('政策の動きのアドレス（#updates/条件 と #updates/動き�
     const odd = updatesArg({ q: 'a&b=c%d' });
     expect(updatesCondsOf(odd)).toEqual({ type: '', theme: '', q: 'a&b=c%d', all: false, open: '' });
     // 空白だけのことばは書かない
-    expect(updatesArg({ q: '   ' })).toBe('');
+    expect(updatesArg({ q: '   ' })).toBe(UPDATES_LIST);
   });
 
   it('知っている名前=値だけのときに条件と読む。ほかは1件の動きのID（null）', () => {
-    expect(updatesCondsOf('')).toBeNull();
     expect(updatesCondsOf('u1')).toBeNull();
     expect(updatesCondsOf('mhlw%3Aa1')).toBeNull();
     expect(updatesCondsOf('type=law&page=2')).toBeNull();

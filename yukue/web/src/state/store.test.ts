@@ -178,13 +178,16 @@ describe('政策の動き', () => {
     store.clearUpConds();
     expect(env.hash).toBe('updates/all=1');
     store.setUpAll(false);
-    expect(env.hash).toBe('updates');
-    expect(pushed).toEqual(['updates/type=law', 'updates/type=law&theme=social', 'updates/type=law&theme=social&all=1', 'updates/theme=social&all=1', 'updates/all=1', 'updates']);
+    expect(env.hash).toBe('updates/list');
+    expect(pushed).toEqual(['updates/type=law', 'updates/type=law&theme=social', 'updates/type=law&theme=social&all=1', 'updates/theme=social&all=1', 'updates/all=1', 'updates/list']);
     expect(replaced).toEqual([]);
-    // ホームのテーマ・AIの答えの「政策の動きを見る」も、条件の形のアドレス
+    // ホームのテーマ・AIの答えの「政策の動きを表示」も、条件の形のアドレス。条件が無ければ、変わることのページ
     store.go('home');
     store.showUpdates('law', 'social');
     expect(env.hash).toBe('updates/type=law&theme=social');
+    store.showUpdates('all', 'all');
+    expect(env.hash).toBe('updates');
+    expect(store.getState()).toMatchObject({ upType: 'all', upTheme: 'all', openUp: null });
   });
 
   it('打ったことばと、一覧の行の開け閉めは、履歴を積まずに書きかえる。ことばの「×」は、えらんで外すので積む', () => {
@@ -198,12 +201,12 @@ describe('政策の動き', () => {
     expect(env.hash).toBe('updates/' + q);
     // 空白だけのことばは書かない
     store.setUpQuery('  ');
-    expect(env.hash).toBe('updates');
+    expect(env.hash).toBe('updates/list');
     store.setUpQuery('子育て');
     store.clearUpQuery();
-    expect(env.hash).toBe('updates');
-    expect(replaced).toEqual(['updates/' + q, `updates/${q}&open=u3`, 'updates/' + q, 'updates', 'updates/' + q]);
-    expect(pushed).toEqual(['updates']);
+    expect(env.hash).toBe('updates/list');
+    expect(replaced).toEqual(['updates/' + q, `updates/${q}&open=u3`, 'updates/' + q, 'updates/list', 'updates/' + q]);
+    expect(pushed).toEqual(['updates/list']);
     expect(store.getState()).toMatchObject({ upQuery: '', openUp: null });
   });
 
