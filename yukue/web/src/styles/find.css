@@ -61,7 +61,8 @@
 @container main (max-width:719.98px){
   .fd-facts{column-gap:16px}
   /* 押せる高さ（44px）の、字の上の余白を、前の文に重ねる（1件めの名前を、最初の画面に入れる） */
-  .fd-try{column-gap:14px;margin-top:-6px}
+  .fd-try{column-gap:14px}
+  .k-sup.fd-try{margin-top:-6px}
   .fd-wide{display:none}
   .fd-pick{padding-top:18px}
   .fd-pick+.k-sec{padding-top:26px}

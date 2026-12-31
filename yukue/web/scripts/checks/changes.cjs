@@ -103,7 +103,7 @@ function wantOf(data, today) {
   }
   /**
    * 国会の議案の案件が無い案（予算・税制改正の大綱）。いちばん早い始まる日が来たのに、記録がその前の日のままの案は、出ない
-   * （もう決まったかどうかが分からない）。期間の終わった案も、出ない
+   * （もう決まったかどうかが分からない）。期間の終わった案も、出ない。案件の無いもの（税制改正の大綱）は、その年度の終わりまで
    */
   const billUps = new Set(bills.flatMap(m => [m.id, ...m.updateIds]));
   const late = [];
@@ -111,7 +111,9 @@ function wantOf(data, today) {
     if (!u.changes || !u.changes.length || billUps.has(u.id)) continue;
     const first = u.changes.map(c => aheadOf(c, '0000-00-00')).filter(Boolean).sort()[0];
     const seen = [u.date, ...u.changes.map(c => c.checked)].filter(Boolean).sort().at(-1);
-    if (first && first <= today && seen < first) late.push(u.id);
+    const fy = d => Number(d.slice(0, 4)) - (d.slice(5) < '04-01' ? 1 : 0);
+    const listed = ((data.matters && data.matters.items) || []).some(m => m.updateIds.includes(u.id));
+    if ((first && first <= today && seen < first) || (!listed && fy(u.date) < fy(today))) late.push(u.id);
     else u.changes.forEach((c, i) => !(c.start && c.start.until && c.start.until < today) && add('chg-gov', u, null, c, i));
   }
   const lead = [...rows].filter(([, r]) => r.decided && !r.line && r.c && r.c.lead && aheadOf(r.c, today)).sort((a, b) => (aheadOf(a[1].c, today) < aheadOf(b[1].c, today) ? -1 : 1))[0];
@@ -656,6 +658,31 @@ async function midnight(R) {
   await done();
 }
 
+/**
+ * まだ決まっていない案の、始まる日が近いとき（データの案を1つ、10日あとから始まる形にして）：「あと何日」「始まっています」を言わない。
+ * その日が来たのに、記録が前の日のままなら、もう決まったかどうかが分からないので、案の節に出さない
+ */
+async function drafts(R) {
+  const { data, today } = R;
+  const where = '政策の動き/案の始まる日が近いとき';
+  console.log(`\n== ${where} ==`);
+  const pick = [...wantOf(data, today).rows.values()].find(w => w.sec === 'chg-gov' && !w.m && w.c && w.c.start.on);
+  if (!pick) return skip(where, '「あと何日」を言わない', '決まった日から始まる、国会の議案でない案が、データに無い');
+  const D = new Date(Date.parse(`${today}T00:00:00Z`) + 10 * DAY_MS).toISOString().slice(0, 10);
+  const near = u => (u.id === pick.u.id ? { ...u, changes: u.changes.map(c => (c === pick.c ? { ...c, start: { ...c.start, on: D } } : c)) } : u);
+  const made = { ...data, updates: { ...data.updates, items: data.updates.items.map(near) } };
+  for (const [name, day] of [['10日まえ', today], ['その日', D]]) {
+    const { page, done } = await openPage(R, where, [1440, 900, 'light'], { files: { 'updates/latest.json': made.updates }, at: new Date(`${day}T15:00:00+09:00`) });
+    await openRests(page);
+    const rows = (await readPage(page)).rows.filter(r => r.sec === 'chg-gov');
+    const want = [...wantOf(made, day).rows].filter(([, w]) => w.sec === 'chg-gov');
+    const bad = want.filter(([k, w]) => !rows.some(r => r.key === k && (!w.c || r.line || r.day === flat(startWant(w.c, day, false))))).map(([k]) => `${k} ${(rows.find(r => r.key === k) || {}).day}`);
+    check(where, `${name}：案のいつからは、日付だけ（「あと何日」「始まっています」を言わない）`, bad.length === 0 && rows.every(r => !r.now), { bad, now: rows.filter(r => r.now).map(r => `${r.key} ${r.now}`) });
+    check(where, `${name}：${day === D ? 'その案は、もう出さない' : 'その案がある'}`, rows.some(r => r.key.replace(/~\d+$/, '') === pick.u.id) === (day !== D), rows.map(r => r.key));
+    await done();
+  }
+}
+
 /** 中身をまだ書いていない法律と案（次の国会が始まったときなど）：題だけの行で、1本も抜けずに出る。開くと、集めた記録がある */
 async function unwritten(R) {
   const { data, today } = R;
@@ -774,4 +801,4 @@ async function acts(R) {
   }
 }
 
-module.exports = { walk, facts, address, firstScreen, fit, files, midnight, unwritten, marks, acts };
+module.exports = { walk, facts, address, firstScreen, fit, files, midnight, drafts, unwritten, marks, acts };
