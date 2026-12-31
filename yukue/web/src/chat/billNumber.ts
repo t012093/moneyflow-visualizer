@@ -47,7 +47,7 @@ const row = (m: Matter, ctx: ChatContext): string => `・${billNo(m.id)}：${nam
 export type NumberAsk =
   /** 1本に決まらなかったときの答え */
   | { reply: ChatReply }
-  /** 決まった1本を開いて聞くときの、質問と画面。その答えに、番号の法案がどれかを添えるのが tell */
+  /** 決まった1本を開いて聞くときの、質問と画面。その答えの前に、番号の法案がどれかを添えるのが tell */
   | { q: string; ctx: ChatContext; tell: (a: ChatReply) => ChatReply };
 
 /** 議案の番号を言っていれば、その法案のことを聞く形に。言っていなければ null */
@@ -98,7 +98,6 @@ export function billByNumber(typed: string, ctx: ChatContext): NumberAsk | null 
   return {
     q: asThis(q, said[0]!, m),
     ctx: { ...ctx, state: { ...ctx.state, view: 'watch', arg: textArg(m.id), openUp: null, openRow: null } },
-    // 画面では開いていないので、「いま開いている…」とは言わない
-    tell: a => ({ ...a, text: [...lead(a.text), a.text.replace(/いま開いている(?=「)/, `${no}の`).replace(/いま開いている(?:1件|の(?=は))/, no)].join('\n') })
+    tell: a => ({ ...a, text: [...lead(a.text), a.text].join('\n') })
   };
 }

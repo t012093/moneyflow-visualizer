@@ -3,6 +3,7 @@ import { billNo, billNumbersIn, billWords, isBillOf, numberWord } from '../../..
 import { matter, makeModel, update } from '../test/fixtures.ts';
 import { data as realData } from '../test/realData.ts';
 import { buildModel } from '../data/model.ts';
+import { buildMatterIndex } from './matters.ts';
 import { modelCorpora } from './search/corpora.ts';
 import { searchAll } from './search/engine.ts';
 import { fewerWords } from './search/fewer.ts';
@@ -75,6 +76,11 @@ describe('同じ題の法案を、番号で見分ける', () => {
     expect(model.matters.map(model.nameOf).sort()).toEqual([`${PORT}（第222回国会・参議院9号）`, `${PORT}（第222回国会・衆議院14号）`, `${PORT}（第222回国会・衆議院1号）`, '灯台法の一部を改正する法律案'].sort());
   });
 
+  it('案件のファイルを待っているあいだは、動きの題から', () => {
+    const { twinNo } = buildMatterIndex([], model.updates, model.upById, { derive: false });
+    expect(['gian:shu-222-1', 'gian:shu-222-14', 'gian:kaku-222-8'].map(twinNo)).toEqual(['第222回国会・衆議院1号', '第222回国会・衆議院14号', '']);
+  });
+
   it('実際のデータ：案件の名前は、どれも重ならない', () => {
     const real = buildModel(realData, undefined, Date.parse(`${DAY}T12:00:00+09:00`));
     const names = real.matters.map(real.nameOf);
@@ -115,6 +121,18 @@ describe('番号でさがす', () => {
     expect(found('台風14号')).toEqual({ updates: ['news:1'] });
   });
 
+  it('番号で当たった法案は、同じことばを文に含むだけのものより先。変わることを1つずつ出す動きでは、まとめの1行だけ', () => {
+    const change = (name: string) => ({ name, to: '変える', checked: DAY });
+    const port = model.upById.get('curated:port')!;
+    const more = makeModel({
+      matters: model.data.matters,
+      updates: { ...model.data.updates, items: [...model.data.updates.items.filter(u => u !== port), { ...port, changes: [change('夜の入港'), change('昼の入港')] }, row('news:2', '参議院9号の審議のようす', { type: 'news', stage: undefined, date: DAY })] }
+    });
+    const { kinds } = searchAll(modelCorpora(more, DAY), '参議院9号');
+    expect(kinds.updates!.hits.map(h => [h.id, h.exact])).toEqual([['curated:port', true], ['news:2', false]]);
+    expect(kinds.matters!.hits.map(h => [h.id, h.exact])).toEqual([['gian:san-222-9', true]]);
+  });
+
   it('行に番号が出ていなければ、番号で当たったことを見せる', () => {
     const say = (q: string): [string, string | undefined][] => Object.values(searchAll(corpora, q).kinds).flatMap(k => k.hits.map((h): [string, string | undefined] => [h.context, h.excerpt]));
     expect(say('衆議院14号')).toEqual([['衆議院議員提出の法案 ・ 第222回国会・衆議院14号', undefined], ['第222回国会・衆議院14号', undefined]]);
@@ -125,12 +143,14 @@ describe('番号でさがす', () => {
 
   it('見つからないときに、減らすと見つかることばにも', () => {
     expect(fewerWords('衆議院14号 灯台', corpora)?.tries.map(t => t.text)).toEqual(['灯台', '衆議院14号']);
-    expect(fewerWords('衆議院14号 船 夜 月 星', corpora)?.tries ?? []).toEqual(expect.arrayContaining([{ text: '衆議院14号', hits: 2 }]));
+    // ことばが多いとき（1つだけが無いものを、まとめて数える）
+    expect(fewerWords('港湾 一部 改正 衆議院14号 星', corpora)).toEqual({ drop: true, tries: [{ text: '港湾 一部 改正 衆議院14号', hits: 2 }] });
   });
 
   it('動きの一覧でも。人が書いた動きは、案件のIDを引いて', () => {
     const list = (upQuery: string, over = {}): string[] => filterUpdates(model.updates, listFilter({ upType: 'all', upTheme: 'all', upQuery, upAll: false, ...over }, model)).map(u => u.id);
     for (const q of ['衆議院14号', '第222回国会・衆議院14号', '港湾 衆法14号']) expect(list(q), q).toEqual(['gian:shu-222-14']);
+    expect(list('衆議院14号 灯台')).toEqual([]);
     expect(list('参議院9号')).toEqual(['curated:port']);
     expect(list('参議院9号', { upType: 'tax' })).toEqual([]);
     expect(list('衆議院99号')).toEqual([]);

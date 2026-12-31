@@ -522,7 +522,11 @@ describe('国会の法案の、議案の番号（同じ題の法案を見分け�
       assert.deepEqual(ids(call('list_matters', { query: '衆議院14号' }, d)), ['gian:shu-221-14', 'gian:shu-222-14']);
       assert.deepEqual(ids(call('list_updates', { query: '参議院9号' }, d)), ['curated:port']);
       assert.deepEqual(ids(call('list_matters', { query: '参議院9号', type: 'tax' }, d)), []);
-      assert.deepEqual(ids(call('list_matters', { query: '参議院99号' }, d)), []);
+      assert.deepEqual(ids(call('list_updates', { query: '参議院9号', type: 'tax' }, d)), []);
+      for (const query of ['参議院99号', '参議院9号 灯台']) {
+        assert.deepEqual(ids(call('list_matters', { query }, d)), [], query);
+        assert.deepEqual(ids(call('list_updates', { query }, d)), [], query);
+      }
     });
   });
 });

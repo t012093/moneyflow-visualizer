@@ -1041,6 +1041,16 @@ describe('題だけを載せている法案（何が変わるかを、まだ書�
       for (const m of twins) expect(ask(`${model.nameOf(m)}をウォッチして`).effects, m.id).toEqual([{ kind: 'watch-matter', id: m.id }]);
     });
 
+    it('ウォッチの一覧と、並べる行でも、番号で見分ける', () => {
+      const w = app();
+      for (const id of ['gian:shu-221-1', 'gian:shu-221-14', 'gian:shu-221-7']) w.store.watchMatter(id);
+      expect(w.ask('ウォッチしている案件の一覧は？').text.split('\n').filter(l => l.startsWith('・')).sort()).toEqual([
+        `・${HIGH}（衆議院で継続審議）`,
+        `・${FUND}（${NO14}。衆議院で継続審議）`,
+        `・${FUND}（第221回国会・衆議院1号。衆議院で継続審議）`
+      ].sort());
+    });
+
     it('中身を聞かれたら、その法案を開いて聞いたときと同じ答え。どの法案のことかを、先に言う', () => {
       const opened = app('gian:san-222-9');
       for (const r of ['の内容は？', 'は何が変わる？', 'はだれに関係する？', 'はいつから？']) {
@@ -1050,7 +1060,9 @@ describe('題だけを載せている法案（何が変わるかを、まだ書�
       expect(lines('衆法2号は？').slice(0, 2)).toEqual(['第221回国会・衆議院2号の法案のことです。', '「令和八年度における公債の発行の特例に関する法律案」は、いま「衆議院で継続審議」の段階です。']);
       expect(lines('第221回国会・衆議院2号は？')[0]).toBe('「令和八年度における公債の発行の特例に関する法律案」は、いま「衆議院で継続審議」の段階です。');
       // 画面では開いていないので、「いま開いている」とは言わない
-      expect(ask(`${NO14}のうらばなしは？`).text).not.toContain('いま開いている');
+      for (const n of [NO14, '参議院9号', '第222回国会・衆議院7号'])
+        for (const r of ['の締切は？', 'の申し込み方は？', 'はだれが出した？', 'の相談先は？', 'に反対した党は？', 'のうらばなしは？', 'あいうえお', 'をウォッチしたほうがいい？']) expect(ask(n + r).text, n + r).not.toContain('いま開いている');
+      for (const q of [`いつ成立しますか、${NO14}は`, `くわしく教えて、${NO14}`, `どこで読める？ ${NO14}`]) expect(ask(q).text, q).not.toContain('いま開いている');
     });
 
     it('番号は国会ごとに付くので、2本に当たれば、どちらとも決めない。題も言っていれば、決まる', () => {
@@ -1081,6 +1093,10 @@ describe('題だけを載せている法案（何が変わるかを、まだ書�
         expect(a.text, q).toContain('ウォッチには、まだ足していません。');
         expect(a.effects, q).toBeUndefined();
       }
+      // 1つだけが記録に無いとき
+      const half = ask('衆議院14号と99号をウォッチして');
+      expect(half.text.split('\n').slice(0, 4)).toEqual([expect.stringMatching(/^「衆議院99号」の法案は、このサイトの記録にはありません。/), '言われた番号の法案は、1件です。', rows[1], 'ウォッチには、まだ足していません。']);
+      expect(half.effects).toBeUndefined();
       const other = ask(`衆議院14号の「${FAMILY}」をウォッチして`);
       expect(other.text.split('\n').slice(0, 3)).toEqual(['言われた番号の法案は、言われた題のものとは、ちがいます。', rows[1], `・第221回国会・衆議院6号：「${FAMILY}」（衆議院で継続審議）`]);
       expect(other.effects).toBeUndefined();
