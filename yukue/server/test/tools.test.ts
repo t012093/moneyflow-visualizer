@@ -1027,6 +1027,26 @@ describe('変わること（changes）', () => {
 });
 
 describe('list_matters・get_matter', () => {
+  test('一覧に、いちばん新しい国会の会期と、できた法律の数を添える。会期が無い・読めない国会の法案だけなら、添えない', () => {
+    const BILL = ['閣議決定', '国会審議', '成立', '公布', '施行'];
+    const bills = [2, 3, 1].map((cur, i) => ({ id: `gian:kaku-222-${i + 1}`, title: `法案${i + 1}`, type: 'law', theme: 'other', origin: 'bill', steps: BILL, cur, events: [], updateIds: [], links: [{ name: '衆議院 議案経過', url: 'https://example.com/a' }], updatedAt: '2026-12-14' }));
+    const at = (sessions: unknown[], today: string) =>
+      withData(
+        file =>
+          file('matters.json', o => {
+            o.items.push(...bills);
+            (o as unknown as { sessions: unknown }).sessions = sessions;
+          }),
+        d => call('list_matters', { limit: 1 }, d, today).session
+      );
+    const s222 = { no: 222, kind: '臨時会', from: '2026-10-05', to: '2026-12-23' };
+    const want = { name: '臨時国会（第222回）', from: '2026-10-05', to: '2026-12-23', closed: false, lawsPassed: 2, billsOnRecord: 3 };
+    assert.deepEqual(at([s222], '2026-12-23'), want);
+    assert.deepEqual(at([s222], '2026-12-24'), { ...want, closed: true });
+    // 前の国会の会期しか書いていない・日付が逆さま・まだ始まっていない
+    for (const [sessions, today] of [[[{ ...s222, no: 221 }], '2026-12-24'], [[{ ...s222, to: '2026-10-01' }], '2026-12-24'], [[], '2026-12-24'], [[s222], '2026-10-04']] as const) assert.equal(at([...sessions], today), undefined);
+  });
+
   test('一覧と絞り込み', () => {
     assert.equal(call('list_matters', {}).total, 2);
     assert.deepEqual(call('list_matters', { type: 'tax' }).items.map((m: { id: string }) => m.id), ['m:vat']);

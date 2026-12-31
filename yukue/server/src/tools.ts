@@ -5,9 +5,9 @@ import { calendarDone } from '../../shared/calendar.ts';
 import { changeSay, idOfKey, rowKey, startSay } from '../../shared/changeWords.ts';
 import { plainRecord, plainStage } from '../../shared/dietWords.ts';
 import { laterRecords, matterRecordedAt, updateRecordedAt, type CollectedAt, type LaterRecords } from '../../shared/recorded.ts';
-import { hasPassed } from '../../shared/session.ts';
+import { hasPassed, latestSession, sessionName } from '../../shared/session.ts';
 import { vatDescOn } from '../../shared/vatRate.ts';
-import { AUD_NAMES, looselyIncludes, ministryName, ofMinistry, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
+import { AUD_NAMES, looselyIncludes, ministryName, ofMinistry, type Budget, type BudgetEntry, type DataStore, type Indexed, type MattersIdx, type Prog, type RsIdx } from './data.ts';
 import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, namesLaterDay, norm, pct, perPerson, score, staleNote, terms, todayJst, YMD_RE, type Amountish } from './text.ts';
 
 /**
@@ -438,7 +438,7 @@ const CALL_RULE =
 
 /** 変わることの伝え方（動き・案件を返す道具の説明に入れる） */
 const CHANGES_RULE =
-  '変わること（changes）が、決まったことか、案か、成立しなかった案かは、changesStatus にあります。' +
+  '変わること（changes）が、決まったことか、案かは、changesStatus にあります。' +
   '案の中身は、案だと伝え、「変わります」「始まります」と言い切らないでください。';
 
 /** いまの段階が、締切まで受け付ける段階なら、その呼び名（画面の lib/updates.ts の callKind） */
@@ -1345,6 +1345,12 @@ const search = tool({
   }
 });
 
+/** いちばん新しい国会の会期と、そこでできた法律の数（画面の「政策の動き」のいちばん上の文と同じ数）。会期を書いていない国会の法案だけのあいだは、無し */
+function sessionOut(mt: MattersIdx, today: string) {
+  const s = latestSession(mt.sessions, mt.list.map(x => x.item), today);
+  return s ? { session: { name: sessionName(s.session), from: s.session.from, to: s.session.to, closed: s.closed, lawsPassed: s.laws, billsOnRecord: s.bills } } : {};
+}
+
 const listMatters = tool({
   name: 'list_matters',
   title: '案件の進み具合を一覧する',
@@ -1352,7 +1358,8 @@ const listMatters = tool({
   label: '案件の進み具合を調べています',
   description:
     '時間をかけて進む案件（国会に出ている法案、次の年度の予算・補正予算の編成など）を一覧します。いまの段階、次に起きること、まだ決まっていないことの数を返します。' +
-    '「いま国会で審議中の法案は？」「予算の編成はどこまで進んだ？」「追いかける価値のある動きは？」などを聞かれたら使います。1件をくわしく見るときは get_matter。' +
+    'いちばん新しい国会の会期と、できた法律の数（session）も返します。' +
+    '「いま国会で審議中の法案は？」「予算の編成はどこまで進んだ？」「この国会で法律はいくつできた？」などを聞かれたら使います。1件をくわしく見るときは get_matter。' +
     CALL_RULE,
   input: z.object({
     type: z.enum(['law', 'budget', 'tax', 'system', 'grant']).optional().describe('種類'),
@@ -1369,7 +1376,15 @@ const listMatters = tool({
     const hits = ts.length ? rank(mt.list, ts, (a, b) => (a.updatedAt < b.updatedAt ? 1 : -1), keep) : mt.list.map(x => x.item).filter(keep);
     const limit = capLimit(q.limit);
     const items = hits.slice(0, limit);
-    return { ...asOf(mt.generatedAt, today), today, total: hits.length, limit, items: items.map(m => matterLite(data, m, { today, now })), sources: dedupeSources(items.flatMap(m => m.links.slice(0, 1))) };
+    return {
+      ...asOf(mt.generatedAt, today),
+      today,
+      ...sessionOut(mt, today),
+      total: hits.length,
+      limit,
+      items: items.map(m => matterLite(data, m, { today, now })),
+      sources: dedupeSources(items.flatMap(m => m.links.slice(0, 1)))
+    };
   }
 });
 

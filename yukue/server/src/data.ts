@@ -6,6 +6,7 @@ import type {
   BudgetSource,
   CalendarEntry,
   CatalogItem,
+  DietSession,
   Change,
   DocLink,
   DocPoint,
@@ -383,6 +384,8 @@ export interface UpdatesIdx {
 
 export interface MattersIdx {
   generatedAt: string;
+  /** 国会の会期（法案の案件が、どの国会のものか） */
+  sessions: DietSession[];
   list: Indexed<Matter>[];
   byId: Map<string, Matter>;
 }
@@ -489,6 +492,9 @@ const parseUpdates: Parser<UpdatesIdx> = (raw, log) => {
   return { generatedAt: str(o.generatedAt), list: items.map(u => ({ item: u, fields: updateFields(u) })), byId: new Map(items.map(u => [u.id, u])) };
 };
 
+/** 国会の会期。日付が読めないか、逆さまのものは捨てる（画面の web/src/data/load.ts の cleanSessions と同じ） */
+const SessionS = z.object({ no: z.number().int().positive(), kind: z.enum(['常会', '臨時会', '特別会']).optional().catch(undefined), from: Ymd, to: Ymd }).refine(s => s.from <= s.to);
+
 const parseMatters: Parser<MattersIdx> = (raw, log) => {
   const o = obj(raw);
   if (!o || !Array.isArray(o.items)) return null;
@@ -496,6 +502,7 @@ const parseMatters: Parser<MattersIdx> = (raw, log) => {
   items.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
   return {
     generatedAt: str(o.generatedAt),
+    sessions: each(o.sessions, SessionS, 'matters.json の国会の会期', log) as DietSession[],
     list: items.map(m => ({
       item: m,
       fields: [field(m.title, 3), field(m.summary, 1.5), field(m.qa ? `${m.qa.what}\n${m.qa.who}\n${m.qa.when}` : '', 1), field(m.events.map(e => e.text).join('\n'), 1), field(m.amount, 1)]
