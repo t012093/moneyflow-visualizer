@@ -172,7 +172,7 @@
 }
 /* 指で押す幅：リンクの高さ44px */
 @media (max-width:1023.98px),(pointer:coarse){
-  .chg-pl{display:inline-block;padding:9px 0}
+  .chg-pl{position:relative;display:inline-block;padding:9px 0}
   .chg-pls li{padding:2px 0 10px}
   .chg-ps{margin-top:-4px}
   .chg-d>.ai-help .lnk,.chg-more>.ai-help .lnk{padding:10px 0}

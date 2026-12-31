@@ -82,7 +82,7 @@ export function ChangesBand({ page, today }: { page: ChangesPage; today: string 
           )}
           {session && <P className="k-sup">{session}</P>}
           {/* 意見の募集とそのほかの発表の古さは、その節で言う。ここで言うのは、法律と法案の記録も古いときだけ */}
-          {staleOf(page.seen || model.data.updates.generatedAt, today) && <StaleLine />}
+          {staleOf(page.seen || model.data.updates.generatedAt, today) && <StaleLine {...(page.seen && { bills: page.seen })} />}
         </>
       }
       action={

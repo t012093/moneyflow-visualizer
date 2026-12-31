@@ -34,8 +34,8 @@ export function staleText(iso: string | null | undefined, today: string, later: 
 }
 
 /**
- * 古いことを、電話の幅の「動きの一覧」の帯で言う短い形：「12月17日（木）までの情報です。そのあとの分は、おもな動きだけです。」。古くなければ null。
- * 一覧の1件めの題を、最初の画面に入れるため（docs/design.md）。何が入っているかまでは、「政策の動き」のページと、広い幅の帯で言う
+ * 古いことを、電話の幅の帯で言う短い形：「12月17日（木）までの情報です。そのあとの分は、おもな動きだけです。」。古くなければ null。
+ * 一覧の1件めの題を、最初の画面に入れるため（docs/design.md）。何が入っているかまでは、広い幅の帯で言う
  */
 export function staleShortText(iso: string | null | undefined, today: string, later: LaterRecords | null = null): string | null {
   const s = staleOf(iso, today);

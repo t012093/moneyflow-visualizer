@@ -252,7 +252,7 @@ export function FindView() {
         support={
           <>
             {support}
-            <StaleLine />
+            <StaleLine first />
           </>
         }
         action={
