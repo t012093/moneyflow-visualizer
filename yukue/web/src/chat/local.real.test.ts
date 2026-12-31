@@ -250,6 +250,14 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const a = round1Answer(q, inside.length ? { ...c, model: { ...c.model, budget } } : c);
     return { ...a, ...(a.action ? { action: grantsLabel(a.action) } : {}), ...(a.actions ? { actions: a.actions.map(grantsLabel) } : {}) };
   };
+  /**
+   * 「所得税の法律は？」のことばが、いまの記録の法案の名前にあれば、あとの回から、その法案のことを答える（chat/bills.ts。答えは bills.test.ts の
+   * 「題だけを載せている法案」が確かめる）。どの質問がそうなるかは、集めた法案しだいで変わる
+   */
+  const byBillName = (q: string, a: ChatReply): boolean => {
+    const w = /名前に「([^」]+)」が入った(?:法案|法律)/.exec(a.text)?.[1];
+    return !!w && q.includes(w) && bare.matters.some(m => m.origin === 'bill' && m.title.includes(w));
+  };
   /** さがすボタンを先に出さないとき（どのことばも当たらないとしたとき）の答え */
   const missed = (q: string): ChatReply => untold(localAnswer(q, ctx(), () => false), q);
   /**
@@ -807,6 +815,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
         continue;
       }
       const now = together(plain(q));
+      if (byBillName(q, now)) continue;
       const first = changed(q);
       if (first) {
         expect(now.text.startsWith(first), `${q}：${now.text}`).toBe(true);
@@ -883,7 +892,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
         expect(runs.map(r => (r.kind === 'program' ? r.id : r.kind === 'programs' ? r.aud : r.kind === 'search' ? r.query : r.kind)), q).toEqual(opens.flatMap(opened));
         continue;
       }
-      if (TOPIC.has(q) || basicAsk(q, today)) continue;
+      if (TOPIC.has(q) || basicAsk(q, today) || byBillName(q, now(q))) continue;
       if (NEVER.includes(q)) expect(t, q).toBe('');
       if (topicQs.has(q)) expect(t, q).toBe(topicQs.get(q));
       // いくつものことばは、どれも入ったものが無ければ、1つずつさがした答え（下のテストが確かめる）

@@ -11,6 +11,7 @@ const cases = require('../lib/cases.cjs');
 const { PHONES, STEP, COL } = require('../lib/steps.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { BASE, SHOTS, SITE, SIZES, DAY_MS, JARGON, check, skip, listedGrants, daysUntil, jst, heldOf, groupAt, agoAt, staleAt, newestAt, stopOf, plainSaid } = require('../lib/kit.cjs');
+const { currentBills } = require('./shared/bills.cjs');
 const { callFacts, openCalls } = require('./shared/calls.cjs');
 const { holdReading, holdStill } = require('./shared/late.cjs');
 const { openMade } = require('./shared/made.cjs');
@@ -1053,13 +1054,12 @@ const gateOf = m => {
   if (m.events.some(e => e.text.endsWith('し、成立') || e.text.startsWith('成立')) || at('成立')) return 2;
   return m.events.some(e => /^(衆議院|参議院)で(再)?可決$/.test(e.text)) ? 1 : 0;
 };
-const billsOf = data => ((data.matters && data.matters.items) || []).filter(m => m.origin === 'bill' && m.id.startsWith('gian:'));
 
 async function walkBills(v) {
   const { where, data, today, go, hashNow, noOverflow, size } = v;
   const page = await v.open();
   await go('home');
-  const bills = billsOf(data);
+  const bills = currentBills(data);
   if (!bills.length) {
     skip(where, 'ホーム：法案のゆくえ', 'データの日に、国会の法案が無い');
     return;
@@ -1069,7 +1069,7 @@ async function walkBills(v) {
   const sec = page.locator('#v-home .hm-bills');
   await sec.scrollIntoViewIfNeeded();
   const say = flat(await sec.locator('.hm-hd').innerText());
-  check(where, '法案：数は、案件のファイルの国会の法案の数', flat(await page.locator('#homeBillsH').innerText()) === `${bills.length}の法案の、ゆくえ。` && new RegExp(`${bills.length > 30 ? '、' : 'この'}${bills.length}件を載せています。`).test(say), say);
+  check(where, '法案：数は、いまの国会の法案の数（前の国会で終わったものは、数えない）', flat(await page.locator('#homeBillsH').innerText()) === `${bills.length}の法案の、ゆくえ。` && new RegExp(`${bills.length > 30 ? '、' : 'この'}${bills.length}件を載せています。`).test(say), say);
   const drawn = Math.min(30, bills.length);
   // 太い棒の数は、図にした法案のうちの、止まったものの数（全部を描けないときは、下で、図の線・行と突き合わせる）
   const stopSaid = Number((say.match(/太い棒で終わる(\d+)件は、法律にならなかった法案です。/) || [0, 0])[1]);
@@ -1516,9 +1516,9 @@ async function empty(R) {
 /* ---------- 法案が30件より多い日（作った34件）：図にした数と載せている数を分けて言い、図にしていない法案は、1件ずつ、その法案のページへ ---------- */
 async function manyBills(R) {
   const { browser, data } = R;
-  const real = billsOf(data);
+  const real = currentBills(data);
   if (!real.length) return skip('法案が多い日', '法案：図にしていない法案', 'データの日に、国会の法案が無い');
-  const rest = data.matters.items.filter(m => !real.includes(m));
+  const rest = data.matters.items.filter(m => m.origin !== 'bill');
   const made = Array.from({ length: 34 }, (_, i) => ({ ...real[i % real.length], id: `gian:shu-900-${i + 1}` }));
   for (const size of SIZES) {
     const where = `法案が多い日/${size.name}`;

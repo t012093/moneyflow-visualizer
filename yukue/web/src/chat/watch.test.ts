@@ -1080,7 +1080,9 @@ describe('AIに聞く：ウォッチの聞き方', () => {
         for (const q of [`${n}をウォッチして`, `内閣提出の${n}をウォッチして`]) {
           const a = watchAnswer(q, ctx());
           expect(a?.effects, q).toBeUndefined();
-          expect(a?.text.split('\n').at(-1), q).toBe('どれのことか、ウォッチでその案件を開いてから、もう一度聞いてください。');
+          expect(a?.text.split('\n').at(-1), q).toBe('どれのことか、「政策の動き」でその項目を開いてから、もう一度聞いてください。');
+          // 出し手も同じなら、見分けられるように、議案の番号も
+          expect(a?.text.match(/^・内閣提出の法案（第\d+回国会・内閣\d+号）：/gm), q).toHaveLength(2);
         }
         store.go('watch', { arg: old.id });
         expect(added(`内閣提出の${n}をウォッチして`, ctx()), n).toBe(old.id);
@@ -1171,7 +1173,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     it('発表どうしは、これまでどおり：発表元が内閣府のものは「内閣府の」で決まり、決まらなければ並べる', () => {
       const name = '物価高への対応の補助金について';
       const from = (id: string, ministry: string, title = name) => update({ id, date: '2026-11-20', type: 'news', ministry, title, stage: { steps: ['意見募集', '結果'], index: 0, label: '意見募集' } });
-      const OPEN = 'どれのことか、ウォッチでその案件を開いてから、もう一度聞いてください。';
+      const OPEN = 'どれのことか、「政策の動き」でその項目を開いてから、もう一度聞いてください。';
       const { ctx, store } = setup([hosei], [from('mof:9', '財務省'), from('cao:9', '内閣府')]);
       expect(added(`内閣府の「${name}」をウォッチして`, ctx())).toBe('cao:9');
       expect(watchAnswer(`「${name}」をウォッチして`, ctx())?.text.split('\n').at(-1)).toBe(OPEN);
@@ -1429,9 +1431,10 @@ describe('AIに聞く：ウォッチの聞き方', () => {
       t('meti:koubo', '省エネ設備導入補助金の公募開始について'),
       t('meti:saitaku', 'ものづくり補助金の採択結果'),
       t('cao:kihon', '令和9年度予算編成の基本方針'),
-      t('cas:kakugi', '経済対策を閣議決定')
+      t('cas:kakugi', '経済対策を閣議決定'),
+      t('gian:kensho', '新型コロナウイルス感染症対策検証委員会等の設置等に関する法律案')
     ];
-    const PROCESS = ['見直し', '意見募集', 'パブリックコメント', '検討会', '審議会', '施行期日', '公募開始', '採択結果', '基本方針', '閣議決定'];
+    const PROCESS = ['見直し', '意見募集', 'パブリックコメント', '検討会', '審議会', '施行期日', '公募開始', '採択結果', '基本方針', '閣議決定', '委員会の日程'];
 
     it('手続きや段階のことばだけなら、どの案件にもせず、そのことばで待ち受ける。そう言う（未定の点の名前からも案件を決めない）', () => {
       for (const p of PROCESS) {
@@ -1452,6 +1455,7 @@ describe('AIに聞く：ウォッチの聞き方', () => {
       for (const [p, id] of [
         ['公職選挙法の見直し', 'gian:senkyo'],
         ['最低賃金審議会', 'mhlw:chingin'],
+        ['感染症対策検証委員会の日程', 'gian:kensho'],
         ['電気通信事業報告規則の意見募集', 'soumu:pc'],
         ['予算編成の基本方針', 'cao:kihon']
       ] as const) {

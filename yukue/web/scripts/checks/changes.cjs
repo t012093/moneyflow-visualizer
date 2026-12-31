@@ -18,6 +18,7 @@ const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { BASE, SHOTS, DAY_MS, DIET_WORDS, check, skip, stopOf, daysUntil, jst, newestAt, fontsSettled } = require('../lib/kit.cjs');
 const { STEP, COL, under, widths, PHONES } = require('../lib/steps.cjs');
+const { isLaw, sessionOf } = require('./shared/bills.cjs');
 const { measure, headOrder } = require('./shared/measure.cjs');
 
 /** 見る大きさと色 */
@@ -31,19 +32,6 @@ const SECTIONS = [['chg-done', '決まったこと'], ['chg-gov', '政府の案'
 const flat = s => (s || '').replace(/[\s\u200b]+/g, '');
 
 /* ---------- データから：出るはずのこと ---------- */
-
-/** 国会で成立した案件か */
-const isLaw = m => m.steps.includes('成立') && m.cur >= m.steps.indexOf('成立');
-/**
- * 国会の議案の案件を、どの国会のものとして数えるか：出したときの番号（gian:shu-221-1 → 221）。前の国会から引き継いで、次の国会で話し合った・成立したものは、
- * 次の国会（いちばんあとの出来事の日までに始まっていた国会。公布は、国会が閉じたあとのこともあるので見ない）
- */
-function sessionOf(m, sessions) {
-  const own = Number((/^gian:[a-z]+-(\d+)-\d+$/.exec(m.id) || [])[1]) || 0;
-  const passed = isLaw(m) && m.events.some(e => e.text.endsWith('成立'));
-  const at = m.events.filter(e => (passed ? e.text.endsWith('成立') : !e.text.includes('公布'))).map(e => e.date).sort().at(-1) || '';
-  return sessions.reduce((no, s) => (s.no > no && s.from <= at ? s.no : no), own);
-}
 
 /**
  * 「いつから」の列の字（docs/dates.md。上から：年・大きな字・その下・きょうから見て）を、データの start から。空白は抜いた形。
@@ -441,6 +429,15 @@ async function facts(R) {
   const bare = ['chg-gov', 'chg-yet'].map(id => [id, [...want.rows.values()].some(w => w.sec === id && !w.c && !w.stop) ? 1 : 0]);
   const heads = await page.evaluate(ids => ids.map(id => [id, [...document.querySelectorAll(`#${id} .chg-g`)].filter(g => /^題だけを載せている案/.test(g.textContent.replace(/[\s\u200b]+/g, '')) && /公式のページで読めます。/.test(g.textContent.replace(/[\s\u200b]+/g, ''))).length]), bare.map(b => b[0]));
   check(where, '題だけの案は、節ごとに1つの見出しの下にまとめ、何をする案かがどこで読めるかを言う', JSON.stringify(heads) === JSON.stringify(bare), { heads, bare });
+  // 決まらなかった案：何をする案かを書いたものが先。題だけのものは、そのあとに、見出しを分けて
+  const ends = await page.evaluate(() => [...document.querySelectorAll('#chg-rest-stop .chg-g')].map(g => ({ head: g.querySelector('h3').textContent.replace(/[\s\u200b]+/g, ''), says: /公式のページで読めます。/.test(g.textContent.replace(/[\s\u200b]+/g, '')), keys: [...g.querySelectorAll('li[id^="up-"]')].map(l => l.id.slice(3)) })));
+  const stops = [...want.rows].filter(([, w]) => w.stop);
+  const told = stops.filter(([, w]) => w.c).length;
+  if (stops.length) {
+    const split = told > 0 && told < stops.length;
+    const right = ends.length === (split ? 2 : 1) && ends[0].keys.length === (split ? told : stops.length) && (!split || (/題だけを載せているもの$/.test(ends[1].head) && ends[1].says && ends[1].keys.length === stops.length - told && ends[0].keys.every(k => want.rows.get(k).c) && ends[1].keys.every(k => !want.rows.get(k).c)));
+    check(where, `決まらなかった案（${stops.length}本）は、中身を書いたもの（${told}本）が先。題だけのものは、そのあとに見出しを分けて`, right, ends);
+  }
   const early = rows.filter(r => r.now && r.sec !== 'chg-done' && !/の記録$/.test(r.now)).map(r => `${r.key} ${r.now}`);
   check(where, 'まだ決まっていない案には、「あと何日」「始まっています」を言わない', early.length === 0, early);
   // 法律にならなかった案のことばは、ふだんのことば（国会の用語のままにしない）

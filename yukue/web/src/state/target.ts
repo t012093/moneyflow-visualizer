@@ -47,10 +47,11 @@ function fileWait(model: Pick<Model, 'data'>, key: OptionalKey): AddressTarget |
 }
 
 /**
- * 政策の動きの一覧に残す日数（収集の決まり：yukue/collector/src/config.ts の KEEP_DAYS_NOISE〜KEEP_DAYS）。
- * 定例の発表は7日、大事な動きほど長く、いちばん長くて60日。数は target.test.ts が、収集の決まりと同じかを確かめる
+ * 政策の動きの一覧に残す日数（収集の決まり：yukue/collector/src/config.ts の KEEP_DAYS_NOISE〜KEEP_DAYS と、国会の法案の KEEP_DAYS_BILL）。
+ * 定例の発表は7日、大事な動きほど長く、いちばん長くて60日。国会の法案は400日で、画面では「1年あまり」と言う。
+ * 数は target.test.ts が、収集の決まりと同じかを確かめる
  */
-export const UPDATES_KEEP_DAYS = { shortest: 7, longest: 60 } as const;
+export const UPDATES_KEEP_DAYS = { shortest: 7, longest: 60, bill: 400 } as const;
 
 /** 動きの一覧へ（どの「無い」にも、同じことばで） */
 const MOVES_WAY: Way = { href: routeHref('updates', UPDATES_LIST), label: `${MOVES_LIST}へ` };
@@ -72,7 +73,7 @@ export function updatesTarget(model: Model, arg: string, today: string): Address
   return {
     kind: 'missing',
     title: 'この動きは、いまの一覧にありません。',
-    text: `政策の動きの一覧には、集めた日${at ? `の${dayText(at, today)}` : ''}までの、${UPDATES_KEEP_DAYS.shortest}〜${UPDATES_KEEP_DAYS.longest}日の動きを並べています（大事な動きほど長く残します）。それより前の動きは、一覧から外れます。`,
+    text: `政策の動きの一覧には、集めた日${at ? `の${dayText(at, today)}` : ''}までの、${UPDATES_KEEP_DAYS.shortest}〜${UPDATES_KEEP_DAYS.longest}日の動きを並べています（大事な動きほど長く、国会の法案は1年あまり残します）。それより前の動きは、一覧から外れます。`,
     ways: [MOVES_WAY, SEARCH_WAY]
   };
 }

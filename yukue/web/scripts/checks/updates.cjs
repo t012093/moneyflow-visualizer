@@ -670,7 +670,7 @@ async function notHere(R) {
   for (const [width, scheme] of FRAMES) {
     const { where, page, arrive, count, once, sayOf, done } = await openNotHere(R, [width, scheme]);
     const title = 'この動きは、いまの一覧にありません。';
-    const text = `政策の動きの一覧には、集めた日の${forms.dayText(forms.jstOf(R.data.updates.generatedAt).ymd, R.today)}までの、7〜60日の動きを並べています（大事な動きほど長く残します）。それより前の動きは、一覧から外れます。`;
+    const text = `政策の動きの一覧には、集めた日の${forms.dayText(forms.jstOf(R.data.updates.generatedAt).ymd, R.today)}までの、7〜60日の動きを並べています（大事な動きほど長く、国会の法案は1年あまり残します）。それより前の動きは、一覧から外れます。`;
     const r = await arrive('updates/zz-もう無い動き', 'updates');
     check(where, '政策の動き：無い動きを指すと、ページの上に1行（何が無いか・なぜか）', r.lines === 1 && r.line.startsWith(title) && r.line.includes(text) && r.first, r);
     check(where, '政策の動き：行き先は一覧とサイト内をさがす', JSON.stringify(r.ways) === JSON.stringify([['#updates/list', '動きの一覧へ'], ['#search', 'サイト内をさがす']]), r.ways);

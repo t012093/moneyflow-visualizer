@@ -1,6 +1,7 @@
 /** 国会に出た法案。線1本が1件で、いまの段階まで延びる（components/flow2/Gates.tsx）。はじめは、いちばん新しく動いた法案を選んでおく */
 import { useMemo } from 'react';
 import { fileStatus } from '../../data/load.ts';
+import { currentBills } from '../../lib/changes.ts';
 import { billLines, type BillLine, type Gate } from '../../lib/flow2/bills.ts';
 import { drawnText, gatesLayout, latestBill } from '../../lib/flow2/gates.ts';
 import type { Model } from '../../data/model.ts';
@@ -28,7 +29,8 @@ export function Bills() {
   const { today } = useUi();
   const home = useHome();
   const state = fileStatus(model.data, 'matters').state;
-  const bills = useMemo(() => billLines(model.matters, today), [model.matters, today]);
+  // 前の国会で終わった法案は、記録に残っていても、数えない・描かない（「政策の動き」のページと同じ範囲）
+  const bills = useMemo(() => billLines(currentBills(model.matters, model.data.matters.sessions), today), [model, today]);
   const layout = useMemo(() => gatesLayout(bills, latestBill(bills)?.id ?? null), [bills]);
   if (state === 'waiting' || (state === 'missing' && !bills.length))
     return (

@@ -18,7 +18,7 @@
  * もとは、国会の議案の案件（matters.json の origin が bill）。数と短い名前は、ホームの「法案のゆくえ」と同じ読み方（lib/flow2/bills.ts の billLines）、
  * 段階のことばは、画面のどこでも同じ matterStageWord。記録のことだけを言い、この先のことは言わない
  */
-import { everydayName } from '../lib/changes.ts';
+import { billNo, everydayName } from '../lib/changes.ts';
 import { eventDateLabel, dayText, jstDayOf } from '../lib/dates.ts';
 import { billLines, billShort, type BillLine } from '../lib/flow2/bills.ts';
 import { staleBillText } from '../lib/stale.ts';
@@ -26,11 +26,12 @@ import { endWord, matterStageWord, matterStop } from '../lib/updates.ts';
 import { fileUnsure } from '../data/fileState.ts';
 import type { Matter } from '../types.ts';
 import { retryAct, searchLabel } from './actions.ts';
+import { yearDigits } from './asks.ts';
 import type { SiteHits } from './local.ts';
 import { only, plain, shortFor } from './only.ts';
 import { notYet, PAST, pastSpan, type Past } from './past.ts';
-import type { ChatContext, ChatReply, ReplyAction } from './types.ts';
-import { watchAnswer } from './watch.ts';
+import type { ChatContext, ChatReply, ReplyAction, ThinBill } from './types.ts';
+import { ctxMatter, saysWatch, thinBill, topicTitle, watchAnswer } from './watch.ts';
 
 /* ---------- 何を聞いているか ---------- */
 
@@ -204,23 +205,25 @@ interface Bill {
   l: BillLine;
 }
 
-/** 国会の議案を、新しく動いたものから */
+/** 国会の議案を、新しく動いたものから（わきに置くもの：ChatContext の aside は、除く） */
 function billsOf(ctx: ChatContext): Bill[] {
-  const byId = new Map(ctx.model.matters.map(m => [m.id, m]));
-  return billLines(ctx.model.matters, ctx.today)
+  const byId = new Map(ctx.model.matters.filter(m => !ctx.aside?.has(m.id)).map(m => [m.id, m]));
+  return billLines([...byId.values()], ctx.today)
     .map(l => ({ m: byId.get(l.id)!, l }))
     .sort((a, b) => (a.l.movedAt < b.l.movedAt ? 1 : a.l.movedAt > b.l.movedAt ? -1 : 0));
 }
+/** 題をくらべる形：年の数は、質問と同じく、数字の書き方に（「令和八年度」→「令和8年度」：asks.ts の yearDigits） */
+const titleKey = (title: string): string => plain(yearDigits(title));
 /** 名前にそのことばがある法案。法律の名前なら、その法律のものだけ（「水道法」に「下水道法」を入れない）。1件も無ければ、その名前で終わる、もっと長い名前の法律のもの（「選挙法」に「公職選挙法」） */
 function holding(all: readonly Bill[], word: string): Bill[] {
-  // 「特別措置法」のように、どの法律にも付くことばなら、名前のどこにあっても
-  if (!LAW_NAME.test(word) || anyLaw(word)) return all.filter(b => plain(b.l.title).includes(word));
+  // 「特別措置法」のように、どの法律にも付くことばなら、名前のどこにあっても。短いことばは、話題として（「環境」に「受けられる環境の整備」は、ちがう：topicTitle）
+  if (!LAW_NAME.test(word) || anyLaw(word)) return all.filter(b => titleKey(word.length > 4 ? b.l.title : topicTitle(b.l.title)).includes(titleKey(word)));
   const own = all.filter(b => lawIn(b.l.title, word));
   return own.length ? own : all.filter(b => lawIn(b.l.title, word, true));
 }
 /** 改正する法律の、題のとおりの名前（「特別児童扶養手当等の支給に関する法律の改正の内容は？」）か、題そのままで始まる質問なら、その名前。more は、改正と進み具合のほかに、続けて言ってよいことば */
 function wholeName(q: string, all: readonly Bill[], ...more: string[]): string | null {
-  const names = all.flatMap(({ l }) => [plain(l.title), /^(.+?)の一部を改正する/.exec(plain(l.title))?.[1] ?? '']).filter(x => x.length > 3 && q.startsWith(x));
+  const names = all.flatMap(({ l }) => [titleKey(l.title), /^(.+?)の一部を改正する/.exec(titleKey(l.title))?.[1] ?? '']).filter(x => x.length > 3 && q.startsWith(x));
   return names.find(x => only(q.slice(x.length), '(?:の一部)?の?を?改正(?:法?案)?', ...PROGRESS, ...more)) ?? null;
 }
 /** 審議中：成立・公布に着いていなくて、審議が止まってもいない */
@@ -233,7 +236,8 @@ const LAW_BESIDE = /^.{2,16}法の改正$/;
 /**
  * 一覧の行の名前：ふだんの呼び方（人が書いたもの）に、短い法律の名前を添える（「ひとり親の手当（児童扶養手当法の改正）」）。呼び方が無ければ、正式な名前。
  * word は、名前にそのことばのある法案を並べるときの、そのことば：呼び方に入っていなければ、長くても正式な名前を添える（なぜ並んでいるかが分かるように）。
- * 記録に同じ名前の法案がほかにもあれば、出した院と日も（「公職選挙法の改正（参議院に12月10日（木）に提出）」）
+ * 記録に同じ名前の法案がほかにもあれば、出した院と日も（「公職選挙法の改正（参議院に12月10日（木）に提出）」）。前の国会から引き継いで、出した日の記録が
+ * 無いものは、議案の番号を（「公職選挙法の改正（第221回国会・衆議院35号）」）
  */
 function rowName(b: Bill, ctx: ChatContext, word = ''): string {
   const { upById, matters } = ctx.model;
@@ -243,7 +247,7 @@ function rowName(b: Bill, ctx: ChatContext, word = ''): string {
   const twin = matters.some(m => m.id !== b.m.id && m.origin === 'bill' && (own ? everydayName(m, upById) === own : billShort(m.title) === b.l.name));
   const beside = [
     ...(own && (LAW_BESIDE.test(law) || (word && !plain(own).includes(word))) ? [law] : []),
-    ...(twin && at ? [`${b.l.house ?? '国会'}に${eventDateLabel(at, ctx.today)}に提出`] : [])
+    ...(twin ? [at ? `${b.l.house ?? '国会'}に${eventDateLabel(at, ctx.today)}に提出` : billNo(b.m.id)] : [])
   ];
   return `${own || law}${beside.length ? `（${beside.join('。')}）` : ''}`;
 }
@@ -474,16 +478,33 @@ export function billBy(typed: string, ctx: ChatContext): string | null {
   return `${who}${topic}の法案${new RegExp(CONTENT).test(plain(typed).slice(who.length + said!.length)) ? 'の内容' : ''}は？`;
 }
 
+/** 段階といっしょに言う、法案の1行（審議中・止まった・成立した） */
+const billRow = (b: Bill, ctx: ChatContext, word = ''): string => (b.l.stop ? stopRow(b, ctx, word) : isOpen(b) ? openRow(b, ctx, word) : `・${rowName(b, ctx, word)}：${b.l.when}`);
+/** ほかの答えに添えるときに、並べる件数 */
+const BESIDE_ROWS = 3;
+/** 名前にそのことばがあるだけの、題だけの法案（thinBill）のことを、ほかの答えのあとに短く言う文（chat/local.ts の localAnswer）。kind は「法案」「法律」 */
+const thinOf = (bs: readonly Bill[], word: string, kind: string, ctx: ChatContext): ThinBill => ({
+  word,
+  lines: [`このほか、${asOf(ctx).till}名前に「${word}」が入った${kind}が${bs.length}件あります。`, ...bs.slice(0, BESIDE_ROWS).map(b => billRow(b, ctx, word)), ...(bs.length > BESIDE_ROWS ? [`ほかに${bs.length - BESIDE_ROWS}件あります。`] : [])]
+});
+
 /** 話題や名前を言った法案の答え。題に当たる法案が無ければ null（法律の名前を言っていれば、無いこと） */
 function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | null {
   const quoted = /「(.+)」/.exec(typed)?.[1];
-  // かぎかっこで引いた動きの題には、local.ts（quotedTitle）がくわしく答える。同じ題の動きが2件以上あって、出し手を言っていれば、ここで、その出し手のものを
-  const same = quoted ? ctx.model.updates.filter(u => u.title === quoted).length : 0;
-  if (same === 1 || (same && !saidSponsor(typed))) return null;
   const all = billsOf(ctx);
+  const twins = quoted ? all.filter(b => b.l.title === quoted).length : 0;
+  // 同じ題の法案が2件以上あって、中身を聞いていれば（「「…」をわかりやすく説明して」）、下の ansContent
+  if (twins > 1 && asksContent(typed)) return null;
+  // 出し手を言っていれば、その出し手のものを
+  const same = twins > 1 && !!saidSponsor(typed);
+  if (quoted && !same) {
+    // 出し手を言っていなければ、どれも、いまの状態といっしょに。かぎかっこで引いた、ほかの動きの題と、開いているものの題には、local.ts（quotedTitle）がくわしく答える
+    if (twins > 1 && ctxMatter(ctx)?.title !== quoted && !saysWatch(typed)) return watchAnswer(`「${quoted}」は、その後どうなった？`, ctx);
+    if (ctx.model.updates.some(u => u.title === quoted)) return null;
+  }
   const q = plain(typed).replace(/^「(.+)」/, '$1');
   // 題そのままか、段階で聞いた答えの行の名前（「スポーツ競技不正対策の推進は？」）
-  const says = (name: string): boolean => q.startsWith(plain(name)) && only(q.slice(plain(name).length), ...PROGRESS);
+  const says = (name: string): boolean => q.startsWith(titleKey(name)) && only(q.slice(titleKey(name).length), ...PROGRESS);
   const titled = same ? undefined : all.find(b => says(b.l.title));
   const said = titled || same ? null : (wholeName(q, all) ?? billTopic(typed));
   const name = titled || same ? null : (said ?? lawOnly(typed));
@@ -519,52 +540,65 @@ function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | 
   const passed = found.filter(b => !b.l.stop && !isOpen(b)).length;
   // 略した名前とみたときは、近いだけだと言う（「警察法」は、「警察官職務執行法」とは別の法律）
   const kind = passed === found.length ? '法律' : passed ? '法案と法律' : '法案';
+  // 話題のことばが、題の中にあるだけの、題だけの法案なら、ほかに中身のある答えがあるかを、local.ts が見る（「教育の法案は？」に、「…に対する福祉、教育等に係る支援…」）
+  const starts = (b: Bill): boolean => titleKey(b.l.title).startsWith(topic!) && (topic!.length > 3 || topic!.endsWith('法'));
+  const thin = !!topic && !titled && !same && !near && !by && !LAW_NAME.test(topic) && hit.length > 0 && hit.every(b => thinBill(b.m, ctx) && !starts(b)) ? thinOf(hit, topic, kind, ctx) : undefined;
   const count = `${near ? `名前が「${law}」に近い` : `名前に「${topic}」が入った`}${kind}${by && some ? `のうち、${saidAs(by)}が出したもの` : ''}は、${hit.length}件です。`;
   if (hit.length < 2) {
     // 同じ題の法案がほかにもあれば、言われた出し手を付けて聞く（題だけでは、どちらか決まらない）
     const pin = by && his.length === 1 && all.filter(b => b.l.title === hit[0]!.l.title).length > 1 ? `${sponsorName(hit[0]!.m.id)}提出の` : '';
     const a = hit[0] ? watchAnswer(`${pin}「${hit[0].m.title}」は、その後どうなった？`, ctx) : null;
     // 題のはじめの、法律の名前（「国籍法」「豪雪地帯」）なら、そのまま。ほかのことば（「水俣病」「警察」）なら、何でさがしたかを先に
-    const twins = found.length > 1 && (LAW_NAME.test(topic!) || found.every(b => b.l.title === hit[0]!.l.title));
-    const own = !topic || (!near && twins) || (!near && plain(hit[0]?.l.title ?? '').startsWith(topic) && (topic.length > 3 || topic.endsWith('法')));
+    const several = found.length > 1 && (LAW_NAME.test(topic!) || found.every(b => b.l.title === hit[0]!.l.title));
+    const own = !topic || (!near && (several || (!!hit[0] && starts(hit[0]))));
     // 古いデータなら、その答えが、いつまでの記録かを言う（chat/watch.ts）ので、ここでは言わない
-    return a && { ...a, text: [...other, ...(own ? [] : [`${old.length ? '' : till}${count}`]), a.text].join('\n') };
+    return a && { ...a, text: [...other, ...(own ? [] : [`${old.length ? '' : till}${count}`]), a.text].join('\n'), ...(thin && { thin: { ...thin, open: a.action } }) };
   }
-  const open = hit.filter(isOpen);
-  const stopped = hit.filter(b => b.l.stop);
-  const lines = [
-    ...open.map(b => openRow(b, ctx, topic!)),
-    ...hit.filter(b => !open.includes(b) && !stopped.includes(b)).map(b => `・${rowName(b, ctx, topic!)}：${b.l.when}`),
-    ...stopped.map(b => stopRow(b, ctx, topic!))
-  ];
+  // 審議中のもの、成立したもの、止まったものの順
+  const place = (b: Bill): number => (b.l.stop ? 2 : isOpen(b) ? 0 : 1);
+  const lines = [0, 1, 2].flatMap(at => hit.filter(b => place(b) === at)).map(b => billRow(b, ctx, topic!));
   return {
     text: [...old, ...other, `${till}${count}`, ...lines.slice(0, ROWS), ...(lines.length > ROWS ? [`ほかに${lines.length - ROWS}件あります。`] : [])].join('\n'),
-    actions: [searchFor(topic!), LAWS]
+    actions: [searchFor(topic!), LAWS],
+    ...(thin && { thin })
   };
 }
 
-/** 中身を聞かれた法案の答え：1本なら inside（その法案を開いて聞いたときと同じ答え）。2本以上なら並べ、法律の名前なのに無ければ、記録に無いと言う */
+/** かぎかっこの題のほかに、中身を聞くことばがあるか（「…が決まったら教えて」は、ウォッチの頼み） */
+const asksContent = (typed: string): boolean => !saysWatch(typed) && new RegExp(CONTENT).test(plain(typed.replace(/「.+」/, '')));
+/**
+ * 中身を聞かれた法案の答え：1本なら inside（その法案を開いて聞いたときと同じ答え）。2本以上でも、中身を書いたものが1本だけなら、それを先に、題だけのもの（thinBill）は
+ * あとに短く。ほかは並べ、法律の名前なのに無ければ、記録に無いと言う
+ */
 function ansContent(typed: string, ctx: ChatContext, hits: SiteHits, inside: (m: Matter) => ChatReply): ChatReply | null {
   const all = billsOf(ctx);
   const quoted = /「(.+)」/.exec(typed)?.[1];
+  const same = quoted && asksContent(typed) ? all.filter(b => b.l.title === quoted) : [];
+  const twins = same.length > 1 ? same : [];
   // かぎかっこの題の動きがあれば、local.ts（quotedTitle）が答える。無ければ、案件の題（「「防衛省の職員の給与等に関する法律の一部を改正する法律」の内容は？」）
-  const name = billContent(typed) ?? (quoted && ctx.model.updates.some(u => u.title === quoted) ? null : wholeName(plain(typed).replace(/[「」]/g, ''), all, CONTENT));
+  const name = twins.length ? (ctxMatter(ctx)?.title === quoted ? null : quoted!) : (billContent(typed) ?? (quoted && ctx.model.updates.some(u => u.title === quoted) ? null : wholeName(plain(typed).replace(/[「」]/g, ''), all, CONTENT)));
   if (!name || !all.length) return null;
   const topic = lawAlone(typed, name, all);
   const full = /法$/.test(topic) && !holding(all, topic).length ? fullName(topic, all, ctx, false) : null;
   const near = !!full && !isShort(topic, full);
-  const found = holding(all, full ?? topic);
+  const found = twins.length ? twins : holding(all, full ?? topic);
   const by = saidSponsor(typed);
   const his = by ? found.filter(b => by.test(b.m.id)) : found;
-  const [one, more] = his.length ? his : found;
+  const some = his.length ? his : found;
+  const told = some.filter(b => !thinBill(b.m, ctx));
+  const bare = told.length === 1 ? some.filter(b => b !== told[0]) : [];
+  const [one, more] = bare.length ? told : some;
   // だれが出したかは、すぐあとの説明が言う（「参議院議員提出の法案です」）。言われた出し手のとおりだとは言わない（党の名前は、記録に無い）
-  if (!one || more) return one || LAW_NAME.test(topic) ? ansNamed(`${sponsorOf(typed)}${topic}の改正は？`, ctx, hits) : null;
+  if (!one || more) return one && twins.length ? ansNamed(`${sponsorOf(typed)}「${quoted}」は？`, ctx, hits) : one || LAW_NAME.test(topic) ? ansNamed(`${sponsorOf(typed)}${topic}の改正は？`, ctx, hits) : null;
   const a = inside(one.m);
   // 法律の名前でなければ、何でさがしたかを言う（「職員」「被害者」の字が、題にあるだけかもしれない）
   const kind = /案$/.test(one.l.title) ? '法案' : '法律';
   const [own, alone] = [near || (/法律?案?$/.test(topic) ? !full || isShort(topic, full) : plain(one.l.title).startsWith(topic)), found.length === 1];
   const which = own ? `名前の${near ? '近い' : '合う'}${kind}は、「${one.l.title}」です。` : `名前に「${topic}」が入った${by && !alone ? `法案と法律のうち、${saidAs(by)}が出したもの` : kind}は、「${one.l.title}」です。`;
-  return { ...a, text: [...partyLine(typed), ...(by && !his.length ? [otherSponsor(topic, by)] : []), which, a.text].join('\n') };
+  const thin = !own && !by && thinBill(one.m, ctx) ? { ...thinOf([one], topic, kind, ctx), open: a.action } : undefined;
+  const [lead = '', ...rows] = bare.length ? thinOf(bare, topic, '法案', ctx).lines : [];
+  const beside = bare.length ? [twins.length ? `同じ題の法案が、ほかに${bare.length}件あります。` : lead, ...rows] : [];
+  return { ...a, text: [...partyLine(typed), ...(by && !his.length ? [otherSponsor(topic, by)] : []), which, a.text, ...beside].join('\n'), ...(thin && { thin }) };
 }
 
 /** いつまでの記録か（day は、その日のことば。1週間より前のデータなら、はじめに言う1行も） */

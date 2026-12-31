@@ -78,7 +78,7 @@ export function ChangeRows({ rows, first, talk = false, today, label, className 
 
 /* ---------- 短い行 ---------- */
 
-/** 動きの記録が、一覧の上限で落ちた法案：段階の線と、公式のページ、ウォッチ */
+/** 動きの一覧に記録の無い法案（一覧と案件のファイルの新しさが、ずれたとき）：段階の線と、公式のページ、ウォッチ */
 function MatterOpen({ m, today, of }: { m: Matter; today: string; of: string }) {
   return (
     <>

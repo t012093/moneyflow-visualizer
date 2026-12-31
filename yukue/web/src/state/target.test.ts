@@ -23,7 +23,7 @@ describe('アドレスが指す1件が、いまのデータにあるか（「こ
     expect(t.kind).toBe('missing');
     if (t.kind !== 'missing') return;
     // 日数は、集めた日から数える
-    expect(t.text).toBe('政策の動きの一覧には、集めた日の12月9日（水）までの、7〜60日の動きを並べています（大事な動きほど長く残します）。それより前の動きは、一覧から外れます。');
+    expect(t.text).toBe('政策の動きの一覧には、集めた日の12月9日（水）までの、7〜60日の動きを並べています（大事な動きほど長く、国会の法案は1年あまり残します）。それより前の動きは、一覧から外れます。');
     expect(t.ways.map(w => w.href)).toEqual(['#updates/list', '#search']);
     // 一覧（条件の形）は、1件を指していない。その中の、開いている動き（open=）が無いときは、同じ1行
     expect(updatesTarget(m, 'list', TODAY)).toEqual({ kind: 'none' });
@@ -46,10 +46,15 @@ describe('アドレスが指す1件が、いまのデータにあるか（「こ
 
   it('一覧に残す日数は、収集の決まり（collector/src/config.ts）と同じ', () => {
     const src = readFileSync(fileURLToPath(new URL('../../../collector/src/config.ts', import.meta.url)), 'utf8');
-    const days = ['KEEP_DAYS', 'KEEP_DAYS_MID', 'KEEP_DAYS_LOW', 'KEEP_DAYS_NOISE'].map(k => Number(new RegExp(`export const ${k} = (\\d+);`).exec(src)?.[1]));
+    const daysOf = (k: string): number => Number(new RegExp(`export const ${k} = (\\d+);`).exec(src)?.[1]);
+    const days = ['KEEP_DAYS', 'KEEP_DAYS_MID', 'KEEP_DAYS_LOW', 'KEEP_DAYS_NOISE'].map(daysOf);
     expect(days.every(Number.isFinite)).toBe(true);
     expect(Math.min(...days)).toBe(UPDATES_KEEP_DAYS.shortest);
     expect(Math.max(...days)).toBe(UPDATES_KEEP_DAYS.longest);
+    // 国会の法案。画面の「1年あまり」が、うそにならない長さ
+    expect(daysOf('KEEP_DAYS_BILL')).toBe(UPDATES_KEEP_DAYS.bill);
+    expect(UPDATES_KEEP_DAYS.bill).toBeGreaterThan(365);
+    expect(UPDATES_KEEP_DAYS.bill).toBeLessThan(365 + 180);
   });
 
   it('制度をさがす：制度・受付中の補助金は found。補助金のファイルを待っている・読めなかったときは、言い切らない', () => {

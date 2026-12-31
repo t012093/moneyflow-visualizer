@@ -65,11 +65,11 @@ function Rest({ name, what, paper, keys = [], first = false, children }: { name:
 }
 
 /** 中身をまだ書いていない案：題だけを並べる。何をする案かは、どこで読めるかを、先に言う */
-function Titles({ lines, today }: { lines: readonly ChangeLine[]; today: string }) {
+function Titles({ lines, today, title = '題だけを載せている案' }: { lines: readonly ChangeLine[]; today: string; title?: string }) {
   if (!lines.length) return null;
   return (
     <div className="chg-g">
-      <h3 className="k-h3">題だけを載せている案</h3>
+      <h3 className="k-h3">{title}</h3>
       <P className="k-note">何をする案かは、開いた中の、公式のページで読めます。</P>
       <ChangeLines lines={lines} today={today} />
     </div>
@@ -147,6 +147,8 @@ function Undecided({ page, wide, today }: { page: Page; wide: 0 | 1; today: stri
   /** 成立しなかった案の国会が、もう閉じていれば、その日 */
   const over = session && today > session.to ? dayText(session.to, today) : null;
   const going = rows.length + lines.length > 0;
+  /** 決まらなかった案のうち、何をする案かを書いたもの。1つも無ければ、分けない */
+  const told = stopped.filter(l => l.c);
   return (
     <Section
       id={SEC.yet}
@@ -171,8 +173,9 @@ function Undecided({ page, wide, today }: { page: Page; wide: 0 | 1; today: stri
         <Rest name="stop" what={`決まらなかった${stopped.length}本`} paper={`決まらなかった案が、${stopped.length}本あります。`} keys={keysOf(stopped)} first={!going}>
           <div className="chg-g">
             <h3 className="k-h3">{!over ? '成立しなかった案' : same ? 'この国会では、決まらなかった案' : `${over}に閉じた国会で、決まらなかった案`}</h3>
-            <ChangeLines lines={stopped} today={today} />
+            <ChangeLines lines={told.length ? told : stopped} today={today} />
           </div>
+          {told.length > 0 && <Titles lines={stopped.filter(l => !l.c)} today={today} title="決まらなかった案のうち、題だけを載せているもの" />}
         </Rest>
       )}
     </Section>

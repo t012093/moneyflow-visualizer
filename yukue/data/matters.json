@@ -3146,6 +3146,762 @@
       "stop": "未了"
     },
     {
+      "id": "gian:shu-221-1",
+      "title": "政治資金規正法の一部を改正する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "政治改革に関する特別委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D1E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105001.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-1"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-12",
+      "title": "政党等の政治資金の収入に関する制度の在り方に係る措置に関する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "政治改革に関する特別委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D22.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105012.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-12"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-14",
+      "title": "政治資金規正法の一部を改正する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "政治改革に関する特別委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D26.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105014.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-14"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-16",
+      "title": "自動車税及び軽自動車税の税率の上乗せに係る特例の廃止に関する法律案",
+      "type": "tax",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に総務委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "総務委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D16.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105016.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-16"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-17",
+      "title": "自動車重量税率の上乗せに係る特例の廃止に関する法律案",
+      "type": "tax",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に財務金融委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "財務金融委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D6A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105017.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-17"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-19",
+      "title": "自動車盗難対策等の推進に関する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に内閣委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "内閣委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D06.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105019.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-19"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-2",
+      "title": "令和八年度における公債の発行の特例に関する法律案",
+      "type": "law",
+      "theme": "debt",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に財務金融委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "財務金融委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D52.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105002.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-2"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-20",
+      "title": "盗難自動車等の処分の防止に関する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に内閣委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "内閣委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D0E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105020.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-20"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-21",
+      "title": "組織的な犯罪の処罰及び犯罪収益の規制等に関する法律及び刑事訴訟法の一部を改正する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に法務委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "法務委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D3A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105021.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-21"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-24",
+      "title": "特別市の設置に係る制度の整備の推進に関する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に地域活性化・こども政策・デジタル社会形成に関する特別委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "地域活性化・こども政策・デジタル社会形成に関する特別委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2CFE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105024.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-24"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-28",
+      "title": "衆議院議員の選挙制度改革及び定数削減に関する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまの状況は「撤回」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "政治改革に関する特別委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D42.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105028.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-28"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05",
+      "stop": "撤回"
+    },
+    {
+      "id": "gian:shu-221-30",
+      "title": "賃金上昇を上回る所得税の負担増加に対処するために所得税に関し講ずべき措置に関する法律案",
+      "type": "tax",
+      "theme": "whole",
+      "steps": [
+        "国会審議",
+        "成立",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に財務金融委員会に付託されました。いまの状況は「撤回」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "財務金融委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D72.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105030.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-30"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05",
+      "stop": "撤回"
+    },
+    {
+      "id": "gian:shu-221-31",
+      "title": "賃金上昇を上回る個人住民税の負担増加等に対処するために個人住民税に関し講ずべき措置に関する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に総務委員会に付託されました。いまの状況は「撤回」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "総務委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D32.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105031.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-31"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05",
+      "stop": "撤回"
+    },
+    {
+      "id": "gian:shu-221-32",
+      "title": "受託中小企業振興法の一部を改正する法律案",
+      "type": "law",
+      "theme": "industry",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に経済産業委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "経済産業委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2DC6.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105032.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-32"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-33",
+      "title": "ものづくり基盤技術振興基本法の一部を改正する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に経済産業委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "経済産業委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2DD6.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105033.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-33"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-34",
+      "title": "新型コロナウイルス感染症対策検証委員会等の設置等に関する法律案",
+      "type": "law",
+      "theme": "social",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に議院運営委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "議院運営委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D4A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105034.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-34"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-35",
+      "title": "公職選挙法の一部を改正する法律案",
+      "type": "law",
+      "theme": "other",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に政治改革に関する特別委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "政治改革に関する特別委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D2A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105035.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-35"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-36",
+      "title": "非居住住宅税及び超短期所有住宅等の譲渡に係る事業所得等の課税の特例の創設等に関する法律案",
+      "type": "law",
+      "theme": "infra",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に国土交通委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "国土交通委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2DB6.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105036.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-36"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-37",
+      "title": "自動車産業における脱炭素化の推進に関する法律案",
+      "type": "law",
+      "theme": "industry",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に経済産業委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "経済産業委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2DDE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105037.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-37"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-6",
+      "title": "障害者及びその家族に対する福祉、教育等に係る支援に関する施策の総合的な推進に関する法律案",
+      "type": "law",
+      "theme": "social",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に文部科学委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "文部科学委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2DAE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105006.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-6"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
+      "id": "gian:shu-221-7",
+      "title": "全ての国民が安心して医療を受けられる環境の整備を図るための高額療養費等の制度の在り方に係る措置に関する法律案",
+      "type": "law",
+      "theme": "social",
+      "steps": [
+        "国会審議",
+        "成立",
+        "公布",
+        "施行"
+      ],
+      "cur": 0,
+      "summary": "衆議院議員提出の法案です。10月5日に厚生労働委員会に付託されました。いまの状況は「衆議院で閉会中審査」です。",
+      "events": [
+        {
+          "date": "2026-10-05",
+          "at": 0,
+          "text": "厚生労働委員会に付託"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2DBE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105007.htm"
+        }
+      ],
+      "updateIds": [
+        "gian:shu-221-7"
+      ],
+      "origin": "bill",
+      "updatedAt": "2026-10-05"
+    },
+    {
       "id": "m:r8-hosei1",
       "title": "令和8年度 補正予算（第1号）",
       "type": "budget",

@@ -157,6 +157,20 @@ describe('題だけの案と、次の国会が始まったあと', () => {
     expect(buttons(only)[0]).toMatch(/^話し合い中の、ほかの\d本を見る$/);
   });
 
+  it('決まらなかった案も、題だけのものは分けて、あとに。何をする案かが、どこで読めるかを言う。題だけのものしか無ければ、分けない', () => {
+    const gone = bill('shu-221-28', 0, '2026-10-05 0 衆議院の委員会に付託', { stop: '撤回' });
+    const yetOf = (list: Matter[], hash: string, items = UPDATES): string => {
+      const m = buildModel(appData({ updates: { generatedAt: NOW, items }, matters: { generatedAt: NOW, sessions: SESSIONS, items: list } }));
+      return sect(html(m, storeOf(m, hash)), 'chg-yet');
+    };
+    const both = yetOf([...MATTERS, gone], 'updates/curated:teate');
+    expect(heads(both, 'h[1-6]')).toEqual(['h2 決まっていないこと', 'h3 この国会では、決まらなかった案', 'h3 決まらなかった案のうち、題だけを載せているもの']);
+    expect(textOf(both)).toMatch(/子どもの手当.*決まらなかった案のうち、題だけを載せているもの何をする案かは、開いた中の、公式のページで読めます。shu-221-28の正式な名前/);
+    const only = yetOf([...MATTERS.filter(m => !m.stop), gone], 'updates/gian:shu-221-28', UPDATES.filter(u => u.id !== 'curated:teate'));
+    expect(heads(only, 'h[1-6]')).toEqual(['h2 決まっていないこと', 'h3 この国会では、決まらなかった案']);
+    expect(textOf(only)).toContain('shu-221-28の正式な名前');
+  });
+
   it('政府の案：国会に出した法律案があれば、決めた日をまとめて言わない。題だけの案も、数に入れてたたむ', () => {
     expect(textOf(sect(html(model), 'chg-gov'))).toContain('12月25日（金）に、政府が決めた案です。');
     const gov = sect(pageOf('2027-02-01', { sessions: NEXT, items: [...MATTERS, open('kaku-223-1', '2027-01-25'), open('kaku-223-2', '2027-01-29')] }), 'chg-gov');

@@ -3,7 +3,7 @@ import { hasPassed, sessionOf } from '../../../shared/session.ts';
 import { addDays } from '../test/days.ts';
 import { data, lastDay, model, today } from '../test/realData.ts';
 import type { Matter } from '../types.ts';
-import { billTrack, changesPage, draftTrack, idOfKey, keyFor, talkView, toFace, type ChangesPage } from './changes.ts';
+import { billTrack, changesPage, currentBills, draftTrack, idOfKey, keyFor, talkView, toFace, type ChangesPage } from './changes.ts';
 import { dayParts } from './dates.ts';
 import { matterStop } from './updates.ts';
 
@@ -36,6 +36,15 @@ describe('「政策の動き」のページ（実際のデータ）', () => {
     const last = Math.max(0, ...bills.map(noOf));
     for (const m of bills) if (!hasPassed(m) && (noOf(m) === last || !matterStop(m))) expect(inPage.has(m.id), m.title).toBe(true);
     expect(p.laws.n).toBeGreaterThanOrEqual(new Set(p.laws.rows.map(r => r.m?.id)).size);
+  });
+
+  it('ホームの「法案のゆくえ」が数える法案（currentBills）は、どれもこのページにある。ページにあってホームが数えないのは、前の国会の法律だけ', () => {
+    const [, p] = pages.at(1)!;
+    const inPage = new Set([...rowsOf(p), ...linesOf(p)].flatMap(x => (x.m?.origin === 'bill' ? [x.m.id] : [])));
+    const home = new Set(currentBills(model.matters, data.matters.sessions).map(m => m.id));
+    expect([...home].filter(id => !inPage.has(id))).toEqual([]);
+    const newest = Math.max(0, ...bills.filter(hasPassed).map(m => sessionOf(m, data.matters.sessions) ?? 0));
+    for (const m of bills) if (inPage.has(m.id) && !home.has(m.id)) expect(hasPassed(m) && (sessionOf(m, data.matters.sessions) ?? 0) < newest, m.title).toBe(true);
   });
 
   it('同じ名前の行は無い（1行だけのものは、国会に出た日か議案の番号で見分けられる）', () => {

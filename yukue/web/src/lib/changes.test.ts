@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildModel } from '../data/model.ts';
 import { appData, matter, update } from '../test/fixtures.ts';
 import type { Change, Matter, MatterEvent, UpdateItem } from '../types.ts';
-import { billTrack, changeSay, changesPage, draftTrack, everydayName, fromWord, idOfKey, isLawMove, keyFor, lawName, lawsOf, linkName, moveOf, placeOf, sessionText, startPlain, startsIn, startView, startWords, talkView, toFace, type ChangesPage, type TrackStop } from './changes.ts';
+import { billTrack, changeSay, changesPage, currentBills, draftTrack, everydayName, fromWord, idOfKey, isLawMove, keyFor, lawName, lawsOf, linkName, moveOf, placeOf, sessionText, startPlain, startsIn, startView, startWords, talkView, toFace, type ChangesPage, type TrackStop } from './changes.ts';
 import { endWord } from './updates.ts';
 
 const DAY = '2026-12-31';
@@ -378,6 +378,30 @@ describe('政府の案と、決まっていないこと', () => {
       ['子どもの手当（12月4日に出た案）', '話し合いが終わらず']
     ]);
     expect(p.undecided).toMatchObject({ n: 4, session: { no: 222 } });
+    // 題だけの案（前の国会から引き継いで、撤回されたもの）は、先に出ていても、あとに
+    const over = [...MATTERS, bill('shu-221-28', 0, '2026-10-05 0 衆議院の委員会に付託', { stop: '撤回' })];
+    const more = at(DAY, buildModel(data({ matters: { generatedAt: '2026-12-31T03:30:00Z', sessions: SESSIONS, items: over } }))).undecided;
+    expect(more.stopped.map(l => l.name).at(-1)).toBe('shu-221-28の正式な名前');
+    expect(more.stopped.map(l => [!!l.c, l.end]).slice(-2)).toEqual([[true, '話し合いが終わらず'], [false, '撤回']]);
+  });
+
+  it('いまの法案（ホームの「法案のゆくえ」の範囲）：話し合いの続くものと、いちばん新しい国会で決まったもの。前の国会で終わったものは、記録に残っていても入れない', () => {
+    const ids = (list: Matter[]): string[] => currentBills(list, SESSIONS).map(m => m.id.slice(5));
+    const all = MATTERS.filter(m => m.origin === 'bill').map(m => m.id.slice(5));
+    expect(ids(MATTERS)).toEqual(all);
+    // 前の国会：できた法律と、成立しなかった案は外す。話し合いの続いている案は残す
+    const before = [
+      bill('kaku-221-3', 4, '2026-04-10 2 提出|2026-06-12 3 参議院で可決し、成立|2026-06-19 4 公布（法律第50号）'),
+      bill('shu-221-5', 0, '2026-05-20 0 提出|2026-07-25 0 衆議院で審議未了', { stop: '未了' }),
+      bill('shu-221-6', 0, '2026-10-05 0 衆議院の委員会に付託')
+    ];
+    expect(ids([...before, ...MATTERS])).toEqual(['shu-221-6', ...all]);
+    // 次の国会で、はじめの法律ができたら、前の国会の法律は外れる。成立しなかった案は、次の国会で成立しなかった案が出るまで残る
+    const next = bill('kaku-223-1', 3, '2027-01-25 2 提出|2027-02-19 3 参議院で可決し、成立');
+    const open = ['shu-222-8', 'san-222-10', 'san-222-5', 'san-222-2'];
+    expect(ids([...MATTERS, next])).toEqual([...open, 'kaku-223-1']);
+    expect(ids([...MATTERS, next, bill('shu-223-1', 0, '2027-01-25 0 提出', { stop: '撤回' })])).toEqual(['shu-222-8', 'kaku-223-1', 'shu-223-1']);
+    expect(currentBills([], undefined)).toEqual([]);
   });
 
   it('どうなったかを、ふだんのことばで', () => {
@@ -386,7 +410,7 @@ describe('政府の案と、決まっていないこと', () => {
     expect(word('参議院議了', `${ENDED}|2026-12-14 0 参議院で否決`)).toBe('参議院で否決');
     expect(word('本院議了', `${ENDED}|2026-12-14 0 衆議院で否決`)).toBe('衆議院で否決');
     expect(word('議決不要', `${ENDED}|2026-12-14 0 参議院で議決不要`)).toBe('参議院で、採決しないことに');
-    expect(word('撤回', ENDED)).toBe('取り下げ');
+    expect(word('撤回', ENDED)).toBe('撤回');
     expect(endWord(bill('kaku-222-1', 4, PASSED))).toBe('');
   });
 

@@ -68,10 +68,10 @@ import { siteAnswer, type SiteOpen } from './site.ts';
 import { besideLine, besideTax, taxFirst, taxLawAsk } from './taxes.ts';
 import { BOTH_HOUSES, DIET_RECORD, DIET_RECORD_SAY, differAsk, SESSIONS, termAsk, termBare, termHowAsk, termLate, termSources, TERMS, type Term } from './terms.ts';
 import { TALK_SOS, talkLine, UNKNOWN_LINE } from './texts.ts';
-import type { ChatContext, ChatProvider, ChatReply, ReplyAction } from './types.ts';
+import type { ChatContext, ChatProvider, ChatReply, ReplyAction, ThinBill } from './types.ts';
 import { asideIn, lessonWord, tellsAnything, urgentIn, urgentReply } from './urgent.ts';
 import { vatNow, vatSays } from './vat.ts';
-import { ANYTHING, asksToWatch, budgetRows, nameForms, nameSaid, nameScorer, progKey, watchAnswer } from './watch.ts';
+import { ANYTHING, asksToWatch, budgetRows, nameForms, nameSaid, nameScorer, progKey, thinBill, watchAnswer } from './watch.ts';
 
 /** 国の借金の返済。「融資の返済」「住宅ローンの返済」「返済不要のお金」は、国の借金のことではない */
 const PAYBACK = '(?<!(?:公庫|銀行|信金|金融|融資|ローン|カード|奨学金|補助金|助成金).{0,6})返済(?!不要)|利払|償還(?!払)';
@@ -341,6 +341,7 @@ const NO_RS: RsReader = { index: () => undefined, page: () => undefined };
  *   ・「おととし」は「一昨年」のこと（かなのままだと、時のことばと分からない）
  *   ・「動きません」は、動かないこと（「動き」は、政策の動きを聞くことば）
  *   ・「ウォッチしといて」は、「ウォッチしておいて」
+ *   ・「取り下げられた法案」は、国会の記録のことばの「撤回」
  * そのほか、前に付く呼びかけ（「すみません、」。only.ts の withoutLead）は外し、年の数は数字の書き方にそろえる（「二年前」「R5年度」。asks.ts の yearDigits。かぎかっこで引いた題は、そのまま）
  */
 const SAID_AS: readonly (readonly [RegExp, string])[] = [
@@ -360,6 +361,8 @@ const SAID_AS: readonly (readonly [RegExp, string])[] = [
   [/年金生活者(?:なんとか|何とか|なんちゃら|ナントカ|なんたら)給付金/g, '年金生活者支援給付金'],
   [/しょうぼうしゃ/g, '消防車'],
   [/とうゆ(?:だい|代)/g, '灯油代'],
+  // 「取り下げられた法案は？」は、「撤回」のこと
+  [/取り?下げ(?:られた|になった|た)(?=(?:法律?|議)案)/g, '撤回された'],
   // 「ウォッチしといて」「教えといて」
   [/(?<=[しれえ])(?<!わたし|あたし|だれ|[こそあおか]れ)とい(?=て)/g, 'ておい'],
   // 「体が動きません」は、政策の動きのことではない
@@ -371,6 +374,35 @@ const SAID_AS: readonly (readonly [RegExp, string])[] = [
 ];
 
 export function localAnswer(typed: string, ctx: ChatContext, hits: SiteHits = w => heldOrUnsure(w, ctx), rs: RsReader = NO_RS): ChatReply {
+  const { thin, ...a } = answerTo(typed, ctx, hits, rs);
+  return thin ? besideThin(typed, a, thin, ctx, hits, rs) : a;
+}
+
+/** このサイトの記録に、そのことばが無いと言うだけの答え */
+const NO_RECORD_RE = /このサイトの記録.*にはありません/;
+/**
+ * 名前にそのことばがあるだけの、題だけの法案（thin）を答える a より、中身のある答え（題だけの法案をわきに置いたときの答え）を先に。法案のことは、そのあとに短く添える
+ * （「教育の法案は？」に、教育・科学の動きと、名前に「教育」が入った、引き継がれた案）。ほかに中身のある答えが無ければ、a のまま。
+ * 「高額療養費の法案は？」のように、法案と言われたら、制度の説明ではなく、その法案のこと
+ */
+function besideThin(typed: string, a: ChatReply, { lines, word, open }: ThinBill, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply {
+  const aside = new Set(ctx.model.matters.filter(m => thinBill(m, ctx)).map(m => m.id));
+  const { thin: _, ...b } = answerTo(typed, { ...ctx, aside }, hits, rs);
+  const bill = /法律?案/.test(typed);
+  const more = open ? [{ ...open, label: '名前の近い法案を開く' }] : [];
+  // 規則では答えられなくても、変わることの説明に出てくる行（changeLate）があれば、その行だけを
+  const unknown = b.text.startsWith(UNKNOWN_LINE);
+  const rows = unknown && b.actions?.[0]?.run.kind === 'update' ? b.text.slice(UNKNOWN_LINE.length) : '';
+  const told = rows || (unknown || NOT_HERE_RE.test(b.text) || NO_RECORD_RE.test(b.text) || (bill && b.action?.run.kind === 'program') ? '' : b.text);
+  if (told) return { ...b, text: [told, ...lines].join('\n'), actions: [...(b.actions ?? []), ...more] };
+  // 「所得税の改正は？」：そのことばが、変わることの説明に出てくれば、それを
+  const refs = word && !bill ? changesWith([word], ctx.model.visibleUpdates) : [];
+  // 多くて並べられなければ、法律にならなかった案を除いて
+  const list = word ? (changeList([word], refs, false, ctx, typed) ?? changeList([word], refs.filter(r => placeOf(ctx.model, r.u, ctx.today) !== 'stopped'), false, ctx, typed)) : null;
+  return list ? withChanges({ ...list, text: [list.text, ...lines].join('\n') }, { ...a, action: undefined, actions: [...more, ...(a.actions ?? [])] }) : a;
+}
+
+function answerTo(typed: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply {
   const asked = fullNames(fromKana(withoutLead(typed)));
   const said = SAID_AS.reduce((q, [re, name]) => q.replace(re, name), asked.includes('「') ? asked : yearDigits(asked));
   // 「政府案はいつ決まる？」「政府案が決まったら教えて」は、国の予算の政府案（法案を開いていれば、その法案のこと）
@@ -1320,7 +1352,9 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   }
   const quoted = quotedTitle(q);
   if (quoted) {
-    const u = model.updates.find(x => x.title === quoted);
+    // 同じ題のもの（「公職選挙法の一部を改正する法律案」）がいくつもあれば、開いているもの
+    const own = openedMove(ctx);
+    const u = own?.u && [own.m?.title, own.u.title].includes(quoted) ? own.u : model.updates.find(x => x.title === quoted);
     if (u) return ansUpdate(u, ctx);
     // 変わることの行の「AIに聞く」（「「電気自動車の重量税」をわかりやすく説明して」）
     const c = changeNamed(quoted, model.updates);
@@ -3738,7 +3772,10 @@ function ansDecided({ by, past, of, diet }: Extract<BasicAsk, { kind: 'decided' 
     : rows(inTime(laws));
   // 閣議で公布を決めた条約などは、法律のほうに1度だけ
   const c = rows(inTime(calls.filter(u => !laws.includes(u))));
-  const since = sinceLine(model.data.updates.items.reduce((a, u) => (u.date < a ? u.date : a), today), past, '動き', ctx);
+  // 国会の議案は、前の国会から引き継いだものも載るので、それだけが古い日のことがある。ほかの動きが、いつからかを言う
+  const items = model.data.updates.items;
+  const others = items.filter(u => !isBill(u));
+  const since = sinceLine((others.length ? others : items).reduce((a, u) => (u.date < a ? u.date : a), today), past, '動き', ctx);
   const part = (name: string, us: readonly string[]): string[] =>
     us.length ? [`${name}${us.length > EACH_ROWS ? `（${past ? `${us.length}件のうち、` : ''}新しい${EACH_ROWS}件）` : ''}`, ...us.slice(0, EACH_ROWS)] : [];
   // 「何が決まった？」：法律は、暮らしに広くかかわるものから、何がどう変わるか

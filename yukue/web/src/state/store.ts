@@ -575,7 +575,7 @@ export class AppStore {
     const { openUp, openRow } = this.state;
     if (key === (openRow ?? openUp)) this.set({ openUp: null, openRow: null });
   };
-  /** いま読んでいる行と、その動き。動きの記録が無い行（一覧の上限で落ちた法案）なら、どちらも無し */
+  /** いま読んでいる行と、その動き。動きの一覧に記録の無い法案の行なら、どちらも無し */
   private readRow(key: string): Pick<UiState, 'openUp' | 'openRow'> {
     const id = idOfKey(key);
     return this.model.upById.has(id) ? { openUp: id, openRow: key } : { openUp: null, openRow: null };

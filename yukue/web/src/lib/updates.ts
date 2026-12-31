@@ -210,7 +210,7 @@ export function endWord(m: Pick<Matter, 'stop' | 'events' | 'origin'>): string {
   if (/否決/.test(text)) return `${house ?? '国会'}で否決`;
   if (/議決不要/.test(stop.label)) return `${house ?? '国会'}で、採決しないことに`;
   if (/未了|廃案/.test(stop.label)) return '話し合いが終わらず';
-  if (/撤回/.test(stop.label)) return '取り下げ';
+  if (/撤回/.test(stop.label)) return '撤回';
   return stop.label;
 }
 
