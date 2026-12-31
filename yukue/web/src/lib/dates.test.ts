@@ -10,6 +10,8 @@ import {
   collectedText,
   dateTimeText,
   dayCompact,
+  dayParts,
+  dayPlain,
   dayText,
   daysBetween,
   daysLeft,
@@ -126,6 +128,21 @@ describe('文と一覧の日：「12月5日（土）」、年がちがえば「2
     const a = dayText('2027-02-01', '2026-12-05');
     pin('2031-06-01T00:00:00Z');
     expect(dayText('2027-02-01', '2026-12-05')).toBe(a);
+  });
+});
+
+describe('「政策の動き」の日付：段階の線と、いつからの列', () => {
+  it('段階の線：曜日は書かない。きょうと年がちがえば、年を付ける', () => {
+    expect(dayPlain('2026-12-14', '2026-12-31')).toBe('12月14日');
+    expect(dayPlain('2027-04-01', '2026-12-31')).toBe('2027年4月1日');
+    expect(dayPlain('2026-12-14', '2027-01-01')).toBe('2026年12月14日');
+    expect(dayPlain('未定', '2026-12-31')).toBe('未定');
+  });
+
+  it('いつからの列：年・月日・曜日を分けて返す。読めなければ null', () => {
+    expect(dayParts('2027-04-01')).toEqual({ y: 2027, m: 4, d: 1, md: '4月1日', dow: '木' });
+    expect(dayParts('2027-04')).toBeNull();
+    expect(dayParts(undefined)).toBeNull();
   });
 });
 
