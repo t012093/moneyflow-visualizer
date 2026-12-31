@@ -6,7 +6,7 @@ const path = require('path');
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { STEP, under } = require('../lib/steps.cjs');
-const { BASE, SHOTS, SIZES, SCHEMES, JARGON, check, skip, daysUntil, fontsSettled, progRules } = require('../lib/kit.cjs');
+const { BASE, SHOTS, SIZES, SCHEMES, JARGON, check, skip, daysUntil, fontsSettled, progRules, upAt } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { NOW_WORDS, openCalls } = require('./shared/calls.cjs');
 const { cutoffCase, openCutoff } = require('./shared/cutoffs.cjs');
@@ -302,7 +302,8 @@ async function calls(R) {
 
     // 読み上げの名前（Chromium）の見回りの前に、画面のボタン（カードの「AIに聞く」・案件の「その後は？」）からの答えも、並べておく
     for (const id of ['syn:ai-call', ...(humanQa ? [humanQa.id] : [])]) {
-      await go('updates/' + encodeURIComponent(id));
+      // 動きの一覧の中で開く（人が書いた動きは、ふだんのアドレスだと、ふだんのページの行が開く。その行のボタンは、部分 changes で見る）
+      await go(upAt(id));
       await page.waitForSelector(`${card(id)} .up-body`, { timeout: 8000 }).catch(() => undefined);
       await pressAsk(`${card(id)} .up-body button:has-text("AIに聞く")`);
     }
@@ -1575,7 +1576,7 @@ async function low(R) {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(300);
     const l = await line();
-    check(where, `答えを読んでいる途中で電話を${to}：読んでいた行のまま`, l0.i > 3 && Math.abs(l.i - l0.i) <= 1, { l0, l });
+    check(where, `答えを読んでいる途中で電話を${to}：読んでいた行のまま`, l0.i > 3 && l.i === l0.i, { l0, l });
   }
   await context.close();
 }

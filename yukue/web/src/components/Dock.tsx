@@ -244,10 +244,14 @@ export function Dock() {
     if (to !== null) boxOf(el).scrollTop = to;
   }, [cs.messages, st.dock]);
 
-  /** 読む人（か、上の送り）が動かした：ついていき方と、いま見えている所を覚える */
+  /**
+   * 読む人（か、上の送り）が動かした：ついていき方と、いま見えている所を覚える。
+   * 電話を回した直後は、動く要素が変わったこと（下の effect）より先に、ブラウザーが前の位置にもどした知らせが届くことがある：
+   * 読む人が動かしたのではないので、覚えた行を書きかえない
+   */
   const onScroll = (e: ScrollEvent<HTMLElement>): void => {
     const el = msgsRef.current;
-    if (!el || boxOf(el) !== e.currentTarget) return;
+    if (!el || boxOf(el) !== e.currentTarget || (e.currentTarget !== el) !== low) return;
     follow.current = followAfter(follow.current, paneOf(el), lastTop.current);
     lastTop.current = e.currentTarget.scrollTop;
     reading.current = topLine(el);
