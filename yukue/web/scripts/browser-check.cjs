@@ -111,7 +111,8 @@
  *     まず画面をそれにして、押した操作はしない（それを見てから押すと書く）。しなかったときは、押したところに1行
  *     （「ほかのタブで内容が変わったので…」。「保存しました」とは言わない。その場所に1行がない操作は、画面の左下に）。
  *     打った文字・貼りつけた文は落とさない（保存されている記録に、その欄だけ重ねる。ほかのタブの変更が届いても、打っている欄の
- *     ことば・フォーカス・カーソルは動かない：keep.typing）。ひな形の下書きは、全部の欄を1回で書く。
+ *     ことば・フォーカス・カーソルは動かない：keep.typing。窓の幅が変わっても、「AIに聞く」をとなりに開いて閉じても、残る：keep.forms）。
+ *     ひな形の下書きは、全部の欄を1回で書く。
  *     「すべて消す」はほかのタブに届き、知らせが届いていないタブで
  *     えらんである立場・「ウォッチ中」・答えの書き足しを押しても、何も書き戻さない。サーバーなしでは、AIに送る切りかえを出さず、その名前も言わない
  *   ・日付の関数で扱えない日時（とても遠い年）：保存されていても画面は出る。そのファイルは、どこが読めないかを言って断る
@@ -190,7 +191,7 @@ const REST = [
   'across.grantCounts', 'home.grantsSoon', 'watch.sizes', 'watch.track',
   'watch.stages', 'search.stages', 'updates.stages', 'watch.stopped', 'watch.moved', 'watch.undo', 'watch.matches', 'watch.pressWords', 'watch.unread', 'watch.laws', 'watch.tabOrder', 'watch.others', 'watch.news', 'watch.wait', 'home.stopped', 'updates.stopped',
   'watch.draft', 'header.sizes', 'header.room', 'home.figures', 'home.askBrief', 'home.manyBills',
-  'states.crash', 'keep.saving', 'keep.again', 'keep.tabs', 'keep.typing', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'header.edges', 'header.low', 'header.rows', 'watch.cutoffDays',
+  'states.crash', 'keep.saving', 'keep.again', 'keep.tabs', 'keep.typing', 'keep.forms', 'keep.farDates', 'states.shell', 'search.back', 'header.focusTop', 'header.hitAreas', 'header.focusTabs', 'header.edges', 'header.low', 'header.rows', 'watch.cutoffDays',
   'fonts.fallback', 'fonts.afterData', 'fonts.weights', 'fonts.firstVisit', 'states.boot', 'states.failed', 'states.everyMain', 'find.failed', 'about.failed', 'states.silent',
   'watch.late', 'home.failed', 'watch.lateStand', 'watch.hold', 'home.hold', 'home.even', 'chat.late', 'chat.panel', 'chat.examples', 'chat.inPlace', 'chat.small', 'chat.low', 'chat.typed', 'about.late',
   'updates.numbers', 'updates.hidden', 'updates.sameStep', 'updates.marks', 'updates.matters', 'updates.fit',

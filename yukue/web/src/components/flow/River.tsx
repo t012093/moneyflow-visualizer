@@ -55,16 +55,29 @@ export const defaultAmount: AmountOf = ownAmount;
 /** 池の中の合計（金額の見かたは、ほかの金額と同じ） */
 const totalItem = ({ total, uses }: RiverProps): FlowItem => ({ id: 'total', name: '', oku: total ?? uses.reduce((s, u) => s + u.oku, 0) });
 
-/** 国の予算の川。出どころの束が池に集まり、使いみちの束に分かれる */
+/**
+ * 国の予算の川。出どころの束が池に集まり、使いみちの束に分かれる。
+ * 見出しと文（children）は、広い形でも細い形でも、部品の同じ場所に置く（場所は CSS で決まる）：「AIに聞く」をとなりに開いた・
+ * タブレットを回したなどで形が変わっても作り直されず、ホームの質問の欄に打ちかけた文字も、フォーカスも残る
+ */
 export function River(props: RiverProps) {
   const { sources, uses, total, asideH, amount = defaultAmount } = props;
   const [ref, width] = useColumn<HTMLDivElement>(), big = width >= 1024, step = big ? stepOf(width) : width >= 600 ? 600 : narrowStep(width);
   const wide = useMemo(() => (big ? riverOf(sources, uses, { width: step, total, asideH, amount }) : null), [sources, uses, total, asideH, amount, step, big]);
   const slim = useMemo(() => (wide ? null : riverNarrow(sources, uses, { width: step, total, amount })), [sources, uses, total, amount, step, wide]);
+  const all = amount(totalItem(props));
   return (
     <div ref={ref} className="fl fl-river">
-      {wide && <Wide {...props} amount={amount} l={wide} width={Math.min(W, width)} />}
-      {slim && <Narrow {...props} amount={amount} l={slim} />}
+      <div className={wide ? 'fl-wide' : 'fl-narrow'} style={wide ? wideVars(wide, Math.min(W, width)) : slim ? narrowVars(slim) : undefined}>
+        <div className={wide ? 'fl-flow' : 'fl-nflow'}>
+          {/* 見出しと文は、読む順でいちばん先に */}
+          <div className={wide ? 'fl-aside' : 'fl-nsay'} style={wide ? { left: pc(ASIDE) } : undefined}>{props.children}</div>
+          {wide && <WideFlow {...props} amount={amount} l={wide} all={all} />}
+          {slim && <NarrowFlow amount={amount} chosen={props.chosen} l={slim} all={all} />}
+        </div>
+        {wide && <WideUses {...props} amount={amount} l={wide} />}
+        {slim && <NarrowUses {...props} amount={amount} l={slim} />}
+      </div>
     </div>
   );
 }
@@ -141,56 +154,57 @@ export function Pool({ cx, cy, rx, ry, thin }: { cx: number; cy: number; rx: num
   );
 }
 
-function Wide(props: RiverProps & { amount: AmountOf; l: RiverLayout; width: number }) {
-  const { l, amount, chosen, totalNote, caption, children, width } = props;
-  const all = amount(totalItem(props));
-  const vars = { '--fl-h': `${l.h}px`, '--fl-sw': `${Math.max(1.35, (l.sw * width) / W)}px`, '--fl-num': `${l.numPx}px`, '--fl-cy': `${l.cy}px`, '--fl-y0': `${l.y0}px` } as CSSProperties;
+const wideVars = (l: RiverLayout, width: number) =>
+  ({ '--fl-h': `${l.h}px`, '--fl-sw': `${Math.max(1.35, (l.sw * width) / W)}px`, '--fl-num': `${l.numPx}px`, '--fl-cy': `${l.cy}px`, '--fl-y0': `${l.y0}px` }) as CSSProperties;
+
+/** 広い画面の、池までの絵と、出どころ・合計・説明 */
+function WideFlow({ l, amount, chosen, totalNote, caption, all }: RiverProps & { amount: AmountOf; l: RiverLayout; all: AmountParts }) {
   return (
-    <div className="fl-wide" style={vars}>
-      <div className="fl-flow">
-        {/* 見出しと文は、読む順でいちばん先に（場所は CSS で決まる） */}
-        <div className="fl-aside" style={{ left: pc(ASIDE) }}>{children}</div>
-        <svg className="fl-pour" aria-hidden="true" viewBox={`0 0 ${W} ${l.h}`} preserveAspectRatio="none">
-          {l.up.map(s => <Strokes key={s.item.id} id={s.item.id} of={s.strokes} />)}
-          {l.down.map(s => <Strokes key={s.item.id} id={s.item.id} of={s.strokes} on={s.item.id === chosen} />)}
-          <Pool cx={POOL.cx} cy={l.cy} rx={POOL.rx} ry={POOL.ry} />
-        </svg>
-        <ul className={`fl-src is-${l.labels}${l.fold ? ' is-fold' : ''}`} aria-label="お金の出どころ">
-          {l.up.map((s, i) => (
-            <li key={s.item.id} style={l.labels === 'list' ? undefined : ({ '--x': pc(s.x + (l.labels === 'side' ? s.w + 8 : 0)), '--bx': `${Math.round(((s.w + 6) / W) * 1e4) / 100}cqw`, '--w': pc(l.labelW[i] ?? 0) } as CSSProperties)}>
-              <Source item={s.item} amount={amount} />
-            </li>
-          ))}
-        </ul>
-        <p className="fl-total">
-          <Figure a={all} />
-          {totalNote && <span className="fl-total-note">{totalNote}</span>}
-        </p>
-        {caption && <div className="fl-cap">{caption}</div>}
-      </div>
-      <ul className="fl-uses" style={{ gridTemplateColumns: l.cols.map(c => `minmax(0,${Math.round(c * 10) / 10}fr)`).join(' ') }} aria-label="お金の使いみち">
-        {l.down.map(s => (
-          <li key={s.item.id}>
-            <Use {...props} item={s.item} />
+    <>
+      <svg className="fl-pour" aria-hidden="true" viewBox={`0 0 ${W} ${l.h}`} preserveAspectRatio="none">
+        {l.up.map(s => <Strokes key={s.item.id} id={s.item.id} of={s.strokes} />)}
+        {l.down.map(s => <Strokes key={s.item.id} id={s.item.id} of={s.strokes} on={s.item.id === chosen} />)}
+        <Pool cx={POOL.cx} cy={l.cy} rx={POOL.rx} ry={POOL.ry} />
+      </svg>
+      <ul className={`fl-src is-${l.labels}${l.fold ? ' is-fold' : ''}`} aria-label="お金の出どころ">
+        {l.up.map((s, i) => (
+          <li key={s.item.id} style={l.labels === 'list' ? undefined : ({ '--x': pc(s.x + (l.labels === 'side' ? s.w + 8 : 0)), '--bx': `${Math.round(((s.w + 6) / W) * 1e4) / 100}cqw`, '--w': pc(l.labelW[i] ?? 0) } as CSSProperties)}>
+            <Source item={s.item} amount={amount} />
           </li>
         ))}
       </ul>
-    </div>
+      <p className="fl-total">
+        <Figure a={all} />
+        {totalNote && <span className="fl-total-note">{totalNote}</span>}
+      </p>
+      {caption && <div className="fl-cap">{caption}</div>}
+    </>
+  );
+}
+
+/** 広い画面の、使いみち */
+function WideUses(props: RiverProps & { amount: AmountOf; l: RiverLayout }) {
+  const { l } = props;
+  return (
+    <ul className="fl-uses" style={{ gridTemplateColumns: l.cols.map(c => `minmax(0,${Math.round(c * 10) / 10}fr)`).join(' ') }} aria-label="お金の使いみち">
+      {l.down.map(s => (
+        <li key={s.item.id}>
+          <Use {...props} item={s.item} />
+        </li>
+      ))}
+    </ul>
   );
 }
 
 const pn = (v: number): string => `${Math.round((v / WN) * 1e4) / 100}%`;
 
-/** 細い画面：池から出た線が左の幹になり、使いみちの行のたびに右へ分かれる */
-function Narrow(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
-  const { l, amount, chosen, children, parts, partsTitle, partHref, partsEnd } = props;
-  const all = amount(totalItem(props));
-  const vars = { '--z': l.z, '--fl-sw': `${l.sw}px`, '--fl-head': `${l.h}px`, '--fl-pool': `${l.poolEnd}px`, '--fl-cy': `${l.cy}px`, '--fl-txt': pn(l.text), '--fl-slim': pn(74) } as CSSProperties;
-  const row = (id: string): number => l.down.findIndex(d => d.item.id === id), open = chosen ? row(chosen) : -1;
-  const split = open >= 0 && parts?.length ? partsNarrow(l, open, parts) : [];
+const narrowVars = (l: NarrowLayout) =>
+  ({ '--z': l.z, '--fl-sw': `${l.sw}px`, '--fl-head': `${l.h}px`, '--fl-pool': `${l.poolEnd}px`, '--fl-cy': `${l.cy}px`, '--fl-txt': pn(l.text), '--fl-slim': pn(74) }) as CSSProperties;
+
+/** 細い画面の、池までの絵と、出どころ・合計。池から出た線が左の幹になり、使いみちの行（NarrowUses）のたびに右へ分かれる */
+function NarrowFlow({ l, amount, chosen, all }: { l: NarrowLayout; amount: AmountOf; chosen: RiverProps['chosen']; all: AmountParts }) {
   return (
-    <div className="fl-narrow" style={vars}>
-      <div className="fl-nsay">{children}</div>
+    <>
       {l.labels === 'list' && (
         <ul className="fl-srclist" aria-label="お金の出どころ">
           {l.up.map(s => (
@@ -222,38 +236,47 @@ function Narrow(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
           <Figure a={all} />
         </p>
       </div>
-      <ul className="fl-nuses" aria-label="お金の使いみち">
-        {l.down.map((d, i) => {
-          const on = i === open, use = <Use {...props} item={d.item} />, pad = { '--pad': d.slim ? 'var(--fl-slim)' : 'var(--fl-txt)' } as CSSProperties, cls = d.slim ? 'is-slim' : '';
-          if (!on || !split.length)
-            return (
-              <li key={d.item.id} style={pad}>
-                <BranchRow id={d.item.id} vb={WN} h={d.h} bend={d.bend} on={on} className={cls}>{use}</BranchRow>
-                {on && partsEnd && <div className="fl-pend">{partsEnd}</div>}
-              </li>
-            );
-          const part = (b: (typeof split)[number]) => {
-            const a = amount(b.item), href = partHref?.(b.item.id);
-            return (
-              <BranchRow key={b.item.id} id={b.item.id} vb={WN} h={b.h} bend={b.bend} lead={b.lead} on className={`fl-part ${cls}`}>
-                <h3>{href ? <a href={href}>{b.item.name}</a> : b.item.name}</h3>
-                <p className="fl-amt"><Figure a={a} /></p>
-              </BranchRow>
-            );
-          };
-          // 線の数に入らない小さなものの点線は、最後の束が曲がるところから始める
-          const cut = split.findIndex(b => b.n > 0 && !b.inTrunk), main = cut < 0 ? split : split.slice(0, cut), rest = cut < 0 ? [] : split.slice(cut);
+    </>
+  );
+}
+
+/** 細い画面の、使いみちの行と、えらんだ使いみちの内訳 */
+function NarrowUses(props: RiverProps & { amount: AmountOf; l: NarrowLayout }) {
+  const { l, amount, chosen, parts, partsTitle, partHref, partsEnd } = props;
+  const row = (id: string): number => l.down.findIndex(d => d.item.id === id), open = chosen ? row(chosen) : -1;
+  const split = open >= 0 && parts?.length ? partsNarrow(l, open, parts) : [];
+  return (
+    <ul className="fl-nuses" aria-label="お金の使いみち">
+      {l.down.map((d, i) => {
+        const on = i === open, use = <Use {...props} item={d.item} />, pad = { '--pad': d.slim ? 'var(--fl-slim)' : 'var(--fl-txt)' } as CSSProperties, cls = d.slim ? 'is-slim' : '';
+        if (!on || !split.length)
           return (
             <li key={d.item.id} style={pad}>
-              <div className={`fl-row is-open ${cls}`}><div className="fl-text">{use}</div></div>
-              {partsTitle && <h2 className="sr">{partsTitle}</h2>}
-              {main.map(part)}
-              {rest.length > 0 && <div className="fl-rest" style={{ '--h': `${main.at(-1)?.h ?? 0}px` } as CSSProperties}>{rest.map(part)}</div>}
-              {partsEnd && <div className="fl-pend">{partsEnd}</div>}
+              <BranchRow id={d.item.id} vb={WN} h={d.h} bend={d.bend} on={on} className={cls}>{use}</BranchRow>
+              {on && partsEnd && <div className="fl-pend">{partsEnd}</div>}
             </li>
           );
-        })}
-      </ul>
-    </div>
+        const part = (b: (typeof split)[number]) => {
+          const a = amount(b.item), href = partHref?.(b.item.id);
+          return (
+            <BranchRow key={b.item.id} id={b.item.id} vb={WN} h={b.h} bend={b.bend} lead={b.lead} on className={`fl-part ${cls}`}>
+              <h3>{href ? <a href={href}>{b.item.name}</a> : b.item.name}</h3>
+              <p className="fl-amt"><Figure a={a} /></p>
+            </BranchRow>
+          );
+        };
+        // 線の数に入らない小さなものの点線は、最後の束が曲がるところから始める
+        const cut = split.findIndex(b => b.n > 0 && !b.inTrunk), main = cut < 0 ? split : split.slice(0, cut), rest = cut < 0 ? [] : split.slice(cut);
+        return (
+          <li key={d.item.id} style={pad}>
+            <div className={`fl-row is-open ${cls}`}><div className="fl-text">{use}</div></div>
+            {partsTitle && <h2 className="sr">{partsTitle}</h2>}
+            {main.map(part)}
+            {rest.length > 0 && <div className="fl-rest" style={{ '--h': `${main.at(-1)?.h ?? 0}px` } as CSSProperties}>{rest.map(part)}</div>}
+            {partsEnd && <div className="fl-pend">{partsEnd}</div>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

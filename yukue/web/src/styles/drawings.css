@@ -65,6 +65,8 @@ button.fl-use:hover b,a.fl-use:hover b{text-decoration:underline;text-decoration
 .fl-narrow .fl-total .n{font-size:calc(60px * var(--z))}.fl-narrow .fl-total small{font-size:16px;margin-left:5px}
 .fl-nsay{order:1;position:relative;z-index:2;padding:calc(80px * var(--z)) var(--m) 14px var(--fl-txt)}
 .fl-nuses{order:2}
+/* 広い形の .fl-flow に当たる入れ物。細い形では、中のものを .fl-narrow にじかに並べる */
+.fl-nflow{display:contents}
 .fl-row{position:relative;padding-bottom:calc((var(--h) - var(--up)) * var(--z))}
 .fl-row.is-open{padding-bottom:0}
 .fl-bend{position:absolute;left:0;bottom:0;width:100%;height:calc(var(--h) * var(--z));overflow:visible}

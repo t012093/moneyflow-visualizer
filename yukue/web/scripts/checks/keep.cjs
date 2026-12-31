@@ -6,7 +6,7 @@ const path = require('path');
 const cases = require('../lib/cases.cjs');
 const { openSettings, readField, setField } = require('../lib/settings.cjs');
 const { STEP } = require('../lib/steps.cjs');
-const { BASE, SHOTS, SIZES, check, skip, upFill, progRules, UP_LIST, viewSel } = require('../lib/kit.cjs');
+const { BASE, SHOTS, SIZES, check, rested, skip, upFill, progRules, UP_LIST, viewSel } = require('../lib/kit.cjs');
 const { wipeAll } = require('./shared/records.cjs');
 /* ---------- 保存できないとき（保存を止める設定・空きがない）：変えたところでそう言い、「保存しました」と言わない。左下の印から、何が残っていないかと「ファイルに保存」 ---------- */
 async function saving(R) {
@@ -997,6 +997,72 @@ async function typing(R) {
   await context.close();
 }
 
+/* ---------- 画面の形が変わっても、打ちかけのことばは残る：窓の幅（タブレットの向き）と、「AIに聞く」をとなりに開く・閉じるとき ---------- */
+async function forms(R) {
+  const { browser, data, today } = R;
+  const where = '打ちかけのことばと、画面の形';
+  console.log(`\n== ${where} ==`);
+  const { isOverP } = progRules(today);
+  const real = cases.real(data.programs.find(p => p.apply && p.apply.draft && !isOverP(p)));
+  const own = real ? null : cases.openDraftProgram(data, today);
+  const target = real || own.item;
+  cases.ran(where, '申請の準備の答え', target, `${today} に受付中で下書きのある制度が、データに無い`, own && own.from);
+  const errors = [];
+  const WORDS = '新しいオーブンを、来年の春に';
+  for (const [name, hash, sel, dock] of [
+    ['ホームの欄', 'home', '#homeAsk'],
+    ['待ち受けの条件の欄', 'watch', '#standInput'],
+    ['さがすの欄', 'search', '#sxQ'],
+    ['事業をさがす欄', 'projects', '#pjQ'],
+    ['申請の準備の答え', `apply/${encodeURIComponent(target.id)}`, '#aq1'],
+    ['「AIに聞く」の欄', 'flow', '#q', true]
+  ]) {
+    // 1280px は、となりに開くと、図が細い画面の形に変わる幅
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 900 },
+      locale: 'ja-JP',
+      reducedMotion: 'reduce',
+      storageState: { cookies: [], origins: [{ origin: new URL(BASE).origin, localStorage: [{ name: 'yukue.dock', value: dock ? '1' : '0' }] }] }
+    });
+    await context.route('**/*', cases.serve(BASE, own ? own.files : {}));
+    const page = await context.newPage();
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(BASE + '#' + hash);
+    await page.waitForSelector(`section.view[data-view="${hash.split('/')[0]}"]`);
+    await page.waitForLoadState('networkidle');
+    await page.locator(sel).click();
+    await page.keyboard.type(WORDS);
+    await page.evaluate(s => document.querySelector(s).setSelectionRange(5, 5), sel);
+    const at = () => page.evaluate(s => (el => ({ v: el.value, on: document.activeElement === el, caret: el.selectionStart }))(document.querySelector(s)), sel);
+    const lost = [];
+    for (const [width, height] of [
+      [820, 1100],
+      [390, 844],
+      [1280, 900]
+    ]) {
+      await page.setViewportSize({ width, height });
+      await rested(page);
+      const now = await at();
+      if (now.v !== WORDS || !now.on || now.caret !== 5) lost.push({ width, ...now });
+    }
+    check(where, `${name}：打っている途中で窓の幅が変わっても（タブレットを回すなど）、ことば・フォーカス・カーソルは、そのまま`, !lost.length, lost);
+    if (!dock) {
+      const b = await page.locator('.hdr .btn-ai').boundingBox();
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+      await page.waitForSelector('#shell.dock-open', { state: 'attached' });
+      await rested(page);
+      const open = await at();
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#shell:not(.dock-open)', { state: 'attached' });
+      await rested(page);
+      const closed = await at();
+      check(where, `${name}：打ちかけて、「AIに聞く」をとなりに開いて閉じても、ことばは残っている`, open.v === WORDS && closed.v === WORDS, { open, closed });
+    }
+    await context.close();
+  }
+  check(where, 'どの画面も止まらない', errors.length === 0, errors);
+}
+
 /* ---------- 日付の関数で扱えない日時（とても遠い年）：保存されていても画面は出る。ファイルからは、どこが読めないかを言って断る ---------- */
 async function farDates(R) {
   const { browser } = R;
@@ -1036,4 +1102,4 @@ async function farDates(R) {
   await context.close();
 }
 
-module.exports = { saving, again, tabs, typing, farDates };
+module.exports = { saving, again, tabs, typing, forms, farDates };

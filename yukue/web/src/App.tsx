@@ -42,6 +42,7 @@ import { nextDeadlineMoment, sameTimeUp, stampTimeUp } from './lib/timeUp.ts';
 import { AppContext, useApp, useUi, type AppServices } from './state/context.ts';
 import { watchMomentsInBrowser } from './state/day.ts';
 import { holdOnDayChange, type DayHold } from './state/dayHold.ts';
+import { holdOnDock, type DockHold } from './state/dockHold.ts';
 import { moveRowsWith } from './state/stayRows.ts';
 import { argText, unknownView } from './state/route.ts';
 import { AppStore, browserEnv, viewFromHash, type Reveal } from './state/store.ts';
@@ -257,9 +258,9 @@ function columnOf(el: HTMLElement, all: readonly HTMLElement[]): { left: number;
  *   　　　　　　見えていても目印にせず、読む位置で測る（見出しを止めると、その下で伸びた分だけ、読み進めた所が下へずれる）。
  *   　　　　　　目印が入れかわって消えたときは、残っているいちばん近い入れ物で測る。
  *   　　　　　　足し引きする分は lib/readingHold.ts の holdScroll で決める（ページのいちばん上（TOP_PX まで）では、フォーカスした欄のほかは目印にしない。
- *   　　　　　　段ごとに動いた分がちがえば、ポインターのある段に合わせ、分からなければ動かさない）
+ *   　　　　　　段ごとに動いた分がちがえば、ポインターのある段に合わせ、分からなければ動かさない。lead なら、本文の段（いちばん左）に）
  */
-function holdPlace(): () => void {
+function holdPlace(lead = false): () => void {
   const active = document.activeElement;
   const was = active instanceof HTMLElement && active !== document.body ? active : null;
   const band = readingBand();
@@ -282,7 +283,7 @@ function holdPlace(): () => void {
         const c = m.chain.find(x => x.el.isConnected);
         return { moved: c ? c.el.getBoundingClientRect().top - c.top : null, left: m.left, right: m.right };
       }),
-      { focused, atTop, pointerX }
+      { focused, atTop, pointerX, lead }
     );
     if (moved) window.scrollBy(0, moved);
     if (!was || was.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
@@ -721,6 +722,31 @@ function Shell() {
     };
   }, [store]);
   useLayoutEffect(() => dayHold.current?.flush(), [st.today]);
+  // 「AIに聞く」をとなりに開く・閉じるときも。動かさずに閉じたら、開く前とちょうど同じ位置に（state/dockHold.ts）
+  const dockHold = useRef<DockHold | null>(null);
+  useEffect(() => {
+    const h = holdOnDock(store, {
+      hold: () => holdPlace(true),
+      at: () => ({ y: window.scrollY, height: document.documentElement.scrollHeight }),
+      to: y => window.scrollTo({ top: y, behavior: 'instant' }),
+      frame: fn => {
+        const id = requestAnimationFrame(fn);
+        return () => cancelAnimationFrame(id);
+      },
+      input: fn => {
+        for (const t of USER_INPUT) window.addEventListener(t, fn, { capture: true, passive: true });
+        return () => {
+          for (const t of USER_INPUT) window.removeEventListener(t, fn, true);
+        };
+      }
+    });
+    dockHold.current = h;
+    return () => {
+      h.stop();
+      dockHold.current = null;
+    };
+  }, [store]);
+  useLayoutEffect(() => dockHold.current?.flush(), [st.dock]);
   // 読み終えた行が、いまの時点の場所へ移るときも（state/stayRows.ts）
   useEffect(
     () =>
