@@ -3,23 +3,25 @@
  *
  * もとは、人が公式の本文や資料で確かめて書いた「変わること」（動きの changes。data/updates/curated.json）と、国会の議案の記録（matters.json）。
  * どこに出すかは、いまの段階で決める（動きの文からは決めない）：
- *   決まったこと       … 国会で成立した法律
+ *   決まったこと       … 国会で成立した法律。いちばん新しい国会の全部と、それより前の国会の、これから始まるもの・始まったばかりのもの
  *   政府の案           … 閣議で決めた予算・税の案と、内閣が出して、国会で話し合っている法律案。まだ決まりではない
  *   決まっていないこと … 議員が出した案で、法律になっていないもの。成立しなかった案は、どの党の案も、同じ形で全部
  *   意見を出せること   … 受付中の意見募集
  *   そのほかの発表     … 上のどれにも出していないもの。中身（何が変わる・だれに・いつから）の書かれた大事なものを先に、のこりは日ごと
  * 「変わること」がまだ書かれていない法律と案は、題だけを1行で並べる（抜かない）。
  * 「あと何日」「始まっています」「この国会で」は、きょう（画面の日）と記録から出す。データには書かない。
+ * 「AIに聞く」も、どこに出すものか（placeOf）と、行の名前・まとめ方（ChangesPage）を、ここから読む。
  */
 import * as words from '../../../shared/changeWords.ts';
-import { billSession, hasPassed, latestSession, type SessionLaws } from '../../../shared/session.ts';
+import { billSession, hasPassed, latestSession, sessionOf, type SessionLaws } from '../../../shared/session.ts';
 import type { Model } from '../data/model.ts';
 import type { Change, ChangeStart, DietSession, Matter, UpdateItem } from '../types.ts';
+import { aiMarked } from './aiMark.ts';
 import { dayParts, dayPlain, dayText, daysBetween, fyOf, jstDayOf } from './dates.ts';
 import { COUNT_DAYS } from './due.ts';
 import { NEWS_DAYS } from './homeNews.ts';
 import { staleOf } from './stale.ts';
-import { callState, endWord, groupByDay, isPassedLaw, matterStop, safeLinks, STOPPED, twinSeen, type CallState, type DayGroup } from './updates.ts';
+import { aiTitle, callState, endWord, groupByDay, isPassedLaw, matterStop, safeLinks, STOPPED, twinSeen, type CallState, type DayGroup } from './updates.ts';
 
 /* ---------- いつから ---------- */
 
@@ -116,9 +118,9 @@ export function startPlain(s: ChangeStart, today: string): string {
 }
 
 /** 文の中で言う、始まる日（shared/changeWords.ts の startWords）。日が決まっていなければ '' */
-export const startWords = (c: Pick<Change, 'label' | 'start'>, today: string): string => words.startWords(c, d => dayText(d, today));
+export const startWords = (c: Pick<Change, 'label' | 'start'>, today: string): string => words.startWords(c, d => dayText(d, today), today);
 /** 始まる日。決まっていない・書かれていないなら、そのこと（shared/changeWords.ts の startSay） */
-export const startSay = (c: Pick<Change, 'label' | 'start'>, today: string): string => words.startSay(c, d => dayText(d, today));
+export const startSay = (c: Pick<Change, 'label' | 'start'>, today: string): string => words.startSay(c, d => dayText(d, today), today);
 
 /**
  * 始まる日が、from から to のあいだに入るか。1か月より短いあいだを聞かれたときは、その月に始まると書いてあるものだけ
@@ -224,6 +226,11 @@ function billOrder(id: string): number {
   const house = m ? HOUSE.indexOf(m[1]!) : -1;
   return m ? Number(m[2]) * 1e6 + (house < 0 ? HOUSE.length : house) * 1e5 + Number(m[3]) : Number.MAX_SAFE_INTEGER;
 }
+/** 議案の番号：「第221回国会・衆議院1号」 */
+const HOUSE_WORD: Readonly<Record<string, string>> = { kaku: '内閣', shu: '衆議院', san: '参議院' };
+const billNo = (id: string): string => id.replace(/^gian:([a-z]+)-(\d+)-(\d+)$/, (_, house: string, no: string, n: string) => `第${no}回国会・${HOUSE_WORD[house] ?? ''}${n}号`);
+/** 国会に出た日。記録が無ければ '' */
+const submittedOn = (m: Matter): string => m.events.find(e => e.text === '提出')?.date ?? '';
 /** 内閣が出した法案か */
 export const isCabinetBill = (id: string): boolean => /^gian:kaku-/.test(id);
 
@@ -246,23 +253,43 @@ const rowsOf = (u: UpdateItem, m: Matter | null, today: string, decided: boolean
   (u.changes ?? []).map((c, i) => ({ key: rowKey(u, i), u, c, m, start: startView(c.start, today, { decided, once: words.isOnce(c) }) }));
 
 /**
- * 1つの国会でできた法律：本数と、変わること1件ずつの行（大事な順）、中身をまだ書いていないものの題（「AIに聞く」の「国会で何が決まった？」）。
+ * 1つの国会でできた法律：本数と、変わること1件ずつの行（大事な順）、中身をまだ書いていないものの題（「AIに聞く」の「国会で何が決まった？」。AIが書いた題には、印を付ける）。
  * 1行だけで並べる小さな法律（給料の額など）は、ほかに行が無いときだけ
  */
 export function lawsOf(model: Model, no: number, today: string): { n: number; rows: ChangeRow[]; plain: string[] } {
+  const { sessions } = model.data.matters;
   const passed = model.matters
-    .filter(m => m.origin === 'bill' && billSession(m.id) === no && hasPassed(m))
+    .filter(m => m.origin === 'bill' && hasPassed(m) && sessionOf(m, sessions) === no)
     .sort((a, b) => billOrder(a.id) - billOrder(b.id))
     .map(m => ({ m, u: ownUpdate(m, model.upById) }));
   const all = passed.flatMap(({ m, u }) => (u ? rowsOf(u, m, today, true) : [])).sort(weightier);
   const big = all.filter(r => !r.c.group);
-  return { n: passed.length, rows: big.length ? big : all, plain: passed.flatMap(({ m, u }) => (u?.changes?.length ? [] : [u?.title ?? m.title])) };
+  return { n: passed.length, rows: big.length ? big : all, plain: passed.flatMap(({ m, u }) => (u?.changes?.length ? [] : [u ? aiMarked(u.title, aiTitle(u)) : m.title])) };
 }
 
 /** 「変わること」がまだ書かれていない法律・案を、題だけで1行に。u が無いのは、動きの記録が、一覧の上限で落ちた法案 */
 const plainLine = (u: UpdateItem | null, m: Matter): ChangeLine => ({ key: u?.id ?? m.id, name: u?.title ?? m.title, to: '', end: '', u, c: null, m, start: null });
 /** 変わること1つを、1行に */
 const lineOf = (r: ChangeRow, end = ''): ChangeLine => ({ key: r.key, name: r.c.name, to: r.c.to, end, u: r.u, c: r.c, m: r.m, start: r.start });
+
+/**
+ * 同じ名前の行を見分けられるように、国会に出た日を添える：「障害のある子どもの手当（11月18日に出た案）」。出た日が同じか、記録に無ければ、議案の番号を：
+ * 「政治資金規正法の一部を改正する法律案（第221回国会・衆議院1号）」。議案の記録が無ければ、名前の代わりに、動きの題（人が、見分けられるように書いたもの）。
+ * rows は、1件ずつの行（名前は、そのまま出す）
+ */
+function apart(lines: readonly ChangeLine[], rows: readonly ChangeRow[], today: string): (l: ChangeLine) => ChangeLine {
+  const same = new Map<string, ChangeLine[]>();
+  for (const l of lines) same.set(l.name, [...(same.get(l.name) ?? []), l]);
+  const taken = new Set(rows.map(r => r.c.name));
+  return l => {
+    const all = same.get(l.name) ?? [];
+    if (all.length < 2 && !taken.has(l.name)) return l;
+    if (l.m?.origin !== 'bill') return { ...l, name: l.u?.title ?? l.name };
+    const days = all.map(x => (x.m?.origin === 'bill' ? submittedOn(x.m) : ''));
+    const byDay = days.every(Boolean) && new Set(days).size === days.length;
+    return { ...l, name: `${l.name}（${byDay ? `${dayPlain(submittedOn(l.m), today)}に出た案` : billNo(l.m.id)}）` };
+  };
+}
 
 /* ---------- 成立しなかった案・話し合っている案 ---------- */
 
@@ -394,6 +421,8 @@ export interface ChangesPage {
   lead: Lead | null;
   /** いちばん新しい国会で、何本の法律ができたか（文）。会期が書かれていない・法案の記録が無いときは null */
   session: string | null;
+  /** その文が言っている国会の回次 */
+  sessionNo: number | null;
   /** いちばん新しい国会の法案の記録が、いつまでのものか（日時。いちばん古いもの）。法案の記録が無ければ '' */
   seen: string;
   laws: {
@@ -401,7 +430,7 @@ export interface ChangesPage {
     n: number;
     rows: ChangeRow[];
     groups: LineGroup[];
-    /** どの国会の法律か。前の国会の法律（これから始まるもの）も入っていれば null */
+    /** どの国会の法律か。前の国会の法律も入っていれば null */
     only: DietSession | null;
     /** もう始まっているものが、行の中にあるか */
     begun: boolean;
@@ -411,7 +440,7 @@ export interface ChangesPage {
     rows: ChangeRow[];
     /** 内閣が出して、国会で話し合っている法律案のうち、中身をまだ書いていないもの */
     lines: ChangeLine[];
-    /** 閣議で決めた日。いくつかの日に分かれていれば null */
+    /** 閣議で決めた日。いくつかの日に分かれているか、国会に出した法律案も入っていれば null */
     day: string | null;
   };
   undecided: {
@@ -423,6 +452,8 @@ export interface ChangesPage {
     stopped: ChangeLine[];
     /** 成立しなかった案の国会 */
     session: DietSession | null;
+    /** 話し合いが続いている案も、どれもその国会のものか（次の国会に出た案が入っていれば false） */
+    same: boolean;
   };
   calls: { n: number; picked: CallRow[]; rest: CallRow[] };
   /** そのほかの発表のうち、中身の書かれた大事なもの */
@@ -433,8 +464,12 @@ export interface ChangesPage {
   checked: { from: string; to: string } | null;
 }
 
-/** 動きの種類が、国会で決める法律か（税の法律も）。案件の記録が無いときだけ、これで分ける */
-const lawKind = (u: UpdateItem): boolean => u.type === 'law' || (u.type === 'tax' && STOPPED.test(u.stage?.label ?? ''));
+/** 国会の議案の、経過のページ（法案の動きは、1つめのリンクがこれ） */
+const BILL_PAGE = /\/itdb_gian\.nsf\/html\/gian\/keika\//;
+/** 動きの種類が、国会で決める法律（案）か（税の法律も。税制改正の大綱は、ちがう）。案件の記録が無いときだけ、これで分ける */
+const lawKind = (u: UpdateItem): boolean => u.type === 'law' || (u.type === 'tax' && (STOPPED.test(u.stage?.label ?? '') || BILL_PAGE.test(u.links[0]?.url ?? '')));
+/** 法律（案）そのものの動きか。予算の案・税制改正の大綱なら false */
+export const isLawMove = (u: UpdateItem): boolean => isPassedLaw(u) || lawKind(u);
 
 /**
  * 政府の案を、まだ案として出してよいか。案の始まる日（いくつかあれば、いちばん早い日）が来たのに、記録がその前の日のままなら、
@@ -445,23 +480,52 @@ function stillPlan(rows: readonly ChangeRow[], recordedAt: string, today: string
   return !first || first > today || (jstDayOf(recordedAt) ?? today) >= first;
 }
 
+/**
+ * 変わることの書かれた動きが、どこまで決まったものか：
+ *   law 成立した法律 ／ done 成立した予算 ／ stopped 法律にならなかった案 ／ bill 国会に出ている法律案 ／ plan 政府の案（予算・税）
+ *   unsure 政府の案だったもの。記録が古いか、案件の記録が無く、もう決まったかどうかが分からない（ページには出さない）
+ */
+export type Place = 'law' | 'done' | 'stopped' | 'bill' | 'plan' | 'unsure';
+
+export function placeOf(model: Model, u: UpdateItem, today: string): Place {
+  const m = model.matterOf(u.id);
+  const fresh = (): boolean => stillPlan(rowsOf(u, m, today, false), model.recordedAt(u), today);
+  if (m?.origin === 'bill') return hasPassed(m) ? 'law' : matterStop(m) ? 'stopped' : isCabinetBill(m.id) && !fresh() ? 'unsure' : 'bill';
+  if (isPassedLaw(u)) return 'law';
+  if (STOPPED.test(u.stage?.label ?? '') || (m && matterStop(m))) return 'stopped';
+  if (lawKind(u)) return 'bill';
+  if (m && hasPassed(m)) return 'done';
+  // 案件の無いもの（税制改正の大綱）は、法律案が国会に出て決まる年度の終わりまで。案件があれば、成立するまで
+  const fy = fyOf(u.date);
+  const over = !(m && model.matters.includes(m)) && fy !== null && today > `${fy + 1}-03-31`;
+  return over || !fresh() ? 'unsure' : 'plan';
+}
+
+/** 前の国会の法律を、始まってからも載せておく日数（始まったその日に、ページから消えないように） */
+const BEGUN_DAYS = 92;
+/** 前の国会の法律の、まだ載せておく行か：これから始まるもの、始まる日の決まっていないもの、始まったばかりのもの */
+const stillShown = (s: StartView | null, today: string): boolean =>
+  !!s && (s.phase === 'ahead' || s.phase === 'unknown' || (s.phase === 'begun' && !!s.sort && (daysBetween(s.sort, today) ?? Infinity) <= BEGUN_DAYS));
+
 export function changesPage(model: Model, today: string): ChangesPage {
   const { upById } = model;
+  const { sessions } = model.data.matters;
   const bills = model.matters.filter(m => m.origin === 'bill');
-  const newest = (list: readonly Matter[]): number => Math.max(0, ...list.map(m => billSession(m.id) ?? 0));
+  const noOf = (m: Matter): number => sessionOf(m, sessions) ?? 0;
+  const newest = (list: readonly Matter[]): number => Math.max(0, ...list.map(noOf));
   const inOrder = (list: Matter[]): Matter[] => list.sort((a, b) => billOrder(a.id) - billOrder(b.id));
 
-  /* 決まったこと：いちばん新しい国会の法律と、それより前の国会の、これから始まる法律 */
+  /* 決まったこと：いちばん新しい国会の法律と、それより前の国会の、これから始まる法律・始まったばかりの法律 */
   const passed = inOrder(bills.filter(hasPassed));
   const lawSession = newest(passed);
   const lawRows: ChangeRow[] = [];
   const lawLines: { title: string; line: ChangeLine }[] = [];
   let laws = 0;
   let older = false;
-  /** 1本の法律を入れる。all は、始まっているものも入れるか */
+  /** 1本の法律を入れる。all は、前に始まったものも入れるか */
   const addLaw = (u: UpdateItem | null, m: Matter | null, all: boolean): void => {
     const own = u ? rowsOf(u, m, today, true) : [];
-    const shown = all ? own : own.filter(r => r.start && (r.start.phase === 'ahead' || r.start.phase === 'unknown'));
+    const shown = all ? own : own.filter(r => stillShown(r.start, today));
     if (!own.length ? !all : !shown.length) return;
     laws += 1;
     if (!all) older = true;
@@ -471,30 +535,27 @@ export function changesPage(model: Model, today: string): ChangesPage {
       else lawRows.push(r);
     }
   };
-  for (const m of passed) addLaw(ownUpdate(m, upById), m, (billSession(m.id) ?? 0) === lawSession);
+  for (const m of passed) addLaw(ownUpdate(m, upById), m, noOf(m) === lawSession);
 
   /* 案と、法律にならなかったもの */
   const draftRows: ChangeRow[] = [];
   const draftLines: ChangeLine[] = [];
   const talkRows: ChangeRow[] = [];
   const talkLines: ChangeLine[] = [];
-  const addPlan = (rows: ChangeRow[]): void => {
-    if (rows[0] && stillPlan(rows, model.recordedAt(rows[0].u), today)) draftRows.push(...rows.filter(r => r.start?.phase !== 'ended'));
-  };
+  const addPlan = (u: UpdateItem, m: Matter | null): unknown => draftRows.push(...rowsOf(u, m, today, false).filter(r => r.start?.phase !== 'ended'));
   const open = inOrder(bills.filter(m => !hasPassed(m) && !matterStop(m)));
   for (const m of open) {
     const u = ownUpdate(m, upById);
-    const rows = u ? rowsOf(u, m, today, false) : [];
     const cabinet = isCabinetBill(m.id);
-    if (rows.length && cabinet) addPlan(rows);
-    else if (rows.length) talkRows.push(...rows);
-    else (cabinet ? draftLines : talkLines).push(plainLine(u, m));
+    if (!u?.changes?.length) (cabinet ? draftLines : talkLines).push(plainLine(u, m));
+    else if (!cabinet) talkRows.push(...rowsOf(u, m, today, false));
+    else if (placeOf(model, u, today) === 'bill') addPlan(u, m);
   }
   const stoppedAll = bills.filter(m => !hasPassed(m) && matterStop(m));
   const stopSession = newest(stoppedAll);
   /** 国会に出た日。記録が無ければ、いちばん新しい出来事の日 */
-  const submitted = (m: Matter): string => m.events.find(e => e.text === '提出')?.date ?? m.updatedAt;
-  const stoppedLines = inOrder(stoppedAll.filter(m => (billSession(m.id) ?? 0) === stopSession))
+  const submitted = (m: Matter): string => submittedOn(m) || m.updatedAt;
+  const stoppedLines = inOrder(stoppedAll.filter(m => noOf(m) === stopSession))
     .sort((a, b) => (submitted(a) < submitted(b) ? -1 : submitted(a) > submitted(b) ? 1 : 0))
     .map(m => {
       const u = ownUpdate(m, upById);
@@ -507,32 +568,23 @@ export function changesPage(model: Model, today: string): ChangesPage {
     if (!u.changes?.length) continue;
     const m = model.matterOf(u.id);
     if (m?.origin === 'bill') continue;
-    const law = lawKind(u);
-    if (isPassedLaw(u)) addLaw(u, m, true);
-    else if (STOPPED.test(u.stage?.label ?? '')) stoppedLines.push(lineOf(rowsOf(u, m, today, false)[0]!));
-    else if (law) talkRows.push(...rowsOf(u, m, today, false));
-    else if (m && !hasPassed(m) && !matterStop(m)) {
-      // 案件の無いもの（税制改正の大綱）は、法律案が国会に出て決まる年度の終わりまで。案件があれば、成立するまで
-      const listed = model.matters.includes(m);
-      const fy = fyOf(u.date);
-      if (!listed && fy !== null && today > `${fy + 1}-03-31`) continue;
-      addPlan(rowsOf(u, m, today, false));
-    }
+    const at = placeOf(model, u, today);
+    if (at === 'law') addLaw(u, m, true);
+    else if (at === 'stopped') stoppedLines.push(lineOf(rowsOf(u, m, today, false)[0]!, m ? endWord(m) : ''));
+    else if (at === 'bill') talkRows.push(...rowsOf(u, m, today, false));
+    else if (at === 'plan') addPlan(u, m);
   }
   lawRows.sort(byStart);
   const plans = draftRows.sort(byPlan);
   talkRows.sort(weightier);
 
-  /* 同じ名前の案が2つあるときは、国会に出た日を添える（「障害のある子どもの手当（11月18日に出た案）」） */
-  const names = new Map<string, number>();
-  for (const l of stoppedLines) names.set(l.name, (names.get(l.name) ?? 0) + 1);
-  const stopped = stoppedLines.map(l => {
-    return (names.get(l.name) ?? 0) > 1 && l.m?.origin === 'bill' ? { ...l, name: `${l.name}（${dayPlain(submitted(l.m), today)}に出た案）` } : l;
-  });
+  /* 1行だけのもの：同じ名前のものが2つ以上あるときは、見分けられることばを添える（どの節のものでも） */
+  const named = apart([...lawLines.map(x => x.line), ...draftLines, ...talkLines, ...stoppedLines], [...lawRows, ...plans, ...talkRows], today);
+  const [draftList, talkList, stopped] = [draftLines.map(named), talkLines.map(named), stoppedLines.map(named)];
 
   /* まとまり：本数の多いものから。「そのほか」は、いちばん下 */
   const byTitle = new Map<string, ChangeLine[]>();
-  for (const { title, line } of lawLines) byTitle.set(title, [...(byTitle.get(title) ?? []), line]);
+  for (const { title, line } of lawLines) byTitle.set(title, [...(byTitle.get(title) ?? []), named(line)]);
   const latest = (g: LineGroup): string => g.lines.reduce((d, l) => ((l.u?.date ?? '') > d ? l.u!.date : d), '');
   const groups = [...byTitle]
     .map(([title, lines]): LineGroup => ({ title, lines }))
@@ -547,31 +599,40 @@ export function changesPage(model: Model, today: string): ChangesPage {
     for (const id of m ? [m.id, ...m.updateIds] : []) shown.add(id);
   };
   for (const r of [...lawRows, ...plans, ...talkRows]) addShown(r.u, r.m);
-  for (const l of [...lawLines.map(x => x.line), ...draftLines, ...talkLines, ...stopped]) addShown(l.u, l.m);
+  const lines = [...groups.flatMap(g => g.lines), ...draftList, ...talkList, ...stopped];
+  for (const l of lines) addShown(l.u, l.m);
   for (const c of [...picked, ...rest]) addShown(c.u, null);
   const others = model.visibleUpdates.filter(u => !shown.has(u.id) && !shown.has(twinSeen(u, upById).twin?.item.id ?? ''));
   const main = mainNews(others, model, today);
   const mainIds = new Set(main.map(l => l.key));
 
-  const days = [...lawRows, ...plans, ...talkRows].map(r => r.c.checked).sort();
-  const planDays = new Set(plans.filter(r => r.m?.origin !== 'bill').map(r => r.u.date));
-  const sessions = model.data.matters.sessions;
+  const days = [...lawRows, ...plans, ...talkRows, ...lines].flatMap(r => r.c?.checked ?? []).sort();
+  /** 案の日：閣議で決めた日。国会に出した法律案は、ほかの日に決めたもの（日は、段階の線にある） */
+  const planDays = new Set([...plans, ...draftList].map(r => (r.m?.origin === 'bill' ? '' : (r.u?.date ?? ''))));
   const sessionNo = (no: number): DietSession | null => sessions?.find(s => s.no === no) ?? null;
   const newestSession = latestSession(sessions, bills, today);
   // いつまでの記録か：いちばん新しい国会の法案のうち、いちばん古いもの（人が一部だけを新しくしたときに、残りも新しいように言わない）
   const lastSession = newest(bills);
   const seen = bills.reduce((at, m) => {
-    if (billSession(m.id) !== lastSession) return at;
+    if (noOf(m) !== lastSession) return at;
     const own = model.recordedAt(m);
     return !at || Date.parse(own) < Date.parse(at) ? own : at;
   }, '');
   return {
     lead: leadOf(lawRows, today),
     session: newestSession && sessionText(newestSession, seen, today),
+    sessionNo: newestSession?.session.no ?? null,
     seen,
     laws: { n: laws, rows: lawRows, groups, only: older ? null : sessionNo(lawSession), begun: lawRows.some(r => phaseOf(r) === 'begun' || phaseOf(r) === 'ended') },
-    drafts: { n: plans.length + draftLines.length, rows: plans, lines: draftLines, day: planDays.size === 1 ? [...planDays][0]! : null },
-    undecided: { n: talkRows.length + talkLines.length + stopped.length, rows: talkRows, lines: talkLines, stopped, session: sessionNo(stopSession) },
+    drafts: { n: plans.length + draftList.length, rows: plans, lines: draftList, day: (planDays.size === 1 && [...planDays][0]) || null },
+    undecided: {
+      n: talkRows.length + talkList.length + stopped.length,
+      rows: talkRows,
+      lines: talkList,
+      stopped,
+      session: sessionNo(stopSession),
+      same: [...talkRows, ...talkList].every(x => x.m && noOf(x.m) === stopSession)
+    },
     calls: { n: picked.length + rest.length, picked, rest },
     main,
     days: groupByDay(others.filter(u => !mainIds.has(u.id))),
@@ -581,15 +642,35 @@ export function changesPage(model: Model, today: string): ChangesPage {
 
 /* ---------- アドレスの1件が、どの行か ---------- */
 
-/** この行（1行だけのものも）を指す名前：動きのIDか、その法案のID（gian:…）。ページに無ければ null */
-export function keyFor(page: ChangesPage, model: Pick<Model, 'matterIdOf'>, id: string): string | null {
-  const rows = [...page.laws.rows, ...page.drafts.rows, ...page.undecided.rows].map(r => ({ key: r.key, u: r.u, m: r.m }));
-  const lines = [...page.laws.groups.flatMap(g => g.lines), ...page.drafts.lines, ...page.undecided.lines, ...page.undecided.stopped, ...page.main].map(l => ({ key: l.key, u: l.u, m: l.m }));
-  const all = [...rows, ...lines];
-  const own = all.find(x => x.key === id) ?? all.find(x => x.u?.id === id);
-  if (own) return own.key;
+/**
+ * アドレスの1件（行の名前か、法案のID（gian:…）か、法案の案件に属する動き）が指す、ページの行の名前（1行だけのものも）。ページに無ければ null。
+ * 変わることの書かれた動きの行が、ページから外れているとき（始まって外れた、案でなくなった）は、同じ動きのほかの行を、代わりに開かない
+ */
+export function keyFor(page: ChangesPage, model: Pick<Model, 'matterIdOf' | 'upById'>, id: string): string | null {
+  const all: readonly { key: string; m: Matter | null }[] = [
+    ...page.laws.rows,
+    ...page.drafts.rows,
+    ...page.undecided.rows,
+    ...page.laws.groups.flatMap(g => g.lines),
+    ...page.drafts.lines,
+    ...page.undecided.lines,
+    ...page.undecided.stopped,
+    ...page.main
+  ];
+  if (all.some(x => x.key === id)) return id;
+  if (model.upById.get(id)?.changes?.length) return null;
   const matter = model.matterIdOf(id);
-  return all.find(x => x.m?.id === matter && x.m.origin === 'bill')?.key ?? null;
+  const own = all.filter(x => x.m?.id === matter && x.m.origin === 'bill').map(x => x.key);
+  // 1本の法律に行がいくつもあれば、1つめの中身の行
+  return own.find(k => idOfKey(k) === k) ?? own[0] ?? null;
+}
+
+/** ページに行の無い1件が、どの動きのことか（動きの一覧の「この動き」に出す）：動きのID、行の名前（…~2）なら元の動き、法案のIDならその中身の動き。いまのデータに無ければ null */
+export function moveOf(model: Pick<Model, 'upById' | 'matterOf'>, id: string): string | null {
+  const own = idOfKey(id);
+  if (model.upById.has(own)) return own;
+  const m = billSession(id) === null ? null : model.matterOf(id);
+  return (m && ownUpdate(m, model.upById)?.id) ?? null;
 }
 
 /* ---------- 開いた中：段階の線 ---------- */
@@ -672,7 +753,8 @@ export function draftTrack(m: Matter, u: Pick<UpdateItem, 'date'>, c: Change, st
   };
   const state = (at: number): TrackStop['state'] => (m.cur >= at ? 'done' : 'next');
   return markNow([
-    { name: '政府の案', sub: date(law - 2) || dayPlain(u.date, today), state: 'done' },
+    // 動きの日付は、閣議で決めた日。案件が先へ進んでいたら、その日とは限らない
+    { name: '政府の案', sub: date(law - 2) || (m.cur <= law - 2 ? dayPlain(u.date, today) : ''), state: 'done' },
     { name: '国会で話し合い', sub: m.cur >= law - 1 ? date(law - 1) : '', state: state(law - 1) },
     { name: '成立', sub: m.cur >= law ? date(law) : '', state: state(law) },
     ...startStop(c, start, today, m.cur >= law)

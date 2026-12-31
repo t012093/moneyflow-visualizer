@@ -227,6 +227,35 @@ describe('変わることの答え', () => {
     expect(lines('保護者の負担はだれが減る？')).toEqual(['・障害のある子どもの手当：所得の制限をなくし、保護者の負担を減らす（法律にならなかった案が2つ）']);
   });
 
+  it('政府の案が、そのあとどうなったか：成立した予算を案と言わず、記録が古くて分からなければ、分からないと言う', () => {
+    const steps = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
+    const { u } = move('nendo', '2027年度の国の予算の政府案を閣議決定', 'plan', [
+      change('2027年度の国の予算の額', { from: '122.3兆円', to: '151.7兆円', start: { month: '2027-04' }, qa: { what: '予算が増えます。', who: 'みんなです。', when: '2027年4月からです。' } }),
+      change('学校給食の補助', { to: '月5,200円', start: { fy: 2027 } })
+    ], { type: 'budget', stage: { steps, index: 1, label: '政府案を閣議決定' } });
+    const at = (day: string, cur: number, seen = day): ((q: string) => ChatReply) => {
+      const m = matter({ id: 'm:budget', title: '2027年度予算', type: 'budget', steps, cur, updateIds: [u.id], events: [{ date: '2026-12-18', at: 1, text: '政府案を閣議決定' }, ...(cur > 1 ? [{ date: '2027-03-26', at: cur, text: steps[cur]! }] : [])], updatedAt: seen });
+      const data = { ...DATA, updates: { generatedAt: `${seen}T01:00:00.000Z`, items: [u] }, matters: { generatedAt: `${seen}T01:00:00.000Z`, items: [m] } };
+      return q => localAnswer(q, { ...ctxOf(undefined, data), today: day });
+    };
+    const said = (ask: (q: string) => ChatReply): string[] => ask('「学校給食の補助」をわかりやすく説明して').text.split('\n');
+    const now = said(at(TODAY, 1));
+    expect([now[0], now.at(-1)]).toEqual(['「学校給食の補助」は、政府の案（2027年度の国の予算の政府案を閣議決定）に入っています。', 'いまの段階は「政府案を閣議決定」です。国会で可決されると、決まります。']);
+    // 国会に出したあとは、いまの段階のことばだけ
+    expect(said(at('2027-03-26', 2)).at(-1)).toBe('いまの段階は「国会審議」です。');
+    const done = said(at('2027-03-31', 3));
+    expect([done[0], done.at(-1)]).toEqual(['「学校給食の補助」は、成立した予算（2027年度の国の予算の政府案を閣議決定）に入っています。', 'いまの段階は「成立」です。']);
+    // 年度が始まったのに、記録は12月のまま
+    const old = said(at('2027-04-10', 1, TODAY));
+    expect(old[0]).toBe('「学校給食の補助」は、政府の案（2027年度の国の予算の政府案を閣議決定）に入っていました。決まったかどうかは、この記録では分かりません。');
+    expect(old.at(-1)).toBe('2026年12月31日（木）までの記録では、「政府案を閣議決定」の段階です。そのあとの動きは、入っていません。');
+    // 短い行でも。いつからかは、決まったかどうかが分からないので、言わない
+    const row = (ask: (q: string) => ChatReply): string => ask('給食の値段は下がる？').text.split('\n').find(l => l.startsWith('・')) ?? '';
+    expect(row(at(TODAY, 1))).toBe('・学校給食の補助：月5,200円（政府の案。2027年度から）');
+    expect(row(at('2027-03-31', 3))).toBe('・学校給食の補助：月5,200円（成立した予算。2027年度から）');
+    expect(row(at('2027-04-10', 1, TODAY))).toBe('・学校給食の補助：月5,200円（政府の案だったもの。決まったかどうかは、この記録では分かりません）');
+  });
+
   it('当たる変わることが多すぎれば（4つ以上）、足さない', () => {
     const many = ['港', '橋', '道', '川'].map((w, i) => move(`m${i}`, `${w}の法律`, 'law', [change(`${w}の利用料`, { to: '通行料をなくす' })]));
     const some = (n: number): AppData => ({ ...DATA, updates: { ...DATA.updates, items: many.slice(0, n).map(x => x.u) }, matters: { ...DATA.matters, items: many.slice(0, n).map(x => x.m!) } });

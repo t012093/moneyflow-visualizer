@@ -6,9 +6,11 @@
  * 何が・いくらから、いくらに・いつからも、本数も、ページと同じもの（state/updatesPage.ts の changesOf）から出す。中身の記録が無ければ null
  * （local.ts の、動きを並べる答え）。聞いているかどうかは basics.ts、時期や段階のことばの質問（「11月に成立した法律は？」「否決された法案は？」）は bills.ts
  */
-import { billSession, hasPassed, latestSession, sessionKindName, sessionName } from '../../../shared/session.ts';
+import { hasPassed, sessionKindName, sessionName, sessionOf } from '../../../shared/session.ts';
+import { aiMarked } from '../lib/aiMark.ts';
 import { changeSay, lawsOf, startSay, startWords, type ChangeLine, type ChangeRow } from '../lib/changes.ts';
 import { dayText } from '../lib/dates.ts';
+import { aiTitle } from '../lib/updates.ts';
 import { changesOf } from '../state/updatesPage.ts';
 import type { Change } from '../types.ts';
 import { oldRecord } from './asOf.ts';
@@ -30,7 +32,8 @@ const inParen = (text: string): string => (text ? `（${text}）` : '');
 /** 変わること1つの行：「飲食料品の消費税：8%から1%に（2027年4月1日（木）から…）」 */
 const rowSay = (c: Change, start: string): string => `・${c.name}：${changeSay(c)}${inParen(start)}`;
 const planSay = ({ c }: ChangeRow, today: string): string => rowSay(c, startWords(c, today));
-const lineSay = (l: ChangeLine): string => `・${l.name}${l.to && `：${l.to}`}${inParen(l.end)}`;
+/** 1行だけのものの行。中身をまだ書いていない法律案は、題だけ（AIが書いた題には、印） */
+const lineSay = (l: ChangeLine): string => `・${aiMarked(l.name, !l.c && !!l.u && aiTitle(l.u))}${l.to && `：${l.to}`}${inParen(l.end)}`;
 
 /** はじめの2つの行を開くボタンと、ページ */
 const acts = (rows: readonly ChangeRow[]): ReplyAction[] => [...rows.slice(0, 2).map((r): ReplyAction => ({ label: `「${r.c.name}」を開く`, run: { kind: 'update', id: r.key } })), ALL_MOVES];
@@ -54,8 +57,8 @@ export interface LawsSay {
 export function lawsSay(ctx: ChatContext, max: number, said?: DietSaid): LawsSay | null {
   const { model, today } = ctx;
   const bills = model.matters.filter(m => m.origin === 'bill');
-  // 法律のある国会（新しい順）
-  const having = [...new Set(bills.filter(hasPassed).map(m => billSession(m.id) ?? 0))].filter(Boolean).sort((a, b) => b - a);
+  // 法律のできた国会（新しい順）
+  const having = [...new Set(bills.filter(hasPassed).map(m => sessionOf(m, model.data.matters.sessions) ?? 0))].filter(Boolean).sort((a, b) => b - a);
   const written = having.filter(no => lawsOf(model, no, today).rows.length);
   if (!written.length) return null;
   const sessions = (model.data.matters.sessions ?? []).filter(s => s.from <= today);
@@ -68,8 +71,8 @@ export function lawsSay(ctx: ChatContext, max: number, said?: DietSaid): LawsSay
   const lines: string[] = [];
   if (said && !own) lines.push(`${said.no ? `第${said.no}回国会` : sessionKindName(said.of!)}でできた法律は、記録にありません。載せているのは、${name(having[0]!)}のものです。`);
   // いちばん新しい国会の1文（「…に閉じた国会で、27本の法律ができました。」）は、ページと同じもの
-  const { session } = changesOf(model, today);
-  const latest = session ? (latestSession(sessions, bills, today)?.session.no ?? 0) : 0;
+  const { session, sessionNo } = changesOf(model, today);
+  const latest = sessionNo ?? 0;
   if (!said && latest && latest !== having[0]) lines.push(session!);
   const rows: ChangeRow[] = [];
   // 1つの法律で2つ以上のことが変わるなら、2つめからは、そう言う（並べた行を数えても、法律の数と合うように）

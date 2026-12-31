@@ -66,6 +66,30 @@ describe('いつから何が変わるか', () => {
     expect(answer('4月から何が変わる？', halted, DAY, [m]).text).toBe(`2027年4月から変わることは、記録にありません。${ONLY}`);
   });
 
+  it('その月に入ってから聞かれても、その月のうちに始まるものを並べる（「今月から」も）。次の月になったら、次の年の4月のこと', () => {
+    const rows = (q: string, day: string): string[] => answer(q, ITEMS, day).text.split('\n').filter(l => l.startsWith('・'));
+    const sure = ['・食べ物の税：8%から1%に（4月1日（木）から2029年3月31日（土）まで）', '・oldの法律が成立：2027年4月10日（土）からです。', '・小さな決まり：手続きを変える（4月1日（木）から）', '・橋の料金を令和9年4月から変更します'];
+    for (const [q, day] of [['4月から何が変わる？', '2027-04-01'], ['4月から何が変わる？', '2027-04-30'], ['今月から何が変わる？', '2027-04-15']] as const) expect(rows(q, day).slice(0, 4), `${q} ${day}`).toEqual(sure);
+    expect(answer('4月から何が変わる？', ITEMS, '2027-05-01').text).toMatch(/^2028年4月から変わることは、記録にありません。/);
+    // もう過ぎたことが分かっている日・月は、変わることとして並べない
+    expect(answer('2027年3月から何が変わる？', ITEMS, '2027-04-15').text).not.toContain('決まっているのは');
+  });
+
+  it('もう決まったものを「まだ案のもの」と言わない：成立した予算、始まった制度・政令。記録が古くて分からなくなった案は、並べない', () => {
+    const steps = ['概算要求', '政府案', '成立'];
+    const budget = (cur: number) => matter({ id: 'm:budget', title: '来年度の予算', type: 'budget', steps, cur, updateIds: ['plan'], events: [{ date: '2026-12-25', at: 1, text: '政府案を閣議決定' }], updatedAt: '2026-12-25' });
+    const only = ITEMS.filter(u => u.id === 'plan');
+    expect(answer('4月から何が変わる？', only, '2027-03-31', [budget(1)]).text).toContain('まだ案のものは、1件です。');
+    const passed = answer('4月から何が変わる？', only, '2027-03-31', [budget(2)]).text;
+    expect(passed.split('\n')).toEqual([`2027年4月から変わることで、決まっているのは、記録に1件あります。${ONLY}`, '・国の予算：100兆円から110兆円に（2027年4月から1年間）']);
+    // 集めるしくみが止まっていて、決まったかどうかが分からない
+    const old = localAnswer('4月から何が変わる？', { ...ctxOf(open(), '2027-04-15'), model: makeModel(appData({ updates: { generatedAt: '2026-12-25T04:30:00+09:00', items: only }, matters: { generatedAt: '2026-12-25T04:30:00+09:00', items: [budget(1)] } })) });
+    expect(old.text).not.toContain('国の予算');
+    // 法律でも予算でもないもの：段階の名前が「決定」「開始」なら、決まっている。「意見募集」は、案
+    const at = (index: number): string => answer('4月から何が変わる？', [update({ id: 'rule', title: '手帳の様式', type: 'system', importance: 60, date: '2026-12-10', stage: { steps: ['検討', '意見募集', '決定', '開始'], index, label: ['検討', '意見募集', '政令を決定', '開始'][index]! }, qa: { what: 'x', who: 'x', when: '2027年4月1日（木）からです。' } })]).text;
+    expect([0, 1, 2, 3].map(i => at(i).includes('まだ案のもの'))).toEqual([true, true, false, false]);
+  });
+
   it('決まっているものが無ければ、そう言ってから、案を並べる。どちらも無ければ、無いとだけ', () => {
     expect(answer('4月から何が変わる？', ITEMS.filter(u => u.id === 'plan')).text.split('\n')).toEqual([
       `2027年4月から変わることで、決まっているのは、記録にありません。${ONLY}`,

@@ -6,6 +6,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { ChatController } from '../../chat/controller.ts';
+import type { AppData } from '../../data/load.ts';
 import { buildModel, type Model } from '../../data/model.ts';
 import { changesPage } from '../../lib/changes.ts';
 import { AppContext } from '../../state/context.ts';
@@ -106,8 +107,9 @@ describe('ページの形', () => {
     }
   });
 
-  it('紙には「ほかの◯本を見る」のボタンを刷らないので、残りの数を文でも持つ', () => {
-    expect(page).toMatch(/ほかの1本を見る<\/button><span class="chg-pr">ほかに、1本あります。<\/span>/);
+  it('紙には「ほかの◯本の法律を見る」のボタンを刷らないので、残りの数を文でも持つ。どの節のものかも言う', () => {
+    expect(page).toMatch(/ほかの1本の法律を見る<\/button><span class="chg-pr">ほかに、1本の法律があります。<\/span>/);
+    expect(textOf(page)).toContain('決まらなかった1本をとじる');
   });
 
   it('古いことは、集めた所（意見募集・そのほかの発表）の説明で言う。法律と法案の記録が新しいあいだは、帯では言わない', () => {
@@ -116,6 +118,93 @@ describe('ページの形', () => {
     expect(textOf(page.slice(page.indexOf('id="chg-day"')))).toContain('12月17日（木）までに集めた分です。そのあとの発表は、入っていません。');
     const later = html(model, storeOf(model, 'updates', '2027-01-08T00:00:00Z'));
     expect(later.match(/k-stale/g)).toHaveLength(1);
+  });
+});
+
+/** 記録の時点と案件を変えたページ。day は、画面を開く日 */
+const pageOf = (day: string, matters: Partial<AppData['matters']>, items: UpdateItem[] = UPDATES): string => {
+  const generatedAt = `${day}T03:30:00Z`;
+  const m = buildModel(appData({ updates: { generatedAt, items }, matters: { generatedAt, sessions: SESSIONS, items: MATTERS, ...matters } }));
+  return html(m, storeOf(m, 'updates', `${day}T04:00:00Z`));
+};
+/** 節1つ */
+const sect = (h: string, id: string): string => /^[\s\S]*?<\/section>/.exec(h.slice(h.search(new RegExp(`<section[^>]* id="${id}"`))))![0];
+/** のこりを見るボタンの名前 */
+const buttons = (h: string): string[] => [...h.matchAll(/<button [^>]*aria-controls="chg-rest-[^"]*"[^>]*>([\s\S]*?)<\/button>/g)].map(m => textOf(m[1]!));
+
+describe('題だけの案と、次の国会が始まったあと', () => {
+  const open = (id: string, date: string): Matter => bill(id, /^kaku/.test(id) ? 2 : 0, `${date} ${/^kaku/.test(id) ? 2 : 0} 提出`);
+  const NEXT = [{ no: 223, from: '2027-01-22', to: '2027-06-20' }, ...SESSIONS];
+
+  it('中身をまだ書いていない案は、題だけの案として、行のあとにたたむ。何をする案かが、どこで読めるかを言う。1つだけなら、たたまない', () => {
+    const talk = [hand('age', '2026-12-23', [change({ name: '選挙運動の年齢' })], { stage: { steps: MEMBER, index: 0, label: '衆議院で審議中' }, importance: 64 })];
+    const items = [...UPDATES, ...talk];
+    const age = bill('shu-222-8', 0, '2026-12-08 0 提出', { updateIds: ['curated:age'] });
+    const more = ['2026-12-09', '2026-12-10', '2026-12-11'].map((d, i) => open(`shu-222-${20 + i}`, d));
+    const yet = sect(pageOf('2026-12-31', { items: [...MATTERS, age, ...more] }, items), 'chg-yet');
+    expect(heads(yet, 'h[1-6]')).toEqual(['h2 決まっていないこと', 'h3 選挙運動の年齢']);
+    expect(buttons(yet)).toEqual(['話し合い中の、ほかの3本を見る', '決まらなかった1本を見る']);
+    expect(textOf(yet)).toContain('話し合い中の案は、ほかに3本あります。');
+    // 1つだけ
+    const one = sect(pageOf('2026-12-31', { items: [...MATTERS, age, more[0]!] }, items), 'chg-yet');
+    expect(heads(one, 'h[1-6]')).toEqual(['h2 決まっていないこと', 'h3 選挙運動の年齢', 'h3 題だけを載せている案']);
+    expect(textOf(one)).toContain('題だけを載せている案何をする案かは、開いた中の、公式のページで読めます。shu-222-20の正式な名前');
+    expect(buttons(one)).toEqual(['決まらなかった1本を見る']);
+    // 行が1つも無ければ、はじめの何本かは出しておく（電話の幅では6本、広い幅では10本）
+    const many = Array.from({ length: 14 }, (_, i) => open(`shu-222-${20 + i}`, '2026-12-09'));
+    const only = sect(pageOf('2026-12-31', { items: [...MATTERS, ...many] }), 'chg-yet');
+    expect((only.match(/class="chg-l"/g) ?? []).length).toBeGreaterThanOrEqual(6);
+    expect(buttons(only)[0]).toMatch(/^話し合い中の、ほかの\d本を見る$/);
+  });
+
+  it('政府の案：国会に出した法律案があれば、決めた日をまとめて言わない。題だけの案も、数に入れてたたむ', () => {
+    expect(textOf(sect(html(model), 'chg-gov'))).toContain('12月25日（金）に、政府が決めた案です。');
+    const gov = sect(pageOf('2027-02-01', { sessions: NEXT, items: [...MATTERS, open('kaku-223-1', '2027-01-25'), open('kaku-223-2', '2027-01-29')] }), 'chg-gov');
+    expect(textOf(gov)).toContain('政府が決めた案です。まだ決まりではありません。');
+    expect(textOf(gov)).not.toContain('に、政府が決めた案です。');
+    expect(textOf(gov)).toContain('政府の案3件');
+    expect(buttons(gov)).toEqual(['ほかの2件の案を見る']);
+  });
+
+  it('決まっていないことの説明と見出し：次の国会の案も入ったら、前の国会のこととして言わない。どの国会で決まらなかったかは、日付で', () => {
+    const now = textOf(sect(html(model), 'chg-yet'));
+    expect(now).toContain('12月23日（水）に閉じた国会で、法律にならなかった案です。');
+    expect(now).toContain('この国会では、決まらなかった案');
+    const over = [...MATTERS, open('shu-223-1', '2027-01-25'), open('san-223-1', '2027-01-26')];
+    const page = html(buildModel(appData({ updates: { generatedAt: '2027-02-01T03:30:00Z', items: UPDATES }, matters: { generatedAt: '2027-02-01T03:30:00Z', sessions: NEXT, items: over } })), storeOf(model, 'updates', '2027-02-01T04:00:00Z'));
+    const next = textOf(sect(page, 'chg-yet'));
+    expect(next).toContain('国会に出た案のうち、法律になっていないものです。話し合いが続くものを、先に載せています。');
+    expect(next).not.toContain('閉じた国会で、法律にならなかった案です。');
+    expect(buttons(sect(page, 'chg-yet'))).toEqual(['決まらなかった1本を見る']);
+    const m = buildModel(appData({ updates: { generatedAt: '2027-02-01T03:30:00Z', items: UPDATES }, matters: { generatedAt: '2027-02-01T03:30:00Z', sessions: NEXT, items: over } }));
+    const opened = textOf(sect(html(m, storeOf(m, 'updates/curated:teate', '2027-02-01T04:00:00Z')), 'chg-yet'));
+    expect(opened).toContain('2026年12月23日（水）に閉じた国会で、決まらなかった案');
+  });
+
+  it('帯が、もう次の国会のことを言っているときは、決まったことの節で、どの国会の法律かを言う', () => {
+    const say = (h: string): string => textOf(sect(h, 'chg-done'));
+    expect(say(html(model))).not.toContain('国会で、できた法律です。');
+    const next = pageOf('2027-02-01', { sessions: NEXT, items: [...MATTERS, open('kaku-223-1', '2027-01-25')] });
+    expect(textOf(next.slice(0, next.indexOf('id="chg-done"')))).toContain('1月22日（金）に始まった国会で、2月1日（月）までに、できた法律はありません。');
+    expect(say(next)).toContain('2026年12月23日（水）に閉じた国会で、できた法律です。');
+  });
+
+  it('確かめた日：1つの日なら、その日。いくつかの日に分かれていれば、いちばん古い日から', () => {
+    const end = (h: string): string => textOf(h.slice(h.indexOf('class="chg-end"')));
+    expect(end(html(model))).toContain('法律と案の中身は、12月31日（木）に、公式の資料で確かめました。');
+    const later = UPDATES.map(u => (u.id === 'curated:pay' ? { ...u, changes: u.changes!.map(c => ({ ...c, checked: '2026-12-20' })) } : u));
+    expect(end(pageOf('2026-12-31', {}, later))).toContain('法律と案の中身は、12月20日（日）から12月31日（木）までのあいだに、公式の資料で確かめました。');
+  });
+
+  it('議案の記録が届いていないとき、法律の段階の線は、動きの段階から（予算の案の線で、公布の日を「政府が案を決めた日」にしない）', () => {
+    const tax = UPDATES.map(u => (u.id === 'curated:vat' ? { ...u, type: 'tax' as const, stage: { steps: ['要望', '与党大綱', '閣議決定', '国会審議', '成立', '施行'], index: 4, label: '公布' } } : u));
+    const m = buildModel(appData({ updates: { generatedAt: '2026-12-31T03:30:00Z', items: tax }, matters: { generatedAt: '', items: [] }, missing: [{ path: 'matters.json', kind: 'failed', reason: '' }] }));
+    const body = textOf(opened(html(m), 'curated:vat'));
+    expect(body).not.toContain('政府の案');
+    expect(body).not.toContain('国会で話し合い');
+    expect(body).toContain('公布');
+    // 税制改正の大綱は、政府の案の線
+    expect(textOf(opened(html(m, storeOf(m, 'updates/curated:taiko')), 'curated:taiko'))).toContain('政府の案12月25日');
   });
 });
 
@@ -211,7 +300,7 @@ describe('行を開いた中', () => {
 describe('記録が少ないとき', () => {
   it('中身の書かれた動きが無ければ、帯は、できた法律の数か、載せている動きの数。無い節は、節ごと出さない', () => {
     const laws = buildModel(appData({ updates: { generatedAt: '2026-12-31T00:00:00Z', items: [] }, matters: { generatedAt: '2026-12-31T03:30:00Z', sessions: SESSIONS, items: MATTERS } }));
-    expect(textOf(/<p class="k-ans[\s\S]*?<\/p>/.exec(html(laws))![0])).toBe('国会でできた法律は、2本です。');
+    expect(textOf(/<p class="k-ans[\s\S]*?<\/p>/.exec(html(laws))![0])).toBe('載せている法律は、2本です。');
     const none = buildModel(appData({ updates: { generatedAt: '2026-12-31T00:00:00Z', items: [UPDATES.at(-1)!] }, matters: { generatedAt: '', items: [] } }));
     const page = html(none);
     expect(textOf(/<p class="k-ans[\s\S]*?<\/p>/.exec(page)![0])).toBe('載せている動きは、1件です。');

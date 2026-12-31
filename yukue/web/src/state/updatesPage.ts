@@ -4,10 +4,11 @@
  *             key は、アドレスが指している行の名前（lib/changes.ts の keyFor）。1件を指していないか、いまのデータに無い1件なら null
  *   list    … 全部の動きの一覧（components/updates/ListPage.tsx）。
  *             pointed は、アドレスが指している動きのID（一覧の上の「この動き」の節に出す）。条件の形なら null
- * 1件の動きのアドレスは、変わることのページに行があれば、そこで開いて見せる。行の無い動き（会見・公募・意見募集など）は、一覧の側で見せる。
+ * 1件の動きのアドレスは、変わることのページに行があれば、そこで開いて見せる。行の無い動き（会見・公募・意見募集などと、始まったあとなどでページから外れた、
+ * 変わることの書かれた動き）は、一覧の側で見せる。
  */
 import type { Model } from '../data/model.ts';
-import { changesPage, keyFor, type ChangesPage } from '../lib/changes.ts';
+import { changesPage, keyFor, moveOf, type ChangesPage } from '../lib/changes.ts';
 import { argText, updatesCondsOf } from './route.ts';
 
 export type UpdatesPage = { kind: 'changes'; key: string | null } | { kind: 'list'; pointed: string | null };
@@ -29,5 +30,6 @@ export function updatesPageOf(model: Model, arg: string, today: string): Updates
   if (updatesCondsOf(arg)) return { kind: 'list', pointed: null };
   const id = argText(arg);
   const key = keyFor(changesOf(model, today), model, id);
-  return key === null && model.upById.has(id) ? { kind: 'list', pointed: id } : { kind: 'changes', key };
+  const move = key === null ? moveOf(model, id) : null;
+  return move === null ? { kind: 'changes', key } : { kind: 'list', pointed: move };
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildModel } from '../data/model.ts';
 import { appData, matter, update } from '../test/fixtures.ts';
 import type { Change, Matter, MatterEvent, UpdateItem } from '../types.ts';
-import { billTrack, changeSay, changesPage, draftTrack, everydayName, fromWord, idOfKey, keyFor, lawName, lawsOf, linkName, sessionText, startPlain, startsIn, startView, startWords, talkView, toFace, type ChangesPage, type TrackStop } from './changes.ts';
+import { billTrack, changeSay, changesPage, draftTrack, everydayName, fromWord, idOfKey, isLawMove, keyFor, lawName, lawsOf, linkName, moveOf, placeOf, sessionText, startPlain, startsIn, startView, startWords, talkView, toFace, type ChangesPage, type TrackStop } from './changes.ts';
 import { endWord } from './updates.ts';
 
 const DAY = '2026-12-31';
@@ -31,6 +31,9 @@ describe('文の中で言う「いつから」', () => {
     expect(say({ fy: 2026, until: '2027-03-31' })).toBe('2026年度。2027年3月31日（水）まで');
     expect(say({ fy: 2027, until: '2029-03-31' })).toBe('2027年度から2029年3月31日（土）まで');
     expect(say({ by: '2027-06-08' })).toBe('2027年6月までに始まります');
+    // その日を過ぎたら、もう始まっている
+    expect(say({ by: DAY })).toBe('2026年12月までに始まります');
+    expect(say({ by: '2026-12-30' })).toBe('2026年12月までに始まっています');
     expect([say({ none: '未定' }), say(undefined)]).toEqual(['', '']);
   });
 
@@ -241,16 +244,32 @@ describe('決まったこと', () => {
     expect(p.laws.groups.at(-1)!.lines[0]).toMatchObject({ key: 'gian:shu-222-9', to: '', end: '', c: null });
   });
 
-  it('次の国会で法律ができたら、前の国会の法律は、これから始まるものだけを残す', () => {
+  it('次の国会で法律ができたら、前の国会の法律は、これから始まるものと、始まったばかり（およそ3か月）のものだけを残す', () => {
     const next = [...MATTERS, bill('kaku-223-1', 3, '2027-01-25 2 提出|2027-02-10 2 衆議院で可決|2027-02-20 3 参議院で可決し、成立')];
-    const p = at('2027-03-01', buildModel(data({ matters: { generatedAt: '2027-02-28T00:00:00Z', sessions: SESSIONS, items: next } })));
-    // 始まっている給与・除雪と、中身の書かれていない前の国会の法律は、外れる
-    expect(names(p.laws.rows)).toEqual(['飲食料品の消費税', '働く人への支援金', '議員の数']);
+    const later = (day: string): ChangesPage => at(day, buildModel(data({ matters: { generatedAt: '2027-02-28T00:00:00Z', sessions: SESSIONS, items: next } })));
+    const p = later('2027-03-01');
+    // 11月に始まった給与と、中身の書かれていない前の国会の法律は、外れる。12月16日に始まった除雪は、まだ残る
+    expect(names(p.laws.rows)).toEqual(['飲食料品の消費税', '働く人への支援金', '議員の数', '除雪の費用']);
     expect(p.laws.groups.map(g => g.lines.map(l => l.name))).toEqual([['船の保険'], ['kaku-223-1の正式な名前']]);
-    expect(p.laws.n).toBe(4);
+    expect(p.laws.n).toBe(5);
     expect(p.laws.only).toBeNull();
+    expect([later('2027-03-18'), later('2027-03-19')].map(x => names(x.laws.rows).includes('除雪の費用'))).toEqual([true, false]);
+    // 始まったその日に、ページから消えない
+    expect([later('2027-04-01'), later('2027-07-02'), later('2027-07-03')].map(x => names(x.laws.rows).includes('飲食料品の消費税'))).toEqual([true, true, false]);
     // 会期が書かれていない国会の法案があるあいだは、国会のことを言わない（前の国会を、いまの国会のように言わない）
     expect(p.session).toBeNull();
+    expect(p.sessionNo).toBeNull();
+  });
+
+  it('前の国会から引き継いだ法案が、次の国会で成立したら、次の国会の法律に数える。国会の1文も、法律の並びも', () => {
+    const sessions = [{ no: 223, from: '2027-01-22', to: '2027-06-20' }, ...SESSIONS];
+    const over = MATTERS.map(m => (m.id === 'gian:shu-222-8' ? { ...m, cur: 1, events: [...m.events, ...ev('2027-02-10 0 衆議院で可決|2027-02-20 1 参議院で可決し、成立')], updatedAt: '2027-02-20' } : m));
+    const passed = buildModel(data({ matters: { generatedAt: '2027-02-28T00:00:00Z', sessions, items: over } }));
+    const p = at('2027-03-01', passed);
+    expect([p.sessionNo, p.session]).toEqual([223, '1月22日（金）に始まった国会で、2月28日（日）までに、1本の法律ができました。']);
+    expect(names(p.laws.rows)).toContain('選挙運動の年齢');
+    expect(names(lawsOf(passed, 223, '2027-03-01').rows)).toEqual(['選挙運動の年齢']);
+    expect(lawsOf(passed, 222, '2027-03-01').n).toBe(7);
   });
 });
 
@@ -263,6 +282,9 @@ describe('「AIに聞く」が、ページと同じ中身から答えるため�
     const small = buildModel(data({ matters: { generatedAt: '2026-12-31T03:30:00Z', items: MATTERS.filter(m => ['curated:pay1', 'curated:ship'].includes(m.updateIds[0]!)) } }));
     expect(names(lawsOf(small, 222, DAY).rows).sort()).toEqual(['国の一般の職員', '船の保険']);
     expect(lawsOf(model, 221, DAY)).toEqual({ n: 0, rows: [], plain: [] });
+    // AIが書いた題には、印
+    const ai = buildModel(data({ updates: { generatedAt: '2026-12-16T19:30:00Z', items: UPDATES.map(u => (u.id === 'gian:shu-222-9' ? { ...u, enriched: 'ai' as const, originalTitle: '正式な名前' } : u)) } }));
+    expect(lawsOf(ai, 222, DAY).plain).toEqual(['［AI要約］中身をまだ書いていない法律']);
   });
   it('法案の、ふだんの呼び方：変わることの名前。書かれていなければ空', () => {
     const say = (id: string): string => everydayName(MATTERS.find(m => m.updateIds.includes(id))!, model.upById);
@@ -300,6 +322,51 @@ describe('政府の案と、決まっていないこと', () => {
     expect(p.drafts.lines.map(l => l.name)).toEqual(['kaku-223-1の正式な名前']);
     expect(p.undecided.lines.map(l => l.name)).toEqual(['san-223-1の正式な名前']);
     expect(p.drafts.n).toBe(4);
+    // 国会に出した法律案は、ほかの日に決めたもの：まとめて「12月25日に決めた案」とは言わない
+    expect([at(DAY).drafts.day, p.drafts.day]).toEqual(['2026-12-25', null]);
+    const kasa = hand('kasa', '2026-12-25', [change({ name: '傘の決まり' })], { stage: { steps: KAKU, index: 2, label: '国会審議' } });
+    const sent = buildModel(data({ updates: { generatedAt: '2026-12-31T00:00:00Z', items: [...UPDATES, kasa] }, matters: { generatedAt: '2026-12-31T00:00:00Z', sessions: SESSIONS, items: [...MATTERS, bill('kaku-222-30', 2, '2026-12-08 2 提出', { updateIds: ['curated:kasa'] })] } }));
+    expect([names(at(DAY, sent).drafts.rows).includes('傘の決まり'), at(DAY, sent).drafts.day]).toEqual([true, null]);
+    // 成立しなかった案は前の国会のもの、話し合っている案には次の国会のものもある
+    expect([at(DAY).undecided.same, p.undecided.same, p.undecided.session?.no]).toEqual([true, false, 222]);
+  });
+
+  it('同じ名前の、中身をまだ書いていない案は、国会に出た日か、議案の番号で見分ける。1件ずつの行と同じ名前なら、そこでも', () => {
+    const title = '政治資金規正法の一部を改正する法律案';
+    const lines = (...list: Matter[]): string[] => at('2027-02-01', buildModel(data({ matters: { generatedAt: '2027-01-31T00:00:00Z', sessions: SESSIONS, items: [...MATTERS, ...list] } }))).undecided.lines.map(l => l.name);
+    const one = (id: string, events: string, name = title): Matter => bill(id, 0, events, { title: name });
+    expect(lines(one('shu-223-1', '2027-01-25 0 提出'), one('shu-223-2', '2027-01-28 0 提出'))).toEqual([`${title}（1月25日に出た案）`, `${title}（1月28日に出た案）`]);
+    // 出た日が同じ・記録に無い（前の国会から引き継いだ法案）
+    expect(lines(one('shu-223-1', '2027-01-25 0 提出'), one('san-223-2', '2027-01-25 0 提出'))).toEqual([`${title}（第223回国会・衆議院1号）`, `${title}（第223回国会・参議院2号）`]);
+    expect(lines(one('shu-221-1', '2026-10-05 0 衆議院の議院運営委員会に付託'), one('kaku-221-14', '2026-10-05 0 衆議院の議院運営委員会に付託'))).toEqual([`${title}（第221回国会・衆議院1号）`]);
+    // 1件ずつの行と同じ名前（行の名前は、そのまま）
+    const p = at('2027-02-01', buildModel(data({ matters: { generatedAt: '2027-01-31T00:00:00Z', sessions: SESSIONS, items: [...MATTERS, one('shu-223-1', '2027-01-25 0 提出', '選挙運動の年齢')] } })));
+    expect([names(p.undecided.rows), p.undecided.lines.map(l => l.name)]).toEqual([['選挙運動の年齢'], ['選挙運動の年齢（1月25日に出た案）']]);
+    // 議案の記録が無い、成立しなかった案は、動きの題で
+    const bare = at(DAY, buildModel(data({ matters: { generatedAt: '', items: [] } })));
+    expect(bare.undecided.stopped.map(l => l.name)).toEqual(['teate1の題', 'teate2の題', '消費税を、一律5%に']);
+  });
+
+  it('どこまで決まったものか：成立した法律・予算、国会に出ている案、政府の案。記録が古くて分からなくなったら、分からない', () => {
+    const place = (id: string, today = DAY, m = model): string => placeOf(m, m.upById.get(`curated:${id}`)!, today);
+    expect(['vat', 'age', 'teate1', 'shohi', 'budget', 'taiko'].map(id => place(id))).toEqual(['law', 'bill', 'stopped', 'stopped', 'plan', 'plan']);
+    // 予算が成立したら、案ではない
+    const passed = buildModel(data({ matters: { generatedAt: '2027-03-30T00:00:00Z', sessions: SESSIONS, items: MATTERS.map(m => (m.id === 'm:budget' ? { ...m, cur: 3 } : m)) } }));
+    expect([place('budget', '2027-03-31', passed), place('budget', '2027-06-01', passed)]).toEqual(['done', 'done']);
+    // 始まる日が来たのに、記録がその前の日のまま・案件の無い大綱の、年度の終わりのあと
+    expect([place('budget', '2027-03-31'), place('budget', '2027-04-01'), place('taiko', '2027-03-31'), place('taiko', '2027-04-01')]).toEqual(['plan', 'unsure', 'plan', 'unsure']);
+    // 議員の案は、記録が古くなっても、案のまま（いつの記録かを添えて出す：talkView）
+    expect(place('age', '2027-06-01')).toBe('bill');
+    // 内閣の法律案は、始まる日が来たら分からない
+    const cabinet = hand('kasa', '2027-01-25', [change({ name: '傘の決まり', start: { on: '2027-04-01' } })], { stage: { steps: KAKU, index: 2, label: '国会審議' } });
+    const sent = buildModel(data({ updates: { generatedAt: '2027-02-01T00:00:00Z', items: [...UPDATES, cabinet] }, matters: { generatedAt: '2027-02-01T00:00:00Z', sessions: SESSIONS, items: [...MATTERS, bill('kaku-223-1', 2, '2027-01-25 2 提出', { updateIds: ['curated:kasa'] })] } }));
+    expect([place('kasa', '2027-02-01', sent), place('kasa', '2027-04-01', sent)]).toEqual(['bill', 'unsure']);
+    expect([names(at('2027-02-01', sent).drafts.rows), names(at('2027-04-01', sent).drafts.rows)].map(x => x.includes('傘の決まり'))).toEqual([true, false]);
+    // 議案の記録が届いていないとき：動きの段階で。税の法律案と、税制改正の大綱を、取りちがえない
+    const bare = buildModel(data({ matters: { generatedAt: '', items: [] } }));
+    expect(['vat', 'age', 'teate1', 'shohi', 'budget', 'taiko'].map(id => place(id, DAY, bare))).toEqual(['law', 'bill', 'stopped', 'stopped', 'plan', 'plan']);
+    const tax = { ...UPDATES.find(u => u.id === 'curated:shohi')!, stage: { steps: MEMBER, index: 0, label: '衆議院で審議中' }, links: [{ name: '衆議院 議案経過', url: 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE.htm' }] };
+    expect([isLawMove(tax), isLawMove(UPDATES.find(u => u.id === 'curated:taiko')!), isLawMove(UPDATES.find(u => u.id === 'curated:budget')!)]).toEqual([true, false, false]);
   });
 
   it('成立しなかった案は、国会に出た順に全部。同じ名前の案には、出た日を添える', () => {
@@ -447,6 +514,17 @@ describe('議案の記録が、まだ届いていない・読めなかったと�
   });
 });
 
+describe('中身を確かめた日', () => {
+  it('いちばん古い日から、新しい日まで。1行だけのものも入れる。中身の書かれたものが無ければ null', () => {
+    const on = (id: string, checked: string) => (u: UpdateItem): UpdateItem => (u.id === `curated:${id}` ? { ...u, changes: u.changes!.map(c => ({ ...c, checked })) } : u);
+    const read = (...edits: ((u: UpdateItem) => UpdateItem)[]) => at(DAY, buildModel(data({ updates: { generatedAt: '2026-12-16T19:30:00Z', items: UPDATES.map(u => edits.reduce((x, f) => f(x), u)) } }))).checked;
+    expect(read()).toEqual({ from: DAY, to: DAY });
+    expect(read(on('vat', '2026-12-20'))).toEqual({ from: '2026-12-20', to: DAY });
+    expect(read(on('teate1', '2026-12-01'), on('pay1', '2027-01-05'))).toEqual({ from: '2026-12-01', to: '2027-01-05' });
+    expect(at(DAY, buildModel(data({ updates: { generatedAt: '2026-12-16T19:30:00Z', items: [UPDATES.at(-2)!] } }))).checked).toBeNull();
+  });
+});
+
 describe('アドレスの1件が、どの行か', () => {
   it('動きのIDでも、法案のIDでも、2つめの行でも引ける。ページに無いものは null', () => {
     const p = at(DAY);
@@ -460,6 +538,20 @@ describe('アドレスの1件が、どの行か', () => {
     expect(keyFor(p, model, 'なにか')).toBeNull();
     expect(idOfKey('curated:vat~2')).toBe('curated:vat');
     expect(idOfKey('gian:kaku-222-1')).toBe('gian:kaku-222-1');
+  });
+
+  it('その行がページから外れていたら、同じ動きのほかの行を、代わりに開かない。元の動きは、動きの一覧で見せる', () => {
+    // 始まってから3か月を過ぎた、前の国会の法律の、1つめの中身だけが外れた日
+    const next = [...MATTERS, bill('kaku-223-1', 3, '2027-01-25 2 提出|2027-02-10 2 衆議院で可決|2027-02-20 3 参議院で可決し、成立')];
+    const late = buildModel(data({ matters: { generatedAt: '2027-07-30T00:00:00Z', sessions: SESSIONS, items: next } }));
+    const p = at('2027-08-01', late);
+    expect(p.laws.rows.map(r => r.key)).toEqual(['curated:vat~2', 'curated:seats']);
+    expect([keyFor(p, late, 'curated:vat'), keyFor(p, late, 'curated:vat~2'), keyFor(p, late, 'curated:snow')]).toEqual([null, 'curated:vat~2', null]);
+    // 法案のIDなら、その法案の、残っている行。行が1つも無ければ null
+    expect([keyFor(p, late, 'gian:kaku-222-1'), keyFor(p, late, 'gian:shu-222-6')]).toEqual(['curated:vat~2', null]);
+    expect(['curated:vat', 'curated:vat~2', 'gian:shu-222-6', 'gian:shu-222-9', 'mof:1'].map(id => moveOf(late, id))).toEqual(['curated:vat', 'curated:vat', 'curated:snow', 'gian:shu-222-9', 'mof:1']);
+    // いまのデータに無いもの・動きの無い法案（案件だけ）
+    expect(['なにか', 'なにか~2', 'gian:kaku-223-1', 'gian:kaku-299-1', 'm:budget'].map(id => moveOf(late, id))).toEqual([null, null, null, null, null]);
   });
 });
 
@@ -508,6 +600,10 @@ describe('段階の線', () => {
     expect(line(draftTrack(m, { date: '2026-12-25' }, c, start(DAY), DAY))).toBe('★政府の案（12月25日） ○国会で話し合い ○成立 ○はじまる（2027年4月）');
     const sent = { ...m, cur: 2, events: [...m.events, ...ev('2027-01-25 2 国会に提出')] };
     expect(line(draftTrack(sent, { date: '2026-12-25' }, c, start('2027-02-01'), '2027-02-01'))).toBe('●政府の案（2026年12月25日） ★国会で話し合い（1月25日） ○成立 ○はじまる（2027年4月）');
+    // 政府の案の日が記録に無いとき：動きの日付は、案件がまだその段階にいるあいだだけ、その日のこと
+    const bare = { ...m, events: [] };
+    expect(line(draftTrack(bare, { date: '2026-12-25' }, c, start(DAY), DAY))).toBe('★政府の案（12月25日） ○国会で話し合い ○成立 ○はじまる（2027年4月）');
+    expect(line(draftTrack({ ...bare, cur: 3 }, { date: '2027-03-30' }, c, start(DAY), DAY))).toBe('●政府の案 ●国会で話し合い ★成立 ○はじまる（2027年4月）');
     expect(draftTrack({ ...m, steps: ['検討', '決定'] }, { date: DAY }, c, null, DAY)).toBeNull();
   });
 });

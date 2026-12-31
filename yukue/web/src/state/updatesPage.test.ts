@@ -56,6 +56,22 @@ describe('政策の動きのアドレスを、どちらのページで開くか'
     expect(updatesPageOf(model, 'no-such', TODAY)).toEqual({ kind: 'changes', key: null });
   });
 
+  it('ページから外れた行のアドレスは、同じ法律のほかの行ではなく、一覧の「この動き」で、その動きを開く', () => {
+    // 次の国会で法律ができたあと：始まって3か月を過ぎた1つめの中身だけが、ページから外れる
+    const next = matter({ id: 'gian:kaku-223-1', origin: 'bill' as const, type: 'law' as const, steps: ['国会審議', '成立', '公布', '施行'], cur: 2, updateIds: [] });
+    const late = buildModel(appData({ ...DATA, matters: { generatedAt: NOW, items: [...DATA.matters.items, next] } }));
+    const at = (id: string, day: string) => updatesPageOf(late, textArg(id), day);
+    expect(at('curated:vat', '2027-04-02')).toEqual({ kind: 'changes', key: 'curated:vat' });
+    expect(at('curated:vat', '2027-08-01')).toEqual({ kind: 'list', pointed: 'curated:vat' });
+    expect(at('curated:vat~2', '2027-08-01')).toEqual({ kind: 'changes', key: 'curated:vat~2' });
+    // 法案のIDは、その法案の、残っている行へ。1つも残っていなければ、一覧で
+    expect(at(LAW, '2027-08-01')).toEqual({ kind: 'changes', key: 'curated:vat~2' });
+    expect(at(LAW, '2028-08-01')).toEqual({ kind: 'list', pointed: 'curated:vat' });
+    expect(at('curated:vat~2', '2028-08-01')).toEqual({ kind: 'list', pointed: 'curated:vat' });
+    // 無い行の名前（…~9）は、元の動き
+    expect(at('curated:vat~9', '2027-04-02')).toEqual({ kind: 'list', pointed: 'curated:vat' });
+  });
+
   it('同じデータと日付なら、中身を作り直さない。日付が変わったら、作り直す', () => {
     const a = changesOf(model, TODAY);
     expect(changesOf(model, TODAY)).toBe(a);

@@ -4,7 +4,7 @@
  */
 import type { DietSession, Matter } from './types.ts';
 
-/** 法案の案件のID（gian:kaku-222-1）が言う、国会の回次。法案でなければ null */
+/** 法案の案件のID（gian:kaku-222-1）が言う、国会に出たときの回次。法案でなければ null。どの国会の法案として数えるかは、sessionOf */
 export const billSession = (id: string): number | null => Number(/^gian:[a-z]+-(\d+)-\d+$/.exec(id)?.[1]) || null;
 
 const KIND_NAMES = { 常会: '通常国会', 臨時会: '臨時国会', 特別会: '特別国会' } as const;
@@ -19,14 +19,29 @@ export const hasPassed = (m: Pick<Matter, 'steps' | 'cur'>): boolean => {
   return at >= 0 && m.cur >= at;
 };
 
+/**
+ * その法案を、いちばんあとに話し合った国会（成立したものは、成立した国会）の回次。前の国会から引き継いで話し合った法案は、IDの回次（国会に出たとき）より
+ * あとの国会のもの：いちばんあとの出来事の日までに始まっていた、いちばん新しい国会。会期が書かれていない・あとの国会の出来事が無いなら、IDの回次。
+ * 法案でなければ null
+ */
+export function sessionOf(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events'>, sessions: readonly DietSession[] | undefined): number | null {
+  const own = billSession(m.id);
+  if (!own) return null;
+  const last = (list: readonly { date: string }[]): string => list.reduce((d, e) => (e.date > d ? e.date : d), '');
+  // 公布は、国会が閉じたあとや、次の国会が始まったあとのこともある
+  const enacted = hasPassed(m) ? m.events.filter(e => /成立$/.test(e.text)) : [];
+  const at = last(enacted.length ? enacted : m.events.filter(e => !/公布/.test(e.text)));
+  return Math.max(own, ...(sessions ?? []).filter(s => s.from <= at).map(s => s.no));
+}
+
 /** 1つの国会と、そこでできた法律の数 */
 export interface SessionLaws {
   session: DietSession;
   /** その国会の会期が、もう終わったか */
   closed: boolean;
-  /** 記録にある法案のうち、成立したものの数 */
+  /** 記録にある法案のうち、その国会で成立したものの数 */
   laws: number;
-  /** 記録にある法案の数 */
+  /** その国会で話し合った法案の、記録にある数（前の国会から引き継いだものも） */
   bills: number;
 }
 
@@ -34,9 +49,9 @@ export interface SessionLaws {
  * いちばん新しい国会のうち、もう始まっていて、記録に法案のあるもの。無ければ null（会期をまだ書いていない国会の法案だけが集まっているあいだも：
  * 前の国会のことを、いまの国会のように言わない）
  */
-export function latestSession(sessions: readonly DietSession[] | undefined, matters: readonly Pick<Matter, 'id' | 'steps' | 'cur'>[], today: string): SessionLaws | null {
+export function latestSession(sessions: readonly DietSession[] | undefined, matters: readonly Pick<Matter, 'id' | 'steps' | 'cur' | 'events'>[], today: string): SessionLaws | null {
   const bills = matters.flatMap(m => {
-    const no = billSession(m.id);
+    const no = sessionOf(m, sessions);
     return no ? [{ m, no }] : [];
   });
   const last = Math.max(0, ...bills.map(b => b.no));

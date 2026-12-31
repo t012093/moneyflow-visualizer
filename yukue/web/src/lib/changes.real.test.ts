@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { hasPassed } from '../../../shared/session.ts';
+import { hasPassed, sessionOf } from '../../../shared/session.ts';
 import { addDays } from '../test/days.ts';
 import { data, lastDay, model, today } from '../test/realData.ts';
+import type { Matter } from '../types.ts';
 import { billTrack, changesPage, draftTrack, idOfKey, keyFor, talkView, toFace, type ChangesPage } from './changes.ts';
 import { dayParts } from './dates.ts';
+import { matterStop } from './updates.ts';
 
 /**
  * 実際のデータ（yukue/data）で、「政策の動き」のページの中身が、どの日に開いても成り立つこと。
@@ -27,13 +29,20 @@ describe('「政策の動き」のページ（実際のデータ）', () => {
   it('いちばん新しい国会の法律は、1本も抜かない。できなかった案も、同じ国会のものを全部', () => {
     const [, p] = pages.at(1)!;
     const inPage = new Set([...rowsOf(p), ...linesOf(p)].map(x => x.m?.id));
-    const sessionOf = (id: string): number => Number(/-(\d+)-/.exec(id)?.[1] ?? 0);
-    const newest = Math.max(0, ...bills.filter(hasPassed).map(m => sessionOf(m.id)));
-    for (const m of bills) if (hasPassed(m) && sessionOf(m.id) === newest) expect(inPage.has(m.id), m.title).toBe(true);
-    // まだ決まっていない案と、できなかった案（いちばん新しい国会）も
-    const last = Math.max(0, ...bills.map(m => sessionOf(m.id)));
-    for (const m of bills) if (!hasPassed(m) && sessionOf(m.id) === last) expect(inPage.has(m.id), m.title).toBe(true);
+    const noOf = (m: Matter): number => sessionOf(m, data.matters.sessions) ?? 0;
+    const newest = Math.max(0, ...bills.filter(hasPassed).map(noOf));
+    for (const m of bills) if (hasPassed(m) && noOf(m) === newest) expect(inPage.has(m.id), m.title).toBe(true);
+    // できなかった案（いちばん新しい国会）と、まだ話し合っている案（どの国会に出たものでも）も
+    const last = Math.max(0, ...bills.map(noOf));
+    for (const m of bills) if (!hasPassed(m) && (noOf(m) === last || !matterStop(m))) expect(inPage.has(m.id), m.title).toBe(true);
     expect(p.laws.n).toBeGreaterThanOrEqual(new Set(p.laws.rows.map(r => r.m?.id)).size);
+  });
+
+  it('同じ名前の行は無い（1行だけのものは、国会に出た日か議案の番号で見分けられる）', () => {
+    for (const [day, p] of pages) {
+      const names = [...rowsOf(p).map(r => r.c.name), ...linesOf(p).map(l => l.name)];
+      expect(names.filter((n, i) => names.indexOf(n) !== i), day).toEqual([]);
+    }
   });
 
   it('決まっていない案に、「始まっています」「あと何日」を言わない', () => {

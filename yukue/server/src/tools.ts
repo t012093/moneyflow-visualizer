@@ -665,7 +665,7 @@ function changesStatus(data: DataStore, u: UpdateItem, are: ChangesAre, today: s
 }
 
 /** いつからか。成立しなかった案には言わない（始まらない） */
-const startOf = (c: Change, are: ChangesAre, today: string): string => (are === 'stopped' ? '' : startSay(c, d => dayText(d, today)));
+const startOf = (c: Change, are: ChangesAre, today: string): string => (are === 'stopped' ? '' : startSay(c, d => dayText(d, today), today));
 
 /** 変わること1つを、1行で：「飲食料品の消費税：8%から1%に（2027年4月1日（木）から2029年3月31日（土）まで）」 */
 const changeLine = (c: Change, are: ChangesAre, today: string): string => {

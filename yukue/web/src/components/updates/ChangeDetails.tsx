@@ -3,9 +3,9 @@
  * まだ決まっていないこと、法律の名前と番号、できること、公式のページ。どれも、記録があるものだけを出す
  */
 import type { ReactNode } from 'react';
-import { billSession, hasPassed } from '../../../../shared/session.ts';
+import { hasPassed, sessionOf } from '../../../../shared/session.ts';
 import { fileUnsure } from '../../data/fileState.ts';
-import { billTrack, draftTrack, lawName, linkName, type StartView, type TrackStop } from '../../lib/changes.ts';
+import { billTrack, draftTrack, isLawMove, lawName, linkName, type StartView, type TrackStop } from '../../lib/changes.ts';
 import { nextSentence } from '../../lib/matters.ts';
 import { isStopped, safeLinks, updateStage } from '../../lib/updates.ts';
 import { useApp } from '../../state/context.ts';
@@ -88,11 +88,12 @@ export function LawFoot({ m, u, links }: { m: Matter | null; u: UpdateItem | nul
   );
 }
 
-/** 段階の線。出来事から組み立てられないときは、動きの記録の段階（政策の動きの一覧の行と同じ線） */
+/** 段階の線。出来事から組み立てられないとき（議案の記録が届いていない法律も）は、動きの記録の段階（政策の動きの一覧の行と同じ線） */
 export function ChangeTrack({ c, u, m, start, today }: { c: Change | null; u: UpdateItem | null; m: Matter | null; start: StartView | null; today: string }) {
   const { model } = useApp();
-  const session = m && (model.data.matters.sessions?.find(s => s.no === billSession(m.id)) ?? null);
-  const stops = !m ? null : m.origin === 'bill' ? billTrack(m, c, start, today, session) : u && c ? draftTrack(m, u, c, start, today) : null;
+  const { sessions } = model.data.matters;
+  const session = m && (sessions?.find(s => s.no === sessionOf(m, sessions)) ?? null);
+  const stops = !m ? null : m.origin === 'bill' ? billTrack(m, c, start, today, session) : u && c && !isLawMove(u) ? draftTrack(m, u, c, start, today) : null;
   const st = !stops && u?.stage ? updateStage(u, m, fileUnsure(model.data, 'matters') !== null) : null;
   if (!stops && !st) return null;
   return (

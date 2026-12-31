@@ -6,7 +6,8 @@
  * 見ている約束：
  *   ・国会の法案は、いちばん新しい国会の分が、1本も抜けず、1回ずつ、いまの段階に合う節に出る（成立した／政府の案／決まっていない）
  *   ・名前・だれに・いつから・いくらから・いくらに・開いた中の文は、データのとおり。案には「あと何日」「始まっています」を言わない
- *   ・どこでも同じ数：上のメニュー、節の見出し、「ほかの◯本を見る」を全部開いたときの行
+ *   ・どこでも同じ数：上のメニュー、節の見出し、「ほかの◯本の法律を見る」などを全部開いたときの行
+ *   ・同じ名前の行が無い（名前が重なるものは、国会に出た日か、議案の番号で見分けられる）
  *   ・日が変わったら、読み直さなくても「きょうから」になり、いちばん上の答えは、次に始まるものに変わる
  *   ・題に無いことば（「EVの重量税」「二重国籍」）でも、「さがす」と「動きの一覧」の絞り込みから、その行へ行ける
  */
@@ -15,7 +16,7 @@ const path = require('path');
 /** 日付の書き方の決まり（docs/dates.md）を、確かめの側で別に書いたもの */
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
-const { BASE, SHOTS, DAY_MS, DIET_WORDS, check, skip, stopOf, daysUntil, newestAt, fontsSettled } = require('../lib/kit.cjs');
+const { BASE, SHOTS, DAY_MS, DIET_WORDS, check, skip, stopOf, daysUntil, jst, newestAt, fontsSettled } = require('../lib/kit.cjs');
 const { STEP, COL, under, widths, PHONES } = require('../lib/steps.cjs');
 const { measure, headOrder } = require('./shared/measure.cjs');
 
@@ -31,10 +32,18 @@ const flat = s => (s || '').replace(/[\s\u200b]+/g, '');
 
 /* ---------- データから：出るはずのこと ---------- */
 
-/** 国会の議案の案件の、国会の番号（gian:kaku-222-1 → 222） */
-const sessionOf = id => Number((/^gian:[a-z]+-(\d+)-\d+$/.exec(id) || [])[1]) || 0;
 /** 国会で成立した案件か */
 const isLaw = m => m.steps.includes('成立') && m.cur >= m.steps.indexOf('成立');
+/**
+ * 国会の議案の案件を、どの国会のものとして数えるか：出したときの番号（gian:shu-221-1 → 221）。前の国会から引き継いで、次の国会で話し合った・成立したものは、
+ * 次の国会（いちばんあとの出来事の日までに始まっていた国会。公布は、国会が閉じたあとのこともあるので見ない）
+ */
+function sessionOf(m, sessions) {
+  const own = Number((/^gian:[a-z]+-(\d+)-\d+$/.exec(m.id) || [])[1]) || 0;
+  const passed = isLaw(m) && m.events.some(e => e.text.endsWith('成立'));
+  const at = m.events.filter(e => (passed ? e.text.endsWith('成立') : !e.text.includes('公布'))).map(e => e.date).sort().at(-1) || '';
+  return sessions.reduce((no, s) => (s.no > no && s.from <= at ? s.no : no), own);
+}
 
 /**
  * 「いつから」の列の字（docs/dates.md。上から：年・大きな字・その下・きょうから見て）を、データの start から。空白は抜いた形。
@@ -77,45 +86,80 @@ const aheadOf = (c, today) => {
   return at && (at > today || (at === today && (c.label === '決まった日' || !!s.and || !!s.by))) ? at : null;
 };
 
+/** 前の国会の法律を、始まってからも載せておく日数（docs/derive.md） */
+const BEGUN_DAYS = 92;
+/** 前の国会の法律の、まだ載っているはずの中身：これから始まる・始まる日が決まっていない・始まって92日まで。その日だけのこと（投票日）は、済んだら載らない */
+function stillOn(c, today) {
+  const s = c.start;
+  if (!s || (s.until && s.until < today)) return false;
+  if (s.none || aheadOf(c, today)) return true;
+  // 年度だけ決まっているものは、その年度のうちは、もう始まったかが分からない
+  if (s.fy !== undefined) return today < `${s.fy + 1}-04-01`;
+  return !(c.label === '決まった日' || s.and) && daysUntil(s.on || (s.month ? `${s.month}-01` : s.by), today) <= BEGUN_DAYS;
+}
+/** 議案の番号：「第221回国会・衆議院1号」 */
+const billNo = id => id.replace(/^gian:([a-z]+)-(\d+)-(\d+)$/, (_, house, no, n) => `第${no}回国会・${{ kaku: '内閣', shu: '衆議院', san: '参議院' }[house]}${n}号`);
+
 /**
- * 画面に出るはずのもの：行の名前（画面の id「up-…」の … のところ）ごとに、節（sec）と、データの中身。
- * all は、いちばん新しい国会の法案の案件（1本ずつ）。first は、いちばん上の答えになる行
+ * 画面に出るはずのもの：行の名前（画面の id「up-…」の … のところ）ごとに、節（sec）と、データの中身と、名前（name。1行だけの行は、同じ名前のものが
+ * あれば、見分けることばまで）。all は、いちばん新しい国会の法案の案件（1本ずつ）。first は、いちばん上の答えになる行
  */
 function wantOf(data, today) {
   const byId = new Map(data.updates.items.map(u => [u.id, u]));
-  const bills = ((data.matters && data.matters.items) || []).filter(m => m.origin === 'bill');
-  const last = Math.max(0, ...bills.map(m => sessionOf(m.id)));
+  const matters = data.matters || {};
+  const bills = (matters.items || []).filter(m => m.origin === 'bill');
+  const noOf = m => sessionOf(m, matters.sessions || []);
+  const isStop = m => !isLaw(m) && !!stopOf(m);
+  const newest = list => Math.max(0, ...list.map(noOf));
+  // いちばん新しい国会：法案の・法律のできた・成立しなかった案のある
+  const [last, lawNo, stopNo] = [newest(bills), newest(bills.filter(isLaw)), newest(bills.filter(isStop))];
   const rows = new Map();
+  const late = [];
   const add = (sec, u, m, c, i, more = {}) => rows.set(i ? `${u.id}~${i + 1}` : u ? u.id : m.id, { sec, u, m, c, decided: sec === 'chg-done', ...more });
   const all = [];
   for (const m of bills) {
     const ups = [m.id, ...m.updateIds].map(id => byId.get(id)).filter(Boolean);
     const u = ups.find(x => x.changes && x.changes.length) || ups.find(x => x.sourceId === 'curated') || ups[0] || null;
     const law = isLaw(m);
-    const stop = !law && stopOf(m);
+    const stop = isStop(m);
     const cs = (u && u.changes) || [];
-    // 前の国会の法律は、これから始まるものだけ。前の国会で止まった案は、出さない
-    if (sessionOf(m.id) !== last && (law ? !cs.some(c => aheadOf(c, today)) : stop)) continue;
+    // 前の国会の法律は、これから始まるものと、始まったばかりのものだけ。前の国会で止まった案は、出さない
+    const kept = cs.map((c, i) => [c, i]).filter(([c]) => !law || noOf(m) === lawNo || stillOn(c, today));
+    if (law ? noOf(m) !== lawNo && !kept.length : stop && noOf(m) !== stopNo) continue;
     const sec = law ? 'chg-done' : stop || !/^gian:kaku-/.test(m.id) ? 'chg-yet' : 'chg-gov';
-    if (sessionOf(m.id) === last) all.push({ m, u, sec, key: u ? u.id : m.id });
+    // 内閣の法律案も、始まる日が来たのに、記録がその前の日のままなら、もう決まったかどうかが分からない
+    const due = sec === 'chg-gov' ? cs.map(c => aheadOf(c, '0000-00-00')).filter(Boolean).sort()[0] : null;
+    if (due && due <= today && jst(matters.generatedAt).ymd < due) {
+      late.push(u.id);
+      continue;
+    }
+    if (noOf(m) === last) all.push({ m, u, sec, key: u ? u.id : m.id });
     // 1本の法律で変わることが2つあれば、行も2つ。止まった案は、1行だけ
-    if (cs.length && !stop) cs.forEach((c, i) => add(sec, u, m, c, i, { line: !!c.group }));
-    else add(sec, u, m, cs[0] || null, 0, { line: true, stop: !!stop });
+    if (cs.length && !stop) kept.forEach(([c, i]) => add(sec, u, m, c, i, { line: !!c.group }));
+    else add(sec, u, m, cs[0] || null, 0, { line: true, stop });
   }
   /**
    * 国会の議案の案件が無い案（予算・税制改正の大綱）。いちばん早い始まる日が来たのに、記録がその前の日のままの案は、出ない
    * （もう決まったかどうかが分からない）。期間の終わった案も、出ない。案件の無いもの（税制改正の大綱）は、その年度の終わりまで
    */
   const billUps = new Set(bills.flatMap(m => [m.id, ...m.updateIds]));
-  const late = [];
   for (const u of data.updates.items) {
     if (!u.changes || !u.changes.length || billUps.has(u.id)) continue;
     const first = u.changes.map(c => aheadOf(c, '0000-00-00')).filter(Boolean).sort()[0];
     const seen = [u.date, ...u.changes.map(c => c.checked)].filter(Boolean).sort().at(-1);
     const fy = d => Number(d.slice(0, 4)) - (d.slice(5) < '04-01' ? 1 : 0);
-    const listed = ((data.matters && data.matters.items) || []).some(m => m.updateIds.includes(u.id));
+    const listed = (matters.items || []).some(m => m.updateIds.includes(u.id));
     if ((first && first <= today && seen < first) || (!listed && fy(u.date) < fy(today))) late.push(u.id);
     else u.changes.forEach((c, i) => !(c.start && c.start.until && c.start.until < today) && add('chg-gov', u, null, c, i));
+  }
+  // 1行だけの行の名前：同じ名前のものが2つ以上あれば、国会に出た日を添える。日が同じか、記録に無ければ、議案の番号を
+  const plain = r => (r.c ? r.c.name : r.u ? r.u.title : r.m.title);
+  const list = [...rows.values()];
+  for (const r of list) {
+    const same = list.filter(x => plain(x) === plain(r));
+    const days = same.filter(x => x.line).map(x => ((x.m && x.m.events.find(e => e.text === '提出')) || {}).date || '');
+    const byDay = days.every(Boolean) && new Set(days).size === days.length;
+    r.name = !r.line || same.length < 2 ? plain(r) : `${plain(r)}（${byDay ? `${forms.dayText(r.m.events.find(e => e.text === '提出').date, today).replace(/（.）$/, '')}に出た案` : billNo(r.m.id)}）`;
   }
   const lead = [...rows].filter(([, r]) => r.decided && !r.line && r.c && r.c.lead && aheadOf(r.c, today)).sort((a, b) => (aheadOf(a[1].c, today) < aheadOf(b[1].c, today) ? -1 : 1))[0];
   return { rows, all, last, late, first: lead ? { key: lead[0], ...lead[1], at: aheadOf(lead[1].c, today) } : null };
@@ -164,7 +208,7 @@ async function openPage(R, where, [width, height, scheme], { hash = '#updates', 
   return { context, page, release, done };
 }
 
-/** 「ほかの◯本を見る」を、全部開く */
+/** のこりを見るボタン（「ほかの◯本の法律を見る」「決まらなかった◯本を見る」など）を、全部開く */
 const openRests = page =>
   page.evaluate(async () => {
     for (const b of document.querySelectorAll('#v-updates .k-rest button[aria-expanded="false"]')) b.click();
@@ -242,7 +286,7 @@ const windowOf = page =>
 
 /* ---------- 確かめ ---------- */
 
-/** 帯・上のメニュー・行の開け閉め・「ほかの◯本を見る」。ほかの画面へ行って戻っても、開いたままか */
+/** 帯・上のメニュー・行の開け閉め・のこりを見るボタン。ほかの画面へ行って戻っても、開いたままか */
 async function walk(v) {
   const { where, data, today, size, go, noOverflow } = v;
   const page = await v.open();
@@ -302,7 +346,7 @@ async function walk(v) {
     await go('home');
     await go('updates');
     const p1 = await readPage(page);
-    check(where, '政策の動き：開いた行も、開いた「ほかの◯本」も、ほかの画面から戻ったとき、開いたまま', p1.rows.some(r => r.key === closed.key && r.open) && (!rest || p1.rests.some(r => r.id === rest.id && r.open === 'true')), { closed: closed.key, rests: p1.rests });
+    check(where, '政策の動き：開いた行も、開いたのこりの行も、ほかの画面から戻ったとき、開いたまま', p1.rows.some(r => r.key === closed.key && r.open) && (!rest || p1.rests.some(r => r.id === rest.id && r.open === 'true')), { closed: closed.key, rests: p1.rests });
     if (rest) {
       // 閉じるボタンのことばと、押したボタンが動かないこと
       const b2 = page.locator(`#v-updates button[aria-controls="${rest.id}"]`);
@@ -313,7 +357,7 @@ async function walk(v) {
       await b2.click();
       ys.push(await b2.evaluate(e => e.getBoundingClientRect().top));
       says.push(flat(await b2.innerText()));
-      check(where, '政策の動き：「ほかの◯本を見る」と「ほかの◯本をとじる」が入れかわり、押したボタンは動かない', /を見る$/.test(says[1]) && says[0] === says[1].replace(/見る$/, 'とじる') && Math.abs(ys[1] - ys[0]) < 2, { says, ys });
+      check(where, '政策の動き：のこりを見るボタンは「…を見る」と「…をとじる」が入れかわり、押したボタンは動かない', /を見る$/.test(says[1]) && says[0] === says[1].replace(/見る$/, 'とじる') && Math.abs(ys[1] - ys[0]) < 2, { says, ys });
     }
     await page.reload();
     await page.waitForSelector('#v-updates .chg-rows');
@@ -337,7 +381,7 @@ async function facts(R) {
   const want = wantOf(data, today);
   const { page, done } = await openPage(R, where, [1440, 900, 'light']);
   const before = await readPage(page);
-  // 「ほかの◯本を見る」のボタンの数は、中にある数
+  // のこりを見るボタンの数は、中にある数。名前は、どれもちがう
   await openRests(page);
   const { rows, sections } = await readPage(page);
   const billOf = r => (want.rows.get(r.key) || {}).m || null;
@@ -351,7 +395,7 @@ async function facts(R) {
     const n = d.id === 'chg-rest-done' ? new Set(d.keys.map(k => billOf({ key: k }) && billOf({ key: k }).id).filter(id => !outside.has(id))).size : d.id === 'chg-rest-say' ? d.links : d.keys.length;
     return { id: d.id, says: b.n, n };
   }).filter(x => x.says !== x.n);
-  check(where, `「ほかの◯本を見る」の数は、中の数と同じ（${before.rests.length}か所）`, badRest.length === 0, badRest);
+  check(where, `のこりを見るボタンの数は、中の数と同じで、名前はどれもちがう（${before.rests.length}か所）`, badRest.length === 0 && new Set(before.rests.map(b => b.name)).size === before.rests.length, { badRest, names: before.rests.map(b => b.name) });
 
   /* 抜け・重なり */
   const bySec = Object.fromEntries(SECTIONS.map(([id]) => [id, rows.filter(r => r.sec === id)]));
@@ -369,14 +413,13 @@ async function facts(R) {
   const bad = [];
   for (const r of rows) {
     const w = want.rows.get(r.key);
+    // 中身をまだ書いていないものは、題（AIが書いた題には、うしろに札が付く）
+    if (w && !w.c && !r.name.startsWith(flat(w.name))) bad.push(`${r.key} 題：「${r.name}」 ← 「${w.name}」`);
     if (!w || !w.c) continue;
     const { c } = w;
     const say = (k, got, exp) => flat(got) !== flat(exp) && bad.push(`${r.key} ${k}：「${got}」 ← 「${flat(exp)}」`);
     if (r.line) {
-      // 同じ名前の案が2つあるときは、国会に出た日を添える
-      const twice = w.stop && [...want.rows.values()].filter(x => x.stop && x.c && x.c.name === c.name).length > 1;
-      const day = twice && w.m.events.find(e => e.text === '提出');
-      say('名前', r.name, twice && day ? `${c.name}（${forms.dayText(day.date, today).replace(/（.）$/, '')}に出た案）` : c.name);
+      say('名前', r.name, w.name);
       if (!r.what.startsWith(flat(c.to))) bad.push(`${r.key} 何が変わる：「${r.what}」 ← 「${c.to}」`);
       if (w.stop && !r.end) bad.push(`${r.key} どうなったかが無い`);
       continue;
@@ -392,6 +435,12 @@ async function facts(R) {
     if (c.from && r.label) bad.push(`${r.key} 変わる前の額があるのに、札「${r.label}」`);
   }
   check(where, '行の名前・だれに・いつから・いくらから・いくらに・札は、データのとおり', bad.length === 0, bad.slice(0, 8));
+  const again = rows.map(r => r.name).filter((n, i, a) => a.indexOf(n) !== i);
+  check(where, `同じ名前の行が無い（${rows.length}行）`, rows.length > 0 && again.length === 0, again);
+  // 題だけの案は、節ごとに1つの見出しの下に。何をする案かが、どこで読めるかを言う
+  const bare = ['chg-gov', 'chg-yet'].map(id => [id, [...want.rows.values()].some(w => w.sec === id && !w.c && !w.stop) ? 1 : 0]);
+  const heads = await page.evaluate(ids => ids.map(id => [id, [...document.querySelectorAll(`#${id} .chg-g`)].filter(g => /^題だけを載せている案/.test(g.textContent.replace(/[\s\u200b]+/g, '')) && /公式のページで読めます。/.test(g.textContent.replace(/[\s\u200b]+/g, ''))).length]), bare.map(b => b[0]));
+  check(where, '題だけの案は、節ごとに1つの見出しの下にまとめ、何をする案かがどこで読めるかを言う', JSON.stringify(heads) === JSON.stringify(bare), { heads, bare });
   const early = rows.filter(r => r.now && r.sec !== 'chg-done' && !/の記録$/.test(r.now)).map(r => `${r.key} ${r.now}`);
   check(where, 'まだ決まっていない案には、「あと何日」「始まっています」を言わない', early.length === 0, early);
   // 法律にならなかった案のことばは、ふだんのことば（国会の用語のままにしない）
@@ -415,7 +464,7 @@ async function facts(R) {
     const text = c.from && c.start.on && near ? c.lead.replace(`${Number(at.slice(0, 4))}年${Number(at.slice(5, 7))}月`, `${Number(at.slice(5, 7))}月`) : c.lead;
     check(where, '帯の答えは、これからいちばん近く始まる、広くかかわる法律の1文', before.answer === flat(text), { got: before.answer, want: flat(text), key: want.first.key });
     if (c.start.on) check(where, '帯の答えの下に、いつから（曜日まで）がある', before.support.join('').includes(flat(forms.dayText(c.start.on, today))), before.support);
-  } else check(where, '帯の答えは、できた法律の数か、載せている動きの数', /^(?:国会でできた法律は、\d+本です。|載せている動きは、[\d,]+件です。)$/.test(before.answer), before.answer);
+  } else check(where, '帯の答えは、できた法律の数か、載せている動きの数', /^(?:載せている法律は、\d+本です。|載せている動きは、[\d,]+件です。)$/.test(before.answer), before.answer);
   if (want.all.length) {
     const laws = want.all.filter(b => b.sec === 'chg-done').length;
     const line = before.support.find(s => /国会で/.test(s)) || '';
@@ -701,7 +750,7 @@ async function unwritten(R) {
     const missed = want.all.filter(b => p.rows.filter(r => r.key === b.key && r.sec === b.sec).length !== 1).map(b => b.m.id);
     check(where, `法案${want.all.length}本が、1本も抜けず、1回ずつ、段階に合う節に出る`, want.all.length > 0 && missed.length === 0, missed);
     const laws = want.all.filter(b => b.sec === 'chg-done').length;
-    check(where, '帯の答えは、できた法律の数。「くわしく見る」は出さない', p.answer === (laws ? `国会でできた法律は、${laws}本です。` : p.answer) && !p.button, { answer: p.answer, button: p.button });
+    check(where, '帯の答えは、できた法律の数。「くわしく見る」は出さない', p.answer === (laws ? `載せている法律は、${laws}本です。` : p.answer) && !p.button, { answer: p.answer, button: p.button });
     const names = want.all.filter(b => b.u).filter(b => !(p.rows.find(r => r.key === b.key) || { name: '' }).name.startsWith(flat(b.u.title))).map(b => b.key);
     check(where, '行の名前は、集めた動きの題のまま', names.length === 0, names.slice(0, 4));
     // 1本ずつ開く：止まった案と、成立した法律

@@ -5,7 +5,7 @@ import { dayText, eventDateLabel, jstDayOf } from '../lib/dates.ts';
 import { billShort } from '../lib/flow2/bills.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { addDays } from '../test/days.ts';
-import { billSession } from '../../../shared/session.ts';
+import { sessionOf } from '../../../shared/session.ts';
 import { appData, matter, update } from '../test/fixtures.ts';
 import { data as realData, lastDay, today as realDay } from '../test/realData.ts';
 import { worked } from '../test/worked.ts';
@@ -164,8 +164,8 @@ describe('答え', () => {
     expect(lost('成立した法律は？').text).toMatch(/^最近、成立・公布された法律のうち、新しい4件です。\n・/);
     // 実際のデータでも、案件の数と同じ（中身を書いた法律があるので、国会ごとの本数で：pageSays.ts）
     const newest = realData.matters.items.filter(m => m.origin === 'bill' && !m.stop && m.cur >= m.steps.indexOf('成立'));
-    const no = Math.max(...newest.map(m => billSession(m.id)!));
-    expect(asker(realData, realDay)('成立した法律は何件？').text).toMatch(new RegExp(`、${newest.filter(m => billSession(m.id) === no).length}本(?:の法律ができました|です)。`));
+    const no = Math.max(...newest.map(m => sessionOf(m, realData.matters.sessions)!));
+    expect(asker(realData, realDay)('成立した法律は何件？').text).toMatch(new RegExp(`、${newest.filter(m => sessionOf(m, realData.matters.sessions) === no).length}本(?:の法律ができました|です)。`));
   });
 
   it('この先を聞かれたら（「どうなる？」「いつ成立する？」）、見通しは載せていないと言ってから、審議中の法案。成立した法律を並べない', () => {

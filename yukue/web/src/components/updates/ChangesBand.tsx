@@ -1,6 +1,6 @@
 /**
  * 「政策の動き」の帯。答えは、これからいちばん近く始まる、暮らしに広くかかわる変わること（人が書いた1文。lib/changes.ts の leadOf）。
- * 無いときは、いちばん新しい国会でできた法律の数。左に、このページの節へ移るメニュー（節のあるものだけ）と、動きの一覧。
+ * 無いときは、載せている法律の数。左に、このページの節へ移るメニュー（節のあるものだけ）と、動きの一覧。
  */
 import { MOVES_LIST } from '../../content.ts';
 import type { ChangesPage, Lead } from '../../lib/changes.ts';
@@ -61,7 +61,7 @@ export function ChangesBand({ page, today }: { page: ChangesPage; today: string 
           <Answer parts={lead.parts} />
         ) : page.laws.n ? (
           <>
-            国会でできた法律は、
+            載せている法律は、
             <wbr />
             <Num n={page.laws.n} after="本です。" />
           </>

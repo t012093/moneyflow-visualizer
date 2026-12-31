@@ -28,9 +28,9 @@ const fiscalYear = (ymd: string): number => Number(ymd.slice(0, 4)) - (Number(ym
 
 /**
  * 文の中で言う、始まる日：「2027年4月1日（木）から2029年3月31日（土）まで」「2027年4月から1年間」「2027年度から」「2026年度。2027年3月31日（水）まで」
- * 「2028年6月までに始まります」。日が決まっていなければ ''（startSay は、そのことを言う）
+ * 「2028年6月までに始まります」（その日を過ぎたら「…始まっています」）。日が決まっていなければ ''（startSay は、そのことを言う）
  */
-export function startWords(c: Pick<Change, 'label' | 'start'>, day: (ymd: string) => string): string {
+export function startWords(c: Pick<Change, 'label' | 'start'>, day: (ymd: string) => string, today: string): string {
   const s = c.start;
   if (!s) return '';
   const till = s.until ? `${day(s.until)}まで` : '';
@@ -39,7 +39,7 @@ export function startWords(c: Pick<Change, 'label' | 'start'>, day: (ymd: string
     return isOnce(c) ? day(s.on) : `${day(s.on)}から${till}`;
   }
   const ym = /^(\d{4})-(\d{2})/.exec(s.month ?? s.by ?? '');
-  if (ym) return `${ym[1]}年${Number(ym[2])}月${s.month ? `から${s.note ?? till}` : 'までに始まります'}`;
+  if (ym) return `${ym[1]}年${Number(ym[2])}月${s.month ? `から${s.note ?? till}` : `までに${s.by! < today ? '始まっています' : '始まります'}`}`;
   if (s.fy === undefined) return '';
   // その年度のうちに終わるもの（補正予算）は、「…年度から」と言わない
   const rest = s.note ?? (s.until && fiscalYear(s.until) === s.fy ? till : '');
@@ -49,4 +49,4 @@ export function startWords(c: Pick<Change, 'label' | 'start'>, day: (ymd: string
 /** 始まる日の無いもの */
 const NO_DAY: Readonly<Record<string, string>> = { 未定: '始まる日は、まだ決まっていません', 記載なし: '始まる日は、書かれていません' };
 /** 始まる日。決まっていない・書かれていないなら、そのこと */
-export const startSay = (c: Pick<Change, 'label' | 'start'>, day: (ymd: string) => string): string => startWords(c, day) || (NO_DAY[c.start?.none ?? ''] ?? '');
+export const startSay = (c: Pick<Change, 'label' | 'start'>, day: (ymd: string) => string, today: string): string => startWords(c, day, today) || (NO_DAY[c.start?.none ?? ''] ?? '');

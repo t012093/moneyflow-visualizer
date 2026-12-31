@@ -74,6 +74,7 @@
 .chg-g{margin-top:30px}
 .k-b>.chg-g:first-child{margin-top:0}
 .chg-g>.k-h3{margin-bottom:6px}
+.chg-g>.k-note{margin:0 0 6px}
 .chg-rows+.chg-ls,.k-rest+.chg-ls,.chg-more+.chg-ls{margin-top:14px}
 
 /* 短い行：名前と、何が変わるか */

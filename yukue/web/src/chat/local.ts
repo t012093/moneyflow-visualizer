@@ -13,7 +13,7 @@ import { apiBase } from '../lib/api.ts';
 import { APPLY_HELPS, applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { changeOfKey, changeSay, idOfKey, rowKey, startSay, startsIn, startWords, toFace } from '../lib/changes.ts';
+import { changeOfKey, changeSay, idOfKey, placeOf, rowKey, startSay, startsIn, startWords, toFace, type Place } from '../lib/changes.ts';
 import { calendarEnd, dayText, daysBetween, fyLabel, fyOf, jstDayOf, parseYmd, spanAhead } from '../lib/dates.ts';
 import { rowAmt, rowWho } from '../lib/due.ts';
 import { confirmNow, cutNextText, cutoffOf, fitList, groupPrograms, isOpenNow, isOver, namesDate, programsFor, statusLine, statusWord, type ProgramGroups } from '../lib/find.ts';
@@ -34,7 +34,7 @@ import { anyMatch, hasQuery, parseQuery } from '../lib/search/engine.ts';
 import type { Corpus } from '../lib/search/types.ts';
 import { tidyText } from '../lib/text.ts';
 import { myApps } from '../lib/me.ts';
-import { aiTitle, aiWritten, callKind, callState, changeTexts, isHttps, isPassedLaw, isStopped, matterStop, normalizeText, safeLinks, pickByTheme, resolveBriefing, STOPPED, twinSeen, updateStage, type CallState } from '../lib/updates.ts';
+import { aiTitle, aiWritten, callKind, callState, changeTexts, isHttps, isPassedLaw, matterStageWord, normalizeText, safeLinks, pickByTheme, resolveBriefing, twinSeen, updateStage, type CallState } from '../lib/updates.ts';
 import { HELPLINES } from '../../../shared/helplines.ts';
 import { sessionKindName, sessionName } from '../../../shared/session.ts';
 import { vatDescOn, vatRates, type VatRates } from '../../../shared/vatRate.ts';
@@ -2684,6 +2684,21 @@ function ansVat({ src, rates, ask }: VatHit, ctx: ChatContext): ChatReply {
   };
 }
 
+/** 案件（予算の編成）が、その動きの段階より先へ進んでいるか。進んでいれば、案件 */
+function movedOn(u: UpdateItem, ctx: ChatContext): Matter | null {
+  const m = ctx.model.matterOf(u.id);
+  const s = u.stage;
+  return m && s && m.cur > s.index && m.steps.length === s.steps.length && m.steps.every((x, i) => x === s.steps[i]) ? m : null;
+}
+/**
+ * 動きの「いまの段階」のことば。政策の動きの行と開いた中の段階の線と同じ（lib/updates.ts の updateStage）。ただし、案件が先へ進んでいれば、案件のいまの段階
+ * （政府案の動きは、予算が成立したあとも、「政府案を閣議決定」のまま残っている）
+ */
+function stageOn(u: UpdateItem, ctx: ChatContext): string | null {
+  const m = movedOn(u, ctx);
+  return (m && matterStageWord(m, ctx.model.upById)) ?? updateStage(u, ctx.model.matterOf(u.id))?.word ?? null;
+}
+
 /**
  * 「題」で聞かれた動きの説明。公募・意見募集は、きょうの状態を先に言う（締切を過ぎたら、終わったことと、その日。
  * 締切の日付がなければ、状態は言わない。同じ公募の制度に締切より前の手順の期限があれば、その期限まで／過ぎて依頼した人だけ）。
@@ -2697,8 +2712,7 @@ function ansUpdate(u: UpdateItem, ctx: ChatContext): ChatReply {
   // いくつものことをまとめて決めるもの（予算の案・税制改正の大綱）：要点（qa）は全体のことなので、中身を1つずつ
   if ((u.changes?.length ?? 0) > 2) lines.push(`おもな中身は、次の${u.changes!.length}件です。`, ...u.changes!.map(c => `・${c.name}：${changeSay(c)}${inParen(startWords(c, ctx.today))}`));
   if (!u.summary && !u.qa) lines.push(`${dayText(u.date, ctx.today)}の発表です。このサイトに載せているのは題だけなので、くわしいことは公式ページで確かめてください。`);
-  // 段階のことばは、政策の動きの行と開いた中の段階の線と同じ（lib/updates.ts の updateStage）
-  const s = callKind(u) ? null : (updateStage(u, ctx.model.matterOf(u.id))?.word ?? null);
+  const s = callKind(u) ? null : stageOn(u, ctx);
   if (s) lines.push(stageNow(s, `いまの段階は「${s}」です。`, ctx, u));
   return {
     text: lines.join('\n'),
@@ -3744,6 +3758,8 @@ function ansDecided({ by, past, of, diet }: Extract<BasicAsk, { kind: 'decided' 
 /** 文の中の日付（「2027年4月1日」「令和9年4月」）。年を書いたものだけ */
 const datesIn = (text: string): string[] =>
   [...text.normalize('NFKC').matchAll(/(?:(\d{4})|令和(\d{1,2}))年(\d{1,2})月(?:(\d{1,2})日)?/g)].map(m => `${m[1] ?? 2018 + Number(m[2])}-${m[3]!.padStart(2, '0')}${m[4] ? `-${m[4].padStart(2, '0')}` : ''}`);
+/** もう決まった段階の名前（「決定」「開始」「成立」「執行」）。「閣議決定」は、案を決めただけのことがある */
+const DONE_STEP = /^(?:決定|開始|成立|公布|施行|執行|決算)$/;
 /**
  * 言われた時期（「4月から」「来年」。言っていなければ、きょうから先。始まる日が決まっていないものも）に、始まる・変わると書いてある記録。
  * 人が書いた「いつから」か、題に日付のあるものだけなので、そう断る
@@ -3756,22 +3772,26 @@ function ansChanges(q: string, ctx: ChatContext): ChatReply | null {
   // 「来月」「今月」は、月の数字にして読む
   const month = (n: number): string => `${((Number(today.slice(5, 7)) + n - 1) % 12) + 1}月`;
   const span = ahead ? { from: today, to: '9999-12-31', on: false, said: 'これから' } : spanSaid(q.replace(/再来月|来月|今月/g, w => month({ 再来月: 2, 来月: 1 }[w] ?? 0)), today);
-  if (!span || span.to < today) return null;
-  // 「4月から」は、その月のうち
+  if (!span) return null;
+  // 「4月から」は、その月のうち（その月に入ってから聞かれても）
   const [from, to] = [span.on ? span.from.slice(0, 7) : span.from, span.on ? `${span.from.slice(0, 7)}-31` : span.to];
+  if (to < today) return null;
   const within = (d: string): boolean => (d.length === 7 ? from.slice(0, 7) <= d && d <= to.slice(0, 7) : (from.length === 7 ? `${from}-01` : from) <= d && d <= to);
   /** 1件ずつ：plan は、まだ決まっていないもの（政府や議員の案、意見を集めている案） */
   const hit = model.visibleUpdates.flatMap((u): { u: UpdateItem; id: string; plan: boolean; name: string; line: string }[] => {
-    const m = model.matterOf(u.id);
+    const at = placeOf(model, u, today);
     // 成立しなかった法案は、これから変わることではない
-    if (STOPPED.test(u.stage?.label ?? '') || (m && matterStop(m))) return [];
-    const plan = !isPassedLaw(u) && !!u.stage && u.type !== 'grant';
+    if (at === 'stopped') return [];
+    const sure = at === 'law' || at === 'done';
     // 何が・いくらから・いくらに・いつからを書いた記録（政策の動きのページと同じ）は、変わること1つずつ
     if (u.changes?.length) {
+      // 記録が古くて、決まったかどうかが分からない案は、ページと同じく、案としても並べない
+      if (at === 'unsure') return [];
+      const plan = !sure;
       const own = u.changes.flatMap((c, i) => (startsIn(c.start, from.length === 7 ? `${from}-01` : from, to) || (ahead && c.start?.none) ? [{ c, i }] : []));
       return own.map(({ c, i }) => ({ u, id: rowKey(u, i), plan, name: c.name, line: `${changeSay(c)}（${startSay(c, today)}）` }));
     }
-    const row = { u, id: u.id, plan, name: `${aiMark(aiTitle(u))}${u.title}` };
+    const row = { u, id: u.id, plan: !sure && !!u.stage && u.type !== 'grant' && !DONE_STEP.test(u.stage.steps[u.stage.index] ?? ''), name: `${aiMark(aiTitle(u))}${u.title}` };
     if (u.qa?.when && datesIn(u.qa.when).some(within)) return [{ ...row, line: u.qa.when }];
     return datesIn(/から/.test(u.title) ? u.title : '').some(within) ? [{ ...row, line: '' }] : [];
   });
@@ -3808,13 +3828,16 @@ function ansBudgetTurns(year: YearSaid | null, ctx: ChatContext): ChatReply | nu
 
 const inParen = (text: string | undefined): string => (text ? `（${text}）` : '');
 
-/** 変わること（「政策の動き」のページの行1つ）が、どこまで決まったものか。ページの分け方と同じ */
-function standing(u: UpdateItem, ctx: ChatContext): string {
-  const m = ctx.model.matterOf(u.id);
-  if (isPassedLaw(u)) return '成立した法律';
-  if (isStopped(u, m)) return '法律にならなかった案';
-  return m?.origin === 'bill' ? '国会に出ている案' : '政府の案';
-}
+/** 変わること（「政策の動き」のページの行1つ）が、どこまで決まったものか。分け方は、ページと同じ（lib/changes.ts の placeOf） */
+const STANDING: Readonly<Record<Place, string>> = {
+  law: '成立した法律',
+  done: '成立した予算',
+  stopped: '法律にならなかった案',
+  bill: '国会に出ている案',
+  plan: '政府の案',
+  unsure: '政府の案だったもの。決まったかどうかは、この記録では分かりません'
+};
+const standing = (u: UpdateItem, ctx: ChatContext): string => STANDING[placeOf(ctx.model, u, ctx.today)];
 
 /**
  * 変わること1つの説明。変わることが1つの動きなら、その動きの説明（ansUpdate）と同じ。いくつもある動き（税制改正の大綱）なら、聞かれた1つだけ：
@@ -3825,11 +3848,13 @@ function ansChange({ u, i }: ChangeRef, ctx: ChatContext): ChatReply {
   const c = u.changes![i]!;
   if (u.changes!.length < 2) return a;
   const qa = c.qa ?? u.qa;
-  const word = updateStage(u, ctx.model.matterOf(u.id))?.word;
+  const at = placeOf(ctx.model, u, ctx.today);
+  const word = stageOn(u, ctx);
   // 国会にまだ出していない案は、段階のことば（「閣議決定」）だけでは、もう決まったように読める
-  const ahead = !!u.stage && u.stage.steps.indexOf('国会審議') > u.stage.index;
+  const ahead = at === 'plan' && !!u.stage && u.stage.steps.indexOf('国会審議') > (movedOn(u, ctx)?.cur ?? u.stage.index);
+  const whole = `（${aiMark(aiTitle(u))}${u.title}）`;
   const lines = [
-    `「${c.name}」は、${standing(u, ctx)}（${aiMark(aiTitle(u))}${u.title}）に入っています。`,
+    at === 'unsure' ? `「${c.name}」は、${STANDING.plan}${whole}に入っていました。決まったかどうかは、この記録では分かりません。` : `「${c.name}」は、${STANDING[at]}${whole}に入っています。`,
     toFace(c.to).kind === 'text' ? '' : `・いくら：${changeSay(c)}${inParen(c.note)}`,
     ...(qa ? [`・何が変わる：${qa.what}`, `・だれに関係：${qa.who ?? c.who ?? ''}`, `・いつから：${qa.when}`] : []),
     ...(c.more ?? []).map(f => `・${f.k}：${f.v ?? (f.list ?? []).map(x => `${x.name} ${x.v}`).join('、')}`),
@@ -3868,7 +3893,8 @@ function changeList(words: readonly string[], refs: readonly ChangeRef[], main: 
   if (!rows.length || rows.length > CHANGE_ROWS) return null;
   const row = ([r, ...more]: ChangeRef[]): string => {
     const c = r!.u.changes![r!.i]!;
-    const from = isStopped(r!.u, ctx.model.matterOf(r!.u.id)) ? '' : startWords(c, ctx.today);
+    const at = placeOf(ctx.model, r!.u, ctx.today);
+    const from = at === 'stopped' || at === 'unsure' ? '' : startWords(c, ctx.today);
     return `・${c.name}：${changeSay(c)}${c.note ? `。${c.note}` : ''}（${standing(r!.u, ctx)}${more.length ? `が${more.length + 1}つ` : ''}${from && `。${from}`}）`;
   };
   return {
@@ -3881,7 +3907,7 @@ function changeList(words: readonly string[], refs: readonly ChangeRef[], main: 
 const FOR_WHOM_RE = /だれ|誰|対象|条件(?!(?:が|は|も)?(?:変|厳|緩|ゆる|きび))|使え|もらえ|受け(?:取|ら)/;
 /** その変わることの「だれに関係」の行。成立しなかった案には、出さない */
 const forWhom = ({ u, i }: ChangeRef, ctx: ChatContext): string[] => {
-  const who = isStopped(u, ctx.model.matterOf(u.id)) ? undefined : (u.changes![i]!.qa ?? u.qa)?.who;
+  const who = placeOf(ctx.model, u, ctx.today) === 'stopped' ? undefined : (u.changes![i]!.qa ?? u.qa)?.who;
   return who ? [`・だれに関係：${who}`] : [];
 };
 /** 変わることの短い答えに、ほかの答え（a）のボタンと出典を足す */
