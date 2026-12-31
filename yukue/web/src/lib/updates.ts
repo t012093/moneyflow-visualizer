@@ -160,6 +160,22 @@ export function matterStop(m: Pick<Matter, 'stop' | 'events' | 'origin'> & Parti
   return top && hit ? { label: hit[0], idx: top.idx } : null;
 }
 
+/**
+ * 成立しなかった案が、どうなったか。国会の記録のことば（「未了」「本院議了」）を、ふだんのことばに。止まっていなければ空
+ * （政策の動きの「成立しなかった案」と、ホームの法案の図）
+ */
+export function endWord(m: Pick<Matter, 'stop' | 'events' | 'origin'>): string {
+  const stop = matterStop(m);
+  if (!stop) return '';
+  const text = stop.idx != null ? (m.events[stop.idx]?.text ?? '') : '';
+  const house = /^(衆議院|参議院)/.exec(text)?.[1];
+  if (/否決/.test(text)) return `${house ?? '国会'}で否決`;
+  if (/議決不要/.test(stop.label)) return `${house ?? '国会'}で、採決しないことに`;
+  if (/未了|廃案/.test(stop.label)) return '話し合いが終わらず';
+  if (/撤回/.test(stop.label)) return '取り下げ';
+  return stop.label;
+}
+
 /* ---------- 案件のいまの段階（どの画面・答えも、この読み方とことば） ---------- */
 
 /**

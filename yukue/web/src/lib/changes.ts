@@ -18,7 +18,7 @@ import { dayParts, dayPlain, dayText, daysBetween, fyOf, jstDayOf } from './date
 import { COUNT_DAYS } from './due.ts';
 import { NEWS_DAYS } from './homeNews.ts';
 import { staleOf } from './stale.ts';
-import { callState, groupByDay, isPassedLaw, matterStop, safeLinks, STOPPED, twinSeen, type CallState, type DayGroup } from './updates.ts';
+import { callState, endWord, groupByDay, isPassedLaw, matterStop, safeLinks, STOPPED, twinSeen, type CallState, type DayGroup } from './updates.ts';
 
 /* ---------- いつから ---------- */
 
@@ -252,19 +252,6 @@ const plainLine = (u: UpdateItem | null, m: Matter): ChangeLine => ({ key: u?.id
 const lineOf = (r: ChangeRow, end = ''): ChangeLine => ({ key: r.key, name: r.c.name, to: r.c.to, end, u: r.u, c: r.c, m: r.m, start: r.start });
 
 /* ---------- 成立しなかった案・話し合っている案 ---------- */
-
-/** 成立しなかった案が、どうなったか。国会の記録のことば（「未了」「本院議了」）を、ふだんのことばに */
-export function endWord(m: Matter): string {
-  const stop = matterStop(m);
-  if (!stop) return '';
-  const text = stop.idx != null ? (m.events[stop.idx]?.text ?? '') : '';
-  const house = /^(衆議院|参議院)/.exec(text)?.[1];
-  if (/否決/.test(text)) return `${house ?? '国会'}で否決`;
-  if (/議決不要/.test(stop.label)) return `${house ?? '国会'}で、採決しないことに`;
-  if (/未了|廃案/.test(stop.label)) return '話し合いが終わらず';
-  if (/撤回/.test(stop.label)) return '取り下げ';
-  return stop.label;
-}
 
 /**
  * 話し合っている案の、いつからの列の代わり：いまどこで話し合っているか。人が書いた動き（u）より、議案の記録（m）のほうが新しければ、

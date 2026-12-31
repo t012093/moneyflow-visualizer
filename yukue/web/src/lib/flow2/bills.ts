@@ -6,7 +6,7 @@ import type { Matter, MatterEvent } from '../../types.ts';
 import { eventDateLabel } from '../dates.ts';
 import { PROMULGATION_UNDATED_SHORT, isBill } from '../matters.ts';
 import { phrases } from '../phrase.ts';
-import { matterStop } from '../updates.ts';
+import { endWord, matterStop } from '../updates.ts';
 
 /** 0 提出 ／ 1 一方の院で可決 ／ 2 成立 ／ 3 公布 */
 export type Gate = 0 | 1 | 2 | 3;
@@ -25,9 +25,9 @@ export interface BillLine {
   house: '衆議院' | '参議院' | null;
   /** 先に可決した院（記録が無ければ null） */
   first: '衆議院' | '参議院' | null;
-  /** いまの節目に着いた日と、そのこと（「12月11日（金）成立」「参議院に提出、12月4日（金）」） */
+  /** いまの節目に着いた日と、そのこと（「12月11日（金）成立」「参議院に提出、12月4日（金）」「参議院に提出、12月4日（金）。話し合いが終わらず」） */
   when: string;
-  /** 節目の名前の横に出す、短い形（着いた日だけ。提出と止まったものは when と同じ） */
+  /** 節目の名前の横に出す、短い形（着いた日だけ。提出は when と同じ。止まったものは、止まった日とそのこと。日の記録が無ければ、そのことだけ） */
   brief: string;
   /** 着いた日（分からなければ空）。並べるときに使う */
   at: string;
@@ -106,7 +106,13 @@ export function billLines(items: readonly BillMatter[], today: string): BillLine
       let when = event ? `${day}${what}` : `${what}（${PROMULGATION_UNDATED_SHORT}）`;
       let brief = event ? day : when;
       if (gate === 0) when = brief = `${house ?? '国会'}に提出${day && `、${day}`}`;
-      if (stopped) when = brief = stopEvent ? `${eventDateLabel(stopEvent.date, today)}${stopEvent.text}` : `${when}　${word}`;
+      // 国会の記録のことば（「未了」）は、ふだんのことばに（lib/updates.ts の endWord）
+      const end = endWord(m);
+      if (stopEvent) when = brief = `${eventDateLabel(stopEvent.date, today)}${end}`;
+      else if (stopped) {
+        when = `${when}。${end}`;
+        brief = end;
+      }
       const l = m.links[0];
       const passed = m.events.find(e => PASSED.test(e.text))?.text;
       const first = !passed ? null : passed.startsWith('参議院') ? '参議院' : '衆議院';

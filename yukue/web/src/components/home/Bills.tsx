@@ -6,6 +6,7 @@ import { drawnText, gatesLayout, latestBill } from '../../lib/flow2/gates.ts';
 import type { Model } from '../../data/model.ts';
 import { useApp, useUi } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
+import { updatesPageOf } from '../../state/updatesPage.ts';
 import { SrcLink } from '../Bits.tsx';
 import { FileNote } from '../FileNote.tsx';
 import { Gates } from '../flow2/Gates.tsx';
@@ -62,7 +63,7 @@ export function Bills() {
             <ul>
               {layout.rest.map(b => (
                 <li key={b.id}>
-                  <a className="lnk" href={billHref(model, b.id)}>
+                  <a className="lnk" href={billHref(model, b.id, today)}>
                     <Ja text={b.name} title />
                   </a>
                   <span className="hm-q">{b.when}</span>
@@ -86,15 +87,20 @@ export function Bills() {
   );
 }
 
-/** 法案のページ：政策の動きの一覧にあればそこ、無ければウォッチの案件（ウォッチの画面の一覧は、法案を全部は並べない） */
-const billHref = (model: Model, id: string): string => routeHref(model.upById.has(id) ? 'updates' : 'watch', textArg(id));
+/** 法案のページ：政策の動きにあればそこ（何が変わるかの行か、一覧の1件）、無ければウォッチの案件（ウォッチの画面の一覧は、法案を全部は並べない） */
+function billHref(model: Model, id: string, today: string): string {
+  const arg = textArg(id);
+  const at = updatesPageOf(model, arg, today);
+  return routeHref(at.kind === 'list' || at.key ? 'updates' : 'watch', arg);
+}
 
 function BillEnd({ bill }: { bill: BillLine }) {
   const { model } = useApp();
+  const { today } = useUi();
   return (
     <div className="hm-bill-a">
       <WatchButton id={bill.id} />
-      <a className="lnk" href={billHref(model, bill.id)}>
+      <a className="lnk" href={billHref(model, bill.id, today)}>
         くわしく見る
       </a>
       {bill.link && <SrcLink link={{ name: bill.link.url.includes('shugiin') ? '衆議院のページで経過を見る' : bill.link.name, url: bill.link.url }} />}

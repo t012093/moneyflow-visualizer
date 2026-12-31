@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { buildModel } from '../data/model.ts';
 import { appData, matter, update } from '../test/fixtures.ts';
 import type { Change, Matter, MatterEvent, UpdateItem } from '../types.ts';
-import { billTrack, changesPage, draftTrack, endWord, fromWord, idOfKey, keyFor, lawName, linkName, sessionText, startPlain, startsIn, startView, startWords, talkView, toFace, type ChangesPage, type TrackStop } from './changes.ts';
+import { billTrack, changesPage, draftTrack, fromWord, idOfKey, keyFor, lawName, linkName, sessionText, startPlain, startsIn, startView, startWords, talkView, toFace, type ChangesPage, type TrackStop } from './changes.ts';
+import { endWord } from './updates.ts';
 
 const DAY = '2026-12-31';
 const SESSIONS = [

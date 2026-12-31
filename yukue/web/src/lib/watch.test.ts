@@ -1802,6 +1802,8 @@ describe('審議が止まった案件の説明（ウォッチの案件の「審�
     expect(stoppedRecord(m, '2026-12-09')).toEqual({ told: '11月6日（金）に衆議院で否決されました', label: '本院議了' });
     // 「されました」を付けられないことばには「となりました」。年がちがえば年も
     expect(stoppedNote({ origin: bill, stop: '未了', events: [ev('2026-06-20', '参議院で審議未了')] }, '2027-01-10')).toBe('2026年6月20日（土）に参議院で審議未了となりました。いまの状況は「未了」です');
+    // 「未了」は、国会だけのことばなので、その意味も言う（止まった日の記録は無い）
+    expect(stoppedNote({ origin: bill, stop: '未了', events: [ev('2026-12-04', '提出')] }, '2026-12-31')).toBe('国会が閉じるまでに、話し合いが終わりませんでした。いまの状況は「未了」です');
     // 止まったことを記録した出来事が無い・文が審議状況のことばと同じなら、審議状況だけ
     expect(stoppedNote({ origin: bill, stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('いまの状況は「本院議了」です');
     expect(stoppedNote({ origin: bill, stop: '否決', events: [ev('2026-11-06', '否決')] }, '2026-12-09')).toBe('いまの状況は「否決」です');
@@ -1842,6 +1844,8 @@ describe('審議が止まった案件の説明（ウォッチの案件の「審�
     // 出来事の文が審議状況のことばと同じなら、出来事は出さない。止まったことを記録した出来事が無ければ、日も出さない
     expect(stoppedState({ origin: bill, stop: '撤回', events: [ev('2026-06-01', '提出'), ev('2026-06-10', '撤回')] }, '2026-12-17')).toEqual({ date: '2026-06-10', day: '6月10日（水）', label: '撤回', event: null });
     expect(stoppedState({ origin: bill, stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-17')).toEqual({ date: null, day: null, label: '本院議了', event: null });
+    // 「未了」は、出来事の代わりに、その意味
+    expect(stoppedState({ origin: bill, stop: '未了', events: [ev('2026-12-04', '提出')] }, '2026-12-31')).toEqual({ date: null, day: null, label: '未了', event: '国会が閉じるまでに、話し合いが終わりませんでした' });
     // 動いている案件・閉会中審査は null
     expect(stoppedState({ origin: bill, events: [ev('2026-12-14', '参議院で可決')] }, '2026-12-17')).toBeNull();
     expect(stoppedState({ origin: bill, events: [ev('2026-12-14', '衆議院で閉会中審査')] }, '2026-12-17')).toBeNull();
