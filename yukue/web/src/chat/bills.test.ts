@@ -965,6 +965,27 @@ describe('題だけを載せている法案（何が変わるかを、まだ書�
     }
   });
 
+  it('年だけがちがう法案と、題のはじめが同じ法案があっても、言われた題のもの（年の数は、どちらの書き方でも）', () => {
+    const titles = {
+      'shu-222-41': '令和八年度の港の支援に関する法律の施行に伴う関係法律の整備に関する法律案',
+      'shu-222-42': '令和九年度の港の支援に関する法律案',
+      'shu-222-43': '令和八年度の港の支援に関する法律案'
+    };
+    const ports = Object.entries(titles).map(([id, title]) => bill(id, title, '衆議院で審議中', {}));
+    const model = buildModel(appData({ matters: { ...DATA.matters, items: ports.map(b => b.m) }, updates: { ...DATA.updates, items: ports.map(b => b.u) } }), undefined, now.getTime());
+    const watch = (q: string): unknown => {
+      const s = new AppStore(model, { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => now }).getState();
+      return localAnswer(q, { model, state: s, screen: screenLabel(model, s), today: DAY31 }).effects;
+    };
+    for (const [id, title] of Object.entries(titles)) {
+      for (const t of [title, title.replace('八', '8').replace('九', '9')]) {
+        for (const q of [`「${t}」をウォッチして`, `${t}をウォッチして`]) expect(watch(q), q).toEqual([{ kind: 'watch-matter', id: `gian:${id}` }]);
+      }
+    }
+    // 題を略していても、年のちがうものと取りちがえない
+    for (const q of ['「令和九年度の港の支援の法案」をウォッチして', '「令和9年度の港の支援の法案」をウォッチして', '令和九年度の港の支援の法案をウォッチして']) expect(watch(q), q).toEqual([{ kind: 'watch-matter', id: 'gian:shu-222-42' }]);
+  });
+
   it('同じ題の法案がいくつもあれば、どれも、番号を添えて。中身を聞かれたら、中身を書いたものを先に', () => {
     const rows = ['・参議院議員提出の法案：いまは「参議院で継続審議」の段階です。', '・衆議院議員提出の法案（第221回国会・衆議院1号）：いまは「衆議院で継続審議」の段階です。', '・衆議院議員提出の法案（第221回国会・衆議院14号）：いまは「衆議院で継続審議」の段階です。'];
     for (const q of [`「${FUND}」は？`, `「${FUND}」は、その後どうなった？`]) expect(lines(q).slice(0, 4), q).toEqual([`「${FUND}」という題の案件が、3件あります。それぞれのいまの状態です。`, ...rows]);
