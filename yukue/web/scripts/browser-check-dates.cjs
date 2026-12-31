@@ -13,7 +13,8 @@
  *   ・画面の文字（見えない読み上げの文字と、読み上げの名前・title も）に、2けたの年（「25.08」「25.12.26」「27年」）や、
  *     決まりの外の形（かっこの無い曜日「12.14 月」・斜線「12/14」・ISO「2026-12-14」・「土曜」）が無い
  *   ・曜日の無い日（「12月5日」「2026年12月5日」）は、その画面が読んだデータの文（人が書いた文・集めた題と説明）にそのままあるものだけ
- *     （画面が組み立てた日付は、どれも曜日つき）
+ *     （画面が組み立てた日付は、どれも曜日つき。「政策の動き」の3つの所だけは、書き方がちがう：変わる日の列は、いつも年から。
+ *     開いた行の段階の線は、曜日なし。前といまの中身は、人が書いた値。形は changeDateProblems で見る）
  *   ・日付の言うことが、画面の日とデータに合っている：曜日が正しい。年は、画面の日と同じ年なら書かず、ちがえば書く。
  *     「あと8日」「きょう」「（3日前）」は、となりの日付までの日数と同じ。ホームの補助金の図の札だけは、左の札が言った年をくり返さない（dropProblems）
  *   ・ここまでを、時計を3日・15日（年が変わる）・40日進めた画面でも。外国の時刻の端末（ロサンゼルス）では、日本の端末と、どの字も同じ
@@ -23,8 +24,9 @@
  *   ・AIに聞くの、締切の答えにも、決まりの外の形が無い
  *   ・時計を3日・15日・40日進めたホームで、最初の画面（スクロールしない高さ。下のメニューに隠れる所は除く）に、集めた日時とその古さ（「3日前」）が出る
  *     （年が変われば、集めた日は年から書く）
- *   ・時計を8日・60日進めたとき（集めるしくみが止まったとき。src/lib/stale.ts）：制度をさがす・ウォッチ・マイページ・申請の準備・政策の動き・さがすの帯と、
- *     ホームの受付中の補助金と、ページの終わりに、いつまでの情報かが、切れずに出る。広い窓では、はじめに押すものが最初の画面に残る。集めた日には出ない
+ *   ・時計を8日・60日進めたとき（集めるしくみが止まったとき。src/lib/stale.ts）：制度をさがす・ウォッチ・マイページ・申請の準備・政策の動き・
+ *     動きの一覧・さがすの帯と、ホームの受付中の補助金と、ページの終わりに、いつまでの情報かが、切れずに出る。広い窓では、はじめに押すものが
+ *     最初の画面に残る。集めた日には出ない。「政策の動き」の帯は、法律と法案の記録がいつまでのものか（記録が新しいあいだは、言わない）
  *   ・予算の年度が終わった次の日の、お金の流れの段階の線：執行は済み、いまの段階は無く、年度が終わった日を言う
  * 測るのは、サイトの書体が入った状態（scripts/lib/faces.cjs）。
  */
@@ -396,8 +398,6 @@ async function stale(R, width, pin, days) {
   const where = `${width} 集めてから${days}日`;
   const height = width <= 600 ? 844 : 900;
   const got = data.updates.generatedAt;
-  const until = forms.dayText(forms.jstOf(got).ymd, day);
-  const line = staleLineOf(data, day, width < COL.rows);
   const grants = `${forms.dayText(forms.jstOf((data.jgrants || data.updates).generatedAt).ymd, day)}までに集めた分です。そのあとに始まった補助金は、入っていません。`;
   /** sel の要素：見える文字、切れているか、最初の画面に入るか */
   const read = (page, sel) =>
@@ -422,6 +422,8 @@ async function stale(R, width, pin, days) {
     for (const p of pagesOf(R).filter(x => x.who === who && STALE_BANDS.includes(x.name))) {
       await toPage(page, p);
       const s = await read(page, '#main .k-stale');
+      const line = staleLineOf(data, day, width < COL.rows, p.name);
+      const until = forms.dayText(forms.jstOf(p.name === '政策の動き' && data.matters ? data.matters.generatedAt : got).ymd, day);
       if (!days || (p.name === '政策の動き' && !staleAt(data.matters.generatedAt, day))) check(`${where} ${p.name}`, days ? '古い情報：法律と法案の記録が新しいあいだは、帯では言わない' : '古い情報：集めた日には、何も言わない', s.lines.length === 0, s.lines);
       else {
         check(`${where} ${p.name}`, '古い情報：いつまでの情報かを、帯で1回だけ言い、どこも切れない', s.lines.length === 1 && s.lines[0].t === line && s.lines[0].whole && s.over <= 0, { got: s, want: line });

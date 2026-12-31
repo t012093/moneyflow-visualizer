@@ -262,12 +262,18 @@ const laterOf = data => {
   return { ymd: newer.map(x => x.day).sort().pop(), what: words.length ? [law, `${words.join('・')}のおもな動き`].filter(Boolean).join('と、') : `${law}の動き` };
 };
 /**
- * 載せている情報が古いときに、帯が言う文（lib/stale.ts の staleText・staleShortText と同じ決まり）。電話の幅では短い形。古くなければ null
+ * 載せている情報が古いときに、帯が言う文（components/StaleLine.tsx と同じ決まり）。電話の幅（narrow）では短い形。古くなければ null。
+ * page は画面の名前（checks/shared/pages.cjs の pagesOf）：「政策の動き」（ふだんのページ）は、法律と法案の記録がいつまでのものか。
+ * 制度をさがす（どの表示でも）は、電話の幅では、はじめの文だけ
  */
-const staleLineOf = (data, today, narrow) => {
+const staleLineOf = (data, today, narrow, page = '') => {
+  const bills = page === '政策の動き' && data.matters && staleAt(data.matters.generatedAt, today);
+  if (bills && narrow) return `${bills.day}までの記録です。`;
+  if (bills && jst(data.matters.generatedAt).ymd !== jst(data.updates.generatedAt).ymd) return `法律と法案の記録は、${bills.day}までのものです（${bills.age}日前）。そのあとの動きは、入っていません。`;
   const old = staleAt(data.updates.generatedAt, today);
   if (!old) return null;
   const later = laterOf(data);
+  if (narrow && /^(?:制度をさがす|すべての制度|受付中の補助金)/.test(page)) return `${old.day}までの情報です。`;
   if (narrow) return `${old.day}までの情報です。そのあとの分は、${later ? 'おもな動きだけです' : '入っていません'}。`;
   const rest = later ? `そのあとの分は、${later.what}だけが入っています（${forms.dayText(later.ymd, today)}まで）。` : 'そのあとの動きや補助金は、入っていません。';
   return `載せている情報は、${old.day}までのものです（${old.age}日前）。${rest}`;
