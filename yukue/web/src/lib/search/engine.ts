@@ -400,25 +400,31 @@ export function markQuery(text: string, q: MarkQuery): TextPart[] {
   });
 }
 
-/** text の中の、ことば q.terms の前後。1か所に入りきらないことばは、そのことばの前後をあとに続ける */
+/** text の中の、ことば q.terms の前後。1か所に入りきらないことばは、そのことばの前後も。書いてある順に並べ、離れた所は「…」でつなぐ（重なる所・となり合う所は、ひとつづきに） */
 function aroundTerms(text: string, q: MarkQuery): string {
-  let out = '';
+  const spans: { from: number; to: number }[] = [];
   let left = q.terms;
   while (left.length) {
     const parts = markQuery(text, { ...q, terms: left });
     const at = parts.findIndex(p => p.hit);
     if (at < 0) break;
-    const before = parts.slice(0, at).map(p => p.text).join('');
-    const after = parts.slice(at).map(p => p.text).join('');
-    const piece = (before.length > BEFORE ? '…' + before.slice(before.length - BEFORE) : before) + (after.length > AFTER ? after.slice(0, AFTER) + '…' : after);
-    out += out.endsWith('…') && piece.startsWith('…') ? piece.slice(1) : piece;
+    const start = parts.slice(0, at).reduce((n, p) => n + p.text.length, 0);
+    const span = { from: Math.max(0, start - BEFORE), to: Math.min(text.length, start + AFTER) };
+    spans.push(span);
     // はじめに当たったことばは、必ず入っている（入っていなくても、くり返さない）
     const hit = foldText(parts[at]?.text ?? '');
     const first = left.find(t => hasTerm(hit, t, false) || hasWord(hit, t, q));
-    const seen = foldText(piece);
+    const seen = foldText(text.slice(span.from, span.to));
     left = left.filter(t => t !== first && !hasWord(seen, t, q));
   }
-  return out;
+  const runs: { from: number; to: number }[] = [];
+  for (const s of spans.sort((a, b) => a.from - b.from)) {
+    const last = runs.at(-1);
+    if (last && s.from <= last.to + 1) last.to = Math.max(last.to, s.to);
+    else runs.push({ ...s });
+  }
+  if (!runs.length) return '';
+  return `${runs[0]!.from > 0 ? '…' : ''}${runs.map(r => text.slice(r.from, r.to)).join('…')}${runs.at(-1)!.to < text.length ? '…' : ''}`;
 }
 
 /**

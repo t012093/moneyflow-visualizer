@@ -9,7 +9,7 @@ import { fileUnsure } from '../../data/fileState.ts';
 import { callProgram } from '../../lib/callProgram.ts';
 import { dayText } from '../../lib/dates.ts';
 import { asRecorded } from '../../lib/stale.ts';
-import { aiTitle, aiWritten, callState, changesHit, isStopped, twinSeen, updateStage } from '../../lib/updates.ts';
+import { aiTitle, aiWritten, callState, changesHit, insideHit, isStopped, twinSeen, updateStage } from '../../lib/updates.ts';
 import { rowDue } from '../../lib/updateRow.ts';
 import { useApp } from '../../state/context.ts';
 import type { UpdateItem } from '../../types.ts';
@@ -40,12 +40,12 @@ function Meta({ u, watched }: { u: UpdateItem; watched: boolean }) {
   );
 }
 
-/** 絞り込みのことばが、題や要約ではなく、変わること（開いた中）にあるとき：どれに当たったか */
+/** 絞り込みのことばが、題や要約ではなく、開いた中にあるとき：どこに当たったか（変わることの名前） */
 const HITS_SHOWN = 3;
 function HitIn({ u, query }: { u: UpdateItem; query: string }) {
   const { model } = useApp();
   const hits = changesHit(u, query);
-  if (!hits.length) return null;
+  if (!hits.length) return insideHit(u, query) ? <P className="up-in">さがしたことばは、開くと出る説明にあります</P> : null;
   const names = hits.slice(0, HITS_SHOWN).map(c => `「${c.name}」`).join('');
   return <P className="up-in">{`${isStopped(u, model.matterOf(u.id)) ? '案の中身' : '変わること'}：${names}${hits.length > HITS_SHOWN ? `ほか${hits.length - HITS_SHOWN}つ` : ''}`}</P>;
 }

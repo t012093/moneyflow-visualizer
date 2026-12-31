@@ -400,6 +400,10 @@ describe('当たった所の抜き出し', () => {
     // 離れた2か所
     const far = at('予算', '', `医療のこと。${'い'.repeat(60)}介護のこと。`, '医療 介護');
     expect(far).toBe(`説明：医療のこと。${'い'.repeat(30)}…${'い'.repeat(14)}介護のこと。`);
+    // 重なる2か所・となり合う2か所は、ひとつづきに（まん中を「…」で切らない）。離れた所は、書いてある順に
+    const two = (gap: number, words: string): string | undefined => at('予算', '', `${'あ'.repeat(20)}医療${'い'.repeat(gap)}介護${'う'.repeat(60)}`, words);
+    for (const gap of [33, 40, 48, 49]) for (const words of ['医療 介護', '介護 医療']) expect(two(gap, words), `${gap} ${words}`).toBe(`説明：…${'あ'.repeat(14)}医療${'い'.repeat(gap)}介護${'う'.repeat(34)}…`);
+    for (const words of ['医療 介護', '介護 医療']) expect(two(50, words), words).toBe(`説明：…${'あ'.repeat(14)}医療${'い'.repeat(34)}…${'い'.repeat(14)}介護${'う'.repeat(34)}…`);
     // 2つの欄
     expect(at('予算', '医療給付費', '年金・介護など', '介護 医療')).toBe('別名：医療給付費 ／ 説明：年金・介護など');
   });

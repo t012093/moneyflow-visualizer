@@ -105,6 +105,23 @@ describe('結果の形（種類ごと）', () => {
     expect(first(c, '電気自動車の重量税').exact).toBe(false);
   });
 
+  it('政策の動き：開いた中の「何が変わる・だれに関係・いつから」（人が書いたもの）でも見つかる。変わることが2つ以上あれば、それぞれの説明で', () => {
+    const qa = { what: '耐火建築物の決まりが変わります。', who: '国と自治体です。', when: 'まだ決まっていません。' };
+    const change = { name: '庁舎の決まり', to: '新しくする', checked: '2026-12-31' };
+    const c = updatesCorpus([
+      update({ id: 'one', title: '庁舎の法律が公布', type: 'law', qa, changes: [change] }),
+      update({ id: 'none', title: '建物の計画を閣議決定', type: 'system', qa: { ...qa, what: '免震の建物を増やします。' } }),
+      update({ id: 'two', title: '学校の法律が公布', type: 'law', qa: { ...qa, what: '木造の校舎のことです。' }, changes: [change, { ...change, name: '校庭の決まり', qa: { what: '芝生を植えやすくします。', when: 'まだ決まっていません。' } }] }),
+      update({ id: 'ai', title: '駅の法律が公布', type: 'law', qa: { ...qa, what: '改札の決まりが変わります。' }, enriched: 'ai' })
+    ]);
+    const ids = (q: string): string[] => searchCorpus(c, parseQuery(q), 9).hits.map(h => h.id);
+    expect(ids('耐火建築物')).toEqual(['one']);
+    expect(first(c, '耐火建築物').excerpt).toContain('耐火建築物の決まりが変わります。');
+    expect(ids('免震')).toEqual(['none']);
+    expect(first(c, '免震').excerpt).toBe('説明：免震の建物を増やします。 国と自治体です。 まだ決まっていません。');
+    expect([ids('木造'), ids('芝生'), ids('改札')]).toEqual([[], ['two~2'], []]);
+  });
+
   it('政策の動き：公募・意見募集は、段階の名前を説明に書かず、段階と締切を持つ（きょうの状態は、画面が日付で決める）', () => {
     const stage = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
     const hit = first(

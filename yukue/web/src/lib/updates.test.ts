@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { matter, program, update } from '../test/fixtures.ts';
-import type { JGrant, Matter, Program, UpdateItem } from '../types.ts';
+import type { Change, JGrant, Matter, Program, UpdateItem } from '../types.ts';
 import { callProgram, grantProgram } from './callProgram.ts';
 import { areaLabel, areaParts, filterJGrants, isListedGrant, jgrantPhase, jgrantProcedureCount } from './jgrants.ts';
 import {
@@ -22,6 +22,7 @@ import {
   lastRecorded,
   marksStep,
   matchesQuery,
+  insideHit,
   changesHit,
   eventAi,
   matterAi,
@@ -162,6 +163,31 @@ describe('政策の動き：並べ方と絞り込み', () => {
     expect(hit('大綱 防衛')).toBe('false ');
     expect(hit('')).toBe('true ');
     expect(changesHit(update({ id: 'x', title: '題' }), '肝炎')).toEqual([]);
+  });
+
+  it('キーワードは、開いた中の「何が変わる・だれに関係・いつから」も見る（人が書いたものだけ）', () => {
+    const qa = { what: '耐火建築物の決まりが変わります。', who: '豪雪地帯の自治体です。', when: '2027年4月1日（木）からです。' };
+    const one: Change = { name: '庁舎を建てるときの決まり', to: '新しくする', start: { on: '2027-04-01' }, checked: '2026-12-31' };
+    const law = (over: Partial<UpdateItem>): UpdateItem => update({ id: 'law', title: '庁舎の法律が公布', type: 'law', summary: '庁舎の決まりを変える法律です。', ministry: '国土交通省', qa, ...over });
+    // 変わることが1つ：その行に書いてある
+    const single = law({ changes: [one] });
+    for (const q of ['耐火建築物', '豪雪地帯', '庁舎 耐火建築物']) {
+      expect(matchesQuery(single, q), q).toBe(true);
+      expect(changesHit(single, q).map(c => c.name), q).toEqual(['庁舎を建てるときの決まり']);
+      expect(insideHit(single, q), q).toBe(false);
+    }
+    // 変わることが無い：開いた中の説明にある、とだけ言う。行に出ている字だけで足りれば、言わない
+    const none = law({});
+    expect([matchesQuery(none, '耐火建築物'), changesHit(none, '耐火建築物'), insideHit(none, '耐火建築物')]).toEqual([true, [], true]);
+    expect([matchesQuery(none, '国土交通省 庁舎'), insideHit(none, '国土交通省 庁舎'), insideHit(none, '')]).toEqual([true, false, false]);
+    expect(matchesQuery(none, '防衛')).toBe(false);
+    // 変わることが2つ以上：それぞれの説明を見る（動きの全体の説明には、別の行のことも書いてあるため）
+    const two = law({ changes: [{ ...one, qa: { what: '役所の建物の決まりです。', when: '2027年4月1日（木）からです。' } }, { ...one, name: '学校の決まり', qa: { what: '木で建てやすくします。', when: '2027年4月1日（木）からです。' } }] });
+    expect([matchesQuery(two, '耐火建築物'), matchesQuery(two, '木で建てやすく')]).toEqual([false, true]);
+    expect(changesHit(two, '木で建てやすく').map(c => c.name)).toEqual(['学校の決まり']);
+    // AIが書いた説明は、見ない（どこに当たったかを、AIの札なしで出してしまうため）
+    const ai = law({ enriched: 'ai' });
+    expect([matchesQuery(ai, '耐火建築物'), insideHit(ai, '耐火建築物')]).toEqual([false, false]);
   });
 
   it('キーワードは、題・要約・発表元を見る。全角と半角、大文字と小文字は区別しない', () => {

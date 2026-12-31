@@ -19,33 +19,47 @@ export const withoutNoise = (items: readonly UpdateItem[]): UpdateItem[] => item
 /** 全角・半角、大文字・小文字のちがいをそろえる */
 export const normalizeText = (s: string): string => s.normalize('NFKC').toLowerCase();
 
+const qaTexts = (qa: UpdateItem['qa'] | Change['qa']): string[] => [qa?.what, qa?.who, qa?.when].filter((x): x is string => !!x);
 /** 変わること（changes）1つに書いてあること：説明（だれに・いくらから、いくらに・いつから・つづきの項目） */
 export const changeDetails = (c: Change): string[] =>
-  [c.who, c.from, c.to, c.note, c.qa?.what, c.qa?.who, c.qa?.when, c.group, ...(c.more ?? []).map(f => `${f.k}：${f.v ?? (f.list ?? []).map(x => `${x.name} ${x.v}`).join('、')}`)].filter((x): x is string => !!x);
+  [c.who, c.from, c.to, c.note, ...qaTexts(c.qa), c.group, ...(c.more ?? []).map(f => `${f.k}：${f.v ?? (f.list ?? []).map(x => `${x.name} ${x.v}`).join('、')}`)].filter((x): x is string => !!x);
+/**
+ * 動きの「何が変わる・だれに関係・いつから」（人が書いたもの）。変わることが1つの動きの説明は、ここに書いてある（2つ以上なら、1つずつの qa にあるので、入れない）。
+ * AIが書いた文も、入れない（どこに当たったかを、AIの札なしで出してしまうため）
+ */
+export const ownDetails = (u: UpdateItem): string[] => (aiWritten(u) || (u.changes?.length ?? 0) > 1 ? [] : qaTexts(u.qa));
 /** 名前・ほかの呼び方と、説明。ことばでさがすときに見る字（動きの一覧の絞り込み・AIに聞く） */
 export const changeTexts = (c: Change): string[] => [c.name, ...(c.aka ?? []), ...changeDetails(c)];
 
 const termsOf = (query: string): string[] => normalizeText(query).split(/\s+/).filter(Boolean);
 const rowText = (u: UpdateItem): string => normalizeText(`${u.title}\n${u.summary}\n${u.ministry}`);
 
-/** キーワード（空白で区切ると、すべてを含むもの）。題・要約・発表元と、変わること（法律や案の中身）を見る */
+/** 行に出ていない、開いた中の字：「何が変わる・だれに関係・いつから」と、変わること（法律や案の中身） */
+const insideText = (u: UpdateItem): string => normalizeText([...ownDetails(u), ...(u.changes ?? []).flatMap(changeTexts)].join('\n'));
+
+/** キーワード（空白で区切ると、すべてを含むもの）。題・要約・発表元と、開いた中の説明を見る */
 export function matchesQuery(u: UpdateItem, query: string): boolean {
   const terms = termsOf(query);
   if (!terms.length) return true;
   const own = rowText(u);
   const left = terms.filter(t => !holdsWord(own, t));
   if (!left.length) return true;
-  const more = normalizeText((u.changes ?? []).flatMap(changeTexts).join('\n'));
+  const more = insideText(u);
   return !!more && left.every(t => holdsWord(more, t));
 }
 
 /** キーワードのうち、行に出ている字（題・要約・発表元）に無いものが書いてある、変わること。行に、どこに当たったかを出すため。無ければ空 */
 export function changesHit(u: UpdateItem, query: string): Change[] {
   if (!u.changes?.length) return [];
-  const own = rowText(u);
-  const left = termsOf(query).filter(t => !holdsWord(own, t));
-  return left.length ? u.changes.filter(c => left.some(t => holdsWord(normalizeText(changeTexts(c).join('\n')), t))) : [];
+  const left = leftOver(u, query);
+  return left.length ? u.changes.filter(c => left.some(t => holdsWord(normalizeText([...changeTexts(c), ...ownDetails(u)].join('\n')), t))) : [];
 }
+
+/** 変わることの無い動きで、キーワードが、開いた中の説明（「何が変わる・だれに関係・いつから」）にだけあるか */
+export const insideHit = (u: UpdateItem, query: string): boolean => !u.changes?.length && leftOver(u, query).some(t => holdsWord(insideText(u), t));
+
+/** キーワードのうち、行に出ている字に無いもの */
+const leftOver = (u: UpdateItem, query: string): string[] => termsOf(query).filter(t => !holdsWord(rowText(u), t));
 
 export interface UpdateFilter {
   type: UpdateType | 'all';
