@@ -1850,7 +1850,7 @@ async function entries() {
         const cards = [...document.querySelectorAll(sel)];
         return cards.findIndex(c => c.contains(document.activeElement));
       }, UP);
-    await page.goto(BASE + '#updates');
+    await page.goto(BASE + '#updates/list');
     await page.waitForSelector('#v-updates .feed-more .btn');
     await closeDock();
     await fontsSettled(page);

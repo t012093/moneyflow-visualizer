@@ -11,6 +11,8 @@ function Day({ g, H, today }: { g: DayGroup; H: 'h3' | 'h4'; today: string }) {
   const d = dayParts(g.date);
   const id = `chg-day-${g.date}`;
   const text = dayText(g.date, today);
+  // きょうと年がちがう日は、年から（年が変わったあとの、前の年の日。docs/dates.md）
+  const year = d && text.startsWith(`${d.y}年`) ? `${d.y}年` : null;
   return (
     <li className="chg">
       <div className="chg-r">
@@ -19,6 +21,7 @@ function Day({ g, H, today }: { g: DayGroup; H: 'h3' | 'h4'; today: string }) {
           <Num n={g.items.length} after="件" />
         </H>
         <p className="chg-day" aria-hidden="true">
+          {year && <span className="chg-y">{year}</span>}
           <b>{d ? d.md : text}</b>
           {d && <span>（{d.dow}）</span>}
         </p>

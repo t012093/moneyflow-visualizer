@@ -108,8 +108,8 @@ export function ChangeTrack({ c, u, m, start, today }: { c: Change | null; u: Up
 /** 「食料品を買う、すべての人。」と「食料品を買う、すべての人です。」は、同じことを言っている */
 const plainWho = (s: string | undefined): string => (s ?? '').trim().replace(/(?:です)?。?$/, '');
 
-/** seen は、開くまえの行に出ている「だれに」（同じことを、開いた中でくり返さない） */
-export function ChangeDetails({ c, u, m, start, today, seen }: { c: Change; u: UpdateItem; m: Matter | null; start: StartView | null; today: string; seen?: string | undefined }) {
+/** of は、行の名前（ボタンの読み上げの名前に使う）。seen は、開くまえの行に出ている「だれに」（同じことを、開いた中でくり返さない） */
+export function ChangeDetails({ c, u, m, start, today, of, seen }: { c: Change; u: UpdateItem; m: Matter | null; start: StartView | null; today: string; of: string; seen?: string | undefined }) {
   const { model } = useApp();
   const passed = !!m && hasPassed(m);
   const qa = c.qa ?? u.qa;
@@ -142,7 +142,7 @@ export function ChangeDetails({ c, u, m, start, today, seen }: { c: Change; u: U
         </dl>
       )}
       <LawFoot m={m} u={u} links={u.links} />
-      <Acts u={u} matterId={model.matterIdOf(u.id)} today={today} of={c.name} />
+      <Acts u={u} matterId={model.matterIdOf(u.id)} today={today} of={of} />
     </>
   );
 }

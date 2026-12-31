@@ -154,6 +154,17 @@ describe('行を開いた中', () => {
     expect(text).toContain('AIに聞く：働く人への支援金');
   });
 
+  it('同じ名前の、法律にならなかった案が2つあるとき：行の名前に、国会に出た日。開いた中のボタンの名前にも', () => {
+    const two = buildModel(appData({
+      updates: { generatedAt: '2026-12-16T19:30:00Z', items: [...UPDATES, hand('teate2', '2026-12-23', [change({ name: '子どもの手当', to: '所得の制限をなくす' })], { stage: { steps: MEMBER, index: 0, label: '未了' }, importance: 45, qa: { what: '所得の制限をなくす案です。', who: '子どもを育てる人です。', when: '法律になりませんでした。' } })] },
+      matters: { generatedAt: '2026-12-31T03:30:00Z', sessions: SESSIONS, items: [...MATTERS, bill('san-222-10', 0, '2026-12-04 0 提出', { updateIds: ['curated:teate2'], stop: '未了' })] }
+    }));
+    for (const [key, day] of [['curated:teate', '11月18日'], ['curated:teate2', '12月4日']] as const) {
+      const text = textOf(at(key, two));
+      for (const x of ['ウォッチする', 'AIに聞く']) expect(text, key).toContain(`${x}：子どもの手当（${day}に出た案）`);
+    }
+  });
+
   it('変わることの書かれていないもの（おもな発表）は、動きの一覧の行を開いた中と同じ中身', () => {
     const text = textOf(at('curated:denki'));
     for (const x of ['何が変わる', '出します。', 'だれに関係', 'いつから', '予備費を閣議決定', '公式ページ', '財務省']) expect(text, x).toContain(x);
@@ -211,6 +222,7 @@ describe('実際の記録で', () => {
   const now = real.now.toISOString();
   it('どの行も、開いて描ける。見出しの段は飛ばない。同じ名前のボタンが、ちがう行を指さない', () => {
     const page = changesPage(real.model, real.today);
+    const acts = new Map<string, string>();
     const keys = [...page.laws.rows, ...page.drafts.rows, ...page.undecided.rows, ...page.laws.groups.flatMap(g => g.lines), ...page.undecided.lines, ...page.undecided.stopped, ...page.main].map(x => x.key);
     for (const key of keys) {
       const h = html(real.model, storeOf(real.model, `updates/${key}`, now));
@@ -220,6 +232,14 @@ describe('実際の記録で', () => {
       expect(h, key).toMatch(new RegExp(`aria-expanded="true" aria-controls="upb-${key.replace(/[.*+?^\${}()|[\]\\]/g, '\\$&')}"`));
       const toggles = [...h.matchAll(/<button class="chg-t"[^>]*aria-controls="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)].map(m => [textOf(m[2]!), m[1]!] as const);
       expect(new Set(toggles.map(t => t[0].replace(/^(とじる|くわしく)/, ''))).size, key).toBe(toggles.length);
+      // できることのボタン（開いた中の、いちばん下）
+      const body = opened(h, key);
+      for (const [, b] of between(body, 'up-acts', '</div>').matchAll(/<button [^>]*>([\s\S]*?)<\/button>/g)) {
+        const name = textOf(b!);
+        expect(acts.get(name) ?? key, name).toBe(key);
+        acts.set(name, key);
+      }
     }
+    expect(acts.size).toBeGreaterThan(keys.length / 2);
   });
 });

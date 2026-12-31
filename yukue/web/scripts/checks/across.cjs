@@ -870,11 +870,11 @@ async function pressed(R) {
         await btn.evaluate(b => b.scrollIntoView({ block: 'center', behavior: 'instant' }));
         await btn.focus();
         await page.keyboard.press('Enter');
-        const moved = await page.waitForFunction(v => (location.hash.slice(1).split('/')[0] || 'home') !== v, view, { timeout: 700 }).then(() => true, () => false);
+        const moved = await page.waitForFunction(v => (location.hash.slice(1).split('/')[0] || 'home') !== v, view.split('/')[0], { timeout: 700 }).then(() => true, () => false);
         if (!moved) continue;
         went++;
         await page.goBack();
-        await page.waitForFunction(v => (location.hash.slice(1).split('/')[0] || 'home') === v, view);
+        await page.waitForFunction(v => (location.hash.slice(1).split('/')[0] || 'home') === v, view.split('/')[0]);
         const back = await page
           .waitForFunction(n => document.activeElement === document.querySelectorAll('#main button')[n], i, { timeout: 3000 })
           .then(() => null, () => page.evaluate(() => (document.activeElement || document.body).outerHTML.slice(0, 160)));

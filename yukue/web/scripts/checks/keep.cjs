@@ -117,6 +117,8 @@ async function saving(R) {
     check(where, `${at}：印の中は、設定・ウォッチ`, (await page.locator('.keep-pane').innerText()).includes('保存できていないもの：設定・ウォッチ'), await page.locator('.keep-pane').innerText());
     await mark.click();
     // 政策の動き：押した「ウォッチする」が「ウォッチ中（このタブだけ）」になり、すぐあとに1行と「ファイルに保存」（ボタンの説明として読み上げる）
+    /** この確かめが「ウォッチする」を押した動きのID（その動きの案件は、もうウォッチしている） */
+    const pressed = new Set();
     {
       await go(UP_LIST);
       // まだウォッチしていない項目（押すと「ウォッチ中」の印が付くので、id で押さえておく）
@@ -125,6 +127,7 @@ async function saving(R) {
       await row.locator('.up-h').click();
       const wb = row.locator('.up-acts button[aria-pressed="false"]:has-text("ウォッチする")').first();
       await wb.click();
+      pressed.add(rowId.slice('up-'.length));
       const wbNow = row.locator('.up-acts button[aria-pressed="true"]').first();
       const label = ((await wbNow.innerText().catch(() => '')) || '').trim();
       const desc = await wbNow.getAttribute('aria-describedby').catch(() => null);
@@ -166,6 +169,7 @@ async function saving(R) {
       }
       if (!two) check(where, `${at}：政策の動き：2つのボタン（作った場合）：データから、作るもとの動きが見つかる`, false, undefined);
       if (two) {
+        pressed.add(two.id);
         await go(UP_LIST);
         await upFill(page, two.title);
         const row = page.locator(`[id="up-${two.id}"]`);
@@ -262,7 +266,7 @@ async function saving(R) {
         const k = await page.evaluate(() => [...document.querySelectorAll('.keep, .keep-float')].map(el => el.inert));
         check(where, `${at}：チャット：かぶさって開いているあいだ、左下の印にも触れない（inert）`, k.length === 2 && k.every(Boolean), k);
       }
-      const mt = data.matters && data.matters.items.find(x => x.id !== watchedId && x.title);
+      const mt = data.matters && data.matters.items.find(x => x.id !== watchedId && x.title && ![x.id, ...x.updateIds].some(id => pressed.has(id)));
       if (mt) {
         const a = await askDock(`「${mt.title}」が決まったら教えて`);
         check(

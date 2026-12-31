@@ -238,6 +238,41 @@ const newestAt = data => {
   return m && m > at && jst(m).ymd > jst(data.updates.generatedAt).ymd ? m : at;
 };
 /**
+ * 動きを集めた日よりあとの分として入っているもの（yukue/shared/recorded.ts の laterRecords と同じ決まりを、こちらで別に書いたもの）：
+ * 国会の法律と法案（案件の記録を読んだ日）と、人が書いた動き（動きの日付と、変わることを確かめた日）。いつまでの分かと、何が入っているか。無ければ null
+ */
+const laterOf = data => {
+  const from = jst(data.updates.generatedAt).ymd;
+  const bills = ((data.matters && data.matters.items) || []).filter(m => m.origin === 'bill');
+  const billIds = new Set(bills.flatMap(m => [m.id, ...m.updateIds]));
+  const billDay = bills.length ? jst(data.matters.generatedAt).ymd : '';
+  const newer = data.updates.items
+    .filter(u => u.sourceId === 'curated' || u.sourceId === 'shugiin')
+    .map(u => {
+      const bill = billIds.has(u.id);
+      const own = u.sourceId === 'curated' ? [u.date, ...(u.changes || []).map(c => c.checked)] : [];
+      return { bill, type: u.type, day: [...own, bill ? billDay : ''].sort().pop() };
+    })
+    .filter(x => x.day > from);
+  if (!newer.length) return null;
+  const rest = new Set(newer.filter(x => !x.bill).map(x => x.type));
+  const known = [['law', '法律'], ['budget', '予算'], ['tax', '税'], ['system', '制度'], ['grant', '補助金']];
+  const words = [...known.filter(([t]) => rest.has(t)).map(([, w]) => w), ...([...rest].some(t => !known.some(([k]) => k === t)) ? ['発表'] : [])];
+  const law = newer.some(x => x.bill) ? '法律・法案' : '';
+  return { ymd: newer.map(x => x.day).sort().pop(), what: words.length ? [law, `${words.join('・')}のおもな動き`].filter(Boolean).join('と、') : `${law}の動き` };
+};
+/**
+ * 載せている情報が古いときに、帯が言う文（lib/stale.ts の staleText・staleShortText と同じ決まり）。電話の幅では短い形。古くなければ null
+ */
+const staleLineOf = (data, today, narrow) => {
+  const old = staleAt(data.updates.generatedAt, today);
+  if (!old) return null;
+  const later = laterOf(data);
+  if (narrow) return `${old.day}までの情報です。そのあとの分は、${later ? 'おもな動きだけです' : '入っていません'}。`;
+  const rest = later ? `そのあとの分は、${later.what}だけが入っています（${forms.dayText(later.ymd, today)}まで）。` : 'そのあとの動きや補助金は、入っていません。';
+  return `載せている情報は、${old.day}までのものです（${old.age}日前）。${rest}`;
+};
+/**
  * 書体がそろうのを待つ。共通の準備（scripts/lib/faces.cjs）の settle を呼ぶ：サイトの書体の文脈では、書体は文書のはじめから入り、
  * 測る呼び出しも自分でそろえる。ここでは、それを先に済ませる。書体を配らないビルドや、ほかの状態の文脈では、すぐ戻る
  * （書体の CSS が入るのを時間の上限まで待つことはしない）。準備（faces.prepare）のあとで使う
@@ -285,6 +320,6 @@ module.exports = {
   BASE, SHOTS, VIEWS, SITE, VIEW_TITLES, SIZES, SCHEMES, HOUR_MS, DAY_MS, JARGON,
   check, skip, inPart, tally, failures, skipped,
   LIVE, spyLive, liveLog, settleSay, UP_LIST, upAt, listOnly, viewSel, upOpen, upFill,
-  listedGrants, pickByTheme, STOPPED, stopOf, isMovingMatter, daysUntil, jst, todayJst, heldOf, groupAt, agoAt, staleAt, newestAt, norm, progRules,
+  listedGrants, pickByTheme, STOPPED, stopOf, isMovingMatter, daysUntil, jst, todayJst, heldOf, groupAt, agoAt, staleAt, newestAt, laterOf, staleLineOf, norm, progRules,
   fontsSettled, useFaces, getJson, yenText
 };

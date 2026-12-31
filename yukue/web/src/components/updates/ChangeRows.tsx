@@ -58,7 +58,7 @@ function Item({ r, first, talk, today }: { r: ChangeRow; first: boolean; talk: b
         <RowToggle open={open} controls={bodyId(r.key)} of={c.name} onClick={toggle} />
       </div>
       <div className="chg-d" id={bodyId(r.key)} hidden={!open}>
-        {open && <ChangeDetails c={c} u={u} m={m} start={start} today={today} seen={c.who} />}
+        {open && <ChangeDetails c={c} u={u} m={m} start={start} today={today} of={c.name} seen={c.who} />}
       </div>
     </li>
   );
@@ -93,7 +93,7 @@ function MatterOpen({ m, today, of }: { m: Matter; today: string; of: string }) 
 function LineOpen({ l, today, of }: { l: ChangeLine; today: string; of: string }) {
   const { model } = useApp();
   const { c, u, m, start } = l;
-  if (u && c) return <ChangeDetails c={c} u={u} m={m} start={start} today={today} />;
+  if (u && c) return <ChangeDetails c={c} u={u} m={m} start={start} today={today} of={of} />;
   if (!u) return m && <MatterOpen m={m} today={today} of={of} />;
   const { twin, borrowed } = twinSeen(u, model.upById);
   return <UpdateOpen u={u} st={updateStage(u, m ?? undefined, fileUnsure(model.data, 'matters') !== null)} twin={twin} borrowed={!!borrowed} today={today} of={of} />;

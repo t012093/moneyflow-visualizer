@@ -33,9 +33,9 @@ const fs = require('fs');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
 const forms = require('./date-forms.cjs');
-const { BASE, SHOTS, check, skip, tally, failures, useFaces, fontsSettled } = require('./lib/kit.cjs');
+const { BASE, SHOTS, check, skip, tally, failures, useFaces, fontsSettled, staleAt, staleLineOf } = require('./lib/kit.cjs');
 const { pinOf } = require('./lib/pin.cjs');
-const { STEP } = require('./lib/steps.cjs');
+const { COL, STEP } = require('./lib/steps.cjs');
 const { pagesOf, openAs, toPage, openFolds, openDock, arrived } = require('./checks/shared/pages.cjs');
 
 const WIDTHS = [390, 1440];
@@ -66,8 +66,8 @@ const clockedAt = (R, at) => ({ ...R, browser: { newContext: async o => {
 } } });
 
 /** who の人の窓を開く。corpus には、ページが読んだデータ（data/ の JSON）の文がたまる */
-async function visit(R, who, at, options) {
-  const v = await openAs(clockedAt(R, at), who, { colorScheme: 'light', ...options });
+async function visit(R, who, at, options, route) {
+  const v = await openAs(clockedAt(R, at), who, { colorScheme: 'light', ...options }, route);
   const corpus = [];
   v.context.on('response', async res => {
     const url = res.url();
@@ -82,11 +82,34 @@ async function visit(R, who, at, options) {
 }
 
 /**
+ * 「政策の動き」のふだんのページの、日付の書き方がちがう3つの所（docs/dates.md の表）：変わる日の列（いつも年から。年から始まるものだけ）、
+ * 開いた行の段階の線（曜日なし）、前といまの中身（人が書いた値：「2027年3月31日」→「2032年3月31日」）。
+ * まとまりの文字からは除き、形は changeDateProblems で見る
+ */
+const START_COL = '#v-updates .chg-rows:not(.is-call):not(.is-days) .chg-day';
+const START_DAY = '^\\d{4}年\\d{1,2}月\\d{1,2}日（';
+const TRACK = '#v-updates .chg-track li';
+const FACE = '#v-updates .chg-ft';
+
+/**
  * 画面の文字：本文と「AIに聞く」の欄の文字（見えない読み上げの文字も）と、読み上げの名前・title・alt・placeholder。
  * 文字の節ごとに返す（画面が組み立てた日付は、ふつう、ひとつの節）
  */
 const textsOf = page =>
-  page.evaluate(() => {
+  page.evaluate(({ START_COL, START_DAY, OWN }) => {
+    /** 日付の書き方がちがう所の中か */
+    const own = el => {
+      const start = el.closest(START_COL);
+      return !!el.closest(OWN) || (!!start && new RegExp(START_DAY).test(start.textContent.replace(/[\s\u200b]+/g, '')));
+    };
+    /** el の文字。日付の書き方がちがう所の中の字は除く */
+    const words = el => {
+      if (!el.querySelector(`${START_COL}, ${OWN}`)) return el.textContent || '';
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let t = '';
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (!own(n.parentElement)) t += n.textContent;
+      return t;
+    };
     const out = [];
     const BLOCK = 'p, li, h1, h2, h3, h4, dt, dd, td, th, summary, figcaption, small, time, button, a, span.chip, .chip, .eyebrow, [role="note"]';
     const roots = [document.querySelector('#main'), document.querySelector('.dock'), document.querySelector('.hdr')].filter(Boolean);
@@ -106,13 +129,45 @@ const textsOf = page =>
       }
       // ブロックの文字（いくつもの節に分かれた日付も、まとめて見る：「12.14」と「 月」が別の節のとき）
       for (const el of root.querySelectorAll(BLOCK)) {
-        if (el.closest('.f2-drop')) continue; // 図の札は dropProblems で見る
-        const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (el.closest('.f2-drop') || own(el)) continue; // 図の札は dropProblems で、変わる日の列と段階の線などは changeDateProblems で見る
+        const t = words(el).replace(/\s+/g, ' ').trim();
         if (t && t.length <= 20000) out.push({ t, kind: 'block', el: el.tagName.toLowerCase() });
       }
     }
     return out;
-  });
+  }, { START_COL, START_DAY, OWN: `${TRACK}, ${FACE}` });
+
+/**
+ * 「政策の動き」のふだんのページの、変わる日の列（いつも年から。曜日と「あとN日」は、その日と合う）、開いた行の段階の線
+ * （曜日を付けない。きょうと同じ年なら、年も書かない）、前といまの中身（データの値のまま）の、合わないもの。n は、見た日付の数
+ */
+async function changeDateProblems(page, day, corpusText) {
+  const read = sel => page.locator(sel).evaluateAll(els => els.map(e => e.textContent.replace(/[\s\u200b]+/g, '')));
+  const bad = [];
+  let n = 0;
+  for (const t of await read(START_COL)) {
+    const m = /^(\d{4})年(\d{1,2})月(\d{1,2})日（(.)）/.exec(t);
+    if (!m) continue; // 日の無いもの（「2027年度」「始まる日は未定」）と、いつまでの記録か（ふつうの書き方：truths で見る）
+    n++;
+    const ymd = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    if (forms.dowOf(ymd) !== m[4]) bad.push(`変わる日の列の曜日：「${t}」`);
+    const left = /(日は、)?あと(\d+)日/.exec(t);
+    if (left && !left[1] && Number(left[2]) !== forms.daysBetween(day, ymd)) bad.push(`変わる日の列の「あとN日」：「${t}」（画面の日 ${day}）`);
+  }
+  for (const t of await read(TRACK)) {
+    for (const m of t.matchAll(/(?:(\d{4})年)?\d{1,2}月\d{1,2}日(（.）)?/g)) {
+      n++;
+      if (m[1] === day.slice(0, 4) || m[2]) bad.push(`段階の線の日付：「${m[0]}」 in ${t}`);
+    }
+  }
+  for (const t of await read(FACE)) {
+    for (const [whole] of t.matchAll(/(?:\d{4}年)?\d{1,2}月\d{1,2}日(?:（.）)?/g)) {
+      n++;
+      if (!corpusText.includes(whole)) bad.push(`前といまの中身の日付が、データに無い：「${whole}」 in ${t}`);
+    }
+  }
+  return { n, bad };
+}
 
 // 見つけた形と、その前か後ろの字（同じ節の中の8字まで。4字はいる）が、データの文にそのままあれば、データの文（人が書いた・集めた）。
 // データの文の名前のあとに画面が言葉を足すこと（「…（2026年11月20日公表）（新しいタブで開きます）」）があるので、前と後ろを別に見る
@@ -161,6 +216,8 @@ function ruleProblems(texts, corpusText) {
     const whole = tight(t);
     for (const m of whole.matchAll(forms.BARE_DAY)) {
       if (fromData(corpusText, whole, m.index, m[0].length)) continue;
+      // 同じ名前の案が2つあるときに、名前に添える日（「（10月20日に出た案）」）。かっこの中なので、曜日を付けない
+      if (/（$/.test(whole.slice(0, m.index)) && whole.startsWith('に出た案）', m.index + m[0].length)) continue;
       bad.add(`曜日の無い日：「${m[0]}」 in ${kind} ${el}：${whole.slice(Math.max(0, m.index - 30), m.index + 60)}`);
     }
   }
@@ -230,6 +287,10 @@ async function walk(R, where, at, options) {
       check(`${where} ${p.name}`, '日付：2けたの年や、決まりの外の形が無い（曜日の無い日は、データの文にあるものだけ）', problems.length === 0, problems.slice(0, 8));
       const told = truths(texts, corpusText, day);
       told.bad.push(...(await dropProblems(page, day)));
+      const changes = await changeDateProblems(page, day, corpusText);
+      told.n += changes.n;
+      told.bad.push(...changes.bad);
+      if (p.name === '政策の動き') check(`${where} ${p.name}`, '日付：変わる日の列と、開いた行の段階の線の日付を、読んで見ている', changes.n > 8, changes);
       dates += told.n;
       check(`${where} ${p.name}`, '日付：曜日と年の書き方が正しく、「あとN日」「きょう」「N日前」は、となりの日付と合う', told.bad.length === 0, told.bad.slice(0, 6));
       // 「お知らせ」の欄（aria-live）は、読み込みの途中で言ったことが残るので、端末どうしではくらべない
@@ -280,6 +341,8 @@ async function places(R, width, at) {
   await page.fill('#q', '締切が近い制度は？');
   await page.keyboard.press('Enter');
   await page.waitForFunction(n => document.querySelectorAll('.dock .msg').length > n + 1, before, { timeout: 60000 });
+  // 答えの文は少しずつ出るので、出し終わるまで待つ（途中の「12月17日」は、曜日がまだ出ていないだけ）
+  await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 60000 });
   await fontsSettled(page);
   const texts = await textsOf(page);
   const corpusText = tight(corpus.join('|'));
@@ -288,7 +351,7 @@ async function places(R, width, at) {
   await context.close();
 }
 
-const STALE_BANDS = ['制度をさがす', 'すべての制度', '受付中の補助金', 'ウォッチ', 'マイページ', '申請の準備', '政策の動き', 'さがす（結果）', '制度をさがす（はじめて）', 'ウォッチ（はじめて）', 'マイページ（はじめて）'];
+const STALE_BANDS = ['制度をさがす', 'すべての制度', '受付中の補助金', 'ウォッチ', 'マイページ', '申請の準備', '政策の動き', '動きの一覧', 'さがす（結果）', '制度をさがす（はじめて）', 'ウォッチ（はじめて）', 'マイページ（はじめて）'];
 
 /** 画面の文 sel（はじめのもの）の中で、ことば word が1行にあるか。途中で折れていれば false、文に無ければ null（空白は、どちらも数えない） */
 const oneLine = (page, sel, word) =>
@@ -314,16 +377,27 @@ const oneLine = (page, sel, word) =>
 /** 日付の、年のうしろ（細い列では、年のあとでだけ折れてよい） */
 const pastYear = day => day.replace(/^\d{4}年/, '');
 
-/** 集めた日から days 日あとに、いつまでの情報かを言う所（days が 0 なら、どこにも出ない） */
+/**
+ * 集めた日から days 日あとに、いつまでの情報かを言う所（days が 0 なら、どこにも出ない）。
+ * 集めた日（0）は、どのファイルも、いま集めたものとして答える（データの動きの一覧は、もう古いことがある：人が法律と法案だけを書き足した日）。
+ * 「政策の動き」の帯は、法律と法案の記録が古いときだけ言う（意見の募集とそのほかの発表の古さは、その節の説明で言う：部分 changes）
+ */
 async function stale(R, width, pin, days) {
-  const { data } = R;
+  const fresh = !days && new Date(pin - 60 * 1000).toISOString();
+  const files = fresh ? Object.fromEntries([['updates/latest.json', R.data.updates], ['programs/jgrants.json', R.data.jgrants], ['matters.json', R.data.matters]].filter(([, x]) => x).map(([f, x]) => [f, { ...x, generatedAt: fresh }])) : {};
+  const data = fresh ? { ...R.data, updates: files['updates/latest.json'], jgrants: files['programs/jgrants.json'], matters: files['matters.json'] } : R.data;
+  const serve = async r => {
+    const f = Object.keys(files).find(x => r.request().url().split('?')[0] === `${BASE}data/${x}`);
+    if (f) await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(files[f]) });
+    return !!f;
+  };
   const at = pin + days * DAY_MS;
   const day = jstDay(at);
   const where = `${width} 集めてから${days}日`;
   const height = width <= 600 ? 844 : 900;
   const got = data.updates.generatedAt;
   const until = forms.dayText(forms.jstOf(got).ymd, day);
-  const line = `載せている情報は、${until}までのものです（${forms.daysBetween(forms.jstOf(got).ymd, day)}日前）。そのあとの動きや補助金は、入っていません。`;
+  const line = staleLineOf(data, day, width < COL.rows);
   const grants = `${forms.dayText(forms.jstOf((data.jgrants || data.updates).generatedAt).ymd, day)}までに集めた分です。そのあとに始まった補助金は、入っていません。`;
   /** sel の要素：見える文字、切れているか、最初の画面に入るか */
   const read = (page, sel) =>
@@ -344,11 +418,11 @@ async function stale(R, width, pin, days) {
       { sel, height }
     );
   for (const who of ['used', 'new']) {
-    const { context, page } = await visit(R, who, at, { viewport: { width, height } });
+    const { context, page } = await visit(R, who, at, { viewport: { width, height } }, serve);
     for (const p of pagesOf(R).filter(x => x.who === who && STALE_BANDS.includes(x.name))) {
       await toPage(page, p);
       const s = await read(page, '#main .k-stale');
-      if (!days) check(`${where} ${p.name}`, '古い情報：集めた日には、何も言わない', s.lines.length === 0, s.lines);
+      if (!days || (p.name === '政策の動き' && !staleAt(data.matters.generatedAt, day))) check(`${where} ${p.name}`, days ? '古い情報：法律と法案の記録が新しいあいだは、帯では言わない' : '古い情報：集めた日には、何も言わない', s.lines.length === 0, s.lines);
       else {
         check(`${where} ${p.name}`, '古い情報：いつまでの情報かを、帯で1回だけ言い、どこも切れない', s.lines.length === 1 && s.lines[0].t === line && s.lines[0].whole && s.over <= 0, { got: s, want: line });
         check(`${where} ${p.name}`, '古い情報：日付は、曜日の前で折れない', (await oneLine(page, '#main .k-stale', pastYear(until))) === true, until);
@@ -367,13 +441,14 @@ async function stale(R, width, pin, days) {
       const foot = await read(page, '.foot-p .sn');
       const want = `動きと補助金は、${days ? forms.collectedText(got, day) : `${forms.dayText(forms.jstOf(got).ymd, day)}${forms.jstOf(got).time}`}に集めたものです。`;
       check(where, 'ページの終わり：集めた日時（古ければ、何日前かも）が、切れずに出る', foot.lines.some(l => l.t === want && l.whole), { got: foot.lines, want });
-      const matter = data.matters.items.find(m => m.steps?.length > 1 && m.events?.some(e => /^\d{4}-\d{2}-\d{2}$/.test(e.date)));
+      const matter = data.matters.items.find(m => m.origin === 'bill' && m.steps?.length > 1 && m.events?.some(e => /^\d{4}-\d{2}-\d{2}$/.test(e.date)));
       if (matter) {
         const last = matter.events.filter(e => /^\d{4}-\d{2}-\d{2}$/.test(e.date)).at(-1).date;
         await toPage(page, { hash: `watch/${encodeURIComponent(matter.id)}`, view: 'watch', ready: '#v-watch .w-ev' });
         check(`${where} ウォッチの案件`, '日付：これまでの経過の日は、曜日の前で折れない', (await oneLine(page, '#v-watch .w-ev time', pastYear(forms.dayText(last, day)))) === true, last);
         const { lines } = await read(page, '#v-watch .life-asof');
-        check(`${where} ウォッチの案件`, days ? '古い情報：開いた案件の段階のそばで、いつまでの記録かを1回だけ言う' : '古い情報：集めた日には、何も言わない', days ? lines.length === 1 && lines[0].t === `${until}までの記録です。` && lines[0].whole : lines.length === 0, lines);
+        const seen = staleAt(data.matters.generatedAt, day);
+        check(`${where} ウォッチの案件`, seen ? '古い情報：開いた案件の段階のそばで、いつまでの記録かを1回だけ言う' : '古い情報：記録が新しいあいだは、何も言わない', seen ? lines.length === 1 && lines[0].t === `${seen.day}までの記録です。` && lines[0].whole : lines.length === 0, lines);
       }
     }
     await context.close();
