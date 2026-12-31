@@ -759,6 +759,38 @@ test('重ね合わせ：重要なものほど長く残し、定型の発表は1�
   assert.deepEqual(r.addedIds.sort(), ['mof:high-59', 'mof:low-20', 'mof:mid-44', 'mof:noise-6'], '外したものは「新しく加わった」に数えない');
 });
 
+test('重ね合わせ：国会の法案は、重要度によらず1年あまり（400日）残し、件数の上限に数えず、上限を超えても外さない', () => {
+  const at = (id: string, daysAgo: number, over: Partial<UpdateItem> = {}) => item({
+    id, date: addDays('2026-11-25', -daysAgo), ...(id.startsWith('gian:') ? { sourceId: 'shugiin', type: 'law' as const, links: [{ name: '衆議院 議案経過', url: `https://www.shugiin.go.jp/keika/${id}.htm` }] } : {}), ...over
+  });
+  // 前の国会から引き継がれて、国会の始まった日に付託されたままの法案（審議中のものは、重要度が低い）、引き継がれて次の国会を待つ法案、前の国会でできた法律
+  const talking = at('gian:shu-221-1', 120, { importance: 35, stage: { steps: MEMBER_STAGES.law, index: 0, label: '衆議院で審議中' } });
+  const waiting = at('gian:shu-221-2', 120, { importance: 55, stage: { steps: MEMBER_STAGES.law, index: 0, label: '衆議院で閉会中審査' } });
+  const law = at('gian:kaku-221-3', 399, { importance: 62, stage: stageOf('law', 4) });
+  const gone = at('gian:kaku-219-3', 401, { importance: 80, stage: stageOf('law', 4) });
+  const same = at('mof:same', 120, { importance: 95 });
+  const r = mergeUpdates([talking, waiting, law, gone, same], [], [], NOW);
+  assert.deepEqual(r.items.map(i => i.id), ['gian:shu-221-2', 'gian:shu-221-1', 'gian:kaku-221-3'], 'ほかの発表は、重要度が高くても60日まで');
+  // 件数の上限（600件）は、ほかの項目だけで数える。いちばん古い法案も、上限のために外れない
+  const many = Array.from({ length: 650 }, (_, n) => at(`mof:k${n}`, n % 20, { importance: 30 }));
+  const full = mergeUpdates([talking, waiting, law], [], many, NOW).items;
+  assert.deepEqual([full.length, full.filter(i => i.sourceId === 'shugiin').length], [603, 3]);
+});
+
+test('重ね合わせ：閣議の公布の決定は、一覧に残っている前の年の同じ題の法律を見ずに、成立したばかりの議案にまとめる', () => {
+  // 「所得税法等の一部を改正する法律」は、ほぼ毎年できる。法案は1年あまり残すので、前の年の法律も、まだ一覧にある
+  const T = '所得税法等の一部を改正する法律';
+  const law = (id: string, date: string, label: string) => item({
+    id, sourceId: 'shugiin', type: 'tax', importance: 75, date, title: T, originalTitle: `${T}案`, stage: stageOf('tax', 4, label), links: [{ name: '衆議院 議案経過', url: `https://www.shugiin.go.jp/keika/${id}.htm` }]
+  });
+  const [before, now] = [law('gian:kaku-217-1', '2025-12-20', '公布'), law('gian:kaku-222-20', '2026-11-20', '成立')];
+  const decision = item({ id: 'kakugi:2026112401:a', sourceId: 'kakugi', type: 'tax', importance: 60, title: T, stage: stageOf('law', 4), links: [{ name: '首相官邸 閣議案件', url: 'https://www.kantei.go.jp/jp/kakugi/2026/kakugi-2026112401.html#:~:text=a' }] });
+  const links = (items: UpdateItem[]) => Object.fromEntries(items.map(i => [i.id, i.links.length]));
+  assert.deepEqual(links(mergeUpdates([before, now], [], [decision], NOW).items), { 'gian:kaku-222-20': 2, 'gian:kaku-217-1': 1 });
+  // 成立したばかりの議案が無ければ（まだ集めていない）、前の年の法律には付けず、閣議の案件のまま一覧に残す
+  assert.deepEqual(links(mergeUpdates([before], [], [decision], NOW).items), { [decision.id]: 1, 'gian:kaku-217-1': 1 });
+});
+
 test('重ね合わせ：件数の上限を超えるときは、定型の発表の古いものから外す', () => {
   const many: UpdateItem[] = [];
   for (let n = 0; n < 350; n++) {

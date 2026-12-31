@@ -653,10 +653,10 @@ test('重ね合わせと案件：人が書いた動きが2つ目以降のリン�
   assert.deepEqual([before[bill.id]!.item, before[bill.id]!.events], [undefined, events]);
   assert.deepEqual(matterOf(back.items, before)?.updateIds, ['gian:kaku-222-1']);
 
-  // 残す期間（重要度80なら60日）を過ぎた法案は、前の決まりで陰にしていても、ほかの法案と同じに一覧へ戻さない。触れているだけの動きは、
+  // 残す期間（400日：KEEP_DAYS_BILL）を過ぎた法案は、前の決まりで陰にしていても、ほかの法案と同じに一覧へ戻さない。触れているだけの動きは、
   // 法案を残す理由にならない（陰の法案を、残す期間を過ぎても渡すのは、法案そのものを書いた動きの写しが、その法案に合わせるため）。
   // shadowed にも入らないので、記録の項目は消え（経過の出来事は残す）、法案の案件も、一覧から外れたほかの法案と同じに、もう組み立てない
-  const old = { ...bill, date: '2026-09-01' };
+  const old = { ...bill, date: '2025-10-01' };
   const stale: Record<string, BillState> = { [bill.id]: { status: '参議院で審議中', url: PAGE, events, item: old } };
   const gone = mergeUpdates([...latest, ...hiddenBills(stale)], [budget], [], NOW);
   assert.deepEqual([gone.items.map(i => i.id), gone.shadowed], [['curated:hosei'], []]);
