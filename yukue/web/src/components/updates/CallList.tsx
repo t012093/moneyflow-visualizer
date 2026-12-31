@@ -63,7 +63,7 @@ interface Plain {
 function PlainLink({ r: { id, name, ai, url, sub } }: { r: Plain }) {
   const mark = ai && (
     <>
-      {' '}
+      <span className="ai-gap"> </span>
       <AiTag />
     </>
   );

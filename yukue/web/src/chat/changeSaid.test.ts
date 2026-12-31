@@ -8,7 +8,7 @@ import type { Change, Matter, UpdateItem } from '../types.ts';
 import { changeNamed, changeSaid, changesFor, changesWith, partsOf, spokenWords } from './changeSaid.ts';
 import { localAnswer } from './local.ts';
 import { screenLabel } from './screen.ts';
-import type { ChatReply } from './types.ts';
+import type { ChatContext, ChatReply } from './types.ts';
 
 /** 質問が、人が書いた「変わること」のどれを言っているか（changeSaid.ts）と、その答え方（local.ts の changeFirst・changeLate・ansOpenedMove）。作ったデータで */
 const TODAY = '2026-12-31';
@@ -65,15 +65,17 @@ const said = (q: string) => {
   return hit && { key: rowKey(hit.u, hit.i).replace('curated:', ''), only: hit.only, turn: hit.turn };
 };
 
-/** 作ったデータで聞く。at は、先に開いておくもの */
-function ask(q: string, at?: (s: AppStore) => void, data: AppData = DATA): ChatReply {
+/** 作ったデータの画面（会話に渡すもの）。at は、先に開いておくもの */
+function ctxOf(at?: (s: AppStore) => void, data: AppData = DATA): ChatContext {
   const now = new Date(`${TODAY}T10:00:00+09:00`);
   const model = buildModel(data, undefined, now.getTime());
   const env: Env = { readHash: () => 'updates', writeHash: () => undefined, isOverlay: () => false, now: () => now };
   const store = new AppStore(model, env);
   at?.(store);
-  return localAnswer(q, { model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY });
+  return { model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY };
 }
+/** 作ったデータで聞く */
+const ask = (q: string, at?: (s: AppStore) => void, data: AppData = DATA): ChatReply => localAnswer(q, ctxOf(at, data));
 const runs = (a: ChatReply) => [a.action, ...(a.actions ?? [])].flatMap(x => (x ? [x.run] : []));
 
 describe('質問が言っている「変わること」', () => {
@@ -244,6 +246,14 @@ describe('いくつもの中身がある動きの、1つの行を読んでいる
     const whole = ask('何が変わるの？', s => s.openUpdate('curated:taiko')).text;
     expect(whole).toContain('税制改正の大綱を閣議決定で変わることの説明です。');
     expect(ask('何が変わるの？', s => (s.showUpdates('tax', 'all'), s.toggleUp('curated:taiko'))).text).toBe(whole);
+  });
+
+  it('「いま見ている画面」は、行の名前を先に言う（長い1行の終わりが切れても、残る）。動きの題は、かっこの中', () => {
+    expect(ctxOf(row('curated:taiko~2')).screen).toBe('政策の動き › 電気自動車の重量税（税制改正の大綱を閣議決定）');
+    expect(ctxOf(row('curated:taiko')).screen).toBe('政策の動き › ベビーシッターの利用料（税制改正の大綱を閣議決定）');
+    // 変わることが1つの動きと、動きの名前だけで開いたときは、題
+    expect(ctxOf(row('curated:seats')).screen).toBe('政策の動き › 衆議院の議員を減らす法律が成立');
+    expect(ctxOf(s => s.openUpdate('curated:taiko')).screen).toBe('政策の動き › 税制改正の大綱を閣議決定');
   });
 
   it('ほかの行のことを名前で聞かれたら、そちらのこと', () => {

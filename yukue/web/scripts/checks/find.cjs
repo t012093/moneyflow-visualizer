@@ -834,7 +834,10 @@ async function lists(R) {
     await page.evaluate(() => window.scrollTo({ top: 900, behavior: 'instant' }));
     const left = await now();
     check(where, '確かめの前：合う制度の一覧の途中にいる', left.mode.includes(FIT_MODE) && left.y > 500 && !!left.top, left);
-    await page.waitForTimeout(400);
+    // 位置の目印は、止まってから0.4秒で履歴の項目に書かれる。部品が自分で付けた id（「_r_3_」）は、読み込み直すと、ほかの行の id になる
+    await page.waitForFunction(() => history.state && history.state.ykAt && Math.abs(history.state.ykAt.y - scrollY) <= 1, null, { timeout: 4000 }).catch(() => undefined);
+    const mark = await page.evaluate(() => (history.state && history.state.ykAt ? history.state.ykAt.mark : null));
+    check(where, '離れるときに覚える位置の目印は、読み込み直しても変わらない名前（部品が自分で付けた通し番号の id ではない）', !!mark && !/#_r_/.test(mark), mark);
     await go('home');
     await go('find/' + encodeURIComponent(prog.id));
     const item = await now();

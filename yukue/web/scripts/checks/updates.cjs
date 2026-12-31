@@ -521,8 +521,9 @@ async function calls(R) {
       bAi.q === 'この件をわかりやすく説明して' && bAi.a.includes('［AI要約］AIが書いた要約の文です。') && bAi.a.includes(`意見募集は${dl(dayAt(3))}まで（あと3日）です。`) && bAi.tags === 1 && bAi.before.endsWith(` › ${AI_T}`),
       bAi
     );
-    // 人が書いた題で、要点のある動き（上の humanQa。データに無ければ作ったもの）
-    const humanLabel = '政策の動きの行の「AIに聞く」：人が書いた題は、題で聞く（「「題」をわかりやすく説明して」）';
+    // 人が書いた題で、要点のある動き（上の humanQa。データに無ければ作ったもの）。変わることが2つ以上ある動き（予算案・消費税の法律）は、
+    // 行が変わること1つずつなので、題ではなく、その行の名前で聞く（components/updates/Acts.tsx の one）
+    const humanLabel = '政策の動きの行の「AIに聞く」：人が書いた題か、行の名前で聞く（「「…」をわかりやすく説明して」）';
     cases.ran(where, humanLabel, humanQa, '人が書いた題で、要点のある動きが、データに無い', humanQaC && humanQaC.from);
     if (!humanQa) check(where, `${humanLabel}（作った場合）：データから、作るもとの動きが見つかる`, false, '人が書いた、ふだん外す発表でない動きが無い');
     else {
@@ -530,7 +531,8 @@ async function calls(R) {
       // 人が中身を書いた動きは、ふだんのページの行で開く。そのほかは、一覧の「この動き」で
       await page.waitForSelector(`${card(humanQa.id)} .up-acts`, { timeout: 8000 }).catch(() => undefined);
       const bHuman = await pressAsk(`${card(humanQa.id)} .up-acts button:has-text("AIに聞く")`);
-      check(where, humanLabel, bHuman.q === `「${humanQa.title}」をわかりやすく説明して` && bHuman.tags === 0, bHuman);
+      const humanName = humanQa.changes && humanQa.changes.length > 1 ? humanQa.changes[0].name : humanQa.title;
+      check(where, humanLabel, bHuman.q === `「${humanName}」をわかりやすく説明して` && bHuman.tags === 0, bHuman);
     }
     await setDock(false);
     await tour(UP_LIST, card('syn:ai-call'));

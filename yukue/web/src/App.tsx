@@ -111,6 +111,12 @@ const scrollMemory = new ScrollMemory({
 const PIN_AFTER_SCROLL_MS = 400;
 
 /**
+ * 目印にしてよい id。部品が自分で付ける id（React の useId。「_r_3_」のような通し番号）は、読み込み直すと、ほかの要素の id になるか、
+ * 無くなるので、目印にしない（その外側の、決まった id の要素を使う）
+ */
+const FIXED_ID = '[id]:not([id^="_r_"])';
+
+/**
  * 上のメニューのすぐ下に見えている本文の要素の目印（リンクの行き先か id。focusMark）と、帯の下からのずれ。
  * 離れるときに覚え、戻すときに同じ要素を同じずれに合わせる（lib/scrollMemory.ts）。見つからなければ null（位置だけで戻す）
  */
@@ -123,7 +129,7 @@ function topAnchor(): Anchor | null {
   for (let dy = 2; dy < 160; dy += 8) {
     const hit = document.elementFromPoint(x, band + dy);
     if (!hit || !main.contains(hit) || hit.closest(FIXED_PARTS)) continue;
-    const el = hit.closest('a[href], [id]');
+    const el = hit.closest(`a[href], ${FIXED_ID}`);
     if (!el || el === main || !main.contains(el)) continue;
     const mark = focusMark(el);
     const off = Math.round(el.getBoundingClientRect().top - band);
@@ -430,7 +436,7 @@ function focusMark(el: Element): string | null {
   if (href) return `a[href="${CSS.escape(href)}"]`;
   const act = el.closest('[data-act]')?.getAttribute('data-act');
   if (act) return `[data-act="${CSS.escape(act)}"]`;
-  return el.id ? `#${CSS.escape(el.id)}` : null;
+  return el.matches(FIXED_ID) ? `#${CSS.escape(el.id)}` : null;
 }
 
 /** 本文の、同じことばのボタン（上から） */

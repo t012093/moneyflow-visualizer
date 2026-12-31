@@ -87,7 +87,7 @@ export function UpdateRow({ u, open, today, watched, anchor = true, query = '', 
                 <Ja text={u.title || '題の記録が無い発表'} title />
                 {aiTitle(u) && (
                   <>
-                    {' '}
+                    <span className="ai-gap"> </span>
                     <AiTag />
                   </>
                 )}

@@ -2,6 +2,7 @@
 import { AUD, VIEW_NAMES } from '../content.ts';
 import type { Model } from '../data/model.ts';
 import { rsNameNow } from '../data/lazy.ts';
+import { aiMarked } from '../lib/aiMark.ts';
 import { changeOfKey } from '../lib/changes.ts';
 import { todayJst } from '../lib/dates.ts';
 import { tidyText } from '../lib/text.ts';
@@ -27,10 +28,10 @@ export function screenLabel(model: Model, st: UiState): string {
   }
   if (st.view === 'updates' && st.openUp) {
     const u = model.upById.get(st.openUp);
-    if (u) t += ' › ' + u.title;
-    // 予算案や税制改正の大綱のように、中身がいくつもある動きは、いま読んでいる行の名前まで
+    // 予算案や税制改正の大綱のように、中身がいくつもある動きは、いま読んでいる行の名前を先に言う（電話の幅では、長い1行の終わりが切れる）。
+    // どの動きの行かは、そのあとのかっこの中で
     const row = u && changeOfKey(u, st.openRow);
-    if (row) t += ' › ' + row.name;
+    if (u) t += row ? ` › ${row.name}（${aiMarked(u.title, aiTitle(u))}）` : ' › ' + u.title;
   }
   // ウォッチの画面でアドレスが指している案件（#watch/案件。案件の「その後は？」が「この件」で聞く相手）
   const m = watchMatterOf(model, st);

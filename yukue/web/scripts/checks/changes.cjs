@@ -763,7 +763,11 @@ async function marks(R) {
 async function acts(R) {
   const { data, today } = R;
   const want = wantOf(data, today);
-  const pick = [...want.rows].find(([, w]) => w.decided && !w.line && w.u.qa) || [...want.rows].find(([, w]) => w.u && w.u.qa);
+  const able = [...want.rows].filter(([, w]) => w.u && w.u.qa);
+  const pick = able.find(([, w]) => w.decided && !w.line) || able[0];
+  // 「AIに聞く」は、変わることが1つの動きなら題で、2つ以上の動き（消費税の法律・予算案）なら、その行の名前で聞く。2つめからの行で見る（はじめの行の名前で聞いていないことも分かる）
+  const sole = able.find(([, w]) => w.u.enriched !== 'ai' && (w.u.changes || []).length === 1);
+  const later = able.find(([k, w]) => w.u.enriched !== 'ai' && /~\d+$/.test(k) && w.c);
   for (const frame of FRAMES) {
     const where = `政策の動きの行のボタン/${frame[0]}/${frame[2]}`;
     console.log(`\n== ${where} ==`);
@@ -790,13 +794,26 @@ async function acts(R) {
     await page.evaluate(i => (location.hash = 'updates/' + encodeURIComponent(i)), u.id);
     await page.waitForSelector(`${box} .up-acts`);
     check(where, '戻ると「ウォッチ中」のまま', flat(await watch.innerText()).startsWith('ウォッチ中'), await watch.innerText());
-    if (u.qa) {
-      await page.locator(`${box} .up-acts button`, { hasText: 'AIに聞く' }).click();
-      await page.waitForSelector('#shell.dock-open .msg.ai', { timeout: 8000 }).catch(() => undefined);
-      await page.waitForSelector('.dock .msgs[aria-busy="false"]', { timeout: 15000 }).catch(() => undefined);
-      const asked = flat((await page.locator('.dock .msg.user').allInnerTexts()).join(''));
-      const said = flat((await page.locator('.dock .msg.ai').last().innerText()));
-      check(where, '「AIに聞く」で、この動きのことを聞き、中身で答える', (u.enriched === 'ai' ? asked.includes('この件') : asked.includes(flat(u.title))) && said.includes(flat(u.qa.what).slice(0, 12)), { asked: asked.slice(0, 80), said: said.slice(0, 160) });
+    for (const [label, x, by] of [
+      ['変わることが1つの動きは、題で聞き、その中身で答える', sole, w => w.u.title],
+      ['変わることが2つ以上の動きは、その行の名前で聞き、その行の中身だけで答える', later, w => w.c.name]
+    ]) {
+      if (!x) {
+        skip(where, `「AIに聞く」：${label}`, 'データに無い');
+        continue;
+      }
+      const [k, w] = x;
+      if (await page.locator('#shell.dock-open').count()) await page.click('.dock .icon-btn');
+      await page.evaluate(i => (location.hash = 'updates/' + encodeURIComponent(i)), k);
+      const ask = page.locator(`[id="upb-${k}"] .up-acts button`, { hasText: 'AIに聞く' });
+      await ask.waitFor({ timeout: 8000 }).catch(() => undefined);
+      const n = await page.locator('.dock .msg.user').count();
+      await ask.click();
+      await page.waitForFunction(i => document.querySelectorAll('.dock .msg.user').length > i && document.querySelector('.dock .msgs').getAttribute('aria-busy') === 'false', n, { timeout: 15000 }).catch(() => undefined);
+      const asked = flat(await page.locator('.dock .msg.user').last().innerText());
+      const said = flat(await page.locator('.dock .msg.ai').last().innerText());
+      const others = (w.u.changes || []).filter(c => c !== w.c).map(c => flat(c.name));
+      check(where, `「AIに聞く」：${label}（${k}）`, asked.endsWith(flat(`質問：「${by(w)}」をわかりやすく説明して`)) && said.includes(flat(((w.c && w.c.qa) || w.u.qa).what).slice(0, 12)) && !others.some(o => said.includes(`「${o}」は、`)), { asked: asked.slice(0, 80), said: said.slice(0, 160) });
     }
     await done();
   }
