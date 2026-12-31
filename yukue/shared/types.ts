@@ -129,6 +129,11 @@ export interface ChangeFact {
 export interface Change {
   /** 何のことか。ふだんのことばで（「飲食料品の消費税」） */
   name: string;
+  /**
+   * ほかの呼び方（「議員定数」「EVの重量税」）。画面には並べない。「さがす」・「AIに聞く」・AIのサーバーが、聞かれたことばを当てるのに使う。
+   * 中身がちがうものの名前は書かない（旧姓を使える場面を広げる案に「夫婦別姓」と書かない）
+   */
+  aka?: string[];
   /** 関係する人を、短く（「食料品を買う、すべての人。」） */
   who?: string;
   start?: ChangeStart;

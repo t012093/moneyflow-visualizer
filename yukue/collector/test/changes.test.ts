@@ -69,6 +69,25 @@ test('変わること：名前と、変わる前・あとは短い句（「。�
   assert.deepEqual(bad, []);
 });
 
+test('変わること：ほかの呼び方（aka）は、短い名前。名前と同じもの・2度書いたものは無く、中身のちがう変更に、同じ呼び方を書かない', () => {
+  const bad: string[] = [];
+  const said = new Map<string, { name: string; at: string }>();
+  for (const { c, at } of all) {
+    const aka = c.aka ?? [];
+    if (new Set(aka).size !== aka.length) bad.push(`${at}: 同じ呼び方が2つ`);
+    for (const w of aka) {
+      if (!w.trim() || w !== w.trim() || /[。、？?！!「」\s]/.test(w) || [...w].length < 2 || [...w].length > 20) bad.push(`${at}: ${w}`);
+      if (w === c.name) bad.push(`${at}: 名前と同じ ${w}`);
+      // 同じ中身の法案が、衆議院と参議院に出ることはある（そのときは、名前も同じ）
+      const other = said.get(w);
+      if (other && other.name !== c.name) bad.push(`${at}: ${other.at} と同じ呼び方 ${w}`);
+      said.set(w, { name: c.name, at });
+    }
+  }
+  assert.ok(said.size >= 100, `${said.size}`);
+  assert.deepEqual(bad, []);
+});
+
 test('変わること：何が変わる・いつから、が読める。変更が2つ以上の動きでは、変更ごとに書く（1つだけなら、動きの qa でよい）', () => {
   const bad = items.flatMap(u => {
     const cs = u.changes ?? [];

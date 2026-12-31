@@ -465,7 +465,7 @@ export function cleanChanges(v: unknown): Change[] | undefined {
     });
     const qa = isObj(c.qa) && text(c.qa.what) && text(c.qa.when) ? { what: text(c.qa.what)!, who: text(c.qa.who), when: text(c.qa.when)! } : undefined;
     return [
-      { name, who: text(c.who), start: cleanStart(c.start), from: text(c.from), to, label: text(c.label), note: text(c.note), qa, more: more.length ? more : undefined, group: text(c.group), lead: text(c.lead), checked }
+      { name, aka: cleanTexts(c.aka), who: text(c.who), start: cleanStart(c.start), from: text(c.from), to, label: text(c.label), note: text(c.note), qa, more: more.length ? more : undefined, group: text(c.group), lead: text(c.lead), checked }
     ];
   });
   return out.length ? out : undefined;
