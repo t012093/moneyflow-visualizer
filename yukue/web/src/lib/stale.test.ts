@@ -3,7 +3,7 @@ import { staleNote } from '../../../server/src/text.ts';
 import { addDays } from '../test/days.ts';
 import { data } from '../test/realData.ts';
 import { jstDayOf } from './dates.ts';
-import { asRecorded, staleGrantsText, staleRecordText, staleText } from './stale.ts';
+import { asRecorded, laterText, staleBillText, staleGrantsText, staleRecordText, staleText } from './stale.ts';
 
 /** 日本時間の 12月17日（木）4:30 */
 const AT = '2026-12-16T19:30:00Z';
@@ -31,6 +31,30 @@ describe('載せている情報が古いこと（集めてから7日を過ぎた
   it.each(CASES)('%s を %s に見る', (iso, today, text) => {
     expect(staleText(iso, today)).toBe(text);
     expect(staleNote(iso, today), 'AIのサーバーも同じ文').toBe(text);
+  });
+
+  it('そのあとの分が、一部だけ入っていれば、何が、いつまで入っているかを言う', () => {
+    const later = { at: '2026-12-31T03:30:00.000Z', what: '法律・法案と、予算・税のおもな動き' };
+    const REST = 'そのあとの分は、法律・法案と、予算・税のおもな動きだけが入っています';
+    for (const [today, text] of [
+      ['2026-12-24', null],
+      ['2026-12-31', `載せている情報は、12月17日（木）までのものです（14日前）。${REST}（12月31日（木）まで）。`],
+      ['2027-01-15', `載せている情報は、2026年12月17日（木）までのものです（29日前）。${REST}（2026年12月31日（木）まで）。`]
+    ] as const) {
+      expect(staleText(AT, today, later), today).toBe(text);
+      expect(staleNote(AT, today, later), 'AIのサーバーも同じ文').toBe(text);
+    }
+    expect([laterText(later, '2026-12-31'), laterText(null, '2026-12-31'), laterText({ ...later, at: '' }, '2026-12-31')]).toEqual([`${REST}（12月31日（木）まで）。`, '', '']);
+    // 日の読めないものは、無いものとして
+    for (const say of [staleText, staleNote]) expect(say(AT, '2026-12-31', { ...later, at: 'いつか' })).toBe(say(AT, '2026-12-31'));
+  });
+
+  it('法律と法案の記録：動きと同じ日に集めたものなら、同じ文。別の日に読んだものなら、その日から数えて、法律と法案のことだけを言う', () => {
+    const bills = '2026-12-31T03:30:00.000Z';
+    for (const today of ['2026-12-24', '2026-12-25', '2027-02-15']) expect(staleBillText(AT, AT, today), today).toBe(staleText(AT, today));
+    expect(staleBillText(bills, AT, '2027-01-07')).toBeNull();
+    expect(staleBillText(bills, AT, '2027-01-08')).toBe('法律と法案の記録は、2026年12月31日（木）までのものです（8日前）。そのあとの動きは、入っていません。');
+    expect(staleBillText('', AT, '2027-01-08')).toBeNull();
   });
 
   it('受付中の補助金の数と、案件の段階に添える文も、同じ日から', () => {

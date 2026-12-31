@@ -89,7 +89,7 @@ export function UpdateRow({ u, open, today, watched, anchor = true, same = false
           )}
           {u.summary && (
             <P className="up-sum">
-              {asRecorded(u.summary, model.data.updates.generatedAt, today)}
+              {asRecorded(u.summary, model.recordedAt(u), today)}
               {/* 題が発表元のもので、要約だけをAIが書いた動き：札は、AIが書いた文のあとに */}
               {aiWritten(u) && !aiTitle(u) && (
                 <>

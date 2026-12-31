@@ -4,24 +4,32 @@
  * 予算の額（年度で言う）と、制度の説明（公式ページで確かめた日を自分で持つ）には付けない
  */
 import { COLLECT_RULE } from '../lib/about.ts';
-import { collectedText, dayText, fyLabel, fyOf } from '../lib/dates.ts';
-import { asRecorded, staleOf, staleText, type Stale } from '../lib/stale.ts';
+import { collectedText, dayText, fyLabel, fyOf, jstDayOf } from '../lib/dates.ts';
+import { asRecorded, laterText, staleOf, staleText, type Stale } from '../lib/stale.ts';
 import { argText } from '../state/route.ts';
+import type { Matter, UpdateItem } from '../types.ts';
 import type { DataAsk } from './asks.ts';
 import type { ChatContext, ChatReply } from './types.ts';
 
 type Ctx = Pick<ChatContext, 'model' | 'today'>;
 
-/** 動きと案件が古ければ、その日と日数 */
-export const oldOf = ({ model, today }: Ctx): Stale | null => staleOf(model.data.updates.generatedAt, today);
+/** その動き・案件（of）の記録が古ければ、いつまでのものかと、その日数（model.recordedAt：国会の議案と、人が確かめて書いた動きは、集めた日より新しいことがある）。of が無ければ、動きを集めた日 */
+export const oldOf = ({ model, today }: Ctx, of?: Matter | UpdateItem): Stale | null => staleOf(of ? model.recordedAt(of) : model.data.updates.generatedAt, today);
 
 /** 古ければ old、新しければ fresh */
 export const byAge = <T>(ctx: Ctx, fresh: T, old: T): T => (oldOf(ctx) ? old : fresh);
 
 /** 動きや補助金を並べる答えの、はじめの1行（改行つき。「載せている情報は、12月17日（木）までのものです（8日前）。…」）。新しければ '' */
 export function oldLead({ model, today }: Ctx): string {
-  const text = staleText(model.data.updates.generatedAt, today);
+  const text = staleText(model.data.updates.generatedAt, today, model.later);
   return text ? `${text}\n` : '';
+}
+
+/** 補助金の締切を並べる答えの、はじめの1行（oldLead と同じ文）。補助金を集めた日が、動きとちがえば、補助金の日で */
+export function oldGrants({ model, today }: Ctx): string[] {
+  const [grants, moves] = [model.data.jgrants.generatedAt, model.data.updates.generatedAt];
+  const text = staleText(grants, today, jstDayOf(grants) === jstDayOf(moves) ? model.later : null);
+  return text ? [text] : [];
 }
 
 /** 答えの文を、はじめの1行（oldLead）と、そのあとに分ける */
@@ -57,25 +65,25 @@ export function grantsTill({ model, today }: Ctx): string {
 export const REST = 'そのあとの動きは、入っていません。';
 
 /** 段階のことを言う答えに添える1行（「12月17日（木）までの記録です。そのあとの動きは、入っていません。」）。新しければ、何も添えない */
-export function oldRecord(ctx: Ctx): string[] {
-  const old = oldOf(ctx);
+export function oldRecord(ctx: Ctx, of?: Matter | UpdateItem): string[] {
+  const old = oldOf(ctx, of);
   return old ? [`${old.day}までの記録です。${REST}`] : [];
 }
 
 /** 案件のいまの段階の文。新しければ fresh（「いまは「…」の段階です。」）。古ければ「12月17日（木）までの記録では、「…」の段階です。そのあとの動きは、入っていません。」 */
-export function stageNow(word: string, fresh: string, ctx: Ctx): string {
-  const old = oldOf(ctx);
+export function stageNow(word: string, fresh: string, ctx: Ctx, of?: Matter | UpdateItem): string {
+  const old = oldOf(ctx, of);
   return old ? `${old.day}までの記録では、「${word}」の段階です。${REST}` : fresh;
 }
 
 /** 審議が止まった案件の状況の文。古ければ「12月17日（木）までの記録では、状況は「参議院議了」です。そのあとの動きは、入っていません。」 */
-export function statusNow(label: string, ctx: Ctx): string {
-  const old = oldOf(ctx);
+export function statusNow(label: string, ctx: Ctx, of?: Matter | UpdateItem): string {
+  const old = oldOf(ctx, of);
   return old ? `${old.day}までの記録では、状況は「${label}」です。${REST}` : `いまの状況は「${label}」です。`;
 }
 
 /** 議案の説明の「いまは参議院で審議中です。」を、古ければ、集めた日のことに（画面の行と同じ決まり：lib/stale.ts の asRecorded） */
-export const pastNow = (text: string, { model, today }: Ctx): string => asRecorded(text, model.data.updates.generatedAt, today);
+export const pastNow = (text: string, { model, today }: Ctx, of: Matter | UpdateItem): string => asRecorded(text, model.recordedAt(of), today);
 
 /**
  * 載せている情報が、いつのものか（「最終更新はいつ？」「データは古くない？」「何年度の予算？」：asks.ts の dataAsk）。
@@ -87,7 +95,7 @@ export function ansDataAge({ of, often }: DataAsk, { model, state, today }: Chat
   const at = collectedText(data.updates.generatedAt, today);
   const calls = collectedText(data.jgrants.generatedAt, today);
   if (!at) return null;
-  const gathered = `${calls && calls !== at ? `動きは、${at}に集めたものです。受付中の補助金は、${calls}に集めたものです。` : `動きと補助金は、${at}に集めたものです。`}そのあとのことは、入っていません。`;
+  const gathered = `${calls && calls !== at ? `動きは、${at}に集めたものです。受付中の補助金は、${calls}に集めたものです。` : `動きと補助金は、${at}に集めたものです。`}${laterText(model.later, today) || 'そのあとのことは、入っていません。'}`;
   const now = fyOf(today) ?? 0;
   const money = `国の予算の額は、${fy.label}の当初予算です。${now > fy.years.at(-1)! ? `今年度（${fyLabel(now)}）の予算は、まだこのサイトに入っていません。` : ''}`;
   // 開いている制度（「この情報はいつのもの？」）

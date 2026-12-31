@@ -7,7 +7,7 @@ import { typeInfo } from '../../content.ts';
 import { fileUnsure } from '../../data/fileState.ts';
 import { fileStatus } from '../../data/load.ts';
 import { callProgram } from '../../lib/callProgram.ts';
-import { collectedText, dayText } from '../../lib/dates.ts';
+import { collectedText, dayText, jstDayOf } from '../../lib/dates.ts';
 import { sentences } from '../../lib/flowDetail.ts';
 import { briefHeading, briefQuestion } from '../../lib/home.ts';
 import { homeNews, type NewsRow } from '../../lib/homeNews.ts';
@@ -38,6 +38,8 @@ export function News() {
   const rest = rows.length - shown.length;
   const all = model.updates.filter(u => !u.noise).length;
   const at = collectedText(data.updates.generatedAt, today);
+  const { later } = model;
+  const till = later && jstDayOf(later.at);
   const items = shown.map((r): TurnItem => ({ id: r.update.id, date: r.update.date, name: <NewsName r={r} />, sub: <NewsSub u={r.update} today={today} /> }));
   const showAll = (): void => {
     setHome({ news: true });
@@ -48,6 +50,7 @@ export function News() {
       <HomeHead id="homeBriefH" title="新しい動き" className="is-top">
         <HomeText>
           {at && `府省や国会などの発表を、${at}に集めました。`}
+          {at && till && `${later.what}は、${dayText(till, today)}までの分が入っています。`}
           {rows.length > 0 && `載せている${all.toLocaleString('ja-JP')}件から、${rows.length}件をえらびました。`}
         </HomeText>
       </HomeHead>

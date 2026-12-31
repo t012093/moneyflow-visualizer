@@ -1,5 +1,6 @@
 /** 読み込んだデータから、画面のあちこちで使う索引と書式をまとめて作る。 */
 import { calendarDone } from '../../../shared/calendar.ts';
+import { laterRecords, matterRecordedAt, updateRecordedAt, type CollectedAt, type LaterRecords } from '../../../shared/recorded.ts';
 import { makeFormatters, type Formatters } from '../lib/format.ts';
 import { drillModel, rootModel, type FlowModel } from '../lib/flowModel.ts';
 import { buildMatterIndex } from '../lib/matters.ts';
@@ -37,6 +38,13 @@ export interface Model {
   matterOf: (id: string) => Matter | null;
   /** 動きのIDから、それが属する案件のIDを引く（無ければ動きのIDのまま） */
   matterIdOf: (updateId: string) => string;
+  /**
+   * 動き・案件の記録が、いつまでのものか（日時。shared/recorded.ts）：ふつうは動きを集めた日時。国会の法律・法案は、議案の記録を読んだ日時。
+   * 人が公式の資料で確かめて書いた動きは、確かめた日。どれも、集めた日時より前にはならない
+   */
+  recordedAt: (x: UpdateItem | Matter) => string;
+  /** 動きを集めた日よりあとの分として入っているもの（「法律・法案と、予算・税のおもな動き」）。無ければ null */
+  later: LaterRecords | null;
   /** 待ち受けと締切のための索引 */
   watchIndex: WatchIndex;
   /** 人が書いた予定。案件の記録から、もう済んだと分かるもの（calendarDone）は入れない */
@@ -56,6 +64,7 @@ export function buildModel(data: AppData, prev?: Model, now?: number): Model {
   const programs = now === undefined ? data.programs : programsAt(data.programs, now, prev);
   // 案件のファイルを待っている・読めなかったときは、動きから案件の一覧を組み立てない（届けば、作り直す：App.tsx）
   const matters = buildMatterIndex(data.matters.items, updates, upById, { derive: fileStatus(data, 'matters').state === 'ready' });
+  const record = recordParts(data, updates, upById, matters.matterOf);
   return {
     ...base,
     data,
@@ -68,11 +77,13 @@ export function buildModel(data: AppData, prev?: Model, now?: number): Model {
     matters: matters.matters,
     matterOf: matters.matterOf,
     matterIdOf: matters.matterIdOf,
+    ...record,
     watchIndex: buildWatchIndex({
       updates,
       updatesAt: data.updates.generatedAt,
       jgrants: data.jgrants.items,
       jgrantsAt: data.jgrants.generatedAt,
+      laterAt: record.later?.at,
       programs
     }),
     calendar: data.calendar.filter(c => !calendarDone(c.title, matters.matters))
@@ -101,6 +112,16 @@ function budgetParts(budget: BudgetFile): Pick<Model, 'fmt' | 'useById' | 'srcBy
       if (!drills.has(id)) drills.set(id, drillModel(budget, id));
       return drills.get(id) ?? null;
     }
+  };
+}
+
+/** 記録が、いつまでのものか */
+function recordParts(data: AppData, updates: readonly UpdateItem[], upById: ReadonlyMap<string, UpdateItem>, matterOf: Model['matterOf']): Pick<Model, 'recordedAt' | 'later'> {
+  const at: CollectedAt = { updatesAt: data.updates.generatedAt, mattersAt: data.matters.generatedAt };
+  const isBill = (u: UpdateItem): boolean => u.sourceId === 'shugiin' || (u.sourceId === 'curated' && matterOf(u.id)?.origin === 'bill');
+  return {
+    recordedAt: x => ('updateIds' in x ? matterRecordedAt(x, id => upById.get(id), at) : updateRecordedAt(x, isBill(x), at)),
+    later: laterRecords(updates, isBill, at)
   };
 }
 

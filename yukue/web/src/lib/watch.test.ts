@@ -88,6 +88,17 @@ const progs = [...programs, program({ id: 'hojo', name: '省エネ設備の更�
 const index = buildWatchIndex({ updates, updatesAt: '2026-12-01T21:00:00.000Z', jgrants: grants, jgrantsAt: '2026-12-01T22:00:00.000Z', programs: progs });
 const keys = (c: Condition) => hitsOf(c, index, TODAY, themeName).map(h => h.c.key);
 
+describe('いちばん新しい情報の日時（前回より新しい情報があるかを、これで見る）', () => {
+  it('動きと補助金を集めた日時の新しいほう。そのあとの分（議案の記録・人が書いた動き）が入っていれば、それも', () => {
+    const at = (laterAt?: string): string => buildWatchIndex({ updates: [], updatesAt: '2026-12-16T19:30:00.000Z', jgrants: [], jgrantsAt: '2026-12-16T19:31:00.000Z', laterAt, programs: [] }).checkedAt;
+    expect(at()).toBe('2026-12-16T19:31:00.000Z');
+    expect(at('2026-12-31T03:30:00.000Z')).toBe('2026-12-31T03:30:00.000Z');
+    // 日で書いてあるもの（日本時間のはじめ）も、日時としてくらべる
+    expect(at('2026-12-17T00:00:00+09:00')).toBe('2026-12-16T19:31:00.000Z');
+    expect(at('2026-12-18T00:00:00+09:00')).toBe('2026-12-18T00:00:00+09:00');
+  });
+});
+
 describe('ことばを条件に読みかえる', () => {
   it('頼みごとの文から、待つものだけを取り出す', () => {
     expect(standPhrase('AIの補助金が出たら教えて')).toBe('AIの補助金');

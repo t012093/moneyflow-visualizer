@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fyLabel } from '../lib/dates.ts';
 import { flowPageOf, pageItem, pageLead } from '../lib/flowPage.ts';
 import { amountText } from '../lib/format.ts';
-import { ask, model, open, today } from '../test/realData.ts';
+import { ask, model, nextBudgetLine, open, today } from '../test/realData.ts';
 import { worked } from '../test/worked.ts';
 import { flowAsk, landsAsk, landsOnly, paidToAsk, partOnlyAsk, partsAsk, perHeadAsk, recordAsk, spentAsk, trendAsk, whatAsk, whichYearAsk, whyAsk, withoutLands, withoutYears, yearsOnly } from './flowAsk.ts';
 
@@ -116,7 +116,8 @@ describe('年度をくらべる質問（10年分の当初予算から）', () =>
     // データの始まりより前なら、いちばん古い年度の額を
     for (const [q, name, v] of [[`${fyLabel(FIRST - 1)}の防衛費は？`, D.long, D.trend![0]!], ['20年前の国の予算は？', '国の予算（一般会計）', fy.trend![0]!]] as const)
       expect(ask(q).text.split('\n').slice(0, 2), q).toEqual([expect.stringMatching(new RegExp(`の額は、載せていません。いちばん古いのは${fyLabel(FIRST)}の当初予算で、${name}は${trillions(v)}です。$`)), now]);
-    expect(ask(`${yearAt(3)}と${fyLabel(LAST + 1)}の防衛費は？`).text.split('\n')[0]).toContain(`${fyLabel(LAST + 1)}の予算は、まだこのサイトに入っていません。`);
+    expect(ask(`${yearAt(3)}と${fyLabel(LAST + 1)}の防衛費は？`).text.split('\n')[0]).toMatch(nextBudgetLine(fyLabel(LAST + 1), LAST + 1));
+    expect(ask(`${yearAt(3)}と${fyLabel(LAST + 2)}の防衛費は？`).text.split('\n')[0]).toContain(`${fyLabel(LAST + 2)}の予算は、まだこのサイトに入っていません。`);
     // 1〜3月の「去年」は、どの年度のことか決められない（chat/when.test.ts）
     expect(ask('去年の防衛費は？', open(), `${LAST + 1}-02-01`).text.split('\n')[0]).toBe(now);
   });

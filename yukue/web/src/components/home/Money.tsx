@@ -11,7 +11,7 @@ import { changeOf, changeText, citedSources, popSource } from '../../lib/flowDet
 import type { FlowItem } from '../../lib/flow/lines.ts';
 import { CHO, lineUnit, unitText } from '../../lib/flow/lines.ts';
 import { POOL_ID } from '../../lib/flowModel.ts';
-import { staleOf } from '../../lib/stale.ts';
+import { laterText, staleOf } from '../../lib/stale.ts';
 import { amountText, pieces, totalOf } from '../../lib/format.ts';
 import { projectsFigure } from '../../lib/home.ts';
 import { detailOf, moneyModel, splitHeading, type UseDetail } from '../../lib/homeMoney.ts';
@@ -170,7 +170,7 @@ function Collected() {
   const both = grants === dateTimeText(updates.generatedAt, today);
   return (
     <p className="hm-got">
-      <KeepDates text={`動き${both ? 'と補助金' : ''}は、${at}に集め${staleOf(updates.generatedAt, today) ? 'たものです。そのあとの分は、入っていません。' : 'ました。'}`} />
+      <KeepDates text={`動き${both ? 'と補助金' : ''}は、${at}に集め${staleOf(updates.generatedAt, today) ? `たものです。${laterText(model.later, today) || 'そのあとの分は、入っていません。'}` : 'ました。'}`} />
     </p>
   );
 }

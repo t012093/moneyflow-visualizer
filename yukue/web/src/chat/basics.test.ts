@@ -3,7 +3,8 @@ import { dayText, fyLabel, fyOf } from '../lib/dates.ts';
 import { amountText } from '../lib/format.ts';
 import { isPassedLaw } from '../lib/updates.ts';
 import { appData, makeModel, update } from '../test/fixtures.ts';
-import { acts, ask, ctxOf, data, model, open, today } from '../test/realData.ts';
+import { addDays } from '../test/days.ts';
+import { acts, ask, ctxOf, data, lastDay, model, nextBudgetLine, open, today } from '../test/realData.ts';
 import type { UpdateItem } from '../types.ts';
 import { basicAsk, saysNation, type BasicAsk } from './basics.ts';
 import { localAnswer } from './local.ts';
@@ -116,7 +117,8 @@ describe('決まったことの答え', () => {
     for (const u of [...laws.slice(0, 3), ...calls.slice(0, 3)]) expect(all.text).toContain(u.title);
   });
   it('時期を言ったら、その時期の分だけ。記録の始まりより前からなら、そう言う', () => {
-    const month = calls.filter(u => u.date.startsWith(today.slice(0, 7)));
+    // 人が書いた動きには、集めた日より後のものがある（「今月」は、見ている日まで）
+    const month = calls.filter(u => u.date.startsWith(today.slice(0, 7)) && u.date <= today);
     expect(lines('今月の閣議決定は？')[0]).toBe(`今月（${Number(today.slice(5, 7))}月）に閣議で決まったことは、${month.length ? `${month.length}件です。` : '記録にありません。'}`);
     // 記録の始まりが今年の途中なら、そう言う（年が明けたら、今年の分に、記録の始まりは入らない）
     const since = `載せている閣議の記録は、${dayText(calls.at(-1)!.date, today)}からの分です。それより前のものは、入っていません。`;
@@ -159,7 +161,7 @@ describe('決まったことの答え', () => {
     expect(rows(`${said}に決まったことは？`).length).toBeGreaterThan(0);
   });
   it('集めてから日がたったら、いつまでの記録かを先に', () => {
-    const later = new Date(Date.parse(`${today}T00:00:00Z`) + 13 * 86_400_000).toISOString().slice(0, 10);
+    const later = addDays(lastDay, 8);
     for (const q of ['何が決まった？', '政府は何を決めた？', '補正予算は？']) expect(lines(q, undefined, later)[0], q).toMatch(/まで(?:のもの|の記録)です/);
     expect(ask('何が決まった？', open(), later).text).toContain('その時点で新しく決まったことです。');
   });
@@ -199,8 +201,9 @@ describe('国会と、国のお金の答え', () => {
     expect(lines('国は赤字？')).toEqual([expect.stringContaining('足りない分を国債（借金）でまかなっています。'), expect.stringContaining(`${bond.name}は${amountText(bond)}`)]);
   });
   const extras = data.matters.items.filter(m => m.type === 'budget' && /補正予算/.test(m.title) && m.summary);
-  const next = data.matters.items.find(m => m.type === 'budget' && /^概算要求/.test(m.amount ?? ''))!;
-  const amount = next.amount!.replace(/^概算要求\s*/, '');
+  const year = fyOf(today)! + 1;
+  const next = data.matters.items.find(m => m.title.normalize('NFKC') === `${fyLabel(year)}予算`)!;
+  const amount = /概算要求の額（(.+?)）/.exec(next.events.map(e => e.text).join('\n'))![1]!;
   it('補正予算は、記録にあるものの説明。無い回や年度は、無いと言う', () => {
     for (const m of extras) expect(ask('補正予算は？').text).toContain(`・${m.title}：${m.summary}`);
     const second = extras.find(m => /第2次/.test(m.title))!;
@@ -209,14 +212,11 @@ describe('国会と、国のお金の答え', () => {
     expect(lines('令和2年度の補正予算は？')[0]).toBe('令和2年度の補正予算は、記録にありません。記録にある補正予算は、次のとおりです。');
     expect(ask('補正予算は？').sources?.length).toBeGreaterThan(0);
   });
-  it('概算要求は、次の年度の予算の額と日付。「来年度の予算はいくら？」にも、その額を添える', () => {
+  it('概算要求は、次の年度の予算の額と日付。「来年度の予算はいくら？」には、案の額か、まだ入っていないこと（案が決まるまでは、概算要求の額も：draftBudget.test.ts）', () => {
     expect(lines('概算要求はいくら？')[0]).toBe(`${next.title}の概算要求は、${amount}です。`);
     expect(lines('令和2年度の概算要求は？').slice(0, 2)).toEqual(['令和2年度の概算要求は、記録にありません。', `${next.title}の概算要求は、${amount}です。`]);
-    const said = `${next.title}の概算要求（各府省の見積もり）は、${amount}です。`;
-    const year = fyOf(today)! + 1;
     for (const q of ['来年度の予算はいくら？', `${fyLabel(year)}の予算は？`, `${fyLabel(year)}予算案はいくら？`, `${fyLabel(year)}の政府予算案の中身は？`, '来年度予算の内訳は？', '予算案の中身は？']) {
-      expect(lines(q)[0], q).toMatch(/の予算は、まだこのサイトに入っていません。下の額は、令和\d+年度の当初予算です。$/);
-      expect(lines(q).at(-1), q).toBe(said);
+      expect(lines(q)[0], q).toMatch(nextBudgetLine(`(?:来年度（)?${fyLabel(year)}）?`, year));
     }
     // 今年度・分野の額・もっと先の年度・始まった年度には、付けない
     for (const q of ['国の予算はいくら？', `${model.fy.label}予算案の内訳は？`, '来年度の防衛費は？', `${fyLabel(year + 1)}の予算は？`]) expect(ask(q).text, q).not.toContain('概算要求');

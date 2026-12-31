@@ -462,9 +462,9 @@ const stepSentence = (m: Matter, ctx: ChatContext): string => {
   if (call) return call.sentence;
   // 審議が止まった案件は、ウォッチの案件の「審議の状況」の欄と同じく、記録だけ（「12月14日に参議院で否決されました。いまの状況は「参議院議了」です。」：lib/watch.ts の stoppedNote）
   const stop = hasStages(m) ? stoppedNote(m, ctx.today) : null;
-  if (stop) return `${stop}。`.replace(/いまの状況は「([^」]*)」です。$/, (_, label: string) => statusNow(label, ctx));
+  if (stop) return `${stop}。`.replace(/いまの状況は「([^」]*)」です。$/, (_, label: string) => statusNow(label, ctx, m));
   const word = matterStageWord(m, ctx.model.upById);
-  return word ? stageNow(word, `いまは「${word}」の段階です。`, ctx) : noStageSentence(m, ctx);
+  return word ? stageNow(word, `いまは「${word}」の段階です。`, ctx, m) : noStageSentence(m, ctx);
 };
 
 /**
@@ -1390,13 +1390,13 @@ const budgetLater = (late: 'waiting' | 'failed'): ChatReply =>
 function nowLines(m: Matter, ctx: ChatContext): string[] {
   // 公募・意見募集は「「題」の意見募集は12月18日で締め切られました。」のように、きょうの状態と日付（同じ公募の制度の手順の期限も：callOf）
   const call = callOf(m, ctx);
-  if (call) return [`${titleOf(m, ctx)}の${call.sentence}`, ...oldRecord(ctx)];
+  if (call) return [`${titleOf(m, ctx)}の${call.sentence}`, ...oldRecord(ctx, m)];
   // 審議が止まった案件（撤回・廃案でないもの）は、ウォッチの案件の「審議の状況」の欄と同じく、記録だけを言う
   // （「…は、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。」。この先のことも、次の段階も言わない：lib/watch.ts の stoppedRecord）
   const stop = hasStages(m) ? stoppedRecord(m, ctx.today) : null;
-  if (stop && !('end' in stop)) return [`${titleOf(m, ctx)}${stop.told ? `は、${stop.told}。` : 'の、'}${statusNow(stop.label, ctx)}`];
+  if (stop && !('end' in stop)) return [`${titleOf(m, ctx)}${stop.told ? `は、${stop.told}。` : 'の、'}${statusNow(stop.label, ctx, m)}`];
   const word = hasStages(m) ? matterStageWord(m, ctx.model.upById) : null;
-  return word ? [`${titleOf(m, ctx)}は、${stageNow(word, `いま「${word}」の段階です。`, ctx)}`] : [`${titleOf(m, ctx)}は、${noStageSentence(m, ctx)}`, ...oldRecord(ctx)];
+  return word ? [`${titleOf(m, ctx)}は、${stageNow(word, `いま「${word}」の段階です。`, ctx, m)}`] : [`${titleOf(m, ctx)}は、${noStageSentence(m, ctx)}`, ...oldRecord(ctx, m)];
 }
 
 /** 案件を開くボタン：ウォッチしていれば、ウォッチのその案件。していなければ、もとになった動き */

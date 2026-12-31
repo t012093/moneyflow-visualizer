@@ -127,13 +127,13 @@ export function updatesCorpus(
   ownerOf: (u: UpdateItem) => Matter | null = () => null,
   upById: ReadonlyMap<string, UpdateItem> = new Map(),
   unsure = false,
-  say: (text: string) => string = same
+  say: (text: string, of: UpdateItem | Matter) => string = same
 ): Corpus {
   return corpus(
     'updates',
     UPDATE_FIELDS,
     items,
-    u => [u.title, u.originalTitle, u.ministry, typeInfo(u.type).n, say(u.summary), u.amount],
+    u => [u.title, u.originalTitle, u.ministry, typeInfo(u.type).n, say(u.summary, u), u.amount],
     (u, v) => makeDoc(v, ymdNumber(u.date) * 1000 + Math.max(0, Math.min(999, Math.round(u.importance))), { noise: u.noise }),
     u => {
       const t = typeInfo(u.type);
@@ -219,13 +219,13 @@ export function mattersCorpus(
   items: readonly Matter[],
   upById: ReadonlyMap<string, UpdateItem> = new Map(),
   progOf: (u: UpdateItem) => Program | null = () => null,
-  say: (text: string) => string = same
+  say: (text: string, of: UpdateItem | Matter) => string = same
 ): Corpus {
   return corpus(
     'matters',
     MATTER_FIELDS,
     items,
-    m => [m.title, typeInfo(m.type).n, matterRowStage(m, upById)?.word, m.summary && say(m.summary), m.qa ? [m.qa.what, m.qa.who, m.qa.when] : null, m.amount],
+    m => [m.title, typeInfo(m.type).n, matterRowStage(m, upById)?.word, m.summary && say(m.summary, m), m.qa ? [m.qa.what, m.qa.who, m.qa.when] : null, m.amount],
     (m, v) => makeDoc(v, ymdNumber(matterDate(m, matterRowStage(m, upById)).date)),
     m => {
       const t = typeInfo(m.type);
@@ -555,7 +555,7 @@ export const datasetsCorpus = cached((file: CatalogFile): Corpus => {
  * 補助金は、受付の終わったものを外す。人が整えた制度と同じ補助金は、ウォッチと同じ決まり（lib/watch.ts の索引）で1行にまとめる。
  */
 export function modelCorpora(
-  model: Pick<Model, 'updates' | 'upById' | 'matters' | 'programs' | 'budget' | 'data' | 'watchIndex'> & Partial<Pick<Model, 'matterOf'>>,
+  model: Pick<Model, 'updates' | 'upById' | 'matters' | 'programs' | 'budget' | 'data' | 'watchIndex' | 'recordedAt'> & Partial<Pick<Model, 'matterOf'>>,
   today: string
 ): Corpora {
   const grants = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today);
@@ -563,7 +563,7 @@ export function modelCorpora(
     const key = canonicalKey(model.watchIndex, programKey(p.id));
     return key.startsWith('jg:') ? key.slice(3) : null;
   };
-  const say = (text: string): string => asRecorded(text, model.data.updates.generatedAt, today);
+  const say = (text: string, of: UpdateItem | Matter): string => asRecorded(text, model.recordedAt(of), today);
   return {
     updates: updatesCorpus(model.updates, u => callProgram(u, model), u => model.matterOf?.(u.id) ?? null, model.upById, fileUnsure(model.data, 'matters') !== null, say),
     matters: mattersCorpus(model.matters, model.upById, u => callProgram(u, model), say),

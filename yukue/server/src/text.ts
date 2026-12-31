@@ -2,6 +2,7 @@
  * 日本語の文字合わせと、金額・日付の書き方。どれも純粋な関数。
  */
 import { SHORT_NAMES } from '../../shared/offices.ts';
+import type { LaterRecords } from '../../shared/recorded.ts';
 import { holdsWord, otherSpellings, wordAt } from '../../shared/spellings.ts';
 
 /**
@@ -192,13 +193,16 @@ export function dayText(ymd: string, today: string): string {
 /**
  * 載せている情報が古いことの1文（集めてから7日を過ぎたら。古くない・日時が読めないなら null）。道具の結果の note に入れて、
  * 「いま」のことばが、集めた日までのことだと AI に分かるようにする。画面（web/src/lib/stale.ts の staleText）と同じ文（そろっていることは画面のテストで確かめる）
+ * later は、そのあとの分として入っているもの（shared/recorded.ts。人が公式の資料で確かめて足した、法律・予算など）
  */
-export function staleNote(iso: string | null | undefined, today: string): string | null {
+export function staleNote(iso: string | null | undefined, today: string, later: LaterRecords | null = null): string | null {
   const t = iso ? Date.parse(iso) : NaN;
   if (!Number.isFinite(t) || !YMD_RE.test(today)) return null;
   const day = todayJst(new Date(t));
   const age = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86_400_000);
-  return age > 7 ? `載せている情報は、${dayText(day, today)}までのものです（${age}日前）。そのあとの動きや補助金は、入っていません。` : null;
+  if (age <= 7) return null;
+  const till = later && Date.parse(later.at);
+  return `載せている情報は、${dayText(day, today)}までのものです（${age}日前）。${later && till ? `そのあとの分は、${later.what}だけが入っています（${dayText(todayJst(new Date(till)), today)}まで）。` : 'そのあとの動きや補助金は、入っていません。'}`;
 }
 
 /**

@@ -4,6 +4,7 @@
  * ことばを条件に読みかえる規則（standPhrase・readCond）、条件に合うものをさがす規則（hitsOf）、変化の数え方（changes）は、
  * デザインのファイル（design/yukue-sample/index.html）の同じ名前の関数を、実際のデータ（Jグランツ、人が整えた制度、政策の動き）に合わせて移したもの。
  */
+import { newestAt } from '../../../shared/recorded.ts';
 import { holdsWord, otherSpellings } from '../../../shared/spellings.ts';
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
@@ -1126,7 +1127,7 @@ export interface WatchIndex {
   aiTitles: ReadonlySet<string>;
   /** 動きのIDから動き（案件のいまの段階のことばを、画面と同じ決まりで引く：lib/updates.ts の matterStage）。無ければ段階の名前で言う */
   upById?: ReadonlyMap<string, UpdateItem>;
-  /** データの新しさ（「最後に確かめた」） */
+  /** データの新しさ（「最後に確かめた」）：動き・補助金を集めた日時と、そのあとの分（laterAt）の、いちばん新しいもの */
   checkedAt: string;
 }
 
@@ -1199,6 +1200,8 @@ export function buildWatchIndex(src: {
   jgrants: readonly JGrant[];
   jgrantsAt: string;
   updatesAt: string;
+  /** 動きを集めた日よりあとの分として入っているもの（議案の記録・人が確かめて書いた動き）が、いつまでの分か（shared/recorded.ts の laterRecords） */
+  laterAt?: string | undefined;
   programs: readonly Program[];
 }): WatchIndex {
   const candidates: Candidate[] = [];
@@ -1321,7 +1324,7 @@ export function buildWatchIndex(src: {
     byKey.set(own, c);
     candidates.push(c);
   }
-  const checkedAt = [src.updatesAt, src.jgrantsAt].filter(Boolean).sort().pop() ?? '';
+  const checkedAt = newestAt(src.updatesAt, src.jgrantsAt, src.laterAt);
   return { candidates, byKey, shut, updateSeen, aiTitles, upById, checkedAt };
 }
 

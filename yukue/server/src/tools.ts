@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { ActionLabelRule, ChatAction, ChatActionKind, ChatViewId } from '../../shared/chat.ts';
 import type { CalendarEntry, CatalogItem, JGrant, Matter, RsProject, RsProjectLite, SourceLink, ThemeId, UpdateItem } from '../../shared/types.ts';
 import { calendarDone } from '../../shared/calendar.ts';
+import { laterRecords, matterRecordedAt, updateRecordedAt, type CollectedAt, type LaterRecords } from '../../shared/recorded.ts';
 import { vatDescOn } from '../../shared/vatRate.ts';
 import { AUD_NAMES, looselyIncludes, ministryName, ofMinistry, type Budget, type BudgetEntry, type DataStore, type Indexed, type Prog, type RsIdx } from './data.ts';
 import { addDays, amountText, calendarEndDate, calendarWhenText, capLimit, choOf, clip, dayText, dedupeSources, fmtYen, looserTerms, namesLaterDay, norm, pct, perPerson, score, staleNote, terms, YMD_RE, type Amountish } from './text.ts';
@@ -891,11 +892,21 @@ function datasetLite(c: CatalogItem, orgName: string) {
 /**
  * いつ集めた記録か。1週間より前なら、そのあとの動きが入っていないことを note で（「いま」の段階や状態は、集めた日までのこと）。
  * note を先に置くのは、長い結果が途中で切られても残るように
+ * later は、動きを集めた日よりあとの分として入っているもの（laterOf。動きを並べる結果に渡す）
  */
-function asOf(iso: string, today: string): { generatedAt: string; note?: string } {
-  const note = staleNote(iso, today);
+function asOf(iso: string, today: string, later: LaterRecords | null = null): { generatedAt: string; note?: string } {
+  const note = staleNote(iso, today, later);
   return { generatedAt: iso, ...(note ? { note } : {}) };
 }
+
+/** 動きを集めた日時と、国会の議案の記録を読んだ日時 */
+const collectedAt = (data: DataStore): CollectedAt => ({ updatesAt: data.updates()?.generatedAt ?? '', mattersAt: data.matters()?.generatedAt ?? '' });
+const isBillUpdate = (data: DataStore, u: UpdateItem): boolean => u.sourceId === 'shugiin' || (u.sourceId === 'curated' && ownerOf(data, u)?.origin === 'bill');
+/** その動き・案件の記録が、いつまでのものか（画面の model.recordedAt と同じ：shared/recorded.ts） */
+const updateAt = (data: DataStore, u: UpdateItem): string => updateRecordedAt(u, isBillUpdate(data, u), collectedAt(data));
+const matterAt = (data: DataStore, m: Matter): string => matterRecordedAt(m, id => data.updates()?.byId.get(id), collectedAt(data));
+/** 動きを集めた日よりあとの分として、何が、いつまで入っているか（画面の model.later と同じ） */
+const laterOf = (data: DataStore): LaterRecords | null => laterRecords(data.updates()?.list.map(x => x.item) ?? [], u => isBillUpdate(data, u), collectedAt(data));
 
 const unavailable = (what: string) => ({ available: false, note: `${NOT_LOADED}（${what}）`, total: 0, items: [] as unknown[], sources: [] as SourceLink[] });
 
@@ -1024,7 +1035,7 @@ const listUpdates = tool({
     const limit = capLimit(q.limit);
     const items = hits.slice(0, limit);
     return {
-      ...asOf(idx.generatedAt, today),
+      ...asOf(idx.generatedAt, today, laterOf(data)),
       today,
       total: hits.length,
       limit,
@@ -1054,7 +1065,7 @@ const getUpdate = tool({
     const { stage: step, ...call } = callNow(data, u, { today, now }) ?? {};
     return {
       found: true,
-      ...asOf(idx.generatedAt, today),
+      ...asOf(updateAt(data, u), today),
       today,
       id: u.id,
       date: u.date,
@@ -1248,7 +1259,7 @@ const search = tool({
       sources.push(...items.map(i => ({ name: i.title, url: i.url })));
     }
 
-    return { query, today, ...(up ? asOf(up.generatedAt, today) : {}), groups, sources: dedupeSources(sources) };
+    return { query, today, ...(up ? asOf(up.generatedAt, today, laterOf(data)) : {}), groups, sources: dedupeSources(sources) };
   }
 });
 
@@ -1306,7 +1317,7 @@ const getMatter = tool({
     });
     return {
       found: true,
-      ...asOf(mt.generatedAt, today),
+      ...asOf(matterAt(data, m), today),
       today,
       id: m.id,
       title: m.title,
@@ -1548,7 +1559,7 @@ const getCalendar = tool({
     });
     const linked = hits.slice(0, n).flatMap(c => (c.updateId ? (up?.byId.get(c.updateId)?.links.slice(0, 1) ?? []) : []));
     // 予定の表は人が書くので、集めた日時は動きのもの（終わった予定・決まった日を、いつまで見ているか）
-    const at = up ? asOf(up.generatedAt, today) : {};
+    const at = up ? asOf(up.generatedAt, today, laterOf(data)) : {};
     const none = hits.length ? null : 'この期間の予定は、記録にありません。補助金・制度の締切は、find_programs で調べてください。';
     const note = [none, 'note' in at ? at.note : null].filter(Boolean).join('');
     return { ...at, ...(note ? { note } : {}), today, until, total: hits.length, limit: n, items, sources: dedupeSources(linked) };

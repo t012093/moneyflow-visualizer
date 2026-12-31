@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { update } from '../test/fixtures.ts';
 import type { Briefing } from '../types.ts';
-import { homeNews, NEWS_DAYS } from './homeNews.ts';
+import { HAND_FIRST, homeNews, NEWS_DAYS } from './homeNews.ts';
 
 const TODAY = '2026-12-24';
 const brief = (...ids: string[]): Briefing => ({ date: '2026-12-17', generatedAt: '', method: 'rules', items: ids.map(id => ({ id, text: `${id}のまとめ` })) });
@@ -21,6 +21,18 @@ describe('homeNews（新しい動き）', () => {
     expect(r.rows[1]?.text).toBe('b1のまとめ');
     expect(r.sources).toBe(5);
     expect(NEWS_DAYS).toBe(60);
+  });
+
+  it('人が書いた動きは、大事な順にえらぶ（同じなら新しいもの）。1行だけで知らせる法律は、ほかの動きといっしょに、大事な順', () => {
+    const ups = [
+      hand('pay1', '2026-12-18', { importance: 50 }), hand('pay2', '2026-12-17', { importance: 50 }),
+      hand('tax', '2026-11-20', { importance: 92 }), hand('law', '2026-12-16', { importance: HAND_FIRST }), hand('law2', '2026-12-17', { importance: HAND_FIRST }),
+      auto('plan', '2026-12-01', { importance: 63 })
+    ];
+    expect(ids(homeNews(null, ups, TODAY, 1))).toEqual(['tax']);
+    expect(ids(homeNews(null, ups, TODAY, 2))).toEqual(['law2', 'tax']);
+    expect(ids(homeNews(null, ups, TODAY, 4))).toEqual(['law2', 'law', 'plan', 'tax']);
+    expect(ids(homeNews(null, ups, TODAY, 5))).toEqual(['pay1', 'law2', 'law', 'plan', 'tax']);
   });
 
   it('締切のある人の書いた動き・ふだん外す発表・要約の無い動き・締切の過ぎた動きは入れない', () => {

@@ -807,8 +807,8 @@ export function handBehind(hand: UpdateItem, live: Stage, voted?: readonly strin
   return handGap(hand, live, voted) === 'behind';
 }
 
-/** 前のままの写し（liveHand）から外す欄：人が、前の状態を前提に書いた・付けたもの（何が変わる／だれに／いつから、金額、締切、資料とそのポイント） */
-const EARLIER_STATE_FIELDS = ['qa', 'amount', 'deadline', 'points', 'pointsChecked', 'docs', 'docsChecked'] as const;
+/** 前のままの写し（liveHand）から外す欄：人が、前の状態を前提に書いた・付けたもの（何が変わる／だれに／いつから、変わること、金額、締切、資料とそのポイント） */
+const EARLIER_STATE_FIELDS = ['qa', 'changes', 'amount', 'deadline', 'points', 'pointsChecked', 'docs', 'docsChecked'] as const;
 
 /**
  * 法案の経過のページを指す人が書いた動きの写し（一覧に入れるもの。mergeUpdates と syncCurated）。人が書いた段階と、法案の実際の経過との関係
@@ -819,7 +819,7 @@ const EARLIER_STATE_FIELDS = ['qa', 'amount', 'deadline', 'points', 'pointsCheck
  *   収集が追いつけば、並ぶ。「施行」は収集システムが記録しないので、人が書いたままが正しい）
  * - 前のまま：人が書いた題・説明はその前の状態のことなので（「参議院で審議中」のまま成立した、など）、法案の集めた題・日付・説明・段階と、
  *   その書き手の印（enriched）を出す。ID・リンク・種類・分野・重要度は、人が書いたまま。前の状態を前提に書いた欄（EARLIER_STATE_FIELDS：
- *   「何が変わる／だれに／いつから」・金額・締切・資料・ポイント）は出さない。書き手の印が rules でも、この写しはAIで整えない（enrich.ts の enrichItems）。
+ *   「何が変わる／だれに／いつから」・変わること（changes）・金額・締切・資料・ポイント）は出さない。書き手の印が rules でも、この写しはAIで整えない（enrich.ts の enrichItems）。
  *   人が curated.json を書き直して追いつけば、人が書いた文に戻る
  * 法案の項目が無い・法案に段階が無いときは、人が書いたまま
  */

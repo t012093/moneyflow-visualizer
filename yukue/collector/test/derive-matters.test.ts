@@ -313,8 +313,11 @@ test('人が書いた説明（data/updates/curated.json・data/matters/curated.j
 test('人が書いた説明で、まだ決まっていない・公表されていないと言う文には、いつの時点のことかを書く（あとから決まっても、まちがいにならないように）', () => {
   const updates = JSON.parse(readFileSync(UPDATES_CURATED, 'utf8')) as UpdatesFile;
   const texts = [...updates.items, ...loadCuratedMatters(CURATED).defs].flatMap(x => [x.summary ?? '', ...Object.values(x.qa ?? {})].map(t => [x.id, t] as const));
-  const unknown = texts.flatMap(([id, t]) => t.split(/(?<=。)/).filter(s => /未公表|未定|(?:公表されて|決まって|分かり)(?:いません|おらず|いない|ません)|まだ/.test(s)).map(s => `${id}：${s}`));
-  assert.ok(unknown.length >= 4, `決まっていないと言う文を読めている（${unknown.length}）`);
+  const UNKNOWN = /未公表|未定|(?:公表されて|決まって|分かり)(?:いません|おらず|いない|ません)|まだ/;
+  // 見つけ方が、いろいろな言い方を拾えるか（決まっていない文がいくつあるかは、案が決まるたびに変わる）
+  for (const s of ['日程は公表されていません。', '日程は決まっておらず、規模も公表されていません。', '規模は未公表です。', '始まる日は未定です。', '時期はまだ分かりません。']) assert.match(s, UNKNOWN);
+  const unknown = texts.flatMap(([id, t]) => t.split(/(?<=。)/).filter(s => UNKNOWN.test(s)).map(s => `${id}：${s}`));
+  assert.ok(unknown.length >= 1, `決まっていないと言う文を読めている（${unknown.length}）`);
   assert.deepEqual(unknown.filter(s => !s.includes('時点')), []);
 });
 

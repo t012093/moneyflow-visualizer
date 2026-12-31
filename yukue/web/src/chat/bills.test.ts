@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DATA_FILES, LOAD_TEXT } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
-import { dayText, jstDayOf } from '../lib/dates.ts';
+import { dayText, eventDateLabel, jstDayOf } from '../lib/dates.ts';
 import { billShort } from '../lib/flow2/bills.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { addDays } from '../test/days.ts';
 import { appData, matter, update } from '../test/fixtures.ts';
-import { data as realData, today as realDay } from '../test/realData.ts';
+import { data as realData, lastDay, today as realDay } from '../test/realData.ts';
 import { worked } from '../test/worked.ts';
 import type { AppData } from '../data/load.ts';
 import type { Matter } from '../types.ts';
@@ -93,6 +93,18 @@ describe('答え', () => {
     // 記録に無い止まり方を聞かれたら、無いと言う
     expect(ask('廃案になった法案は？').text.split('\n').slice(0, 2)).toEqual(['12月17日（木）までの記録で、「廃案」となった法案はありません。', '否決などで止まった法案は2件です。']);
     expect(ask('衆議院で否決された法案は？').text).toBe('12月17日（木）までの記録で、衆議院で否決された法案はありません。');
+  });
+
+  it('「未了」：国会が閉じるまでに審議が終わらなかったこと。「廃案」「審議未了」で聞かれても、その法案。同じ名前の法案が2件あれば、出した院と日で見分ける', () => {
+    const left = (id: string, title: string, date: string) => bill(id, title, '未了', { stop: '未了', events: [{ date, at: 0, text: '提出' }] });
+    const items = [...BILLS, left('san-222-7', '手当の法律の一部を改正する法律案', '2026-11-18'), left('san-222-8', '手当の法律の一部を改正する法律案', '2026-12-04')];
+    const say = asker(appData({ matters: { generatedAt: '2026-12-16T19:30:00.000Z', items: items.map(b => b.m) }, updates: { generatedAt: '2026-12-16T19:30:00.000Z', items: items.map(b => b.u) } }), DAY);
+    const rows = ['12月4日（金）', '11月18日（水）'].map(d => `・手当の法律の改正（参議院に${d}に提出）：審議が終わらず、成立せず（未了）`);
+    for (const q of ['廃案になった法案は？', '審議未了の法案は？'])
+      expect(say(q).text, q).toBe(['12月17日（木）までの記録で、審議が終わらず、廃案になった法案は2件です。', ...rows, 'このほか、否決された法案が1件、「議決不要」となった法案が1件あります。'].join('\n'));
+    expect(say('成立しなかった法案は？').text.split('\n')).toEqual(expect.arrayContaining(['12月17日（木）までの記録で、否決などで止まった法案は4件です。', ...rows]));
+    // 名前がちがえば、名前だけ
+    expect(say('成立しなかった法案は？').text).toContain('・否決された法律案：12月14日（月）に参議院で否決');
   });
 
   it('可決された・成立した法案：成立した法律だけ。一方の院だけで可決されたものは、そう言う', () => {
@@ -187,8 +199,10 @@ describe('答え', () => {
       const a = real('いま国会で審議中の法案は？').text;
       expect(a).toContain(open.length ? `審議中の法案は${open.length}件です。` : '審議中の法案はありません。');
       expect(a.split('\n').filter(l => l.startsWith('・')).length).toBe(Math.min(open.length, 8));
-      // 名前は、ホームの「法案のゆくえ」と同じ短い名前
-      const row = (m: Matter): string => `・${billShort(m.title)}：`;
+      // 名前は、ホームの「法案のゆくえ」と同じ短い名前。同じ名前の法案がほかにもあれば、出した院と日を添える
+      const twin = (m: Matter): boolean => items.some(x => x.id !== m.id && billShort(x.title) === billShort(m.title));
+      const sent = (m: Matter): string => `（${m.id.includes(':san-') ? '参議院' : m.id.includes(':shu-') ? '衆議院' : '国会'}に${eventDateLabel(m.events.find(e => e.text === '提出')!.date, day)}に提出）`;
+      const row = (m: Matter): string => `・${billShort(m.title)}${twin(m) ? sent(m) : ''}：`;
       for (const m of [...passed, ...stopped]) expect(a).not.toContain(row(m));
       for (const m of open.length <= 8 ? open : []) expect(a).toContain(row(m));
       for (const l of a.split('\n').filter(x => x.startsWith('・'))) expect(l).toMatch(/：[衆参]議院で(?:審議中|閉会中審査)/);
@@ -282,7 +296,8 @@ describe('時期を言って聞かれた法律（「先月成立した法律は�
   });
 
   it('実際のデータで：年と月の数は、案件の記録と同じ', () => {
-    const real = asker(realData, realDay);
+    // 法案の記録は、動きを集めた日より後のことがある（「12月」は、見ている日まで）
+    const real = asker(realData, lastDay);
     const laws = realData.matters.items.filter(m => m.origin === 'bill' && !m.stop && m.cur >= m.steps.indexOf('成立'));
     const days = laws.flatMap(m => m.events.filter(e => /し、成立$|^成立/.test(e.text)).slice(0, 1).map(e => e.date));
     const [newest = ''] = [...days].sort().reverse();
@@ -318,11 +333,11 @@ describe('話題や名前を言った法案', () => {
   });
 
   it('実際のデータで：段階で聞いた答えの行の名前で、そのまま聞ける。同じことばの法案が2件以上なら、どれも、段階といっしょに', () => {
-    for (const day of [realDay, addDays(realDay, 8)]) {
+    for (const day of [realDay, addDays(lastDay, 8)]) {
       const real = asker(realData, day);
       const items = realData.matters.items.filter(m => m.id.startsWith('gian:'));
       for (const l of real('審議中の法案は？').text.split('\n').filter(x => x.startsWith('・'))) {
-        const name = l.slice(1, l.lastIndexOf('：'));
+        const name = l.slice(1, l.lastIndexOf('：')).replace(/（[^）]*（.）に提出）$/, '');
         const m = items.find(x => billShort(x.title) === name)!;
         const a = real(`${name}は？`).text;
         const same = items.filter(x => /の改正$/.test(name) && x.title.includes(name.replace(/の改正$/, '')));
@@ -339,7 +354,7 @@ describe('話題や名前を言った法案', () => {
         const bills = mine.filter(m => /案$/.test(m.title)).length;
         expect(a.text, w).toContain(`名前に「${w}」が入った${bills === mine.length ? '法案' : bills ? '法案と法律' : '法律'}は、${mine.length}件です。`);
         expect(rows.length, w).toBe(Math.min(8, mine.length));
-        for (const x of rows) expect(x, w).toMatch(/：(?:[衆参]議院で(?:審議中|閉会中審査)|(?:\d{4}年)?\d+月\d+日（.）(?:成立|公布|に[衆参]議院で(?:否決|議決不要))|撤回|審議未了|議決不要)/);
+        for (const x of rows) expect(x, w).toMatch(/：(?:[衆参]議院で(?:審議中|閉会中審査)|(?:\d{4}年)?\d+月\d+日（.）(?:成立|公布|に[衆参]議院で(?:否決|議決不要))|撤回|審議が終わらず、成立せず（未了）|審議未了|議決不要)/);
         expect(a.action, w).toBeUndefined();
         expect(a.actions?.[0]?.run, w).toEqual({ kind: 'search', query: w });
       }
@@ -423,7 +438,8 @@ describe('話題や名前を言った法案', () => {
     for (const q of ['民(間+資*金法案は？', '[資金法律案の内容は？', '民\\法の改正は？']) expect(few(q).text.length, q).toBeGreaterThan(0);
     if (has('消費税の税率を当分の間の措置として引き下げる')) for (const q of ['消費税の引き下げ法案は？', '消費税下げる法案の続報は？']) expect(real(q).text, q).not.toContain('に近い');
     // 「等」「の支給に関する」を除いただけなら、近い名前ではなく、その法律
-    if (has('特別児童扶養手当等の支給に関する法律')) expect(real('特別児童扶養手当法の改正は？').text).toMatch(/^「特別児童扶養手当等の支給に関する法律[^」]*」は、/);
+    const teate = realData.matters.items.filter(m => m.id.startsWith('gian:') && m.title.includes('特別児童扶養手当等の支給に関する法律')).length;
+    if (teate) expect(real('特別児童扶養手当法の改正は？').text).toMatch(teate > 1 ? new RegExp(`名前に「特別児童扶養手当等の支給に関する法律」が入った[^「」]*は、${teate}件です。`) : /^「特別児童扶養手当等の支給に関する法律[^」]*」は、/);
     if (has('防衛省の職員の給与等に関する法律')) expect(real('防衛省職員給与法は？').text).toMatch(/^「防衛省の職員の給与等に関する法律[^」]*」は、/);
   });
 

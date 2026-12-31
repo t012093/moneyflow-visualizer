@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { fyLabel, fyOf } from '../lib/dates.ts';
 import { isOver, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants, nearArea } from '../lib/jgrants.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
-import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
+import { acts, ask, data, model, nextBudgetLine, open, prog, today } from '../test/realData.ts';
 import { worked } from '../test/worked.ts';
 import { aboutMe, bareThing, cityIn, doItForMeAsk, firmKindAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, howAsk, localMoney, needAsk, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, wasteAsk, watchHelpAsk, whoAsk, yearDigits } from './asks.ts';
 import { prefShort } from './grants.ts';
@@ -636,13 +637,14 @@ describe('市区町村や都道府県の予算・税金の使いみち', () => {
 });
 
 describe('予算の政府案', () => {
-  it('「政府案」「予算案」は、これから決まる来年度の予算のこと。額なら、まだ入っていないことを先に', () => {
+  it('「政府案」「予算案」は、これから決まる来年度の予算のこと。額なら、その年度の案の額か、まだ入っていないことを先に', () => {
     const now = ask('来年度の予算案はどうなった？').text;
     expect(now).toMatch(/^「令和\d+年度予算」は、/);
     for (const q of ['予算案は？', '予算案について教えて', '予算案はどうなった？']) expect(ask(q).text, q).toBe(now);
     for (const q of ['政府案は？', '政府案はいつ決まる？', '国の政府案はいつ決まる？', '政府案', '政府予算案は？']) expect(ask(q).text, q).toBe(ask('予算の政府案は？').text);
     expect(ask('政府案が決まったら教えて').effects).toEqual(ask('予算案が決まったら教えて').effects);
-    expect(ask('予算案はいくら？').text).toMatch(/^来年度（令和\d+年度）の予算は、まだこのサイトに入っていません。/);
+    const year = fyOf(today)! + 1;
+    expect(ask('予算案はいくら？').text.split('\n')[0]).toMatch(nextBudgetLine(`来年度（${fyLabel(year)}）`, year));
     // 法案を開いていれば、その法案のこと
     const bill = model.matters.find(m => m.id.startsWith('gian:') && !m.stop);
     if (bill) expect(ask('政府案はいつ決まる？', open(`watch/${bill.id}`)).text).toMatch(new RegExp(`^「${bill.title.slice(0, 8)}`));

@@ -19,8 +19,8 @@
  * 段階のことばは、画面のどこでも同じ matterStageWord。記録のことだけを言い、この先のことは言わない
  */
 import { eventDateLabel, dayText, jstDayOf } from '../lib/dates.ts';
-import { billLines, type BillLine } from '../lib/flow2/bills.ts';
-import { staleText } from '../lib/stale.ts';
+import { billLines, billShort, type BillLine } from '../lib/flow2/bills.ts';
+import { staleBillText } from '../lib/stale.ts';
 import { matterStageWord, matterStop } from '../lib/updates.ts';
 import { fileUnsure } from '../data/fileState.ts';
 import type { Matter } from '../types.ts';
@@ -227,18 +227,26 @@ const isOpen = (b: Bill): boolean => !b.l.stop && b.l.gate < 2;
 
 /** 法案の短い名前（ホームの「法案のゆくえ」と同じ）。短くならないものは、もとの題（まだ成立していないものを「…法律」と呼ばない） */
 const nameOf = (l: BillLine): string => (/法律$/.test(l.name) ? l.title : l.name);
+/** 一覧の行の名前。記録に同じ名前の法案がほかにもあれば、出した院と日を添える（「公職選挙法の改正（参議院に12月10日（木）に提出）」） */
+function rowName(b: Bill, ctx: ChatContext): string {
+  const name = nameOf(b.l);
+  const at = b.m.events.find(e => e.text === '提出')?.date;
+  const twin = ctx.model.matters.some(m => m.id !== b.m.id && m.origin === 'bill' && billShort(m.title) === b.l.name);
+  return twin && at ? `${name}（${b.l.house ?? '国会'}に${eventDateLabel(at, ctx.today)}に提出）` : name;
+}
 
 /** 「衆議院で審議中」「参議院で審議中。衆議院では12月1日（火）に可決」 */
 function openRow(b: Bill, ctx: ChatContext): string {
   const word = matterStageWord(b.m, ctx.model.upById) ?? '審議中';
-  return `・${nameOf(b.l)}：${word}${b.l.gate === 1 && b.l.first ? `。${b.l.first}では${b.l.brief}に可決` : ''}`;
+  return `・${rowName(b, ctx)}：${word}${b.l.gate === 1 && b.l.first ? `。${b.l.first}では${b.l.brief}に可決` : ''}`;
 }
 
-/** 「12月14日（月）に参議院で否決」。止まったことを記録した出来事が無ければ、審議状況のことばだけ */
+/** 「12月14日（月）に参議院で否決」。止まったことを記録した出来事が無ければ、審議状況のことばだけ（「未了」は、国会が閉じるまでに審議が終わらなかったこと） */
 function stopRow(b: Bill, ctx: ChatContext): string {
   const s = matterStop(b.m);
   const e = s?.idx != null ? b.m.events[s.idx] : undefined;
-  return `・${nameOf(b.l)}：${e ? `${eventDateLabel(e.date, ctx.today)}に${e.text}` : (s?.label ?? b.l.stop)}`;
+  const word = s?.label ?? b.l.stop!;
+  return `・${rowName(b, ctx)}：${e ? `${eventDateLabel(e.date, ctx.today)}に${e.text}` : /未了/.test(word) ? `審議が終わらず、成立せず（${word}）` : word}`;
 }
 
 /**
@@ -513,7 +521,7 @@ function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | 
   const stopped = hit.filter(b => b.l.stop);
   const lines = [
     ...open.map(b => openRow(b, ctx)),
-    ...hit.filter(b => !open.includes(b) && !stopped.includes(b)).map(b => `・${nameOf(b.l)}：${b.l.when}`),
+    ...hit.filter(b => !open.includes(b) && !stopped.includes(b)).map(b => `・${rowName(b, ctx)}：${b.l.when}`),
     ...stopped.map(b => stopRow(b, ctx))
   ];
   return {
@@ -548,7 +556,7 @@ function ansContent(typed: string, ctx: ChatContext, hits: SiteHits, inside: (m:
 
 /** いつまでの記録か（day は、その日のことば。1週間より前のデータなら、はじめに言う1行も） */
 function asOf({ model, today }: ChatContext): { old: string[]; day: string; till: string } {
-  const old = staleText(model.data.matters.generatedAt, today);
+  const old = staleBillText(model.data.matters.generatedAt, model.data.updates.generatedAt, today);
   const at = jstDayOf(model.data.matters.generatedAt);
   const day = at ? dayText(at, today) : '';
   return { old: old ? [old] : [], day, till: old || !day ? 'この記録で、' : `${day}までの記録で、` };
@@ -671,14 +679,16 @@ export function billAnswer(typed: string, ctx: ChatContext, laws: () => ChatRepl
     if (!half.length) return a;
     const said = [...new Set(half.map(b => `${b.l.first}で可決され、${matterStageWord(b.m, model.upById) ?? '審議中'}の`))];
     const where = said.length === 1 ? said[0]! : '一方の院で可決され、もう一方の院で審議中の';
-    return { ...a, text: [a.text, `このほか、${where}法案が${half.length}件あります。`, ...rows(half, b => `・${nameOf(b.l)}`)].join('\n') };
+    return { ...a, text: [a.text, `このほか、${where}法案が${half.length}件あります。`, ...rows(half, b => `・${rowName(b, ctx)}`)].join('\n') };
   }
   const place = ask.house ? `${ask.house}で` : '';
   if (ask.want === 'stopped') {
     const here = stopped.filter(b => of(matterStageWord(b.m, model.upById)));
-    const mine = ask.stop ? here.filter(b => b.l.stop!.includes(ask.stop!)) : here;
+    // 「未了」は、国会が閉じるまでに審議が終わらず、なくなった法案（廃案）の、記録のことば
+    const lapsed = (b: Bill): boolean => (ask.stop === '廃案' || ask.stop === '審議未了') && /未了/.test(b.l.stop!);
+    const mine = ask.stop ? here.filter(b => b.l.stop!.includes(ask.stop!) || lapsed(b)) : here;
     const halted = `${place || '否決などで'}止まった法案は`;
-    const what = ask.stop ? `${place}${stopWord(ask.stop)}法案は` : halted;
+    const what = ask.stop ? `${place}${mine.some(lapsed) ? '審議が終わらず、廃案になった' : stopWord(ask.stop)}法案は` : halted;
     lines.push(`${till}${what}${mine.length ? `${mine.length}件です。` : 'ありません。'}`, ...rows(mine, stopRow));
     // ほかの止まり方のもの：聞かれたものが無ければ並べ、あれば、数とことばだけ
     const others = here.filter(b => !mine.includes(b));

@@ -642,9 +642,15 @@ describe('同じことばの、ほかの書き方（yukue/shared/spellings.ts）
   const c = plain([{ t: '児童手当の支給', desc: 'こども手当とも呼ばれた' }, { t: 'こども家庭庁の事業' }, { t: '子ども・子育ての支援' }, { t: '子供の事故を防ぐ' }, { t: '高校無償化の動き' }, { t: '東京大学の研究' }]);
 
   it('「子供」「こども」「子ども」、「手当て」、呼び名の中の「の」は、どれで書いても同じ', () => {
-    expect(otherSpellings('子供手当').sort()).toEqual(['こども手当', '子ども手当'].sort());
-    expect(otherSpellings('児童手当て')).toEqual(['児童手当']);
-    expect(otherSpellings('もの補助')).toEqual(['ものづくり補助金']);
+    expect(otherSpellings('子供手当').sort()).toEqual(['こども手当', '子ども手当', '子供の手当', 'こどもの手当', '子どもの手当'].sort());
+    // どの書き方で打っても、同じ書き方の集まりになる
+    for (const w of ['子ども手当', 'こどもの手当', '子どもの手当て', '子供手当て']) expect(new Set([w.replace('手当て', '手当'), ...otherSpellings(w)]), w).toEqual(new Set(['子供手当', ...otherSpellings('子供手当')]));
+    expect(otherSpellings('ひとり親手当')).toEqual(['ひとり親の手当']);
+    expect(otherSpellings('子ども医療費助成')).toEqual(expect.arrayContaining(['子ども医療費の助成', '子どもの医療費助成']));
+    // 「子ども」のあとが「・」なら、「の」は入れない
+    expect(otherSpellings('子ども・子育て支援金').filter(w => /どもの|供の/.test(w))).toEqual([]);
+    expect(otherSpellings('児童手当て')).toEqual(['児童手当', '児童の手当']);
+    expect(otherSpellings('もの補助')).toEqual(['ものづくり補助金', 'ものづくりの補助金']);
     expect(otherSpellings('公選法')).toEqual(['公職選挙法']);
     expect(otherSpellings('警職法')).toEqual(['警察官職務執行法']);
     expect(['もの補助と公選法の改正', 'もの補助金', '道交法'].map(fullNames)).toEqual(['ものづくり補助金と公職選挙法の改正', 'もの補助金', '道路交通法']);
@@ -652,7 +658,7 @@ describe('同じことばの、ほかの書き方（yukue/shared/spellings.ts）
     expect(otherSpellings('子どもの手当て')).toEqual(expect.arrayContaining(['子どもの手当', '子ども手当', 'こども手当', '子供手当']));
     for (const w of ['it導入の補助金', '大学の授業料の減免']) expect(otherSpellings(w), w).toContain(w.replaceAll('の', ''));
     // 制度の種類のことばで終わらなければ、「の」は除かない（「東京の大学」は「東京大学」ではない）。1字のあとの「の」も
-    for (const w of ['東京の大学', '日本の銀行', '国の補助金', 'ものづくり', '手当', '補助金', '児童手当']) expect(otherSpellings(w), w).toEqual([]);
+    for (const w of ['東京の大学', '日本の銀行', '国の補助金', 'ものづくり', '手当', '補助金']) expect(otherSpellings(w), w).toEqual([]);
   });
   it('ふだんの呼び名でさがしても、発表の題の書き方のものが当たる。質問の文は書きかえない', () => {
     const news = plain([{ t: '令和9年度税制改正の大綱について' }, { t: '令和9年度予算政府案' }, { t: '令和9年度税制改正要望' }]);
@@ -676,7 +682,7 @@ describe('同じことばの、ほかの書き方（yukue/shared/spellings.ts）
     expect(searchCorpus(c, parseQuery('子供手当'), 20).hits[0]?.excerpt).toContain('こども手当');
   });
   it('ひらがなで打った、制度と予算のことばは、漢字の書き方でもさがす。ほかのことばの一部は、そのまま', () => {
-    expect(['じどうてあて', 'こうこうむしょうか', 'ほじょきんのしんせい', 'くにのよさん'].map(otherSpellings)).toEqual([['児童手当'], ['高校無償化'], ['補助金の申請'], ['国の予算']]);
+    expect(['じどうてあて', 'こうこうむしょうか', 'ほじょきんのしんせい', 'くにのよさん'].map(otherSpellings)).toEqual([['児童手当', '児童の手当'], ['高校無償化', '高校の無償化'], ['補助金の申請'], ['国の予算']]);
     expect(titles(c, 'じどうてあて')).toEqual(['児童手当の支給']);
     expect(titles(c, 'こうこうむしょうか')).toEqual(['高校無償化の動き']);
     expect(['しごとをやめた', 'かいごがたいへん', 'きょうのよさん', 'こどものてあて', 'ぜいきんがさがる', 'でんきだいのねあがり'].map(fromKana)).toEqual(['仕事をやめた', '介護がたいへん', 'きょうの予算', 'こどもの手当', '税金が下がる', '電気代の値上がり']);

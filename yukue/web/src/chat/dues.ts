@@ -23,6 +23,7 @@ import { deadlinePhrase, deadlineTile, jgrantKey, programKey, updateKey, type De
 import { fileUnsure } from '../data/fileState.ts';
 import type { CalendarEntry, Matter, Program, SourceLink, UpdateItem } from '../types.ts';
 import { retryAct, searchLabel } from './actions.ts';
+import { oldGrants, oldLead } from './asOf.ts';
 import { only, plain } from './only.ts';
 import { clipChars } from './request.ts';
 import type { ChatContext, ChatReply, ReplyAction } from './types.ts';
@@ -305,14 +306,13 @@ const noHour = (rows: readonly DueRow[], today: string): string[] => (rows.some(
 
 /** 締切が近い補助金：2つの所から、動く日の近い順に。lead は、はじめに言うこと（ウォッチしている締切が無いこと：chat/watch.ts） */
 export function nearDues(ctx: ChatContext, lead?: string): ChatReply {
-  const { model, today } = ctx;
+  const { today } = ctx;
   const late = grantsLate(ctx);
   // 先に済ませる手順の期限を過ぎたもの（すでに依頼した人だけが申請できるもの）は、いま受付中としては出さない
   const rows = openRows(ctx).filter(r => !r.program || isOpenNow(r.program, today));
-  const old = staleText(model.data.jgrants.generatedAt, today);
   return {
     text: [
-      ...(old ? [old] : []),
+      ...oldGrants(ctx),
       ...(lead ? [lead] : []),
       ...late.text,
       ...(rows.length ? [`いま受付中で、締切のある補助金は、${count(rows, false)}です。締切の近いものから並べます。`, ...lines(rows, false), ...noHour(rows.slice(0, MAX), today)] : late.text.length ? [] : ['いま受付中で、締切のある補助金は、一覧にはありません。'])
@@ -328,7 +328,7 @@ function ansDues({ what, span, doable }: DueAsk, ctx: ChatContext): ChatReply {
   const comments = what === 'comments';
   const all = comments ? commentRows(ctx) : openRows(ctx);
   const noun = comments ? '意見募集' : '補助金';
-  const old = staleText(comments ? model.data.updates.generatedAt : model.data.jgrants.generatedAt, today);
+  const old = comments ? oldLead(ctx).trimEnd() : oldGrants(ctx)[0];
   const late = comments ? { text: [], actions: [] } : grantsLate(ctx);
   const within = (d: string): boolean => !span || (d >= span.from && d <= span.to);
   const past = !!span && span.to < today;
@@ -415,7 +415,7 @@ function ansPlans(asked: Span | null, ctx: ChatContext): ChatReply {
   // 並べきれないもの：政策の動きにある締切（意見募集）と、ほかの予定（ホームの「ほかの…の締切…件」と同じ数え方）
   const { updates, query, rest } = agendaRest([...list.slice(8), ...(span ? [] : hidden)], model.upById);
   const more = [...(updates ? [`${query ? '意見募集' : '政策の動き'}の締切が${updates}件`] : []), ...(rest.length ? [`${updates ? 'ほかの' : ''}予定が${rest.length}件`] : [])];
-  const old = staleText(model.data.updates.generatedAt, today);
+  const old = staleText(model.data.updates.generatedAt, today, model.later);
   const late = (['calendar', 'matters'] as const).some(k => fileUnsure(model.data, k));
   const when = !span ? 'これから' : span.from === span.to ? dayText(span.from, today) : `${dayText(span.from, today)}から${dayText(span.to, today)}まで`;
   return {
@@ -485,7 +485,7 @@ function ansCalendar(typed: string, ctx: ChatContext): ChatReply | null {
   const [asked, its] = [q, hit.c.title].map(s => /令和\d+年度/.exec(s.normalize('NFKC'))?.[0]);
   if (asked && its && asked !== its) return null;
   const matter = model.matters.find(m => m.next && hit.c.title.includes(m.title));
-  const old = staleText(model.data.updates.generatedAt, today);
+  const old = staleText(model.data.updates.generatedAt, today, model.later);
   return {
     text: [...(old ? [old] : []), calendarLine(hit.c, today)].join('\n'),
     actions: [

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { budget } from '../test/fixtures.ts';
 import type { BudgetFile } from '../types.ts';
-import { cleanBriefing, cleanCalendar, cleanDocs, cleanJGrants, cleanMatters, cleanPrograms, cleanRun, cleanUpdates, isBudget, okuToCentiCho } from './load.ts';
+import { cleanBriefing, cleanCalendar, cleanChanges, cleanDocs, cleanJGrants, cleanMatters, cleanPrograms, cleanRun, cleanUpdates, isBudget, okuToCentiCho } from './load.ts';
 
 describe('読み込んだデータの形を確かめる', () => {
   it('収集の記録：情報源ごとの新しい項目（変化なし・確認の日時・続けて失敗した回数・最後の成功）を残す', () => {
@@ -442,5 +442,44 @@ describe('発表に付いていた資料と、資料のポイント', () => {
     ]);
     expect(list?.[0]?.deadline).toBe('2026-12-15');
     expect(list?.[1]?.deadline).toBeUndefined();
+  });
+});
+
+describe('変わること（人が書いた動きの changes）', () => {
+  const base = { name: '飲食料品の消費税', to: '1%', checked: '2026-12-31' };
+  const one = (over: Record<string, unknown>) => cleanChanges([{ ...base, ...over }])?.[0];
+
+  it('書いてある欄を、そのまま残す。動きを読むときも', () => {
+    const full = {
+      ...base, from: '8%', who: '食料品を買う、すべての人。', label: '上乗せ', note: '酒と外食は、10%のままです', group: 'まとまり', lead: '食料品の消費税は、4月から1%です。',
+      start: { on: '2027-04-01', until: '2029-03-31', note: '2年間' },
+      qa: { what: '税率が変わります。', who: 'すべての人です。', when: '4月からです。' },
+      more: [{ k: 'たとえば', v: '1万円の買い物なら、700円安くなります。' }, { k: '使うお金', list: [{ name: '防衛', v: '9.0兆円→13.3兆円' }] }]
+    };
+    expect(cleanChanges([full])).toEqual([full]);
+    const u = { id: 'curated:a', date: '2026-12-25', type: 'tax', theme: 'other', title: '題', sourceId: 'curated', links: [] };
+    expect(cleanUpdates({ generatedAt: '', items: [{ ...u, changes: [full] }] })?.items[0]?.changes).toEqual([full]);
+    for (const changes of [undefined, [], 'なし', [{ name: '名前だけ' }]]) expect(cleanUpdates({ generatedAt: '', items: [{ ...u, changes }] })?.items[0]?.changes).toBeUndefined();
+  });
+
+  it('名前・変わったあと・確かめた日の、どれかが無いか読めないものは、出さない', () => {
+    for (const over of [{ name: '' }, { name: 3 }, { to: ' ' }, { to: undefined }, { checked: undefined }, { checked: '12月31日' }, { checked: '2026-13-40' }]) expect(one(over), JSON.stringify(over)).toBeUndefined();
+    expect(cleanChanges([null, 'x', base])).toHaveLength(1);
+    expect(cleanChanges({ ...base })).toBeUndefined();
+  });
+
+  it('いつから：日・月・年度・この日まで・日付が無い理由の、どれか1つだけ', () => {
+    for (const start of [{ on: '2027-04-11', and: '2027-04-25' }, { month: '2027-10' }, { fy: 2027 }, { by: '2028-06-17' }, { none: '未定', note: '別の法律で決めます' }, { none: '記載なし' }]) expect(one({ start })?.start, JSON.stringify(start)).toEqual(start);
+    // 2つ以上・読めない日・決まっていないことば
+    for (const start of [{ on: '2027-04-01', fy: 2027 }, { on: '4月1日' }, { month: '2027-13' }, { fy: '2027' }, { none: 'たぶん春' }, {}, '4月から', null]) expect(one({ start })?.start, JSON.stringify(start)).toBeUndefined();
+    expect(one({ start: { on: '2027-04-01', and: 'いつか', until: '再来年', note: 5 } })?.start).toEqual({ on: '2027-04-01' });
+  });
+
+  it('開いたときに読む項目：見出しと、文か並びのどちらか。読めない行だけを落とす', () => {
+    expect(one({ more: [{ k: 'a', v: '文' }, { k: '', v: '見出しなし' }, { k: '文なし' }, { k: 'b', list: [{ name: '防衛', v: '13.3兆円' }, { name: '額なし' }] }, 'x'] })?.more).toEqual([{ k: 'a', v: '文' }, { k: 'b', list: [{ name: '防衛', v: '13.3兆円' }] }]);
+    expect(one({ more: [] })?.more).toBeUndefined();
+    // 3つの答えは、「何が変わる」と「いつから」がそろうときだけ
+    expect(one({ qa: { what: '税率。', when: '4月。' } })?.qa).toEqual({ what: '税率。', when: '4月。' });
+    expect(one({ qa: { what: '税率。' } })?.qa).toBeUndefined();
   });
 });

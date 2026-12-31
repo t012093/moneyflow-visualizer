@@ -15,6 +15,9 @@ import type {
   Briefing,
   BudgetFile,
   CalendarEntry,
+  Change,
+  ChangeFact,
+  ChangeStart,
   DocKind,
   DocLink,
   DocPoint,
@@ -407,6 +410,7 @@ function cleanUpdate(v: unknown): UpdateItem | null {
     stage,
     deadline: isStr(v.deadline) && /^\d{4}-\d{2}-\d{2}$/.test(v.deadline) ? v.deadline : undefined,
     qa,
+    changes: cleanChanges(v.changes),
     links: cleanLinks(v.links),
     sourceId: strOr(v.sourceId, ''),
     firstSeen: strOr(v.firstSeen, ''),
@@ -422,6 +426,43 @@ function cleanUpdate(v: unknown): UpdateItem | null {
 
 function cleanQa(v: unknown): UpdateItem['qa'] {
   return isObj(v) && isStr(v.what) && isStr(v.who) && isStr(v.when) ? { what: v.what, who: v.who, when: v.when } : undefined;
+}
+
+const text = (v: unknown): string | undefined => (isStr(v) && v.trim() ? v : undefined);
+const ymd = (v: unknown): string | undefined => (isStr(v) && YMD.test(v) && !Number.isNaN(Date.parse(v)) ? v : undefined);
+
+/** いつから。日・月・年度・この日まで・日付が無い理由の、どれか1つだけ。2つ以上あるか、どれも読めなければ、無いものとして扱う（画面は、文の「いつから」を出す） */
+function cleanStart(v: unknown): ChangeStart | undefined {
+  if (!isObj(v)) return undefined;
+  const kinds: ChangeStart[] = [
+    ...(ymd(v.on) ? [{ on: ymd(v.on), and: ymd(v.and) }] : []),
+    ...(isStr(v.month) && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(v.month) ? [{ month: v.month }] : []),
+    ...(isInt(v.fy) && v.fy > 2000 && v.fy < 2100 ? [{ fy: v.fy }] : []),
+    ...(ymd(v.by) ? [{ by: ymd(v.by) }] : []),
+    ...(v.none === '未定' || v.none === '記載なし' ? [{ none: v.none } as ChangeStart] : [])
+  ];
+  return kinds.length === 1 ? { ...kinds[0], until: ymd(v.until), note: text(v.note) } : undefined;
+}
+
+/** 変わること（人が書いた動きだけにある）。名前と、変わったあとが無いもの・確かめた日の読めないものは出さない */
+export function cleanChanges(v: unknown): Change[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out = v.flatMap((c): Change[] => {
+    if (!isObj(c)) return [];
+    const [name, to, checked] = [text(c.name), text(c.to), ymd(c.checked)];
+    if (!name || !to || !checked) return [];
+    const more = (Array.isArray(c.more) ? c.more : []).flatMap((m): ChangeFact[] => {
+      const k = isObj(m) ? text(m.k) : undefined;
+      if (!k || !isObj(m)) return [];
+      const list = (Array.isArray(m.list) ? m.list : []).flatMap(x => (isObj(x) && text(x.name) && text(x.v) ? [{ name: text(x.name)!, v: text(x.v)! }] : []));
+      return list.length ? [{ k, list }] : text(m.v) ? [{ k, v: text(m.v) }] : [];
+    });
+    const qa = isObj(c.qa) && text(c.qa.what) && text(c.qa.when) ? { what: text(c.qa.what)!, who: text(c.qa.who), when: text(c.qa.when)! } : undefined;
+    return [
+      { name, who: text(c.who), start: cleanStart(c.start), from: text(c.from), to, label: text(c.label), note: text(c.note), qa, more: more.length ? more : undefined, group: text(c.group), lead: text(c.lead), checked }
+    ];
+  });
+  return out.length ? out : undefined;
 }
 
 export function cleanUpdates(v: unknown): UpdatesFile | null {
