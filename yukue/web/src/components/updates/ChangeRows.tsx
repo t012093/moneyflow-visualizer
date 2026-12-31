@@ -5,6 +5,7 @@
  * どちらも、行のどこを押しても、その場で開く（押せるのは右はしの「くわしく」で、押せる所を行の全体に広げる：styles/changes.css）。
  */
 import { fileUnsure } from '../../data/fileState.ts';
+import { aiMarked } from '../../lib/aiMark.ts';
 import { talkView, type ChangeLine, type ChangeRow } from '../../lib/changes.ts';
 import { daysBetween } from '../../lib/dates.ts';
 import { aiTitle, twinSeen, updateStage } from '../../lib/updates.ts';
@@ -88,27 +89,30 @@ function MatterOpen({ m, today, of }: { m: Matter; today: string; of: string }) 
   );
 }
 
-/** 中身の書かれているものは、変わることの行と同じ中身。書かれていないものは、動きの一覧の行を開いた中と同じ（集めたものだけ） */
-function LineOpen({ l, today }: { l: ChangeLine; today: string }) {
+/** 中身の書かれているものは、変わることの行と同じ中身。書かれていないものは、動きの一覧の行を開いた中と同じ（集めたものだけ）。of は、行の名前 */
+function LineOpen({ l, today, of }: { l: ChangeLine; today: string; of: string }) {
   const { model } = useApp();
   const { c, u, m, start } = l;
   if (u && c) return <ChangeDetails c={c} u={u} m={m} start={start} today={today} />;
-  if (!u) return m && <MatterOpen m={m} today={today} of={l.name} />;
+  if (!u) return m && <MatterOpen m={m} today={today} of={of} />;
   const { twin, borrowed } = twinSeen(u, model.upById);
-  return <UpdateOpen u={u} st={updateStage(u, m ?? undefined, fileUnsure(model.data, 'matters') !== null)} twin={twin} borrowed={!!borrowed} today={today} of={l.name} />;
+  return <UpdateOpen u={u} st={updateStage(u, m ?? undefined, fileUnsure(model.data, 'matters') !== null)} twin={twin} borrowed={!!borrowed} today={today} of={of} />;
 }
 
 function Line({ l, today }: { l: ChangeLine; today: string }) {
   const [open, toggle] = useRowOpen(l.key);
+  // AIが書いた題は、題のあとの札と、ボタンの読み上げの名前の印で分かるように
+  const ai = !l.c && !!l.u && aiTitle(l.u);
+  const of = aiMarked(l.name, ai);
   return (
     <li className="chg-l" id={rowId(l.key)}>
       <div className="chg-lr">
         <p className="chg-ln">
           <Ja text={l.name} title />
-          {!l.c && l.u && aiTitle(l.u) && (
+          {ai && (
             <>
               {' '}
-              <AiTag />
+              <AiTag link />
             </>
           )}
         </p>
@@ -123,10 +127,10 @@ function Line({ l, today }: { l: ChangeLine; today: string }) {
             </>
           )}
         </p>
-        <RowToggle open={open} controls={bodyId(l.key)} of={l.name} onClick={toggle} />
+        <RowToggle open={open} controls={bodyId(l.key)} of={of} onClick={toggle} />
       </div>
       <div className="chg-d" id={bodyId(l.key)} hidden={!open}>
-        {open && <LineOpen l={l} today={today} />}
+        {open && <LineOpen l={l} today={today} of={of} />}
       </div>
     </li>
   );

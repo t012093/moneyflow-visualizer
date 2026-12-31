@@ -7,7 +7,7 @@ import { NewTab } from '../Bits.tsx';
 import { Ext } from '../Icons.tsx';
 import { KeepDates } from '../KeepDates.tsx';
 import { DayAndRest, DayInColumn, Ja, Num } from '../Kit.tsx';
-import { AiTag } from '../UpdateBits.tsx';
+import { AiHelp, AiTag } from '../UpdateBits.tsx';
 
 /** いつまで：「あと8日 1月8日（金）まで」。100日より先は、日付だけ */
 function Until({ r, today }: { r: CallRow; today: string }) {
@@ -50,25 +50,36 @@ export function CallRows({ rows, today, label, className }: { rows: readonly Cal
   );
 }
 
+interface Plain {
+  id: string;
+  name: string;
+  /** 題を、AIが書いたか */
+  ai: boolean;
+  url: string | null;
+  sub: string;
+}
+
 /** 題のリンク1つと、その下の1行（いつまで・出したところ）。公式のページの無いものは、動きの一覧の1件へ */
-export function PlainLink({ id, name, ai, url, sub }: { id: string; name: string; ai: boolean; url: string | null; sub: string }) {
+function PlainLink({ r: { id, name, ai, url, sub } }: { r: Plain }) {
+  const mark = ai && (
+    <>
+      {' '}
+      <AiTag />
+    </>
+  );
   return (
     <li>
       {url ? (
         <a className="chg-pl" href={url} target="_blank" rel="noopener">
           <Ja text={name} title tail={<Ext />} />
+          {mark}
           <NewTab />
         </a>
       ) : (
         <a className="chg-pl" href={routeHref('updates', textArg(id))}>
           <Ja text={name} title />
+          {mark}
         </a>
-      )}
-      {ai && (
-        <>
-          {' '}
-          <AiTag link />
-        </>
       )}
       {sub && (
         <span className="chg-ps">
@@ -79,14 +90,28 @@ export function PlainLink({ id, name, ai, url, sub }: { id: string; name: string
   );
 }
 
-export function CallLinks({ rows, today }: { rows: readonly CallRow[]; today: string }) {
+/** 題のリンクの並び。AIの札は題のリンクの中に置くので、札の説明は、並びの前に1回だけ */
+export function PlainLinks({ rows }: { rows: readonly Plain[] }) {
   if (!rows.length) return null;
   return (
-    <ul className="chg-pls">
-      {rows.map(r => {
+    <>
+      {rows.some(r => r.ai) && <AiHelp />}
+      <ul className="chg-pls">
+        {rows.map(r => (
+          <PlainLink key={r.id} r={r} />
+        ))}
+      </ul>
+    </>
+  );
+}
+
+export function CallLinks({ rows, today }: { rows: readonly CallRow[]; today: string }) {
+  return (
+    <PlainLinks
+      rows={rows.map(r => {
         const due = dueView(r.state.deadline, today, r.state.time);
-        return <PlainLink key={r.u.id} id={r.u.id} name={r.name} ai={aiTitle(r.u)} url={r.url} sub={[due && `${due.date ?? due.day}${due.rest}`, r.ministry].filter(Boolean).join('・')} />;
+        return { id: r.u.id, name: r.name, ai: aiTitle(r.u), url: r.url, sub: [due && `${due.date ?? due.day}${due.rest}`, r.ministry].filter(Boolean).join('・') };
       })}
-    </ul>
+    />
   );
 }

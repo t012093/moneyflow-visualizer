@@ -13,6 +13,7 @@ import { AppStore } from '../../state/store.ts';
 import { appData, matter, update } from '../../test/fixtures.ts';
 import * as real from '../../test/realData.ts';
 import type { Change, Matter, MatterEvent, UpdateItem } from '../../types.ts';
+import { PlainLinks } from './CallList.tsx';
 import { ChangesPage } from './ChangesPage.tsx';
 
 const NOW = '2026-12-31T03:00:00Z';
@@ -156,6 +157,36 @@ describe('行を開いた中', () => {
   it('変わることの書かれていないもの（おもな発表）は、動きの一覧の行を開いた中と同じ中身', () => {
     const text = textOf(at('curated:denki'));
     for (const x of ['何が変わる', '出します。', 'だれに関係', 'いつから', '予備費を閣議決定', '公式ページ', '財務省']) expect(text, x).toContain(x);
+  });
+
+  /** 押せるものの、読み上げの名前 */
+  const namesOf = (h: string): string[] => [...h.matchAll(/<(?:a|button) ([^>]*)>([\s\S]*?)<\/(?:a|button)>/g)].map(m => /aria-label="([^"]*)"/.exec(m[1]!)?.[1] ?? textOf(m[2]!));
+
+  it('AIが書いた題の短い行：題のあとに札（札の説明へのリンク）。題を引くボタンの名前にも、印', () => {
+    const T = 'AIが書いた題の法律';
+    const law = update({ id: 'x:law', type: 'law', title: T, originalTitle: '発表元の題', enriched: 'ai', date: '2026-12-14', qa: { what: 'AIが書いた中身', who: '', when: '' }, stage: { steps: KAKU, index: 3, label: '成立' } });
+    const of = bill('kaku-222-3', 3, '2026-10-09 2 提出|2026-12-14 3 参議院で可決し、成立', { updateIds: ['x:law'] });
+    const m = buildModel(appData({ updates: { generatedAt: '2026-12-16T19:30:00Z', items: [...UPDATES, law] }, matters: { generatedAt: '2026-12-31T03:30:00Z', sessions: SESSIONS, items: [...MATTERS, of] } }));
+    const page = html(m, storeOf(m, 'updates/x:law'));
+    const row = page.slice(page.indexOf('id="up-x:law"'));
+    expect(row.slice(0, row.indexOf('</p>'))).toMatch(/<a class="up-ai up-ai-l" href="#about\/about-rules"/);
+    const names = namesOf(page).filter(n => n.includes(T));
+    for (const x of ['とじる', 'ウォッチする', 'AIに聞く']) expect(names, x).toContain(`${x}：［AI要約］${T}`);
+    expect(names.filter(n => !n.includes(`［AI要約］${T}`))).toEqual([]);
+    expect(textOf(opened(page, 'x:law'))).toContain('「AI要約」の札：AIが、発表のページと資料から作った文です。');
+  });
+
+  it('題のリンクの並び：AIが書いた題のリンクの名前に、印。札の説明は、並びの前に1回だけ', () => {
+    const rows = (ai: boolean) => [
+      { id: 'a:1', name: '会議を開きました', ai: false, url: 'https://www.mof.go.jp/1', sub: '財務省' },
+      { id: 'a:2', name: '1つめの題', ai, url: 'https://www.mof.go.jp/2', sub: '財務省' },
+      { id: 'a:3', name: '2つめの題', ai, url: null, sub: '' }
+    ];
+    const draw = (ai: boolean): string => renderToStaticMarkup(createElement(PlainLinks, { rows: rows(ai) }));
+    expect(namesOf(draw(true))).toEqual(['札の説明', '会議を開きました（新しいタブで開きます）', '1つめの題 AI要約（新しいタブで開きます）', '2つめの題 AI要約']);
+    expect(namesOf(draw(false))).toEqual(['会議を開きました（新しいタブで開きます）', '1つめの題（新しいタブで開きます）', '2つめの題']);
+    expect(draw(true).match(/class="ai-help"/g)).toHaveLength(1);
+    expect(renderToStaticMarkup(createElement(PlainLinks, { rows: [] }))).toBe('');
   });
 
   it('たたんだ中の行を指すアドレスで来たら、たたんだものも開いて、その行を見せる', () => {

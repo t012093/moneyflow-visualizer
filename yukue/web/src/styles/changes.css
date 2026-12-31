@@ -83,6 +83,9 @@
 /* 成立しなかった案の、終わり方（「話し合いが終わらず」）は、次の行に */
 .chg-lr .chg-w b{display:block;color:var(--ink)}
 .chg-lr .chg-t{grid-area:1/3}
+/* AIの札（題のあとの空白が間になる）。短い行では、行全体を押せる所の上に重ねる */
+:is(.chg-ln,.chg-pl) .up-ai{margin-left:0}
+.chg-lr .up-ai-l{position:relative;z-index:1}
 .chg-l>.chg-d{margin:6px 0 0;padding-bottom:28px}
 
 /* 意見を出せること：いつまで ／ 何に・どこの ／ 募集のページ */
@@ -104,6 +107,9 @@
 /* 題のリンクだけの並び（のこりの意見募集・その日の発表） */
 .chg-pls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 36px;margin-top:18px}
 .chg-d>.chg-pls{margin-top:4px}
+:is(.chg-d,.chg-more)>.ai-help{padding:8px 0}
+.chg-more>.ai-help{margin-top:14px}
+.ai-help+.chg-pls{margin-top:0}
 .chg-pls li{padding:10px 0 14px;border-bottom:1px solid var(--rule-2)}
 .chg-pl{font-size:17px;font-weight:500;line-height:1.6;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.28em}
 .chg-pl:hover{text-decoration-thickness:3px}
@@ -168,6 +174,7 @@
   .chg-pl{display:inline-block;padding:9px 0}
   .chg-pls li{padding:2px 0 10px}
   .chg-ps{margin-top:-4px}
+  .chg-d>.ai-help .lnk,.chg-more>.ai-help .lnk{padding:10px 0}
 }
 
 @media print{

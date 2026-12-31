@@ -3,7 +3,7 @@ import { dayParts, dayText } from '../../lib/dates.ts';
 import { aiTitle, safeLinks, type DayGroup } from '../../lib/updates.ts';
 import { useOpened } from '../kept.ts';
 import { Num } from '../Kit.tsx';
-import { PlainLink } from './CallList.tsx';
+import { PlainLinks } from './CallList.tsx';
 import { RowToggle } from './ChangeRows.tsx';
 
 function Day({ g, H, today }: { g: DayGroup; H: 'h3' | 'h4'; today: string }) {
@@ -25,13 +25,7 @@ function Day({ g, H, today }: { g: DayGroup; H: 'h3' | 'h4'; today: string }) {
         <RowToggle open={open} controls={id} of={`${text}の発表`} onClick={() => void toggle()} />
       </div>
       <div className="chg-d" id={id} hidden={!open}>
-        {open && (
-          <ul className="chg-pls">
-            {g.items.map(u => (
-              <PlainLink key={u.id} id={u.id} name={u.title || '題の記録が無い発表'} ai={aiTitle(u)} url={safeLinks(u.links)[0]?.url ?? null} sub={u.ministry} />
-            ))}
-          </ul>
-        )}
+        {open && <PlainLinks rows={g.items.map(u => ({ id: u.id, name: u.title || '題の記録が無い発表', ai: aiTitle(u), url: safeLinks(u.links)[0]?.url ?? null, sub: u.ministry }))} />}
       </div>
     </li>
   );
