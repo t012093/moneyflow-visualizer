@@ -13,6 +13,8 @@
  *   ・どちらで見たかを、確かめごとに1行で言い（ran）、終わりにまとめる（report）
  * Playwright は、呼ぶスクリプトが require したものを、そのまま使う（ここでは require しない。依存は増やさない）。
  */
+const fs = require('fs');
+const path = require('path');
 
 /**
  * YUKUE_CASES=built：データにあっても、どの確かめも作った場合で見る（作った場合が、実物と同じ確かめを通るか・
@@ -600,6 +602,25 @@ function houseToCouncillors(data, today, ok = () => true) {
 }
 
 /**
+ * 国会の法案の、集めたままの動き。人が「何が変わるか」を書いた法案は、収集のときに、集めた動きを一覧から外し、人が書いた動きだけを載せる
+ * （yukue/docs/derive.md）。どの法案も人が書いてある日でも、まだ書いていない法案（次の国会が始まったときなど）の行を確かめるために、
+ * 外した動きを、収集の覚え書き（yukue/data/state/gian.json の item）から一覧にもどし、代わりに、その法案の人が書いた動きを外す。
+ * updates はその一覧のファイルの中身、files は答えるファイル。動きを外した法案が1つも無ければ null
+ */
+function collectedBills(data) {
+  const kept = path.join(__dirname, '../../../data/state/gian.json');
+  if (!fs.existsSync(kept)) return null;
+  const gian = JSON.parse(fs.readFileSync(kept, 'utf8'));
+  const have = new Set(data.updates.items.map(u => u.id));
+  const bills = ((data.matters && data.matters.items) || []).filter(m => m.origin === 'bill' && !have.has(m.id) && gian[m.id] && gian[m.id].item);
+  if (!bills.length) return null;
+  const written = new Set(bills.flatMap(m => m.updateIds));
+  const items = [...data.updates.items.filter(u => !written.has(u.id)), ...bills.map(m => copy(gian[m.id].item))].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const updates = { ...data.updates, items };
+  return { updates, files: { 'updates/latest.json': updates }, from: `yukue/data/state/gian.json の${bills.length}件` };
+}
+
+/**
  * 受付の始まりと締切を決めた、Jグランツの補助金（ウォッチの締切の札の並び：制度の手順の期限と締切のあいだに締切のある補助金）。
  * 実際の補助金（採択のあとの手続き・練習用の窓口でないもの）を写し、受付の始まりを start、締切を end にする
  */
@@ -707,4 +728,4 @@ function report() {
   }
 }
 
-module.exports = { FORCE, real, reals, SYN, MARK, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, timedProgram, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, fileOf, serve, open, ran, report };
+module.exports = { FORCE, real, reals, SYN, MARK, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, timedProgram, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, collectedBills, fileOf, serve, open, ran, report };

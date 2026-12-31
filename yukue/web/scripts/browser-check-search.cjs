@@ -1926,7 +1926,12 @@ async function run() {
    */
   if (want('rows')) {
     const where0 = 'さがすの法案の2つの行';
-    const upById = new Map(updates.items.map(u => [u.id, u]));
+    // どの法案も、人が中身を書いた動きに代わっていれば、集めたままの動きを一覧にもどした形で見る（cases.cjs の collectedBills）
+    const own = us => us.items.some(u => /^gian:/.test(u.id) && u.stage);
+    const backC = cases.real(own(updates) || null) ? null : cases.collectedBills({ updates, matters });
+    const shown = backC ? backC.updates : updates;
+    if (backC) console.log(`\n${where0}：集めたままの法案の動きを、一覧にもどして見る（${backC.from}）`);
+    const upById = new Map(shown.items.map(u => [u.id, u]));
     const bills = matters.items.filter(m => /^gian:/.test(m.id) && Array.isArray(m.steps) && m.steps.length && Array.isArray(m.events) && upById.has(m.id) && upById.get(m.id).stage);
     const recordedStops = bills.filter(m => {
       const st = stopOf(m);
@@ -1957,7 +1962,7 @@ async function run() {
     ]) {
       const where = `${where0}/${width}/${scheme}`;
       console.log(`\n== ${where} ==`);
-      const { context, page, errors } = await newPage(browser, { viewport: { width, height: 900 }, colorScheme: scheme });
+      const { context, page, errors } = await newPage(browser, { viewport: { width, height: 900 }, colorScheme: scheme }, backC ? cases.serve(BASE, backC.files) : undefined);
       /** 法案の題でさがした結果の、動きの行と案件の行（点の形・日付の呼び名と日・段階の印に添えたことば）。行が無ければ null */
       const rowsOf = async m => {
         const hrefs = [`#updates/${encodeURIComponent(m.id)}`, `#watch/${encodeURIComponent(m.id)}`];

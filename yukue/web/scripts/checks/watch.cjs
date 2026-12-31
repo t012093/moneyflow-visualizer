@@ -2728,8 +2728,8 @@ async function stopped(R) {
   const unmarked = recordedStops.find(m => stopOf({ ...m, stop: undefined }));
   const members = staged.filter(m => /^gian:(shu|san)-/.test(m.id));
   const member = members.find(m => !stopOf(m)) || members[0];
-  /** 段階の付いた国会の議案の動きのうち、議員が提出した法案のもの（収集システムの決まり：段階の並びも議員の並び） */
-  const memberUps = data.updates.items.filter(u => u.sourceId === 'shugiin' && /議員提出の法案/.test(u.ministry || '') && u.stage && Array.isArray(u.stage.steps));
+  /** 段階の付いた動きのうち、議員が提出した法案のもの（集めたままのものも、人が中身を書いたものも。収集システムの決まり：段階の並びも議員の並び） */
+  const memberUps = data.updates.items.filter(u => /議員提出の法案/.test(u.ministry || '') && u.stage && Array.isArray(u.stage.steps));
   /** 進んだ日の読み上げを見る案件：進んだ日のいちばん多い案件（同じなら id の順） */
   const reachCount = w => w.reachedOn.filter(Boolean).length;
   const rw = want.filter(w => reachCount(w) > 0).sort((a, b) => reachCount(b) - reachCount(a) || (a.id < b.id ? -1 : 1))[0] || null;
