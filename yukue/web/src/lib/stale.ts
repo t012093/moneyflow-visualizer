@@ -33,6 +33,15 @@ export function staleText(iso: string | null | undefined, today: string, later: 
   return s && `載せている情報は、${s.day}までのものです（${s.age}日前）。${laterText(later, today) || 'そのあとの動きや補助金は、入っていません。'}`;
 }
 
+/**
+ * 古いことを、電話の幅の「動きの一覧」の帯で言う短い形：「12月17日（木）までの情報です。そのあとの分は、おもな動きだけです。」。古くなければ null。
+ * 一覧の1件めの題を、最初の画面に入れるため（docs/design.md）。何が入っているかまでは、「政策の動き」のページと、広い幅の帯で言う
+ */
+export function staleShortText(iso: string | null | undefined, today: string, later: LaterRecords | null = null): string | null {
+  const s = staleOf(iso, today);
+  return s && `${s.day}までの情報です。そのあとの分は、${laterText(later, today) ? 'おもな動きだけです' : '入っていません'}。`;
+}
+
 /** 集めた日よりあとの分として、何が入っているか：「そのあとの分は、法律・法案の動きだけが入っています（12月31日（木）まで）。」。無ければ '' */
 export function laterText(later: LaterRecords | null, today: string): string {
   const till = later && jstDayOf(later.at);

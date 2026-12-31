@@ -3,7 +3,7 @@ import { staleNote } from '../../../server/src/text.ts';
 import { addDays } from '../test/days.ts';
 import { data } from '../test/realData.ts';
 import { jstDayOf } from './dates.ts';
-import { asRecorded, laterText, staleBillText, staleGrantsText, staleRecordText, staleSetText, staleText } from './stale.ts';
+import { asRecorded, laterText, staleBillText, staleGrantsText, staleRecordText, staleSetText, staleShortText, staleText } from './stale.ts';
 
 /** 日本時間の 12月17日（木）4:30 */
 const AT = '2026-12-16T19:30:00Z';
@@ -47,6 +47,15 @@ describe('載せている情報が古いこと（集めてから7日を過ぎた
     expect([laterText(later, '2026-12-31'), laterText(null, '2026-12-31'), laterText({ ...later, at: '' }, '2026-12-31')]).toEqual([`${REST}（12月31日（木）まで）。`, '', '']);
     // 日の読めないものは、無いものとして
     for (const say of [staleText, staleNote]) expect(say(AT, '2026-12-31', { ...later, at: 'いつか' })).toBe(say(AT, '2026-12-31'));
+  });
+
+  it('短い形（電話の幅の「動きの一覧」）：いつまでの情報かと、そのあとの分が、おもな動きだけか、入っていないか。言うのは、長い形と同じとき', () => {
+    const later = { at: '2026-12-31T03:30:00.000Z', what: '法律・法案の動き' };
+    expect(staleShortText(AT, '2026-12-31', later)).toBe('12月17日（木）までの情報です。そのあとの分は、おもな動きだけです。');
+    expect(staleShortText(AT, '2027-01-15', later)).toBe('2026年12月17日（木）までの情報です。そのあとの分は、おもな動きだけです。');
+    expect(staleShortText(AT, '2026-12-31')).toBe('12月17日（木）までの情報です。そのあとの分は、入っていません。');
+    expect(staleShortText(AT, '2026-12-31', { ...later, at: 'いつか' })).toBe('12月17日（木）までの情報です。そのあとの分は、入っていません。');
+    for (const [iso, today, text] of CASES) expect(staleShortText(iso, today) === null, `${iso} を ${today}`).toBe(text === null);
   });
 
   it('法律と法案の記録：動きと同じ日に集めたものなら、同じ文。別の日に読んだものなら、その日から数えて、法律と法案のことだけを言う', () => {

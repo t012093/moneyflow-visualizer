@@ -120,6 +120,8 @@
   .up-types .k-local{display:flex}
   .up-types button{padding:11px 0}
   .up-band .eyebrow,.up-left,.up-tax{margin-top:10px;font-size:16px}
+  /* 条件の札のすぐあとは、つめる（中のリンクの、指で押す高さの分が空いている。1件めの題を、最初の画面に入れる） */
+  .up-conds+.up-tax{margin-top:0}
   .feed,.k-sec+.feed{padding-top:0}
   .k-sec.up-day{padding-top:44px}
   .up-day .k-side{margin-bottom:12px}
