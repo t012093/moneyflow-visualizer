@@ -96,11 +96,41 @@ describe('1件を指して開いたときの状態', () => {
     expect(env.writes).toEqual([]);
   });
 
+  it('中身がいくつもある動きでは、どの行を読んでいるか（openRow）も覚える。動きの名前だけのアドレスで来たら、その動きの全体（null）', () => {
+    const row = (store: AppStore) => [store.getState().openUp, store.getState().openRow];
+    const { store } = setup('updates');
+    store.readChange('curated:vat', true);
+    expect(row(store)).toEqual(['curated:vat', 'curated:vat']);
+    store.readChange('curated:vat~2', true);
+    expect(row(store)).toEqual(['curated:vat', 'curated:vat~2']);
+    // 前に開いた行を閉じても、いま読んでいる行のまま。その行を閉じたら、何も読んでいない
+    store.readChange('curated:vat', false);
+    expect(row(store)).toEqual(['curated:vat', 'curated:vat~2']);
+    store.readChange('curated:vat~2', false);
+    expect(row(store)).toEqual([null, null]);
+    // 行を指して見せる（帯の「くわしく見る」）・行のアドレス
+    store.showChange('curated:vat~2');
+    expect(row(store)).toEqual(['curated:vat', 'curated:vat~2']);
+    store.openUpdate('curated:vat~2');
+    expect(row(store)).toEqual(['curated:vat', 'curated:vat~2']);
+    // 動きの名前だけで来たら、開くのは1つめの行でも、全体のこと。その行を閉じたら、何も読んでいない
+    store.openUpdate('curated:vat');
+    expect(row(store)).toEqual(['curated:vat', null]);
+    store.readChange('curated:vat~2', false);
+    expect(row(store)).toEqual(['curated:vat', null]);
+    store.readChange('curated:vat', false);
+    expect(row(store)).toEqual([null, null]);
+    // 一覧に移ったら、残さない
+    store.readChange('curated:vat~2', true);
+    store.showUpdates('law', 'all');
+    expect(row(store)).toEqual([null, null]);
+  });
+
   it('いまのデータに無い1件を画面の中から開いたら、前に読んでいた動きは残さない', () => {
     const { store } = setup('updates');
     store.readChange('curated:vat', true);
     store.openUpdate('no-such');
-    expect(store.getState()).toMatchObject({ openUp: null, reveal: null });
+    expect(store.getState()).toMatchObject({ openUp: null, openRow: null, reveal: null });
   });
 
   it('法案のIDで開いて、案件のファイルがあとから届いたら、その行まで動かす（読む人がまだ何もしていないとき）', () => {

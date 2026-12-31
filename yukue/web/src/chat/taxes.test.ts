@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { acts, ask } from '../test/realData.ts';
+import { acts, ask, model } from '../test/realData.ts';
+import { changesWith } from './changeSaid.ts';
 import { besideTax, taxFirst, taxLawAsk } from './taxes.ts';
 
 // 税の名前を言った質問の、額のほかのこと（chat/taxes.ts）と、その答え。答えは実際のデータ（yukue/data）で確かめる
@@ -54,21 +55,30 @@ describe('国の予算の税の名前が中に入っている、別の税', () =
 });
 
 describe('額のほかのことを聞いた質問', () => {
-  it('サイトのデータに無いことばは、無いと言ってから、額。画面は動かさない', () => {
+  /** 答えのはじめ：両方のことばが出てくる「変わること」（人が書いた、法律や案の中身：chat/changeSaid.ts）が3つまでなら、それを。無ければ、無いと言う */
+  function headOf(words: readonly string[]): { head: string; rows: number } {
+    const said = words.map(w => `「${w}」`).join('');
+    const names = [...new Set(changesWith(words, model.visibleUpdates).map(r => r.u.changes![r.i]!.name))];
+    if (words.length > 1 && names.length && names.length <= 3) return { head: `${said}の両方が出てくるのは、次の動きの説明です。\n・${names[0]}：`, rows: names.length };
+    return { head: `${said}${words.length > 1 ? 'の両方が入ったもの' : 'ということば'}は、${NOT_FOUND}\n`, rows: 0 };
+  }
+  it('サイトのデータに無いことばは、無いと言ってから、額。法律や案の中身に両方のことばがあれば、それを言ってから、額。画面は動かさない', () => {
     for (const [q, words, id] of [
-      ['所得税の減税は？', '「所得税」「減税」の両方が入ったものは、', 'income'],
-      ['法人税の増税は？', '「法人税」「増税」の両方が入ったものは、', 'corp'],
-      ['所得税の控除は？', '「所得税」「控除」の両方が入ったものは、', 'income'],
-      ['所得税減税は？', '「所得税減税」ということばは、', 'income'],
-      ['所得税の減税額は？', '「所得税」「減税額」の両方が入ったものは、', 'income'],
-      ['消費税の廃止は？', '「消費税」「廃止」の両方が入ったものは、', 'consumption'],
-      ['復興特別所得税の延長は？', '「復興特別所得税」「延長」の両方が入ったものは、', 'income']
+      ['所得税の減税は？', ['所得税', '減税'], 'income'],
+      ['法人税の増税は？', ['法人税', '増税'], 'corp'],
+      ['所得税の控除は？', ['所得税', '控除'], 'income'],
+      ['所得税減税は？', ['所得税減税'], 'income'],
+      ['所得税の減税額は？', ['所得税', '減税額'], 'income'],
+      ['消費税の廃止は？', ['消費税', '廃止'], 'consumption'],
+      ['復興特別所得税の延長は？', ['復興特別所得税', '延長'], 'income']
     ] as const) {
       const a = ask(q);
-      expect(a.text.startsWith(`${words}${NOT_FOUND}\n`), `${q}：${a.text}`).toBe(true);
+      const { head, rows } = headOf(words);
+      expect(a.text.startsWith(head), `${q}：${a.text}`).toBe(true);
       expect(a.text, q).toMatch(/兆円で、国の予算の財源の/);
       expect(a.action, q).toBeUndefined();
-      expect(acts(a)[0]?.run, q).toEqual(flowTo(id));
+      expect(acts(a).slice(0, rows).map(x => x.run.kind), q).toEqual(Array(rows).fill('update'));
+      expect(acts(a)[rows]?.run, q).toEqual(flowTo(id));
     }
   });
   it('減税・増税：聞き方のちがいで、額だけの答えにしない', () => {
@@ -76,8 +86,10 @@ describe('額のほかのことを聞いた質問', () => {
     for (const [tax, name, id] of [['所得税', '減税', 'income'], ['法人税', '増税', 'corp']] as const) {
       for (const q of [...tails.map(t => `${tax}の${name}${t}`), `${tax}は${name}される？`, `${tax}が${name}されるのはいつ？`]) {
         const a = ask(q);
-        expect(a.text.startsWith(`「${tax}」「${name}」の両方が入ったものは、${NOT_FOUND}\n${tax}は`), `${q}：${a.text}`).toBe(true);
-        expect([a.action, acts(a)[0]?.run], q).toEqual([undefined, flowTo(id)]);
+        const { head, rows } = headOf([tax, name]);
+        expect(a.text.startsWith(head), `${q}：${a.text}`).toBe(true);
+        expect(a.text.split('\n')[1 + rows]?.startsWith(`${tax}は`), `${q}：${a.text}`).toBe(true);
+        expect([a.action, acts(a)[rows]?.run], q).toEqual([undefined, flowTo(id)]);
       }
     }
   });

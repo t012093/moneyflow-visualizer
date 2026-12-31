@@ -219,6 +219,11 @@ export interface LineGroup {
 export const rowKey = (u: Pick<UpdateItem, 'id'>, i: number): string => (i ? `${u.id}~${i + 1}` : u.id);
 /** 行の名前から、動き（か案件）のID */
 export const idOfKey = (key: string): string => key.replace(/~\d+$/, '');
+/** 中身がいくつもある動き（予算案・税制改正の大綱）の、行の名前が指す1つ。中身が1つだけの動きや、ほかの動きの行なら null */
+export function changeOfKey(u: UpdateItem, key: string | null): Change | null {
+  if (!key || idOfKey(key) !== u.id || (u.changes?.length ?? 0) < 2) return null;
+  return u.changes![Number(/~(\d+)$/.exec(key)?.[1] ?? 1) - 1] ?? null;
+}
 
 const PHASE_ORDER: Readonly<Record<Phase, number>> = { ahead: 0, unknown: 1, begun: 2, ended: 3 };
 const phaseOf = (r: ChangeRow): Phase => r.start?.phase ?? 'unknown';

@@ -114,6 +114,12 @@ export interface UiState {
   upAll: boolean;
   upLimit: number;
   openUp: string | null;
+  /**
+   * 変わることのページで、いま読んでいる行（lib/changes.ts の行の名前）。openUp の動きに、いくつもの中身がある（予算案・税制改正の大綱）とき、
+   * 「AIに聞く」が、どの中身のことかを決めるのに使う。動きの一覧の行（動き1件ぶん）を開いているときと、動きの名前だけのアドレスで来たとき
+   * （ホームの「税制改正の大綱を閣議決定」。その動きの全体を見に来ている）は null
+   */
+  openRow: string | null;
   /* 制度をさがす（いま見せている一覧） */
   aud: AudId;
   findMode: FindMode;
@@ -267,7 +273,7 @@ export function updatesListKey(st: Pick<UiState, 'upType' | 'upTheme' | 'upQuery
 }
 
 /** 政策の動きの、絞り込みも開いた動きもない状態（アドレス #updates と #updates/list） */
-const UPDATES_PLAIN: Partial<UiState> = { upType: 'all', upTheme: 'all', upQuery: '', upAll: false, openUp: null, upLimit: PAGE_SIZE };
+const UPDATES_PLAIN: Partial<UiState> = { upType: 'all', upTheme: 'all', upQuery: '', upAll: false, openUp: null, openRow: null, upLimit: PAGE_SIZE };
 
 /** ストアの外から入れるもの */
 export interface StoreDeps {
@@ -325,6 +331,7 @@ export class AppStore {
       upAll: false,
       upLimit: PAGE_SIZE,
       openUp: null,
+      openRow: null,
       aud: 'all',
       findMode: 'match',
       jgQuery: '',
@@ -555,22 +562,26 @@ export class AppStore {
    */
   toggleUp = (id: string): void => {
     const openUp = this.pointedUp() ? id : this.state.openUp === id ? null : id;
-    this.replaceUp({ openUp });
+    this.replaceUp({ openUp, openRow: null });
   };
   /** 「この動き」の節の行を開く・たたむ。アドレス（#updates/動き）は変えない */
-  toggleHere = (id: string): void => this.set({ openUp: this.state.openUp === id ? null : id });
+  toggleHere = (id: string): void => this.set({ openUp: this.state.openUp === id ? null : id, openRow: null });
   moreUpdates = (): void => this.set({ upLimit: this.state.upLimit + PAGE_SIZE });
 
-  /** 変わることのページの行を開いた・閉じた：いま読んでいる動きとして覚える（「AIに聞く」の「この件」が、これを指す）。アドレスは変えない */
-  readChange = (id: string, open: boolean): void => {
-    const openUp = !open ? (this.state.openUp === id ? null : this.state.openUp) : this.model.upById.has(id) ? id : null;
-    if (openUp !== this.state.openUp) this.set({ openUp });
+  /** 変わることのページの行（key）を開いた・閉じた：いま読んでいる動きとして覚える（「AIに聞く」の「この件」が、これを指す）。アドレスは変えない */
+  readChange = (key: string, open: boolean): void => {
+    if (open) return this.set(this.readRow(key));
+    // 動きの名前だけで来たとき（openRow が null）に開いているのは、その動きの1つめの行
+    const { openUp, openRow } = this.state;
+    if (key === (openRow ?? openUp)) this.set({ openUp: null, openRow: null });
   };
-  /** 変わることのページの行（key は lib/changes.ts の行の名前）を、開いて見せる（帯の「くわしく見る」）。アドレスは変えない */
-  showChange = (key: string): void => {
+  /** いま読んでいる行と、その動き。動きの記録が無い行（一覧の上限で落ちた法案）なら、どちらも無し */
+  private readRow(key: string): Pick<UiState, 'openUp' | 'openRow'> {
     const id = idOfKey(key);
-    this.set({ openUp: this.model.upById.has(id) ? id : null, reveal: this.nextReveal('up', key) });
-  };
+    return this.model.upById.has(id) ? { openUp: id, openRow: key } : { openUp: null, openRow: null };
+  }
+  /** 変わることのページの行（key は lib/changes.ts の行の名前）を、開いて見せる（帯の「くわしく見る」）。アドレスは変えない */
+  showChange = (key: string): void => this.set({ ...this.readRow(key), reveal: this.nextReveal('up', key) });
 
   /** 種類と分野を決めて、動きの一覧を開く（チャットや、ホームのテーマから）。アドレスは #updates/条件。どちらも無ければ、変わることのページ（#updates） */
   showUpdates = (type: string, theme: string): void => {
@@ -581,6 +592,7 @@ export class AppStore {
       upQuery: '',
       upAll: false,
       openUp: null,
+      openRow: null,
       upLimit: PAGE_SIZE
     };
     this.go('updates', { ...patch, arg: this.updatesArgOf({ ...this.state, ...patch }) });
@@ -643,7 +655,7 @@ export class AppStore {
       const at = filterUpdates(this.model.updates, { type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll }).findIndex(u => u.id === open);
       if (at >= 0) upLimit = Math.max(upLimit, Math.ceil((at + 1) / PAGE_SIZE) * PAGE_SIZE);
     }
-    return { ...st, openUp: open, upLimit, ...(open && this.model.upById.has(open) ? { reveal: this.nextReveal('up', open) } : {}) };
+    return { ...st, openUp: open, openRow: null, upLimit, ...(open && this.model.upById.has(open) ? { reveal: this.nextReveal('up', open) } : {}) };
   }
 
   /**
@@ -656,8 +668,9 @@ export class AppStore {
     const page = updatesPageOf(this.model, textArg(id), this.state.today);
     const row = page.kind === 'changes' ? page.key : page.pointed;
     if (row === null) return null;
-    const read = page.kind === 'changes' ? idOfKey(row) : row;
-    return { ...UPDATES_PLAIN, upLimit: limit, openUp: this.model.upById.has(read) ? read : null, reveal: this.nextReveal('up', row) };
+    const read = page.kind === 'changes' ? this.readRow(row) : { openUp: this.model.upById.has(row) ? row : null };
+    // 動きの名前だけのアドレス（1つめの行が開く）なら、読んでいるのは、その動きの全体
+    return { ...UPDATES_PLAIN, upLimit: limit, ...read, ...(read.openUp === row && { openRow: null }), reveal: this.nextReveal('up', row) };
   }
 
   /** 1件の動きを開く。アドレスは #updates/動き になる（新しい履歴の項目なので、一覧は最初の60件から） */

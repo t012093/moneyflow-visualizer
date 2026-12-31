@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { rowKey } from '../lib/changes.ts';
 import { fyLabel, fyOf, jstDayOf } from '../lib/dates.ts';
 import { isOver, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants, nearArea } from '../lib/jgrants.ts';
@@ -472,9 +473,13 @@ describe('聞かれたことに答える：近いことばの、ほかのこと�
     if (!u) return;
     const store = open('updates');
     store.openUpdate(u.id);
-    expect(ask('支援金はいくら？', store).text).toBe(ask('この動きは？', store).text);
+    const said = ask('支援金はいくら？', store).text;
+    // 中身がいくつもある動き（消費税と支援金の法律）なら、支援金の行のこと
+    store.readChange(rowKey(u, Math.max(0, u.changes?.findIndex(c => c.name.includes('支援金')) ?? 0)), true);
+    expect(said).toBe(ask('この動きは？', store).text);
+    expect(ask('支援金はいくら？', store).text).toBe(said);
     // 開いていなければ、どの動きの説明にあることかを、先に言う
-    if (model.updates.filter(x => x.summary.includes('支援金')).length === 1) expect(ask('支援金はいくら？').text).toBe(`「支援金」のことは、次の動きの説明にあります。\n${ask('この動きは？', store).text}`);
+    if (model.updates.filter(x => x.summary.includes('支援金')).length === 1) expect(ask('支援金はいくら？').text).toBe(`「支援金」のことは、次の動きの説明にあります。\n${said}`);
   });
 });
 

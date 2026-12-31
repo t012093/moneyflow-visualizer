@@ -11,6 +11,7 @@ import { worked } from '../test/worked.ts';
 import type { AppData } from '../data/load.ts';
 import type { Matter } from '../types.ts';
 import { AGO, billAsk, billBy, billContent, billMentioned, billTopic, lawOnly, lawTimeAsk } from './bills.ts';
+import { changeSaid } from './changeSaid.ts';
 import { localAnswer } from './local.ts';
 import { screenLabel } from './screen.ts';
 import type { ChatReply } from './types.ts';
@@ -382,7 +383,13 @@ describe('話題や名前を言った法案', () => {
       const mine = items.filter(m => m.title.includes(w));
       return mine.length === 1 ? [{ w, m: mine[0]! }] : [];
     });
-    for (const { w, m } of inside) expect(real(`${w}の法案は？`).text, w).toBe(`${upTo(realDay)}までの記録で、名前に「${w}」が入った${/案$/.test(m.title) ? '法案' : '法律'}は、1件です。\n${now(m)}`);
+    for (const { w, m } of inside) {
+      const text = real(`${w}の法案は？`).text;
+      // 人が書いた「変わること」の、ほかの呼び方にあることば（「水俣病」）なら、題で数えずに、その中身（chat/changeSaid.ts）
+      const said = changeSaid(`${w}の法案は？`, realData.updates.items);
+      if (said) expect(text, w).toContain((said.u.changes![said.i]!.qa ?? said.u.qa)!.what);
+      else expect(text, w).toBe(`${upTo(realDay)}までの記録で、名前に「${w}」が入った${/案$/.test(m.title) ? '法案' : '法律'}は、1件です。\n${now(m)}`);
+    }
     if (!items.some(m => m.title.includes('エネルギー法'))) expect(real('エネルギー法の改正は？')).toEqual(real('エネルギーの法案は？'));
   });
 

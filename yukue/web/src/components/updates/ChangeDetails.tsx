@@ -142,7 +142,7 @@ export function ChangeDetails({ c, u, m, start, today, of, seen }: { c: Change; 
         </dl>
       )}
       <LawFoot m={m} u={u} links={u.links} />
-      <Acts u={u} matterId={model.matterIdOf(u.id)} today={today} of={of} />
+      <Acts u={u} matterId={model.matterIdOf(u.id)} today={today} of={of} one={u.changes!.length > 1 ? c.name : undefined} />
     </>
   );
 }

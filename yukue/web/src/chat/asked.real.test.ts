@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { rowKey } from '../lib/changes.ts';
 import { acts, ask, model, open, prog } from '../test/realData.ts';
 import { absentIn } from './needs.ts';
 import { urgentIn } from './urgent.ts';
@@ -91,13 +92,14 @@ describe('かんたん応答：暮らしの中の聞き方（実際のデータ�
     for (const q of ['もらえる補助金は？', 'もらえるお金は？', '使える制度は？', 'いつもらえる給付金がある？']) expect(ask(q, open('find/jidou')).text, q).toBe(ask(q).text);
   });
 
-  it('「支援金はいくら？」は、高校の就学支援金のことに決めない。説明に「支援金」とある動きが1件なら、その動き。就学支援金を開いていれば、その制度', () => {
+  it('「支援金はいくら？」は、高校の就学支援金のことに決めない。説明に「支援金」とある動きが1件なら、その動き（中身がいくつもあれば、支援金の行）。就学支援金を開いていれば、その制度', () => {
     const news = model.updates.filter(u => u.summary.includes('支援金'));
+    const row = (u: (typeof news)[number]): string => rowKey(u, Math.max(0, u.changes?.findIndex(c => c.name.includes('支援金')) ?? 0));
     const QS = ['支援金はいくら？', '支援金はだれがもらえる？', '支援金の対象は？', '支援金はいつもらえる？'];
     for (const q of QS) {
       expect(programs(q), q).not.toContain('shugaku');
-      if (news.length === 1) expect(ask(q).action?.run, q).toEqual({ kind: 'update', id: news[0]!.id });
-      for (const u of news) expect(ask(q, open(`updates/${u.id}`)).action?.run, q).toEqual({ kind: 'update', id: u.id });
+      if (news.length === 1) expect(ask(q).action?.run, q).toEqual({ kind: 'update', id: row(news[0]!) });
+      for (const u of news) expect(ask(q, open(`updates/${u.id}`)).action?.run, q).toEqual({ kind: 'update', id: row(u) });
     }
     for (const q of ['支援金はいくら？', '支援金の対象は？']) expect(programs(q, 'find/shugaku'), q).toEqual(['shugaku']);
     for (const q of ['就学支援金はいくら？', '支援金 高校']) expect(programs(q), q).toEqual(['shugaku']);

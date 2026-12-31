@@ -217,10 +217,15 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   const CAN = `${UNKNOWN}答えられるのは、国の予算と税金、政策の動き、制度と補助金のことです。`;
   /** くらべる質問（local.questions.json）：ふだんの質問と、制度の名前を入れて聞く形（{N}。一覧のどの制度の名前でも聞く） */
   const QUESTIONS = JSON.parse(readFileSync(fileURLToPath(new URL('./local.questions.json', import.meta.url)), 'utf8')) as { questions: string[]; forms: string[] };
+  /**
+   * この確かめのあいだは、動きの「変わること」（changes）の記録を外す。あとの回から、質問のことばがそこに書いてあれば、それで答えるので
+   * （chat/changeSaid.ts）、どの質問が前の回とちがう答えになるかが、記録しだいで変わる。その答えは changeSaid.test.ts と changeSaid.real.test.ts が確かめる
+   */
+  const bare = buildModel({ ...data, updates: { ...data.updates, items: data.updates.items.map(({ changes: _, ...u }) => u) } });
   /** さがすの画面と同じ7種類（画面のデータの4種類と、要るときに読む事業・支出先・国のデータの目録）。かんたん応答の provider と同じ */
   const later = [cleanRsIndex(read('rs/index.json')), cleanRsPayees(read('rs/payees.json')), cleanCatalog(read('catalog/datasets.json'))] as const;
   const corpora: Corpus[] = [
-    ...Object.values(modelCorpora(model, today)),
+    ...Object.values(modelCorpora(bare, today)),
     ...(later[0] ? [projectsCorpus(later[0])] : []),
     ...(later[1] ? [payeesCorpus(later[1])] : []),
     ...(later[2] ? [datasetsCorpus(later[2])] : [])
@@ -229,7 +234,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const q = parseQuery(w);
     return corpora.some(c => anyMatch(c, q));
   };
-  const ctx = (): ChatContext => ctxOf(new AppStore(model, env));
+  const ctx = (): ChatContext => ctxOf(new AppStore(bare, env), bare);
   /** いまの答え（provider と同じく、7種類でさがして当たるときだけ、さがすボタンを先に） */
   const now = (q: string) => localAnswer(q, ctx(), hits);
   /** ボタンの名前だけ、いまの「制度をさがす」のメニューの名前（「受付中の補助金」）にそろえる。開くものは同じ */
@@ -888,7 +893,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   });
 
   it('話題のことばを言って補助金や支援を聞くと（TOPIC）、名前や説明にそのことばのある制度と受付中の補助金を並べる。画面は動かさない。ボタンで開く一覧の数は、答えに書いた数と同じ', () => {
-    const held = Object.values(modelCorpora(model, today));
+    const held = Object.values(modelCorpora(bare, today));
     for (const [q, topic] of TOPIC) {
       const a = now(q);
       const where = `${q}：${a.text}`;
@@ -1063,9 +1068,9 @@ describe('かんたん応答（実際のデータ）：聞かれたことに答�
     check('ガソリンの暫定税率いつなくなる', 'この質問には、決まった規則では答えられません。', null);
   });
 
-  it('増税・減税・税制改正：税収や防衛の額で答えない（ことばが載っていなければ、そう言ってから税の動き）。財源の名前にない税は、額が無いと言う', () => {
+  it('増税・減税・税制改正：税収や防衛の額で答えない（変わることの説明にあれば、それを。ことばが載っていなければ、そう言ってから税の動き）。財源の名前にない税は、額が無いと言う', () => {
     for (const q of ['減税の法律は？', '防衛増税はいつから', '減税される？', '税制改正の動きは？']) {
-      check(q, /^(?:この質問には、決まった規則では答えられません。下のボタンで|「[^」]+」ということばは、このサイトのデータには見つかりませんでした。かわりに、税の動きを並べます。\n)/, null);
+      check(q, /^(?:この質問には、決まった規則では答えられません。下のボタンで|「[^」]+」のことは、次の動きの説明にあります。\n・|「[^」]+」ということばは、このサイトのデータには見つかりませんでした。かわりに、税の動きを並べます。\n)/, null);
     }
     check('固定資産税はいくら？', '「固定資産税」だけの額は、お金の流れのデータにはありません。', null);
     check('相続税いくら', '「相続税」だけの額は、お金の流れのデータにはありません。「その他の税」に入っています。\nその他の税は', { kind: 'flow', id: 'othertax' });

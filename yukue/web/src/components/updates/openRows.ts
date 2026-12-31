@@ -3,7 +3,6 @@
  * 行は、指されたら開く：アドレス（#updates/動き）、ホームの「新しい動き」、「AIに聞く」の答え、帯の「くわしく見る」（state/store.ts の reveal）。
  * 「ほかの◯本」は、その中の行が指されたら開く。
  */
-import { idOfKey } from '../../lib/changes.ts';
 import { useApp } from '../../state/context.ts';
 import { useOpened } from '../kept.ts';
 
@@ -15,7 +14,7 @@ export const bodyId = (key: string): string => `upb-${key}`;
 export function useRowOpen(key: string, first = false): [boolean, () => void] {
   const { store } = useApp();
   const [open, toggle] = useOpened(`up:${key}`, r => r.kind === 'up' && r.id === key, first);
-  return [open, () => store.readChange(idOfKey(key), toggle())];
+  return [open, () => store.readChange(key, toggle())];
 }
 
 /** 「ほかの◯本を見る」。keys は、たたんだ中の行の名前。first は、はじめから開けておくか */
