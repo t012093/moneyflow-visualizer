@@ -2,18 +2,17 @@
  * 制度をさがすの一覧の部品：
  *   ProgramRow … 制度の行（いつまで／名前・だれのため・合うかどうかの段階／金額／ボタン）と、「くわしく」で開く中身（ProgramDetail.tsx）
  *   PagedRows  … 長い一覧を、はじめの何件かだけ出して「ほかN件を見る」で残りを出す
- *   useKept    … 開いたもの・出した残りを、このタブを開いているあいだ覚えておく
  * どの制度がどの組に入るか・どの順に並ぶかは lib/find.ts、締切の言い方は lib/due.ts、ボタンの決まりは lib/prep.ts が決める。
  */
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { programDue, rowAmt, rowWho } from '../lib/due.ts';
 import { isOver } from '../lib/find.ts';
 import { levelText, misfitOf, type Match } from '../lib/match.ts';
 import type { ProfileField } from '../lib/profile.ts';
 import { programKey } from '../lib/watch.ts';
-import { useUi } from '../state/context.ts';
 import type { Program } from '../types.ts';
 import { CutChip, CutPast } from './CutLine.tsx';
+import { useKept, useOpened } from './kept.ts';
 import { dueRow, Ja, MoreArea, MoreButton, P, Row, Rows } from './Kit.tsx';
 import { ProgramAct } from './ProgramAct.tsx';
 import { ProgramDetail } from './ProgramDetail.tsx';
@@ -33,45 +32,12 @@ export const Either = ({ long, short }: { long: string; short: string }) => (
   </>
 );
 
-/** 開いているもの（「くわしく」・「ほかN件」・対象外の一覧）の名前。ほかの画面へ行って戻っても、同じ高さ・同じ所で読めるように */
-const kept = new Map<string, boolean>();
-
-export function useKept(key: string): [boolean, (v: boolean) => void] {
-  const [on, setOn] = useState(() => kept.get(key) ?? false);
-  const set = (v: boolean): void => {
-    kept.set(key, v);
-    setOn(v);
-  };
-  return [on, set];
-}
-
-/**
- * 行の「くわしく」が開いているか。アドレス・チャットの答え・ほかの画面のリンクがこの制度を指して来たら（store の reveal）、開いて見せる。
- * 同じ「指した」のあいだに読む人が閉じたら、閉じたまま（n は、何回めに指されたか）
- */
-const shut = new Map<string, number>();
-function useDetail(id: string): [boolean, () => void] {
-  const { reveal } = useUi();
-  const n = reveal?.kind === 'prog' && reveal.id === id ? reveal.n : 0;
-  const [on, setOn] = useKept(`more:${id}`);
-  const [seen, setSeen] = useState(() => shut.get(id) ?? 0);
-  const pointed = n > 0 && seen !== n;
-  const toggle = (): void => {
-    if (n) {
-      shut.set(id, n);
-      setSeen(n);
-    }
-    setOn(!(pointed || on));
-  };
-  return [pointed || on, toggle];
-}
-
 /**
  * 制度の行。m は設定とくらべた結果（設定がまだなら null。段階のことばと、くわしくの中の理由が無い）。
  * why は、対象外の見込みの制度の、いちばんの理由（名前の下に出す）。いまの設定では合わない見込みの制度には、いつもその理由を出す
  */
 export function ProgramRow({ p, m, today, why, onSetting }: { p: Program; m: Match | null; today: string; why?: string; onSetting: (f: ProfileField) => void }) {
-  const [open, toggle] = useDetail(p.id);
+  const [open, toggle] = useOpened(`more:${p.id}`, r => r.kind === 'prog' && r.id === p.id);
   const stay = useStayRow(p, today, open);
   const uid = useId();
   const nameId = `${uid}-n`;
