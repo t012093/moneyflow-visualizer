@@ -96,7 +96,7 @@ describe('いつまで（When・dueRow）', () => {
 
   it('ずっと先の締切は、日付そのものを大きく', () => {
     const far = html(createElement(Row, { ...dueRow(dueView('2027-04-02', '2026-12-23', '17時')!), name: 'A' }));
-    expect(far).toContain('<p class="k-days is-word is-day"><span class="nb">2027年</span><wbr/><span class="nb">4月2日（金）</span></p><p class="k-date">17時まで</p>');
+    expect(far).toContain('<p class="k-days is-word is-day"><span class="nb">2027年</span><wbr/><span class="nb yd">4月2日（金）</span></p><p class="k-date">17時まで</p>');
     expect(far).toContain('--l:100%');
   });
 

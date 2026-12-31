@@ -6,7 +6,7 @@ import type { CallState, RowStage } from '../../lib/updates.ts';
 import { stepLabel } from '../../lib/updates.ts';
 import type { RowDue } from '../../lib/updateRow.ts';
 import type { UpdateItem } from '../../types.ts';
-import { DayInColumn, Num } from '../Kit.tsx';
+import { DayInColumn, Ja, Num } from '../Kit.tsx';
 import { StageMark } from '../UpdateBits.tsx';
 
 /** あと何日か。きょう・あしたと、100日より先の日付は、数ではなくことばで（lib/due.ts の dueView） */
@@ -19,7 +19,11 @@ function Due({ due, time }: { due: NonNullable<RowDue['due']>; time: string }) {
           <Num n={n} before="あと" after="日" />
         </p>
       ) : (
-        word !== undefined && <p className="k-days is-word">{word}</p>
+        word !== undefined && (
+          <p className="k-days is-word">
+            <Ja text={word} />
+          </p>
+        )
       )}
       <p className="k-date">
         締切 {day ? <b><DayInColumn text={day} /></b> : <DayInColumn text={date ?? ''} />}

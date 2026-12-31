@@ -346,7 +346,7 @@ interface WhenProps {
 
 /**
  * 列に置く日付：折ってよいのは「2027年」のあとだけ（月・日・曜日は、いつも1つのまとまり。docs/dates.md）。
- * 今年の日付（年が付かない）は、1行のまま
+ * 今年の日付（年が付かない）は、1行のまま。yd は、年のあとの月日（いちばん広い形の列で、1行に収める印：styles/kit.css）
  */
 export function DayInColumn({ text }: { text: string }) {
   const m = /^(\d{4}年)(.+)$/.exec(text);
@@ -354,7 +354,7 @@ export function DayInColumn({ text }: { text: string }) {
     <>
       <span className="nb">{m[1]}</span>
       <wbr />
-      <span className="nb">{m[2]}</span>
+      <span className="nb yd">{m[2]}</span>
     </>
   ) : (
     <span className="nb">{text}</span>
@@ -386,7 +386,7 @@ export function DayAndRest({ date, rest }: { date: string; rest: string }) {
         </span>
       ) : day.length + rest.length > DAY_REST_FITS ? (
         <>
-          {d}
+          <b className={year ? 'nb yd' : 'nb'}>{day}</b>
           <wbr />
           <span className="nb">{rest}</span>
         </>

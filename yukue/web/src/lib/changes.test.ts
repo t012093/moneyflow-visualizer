@@ -363,6 +363,17 @@ describe('政府の案と、決まっていないこと', () => {
     expect(bare.undecided.stopped.map(l => l.name)).toEqual(['teate1の題', 'teate2の題', '消費税を、一律5%に']);
   });
 
+  it('同じ名前の法律が2本成立したら、行でも、国会に出た日で見分ける。1本だけなら、名前だけのまま', () => {
+    const rows = (...ids: string[]): string[] => {
+      const written = ids.map(id => hand(id, '2026-12-16', [change({ name: '政治への寄附', start: { on: '2027-04-01' } })]));
+      const made = ids.map((id, i) => bill(id, 2, `2026-1${i}-26 0 提出|2026-12-01 0 衆議院で可決|2026-12-09 1 参議院で可決し、成立|2026-12-16 2 公布（法律第9${i}号）`, { updateIds: [`curated:${id}`] }));
+      const p = at(DAY, buildModel(data({ updates: { generatedAt: '2026-12-31T00:00:00Z', items: [...UPDATES, ...written] }, matters: { generatedAt: '2026-12-31T03:30:00Z', sessions: SESSIONS, items: [...MATTERS, ...made] } })));
+      return p.laws.rows.map(r => r.name).filter(n => n.startsWith('政治への寄附')).sort();
+    };
+    expect(rows('shu-222-21')).toEqual(['政治への寄附']);
+    expect(rows('shu-222-21', 'san-222-22')).toEqual(['政治への寄附（10月26日に出た案）', '政治への寄附（11月26日に出た案）']);
+  });
+
   it('どこまで決まったものか：成立した法律・予算、国会に出ている案、政府の案。記録が古くて分からなくなったら、分からない', () => {
     const place = (id: string, today = DAY, m = model): string => placeOf(m, m.upById.get(`curated:${id}`)!, today);
     expect(['vat', 'age', 'teate1', 'shohi', 'budget', 'taiko'].map(id => place(id))).toEqual(['law', 'bill', 'stopped', 'stopped', 'plan', 'plan']);

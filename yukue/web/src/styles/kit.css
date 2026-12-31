@@ -107,6 +107,12 @@
 .k-days.is-day{font-size:24px}
 .is-soon .k-days,.is-moved{color:var(--soon)}
 .k-date{margin-top:10px;font-size:17px;line-height:1.5}
+/* いちばん広い形の列（174px）：年の付いた日付は1行に。サイトの書体ではちょうど入るが、代わりの書体では数pxはみ出すので、
+   とじるかっこの右の空きの分を、列のあいだに出してよいことにする（書体が届いたときに、行の高さが変わって、読んでいる所が動かないように）。時刻は、次の行 */
+@container main (min-width:1240.99px){
+  .k-date>.yd,.k-date>b:last-child>.yd,.k-date>time>.yd{margin-right:-1em}
+  .k-date>.yd+wbr+.nb{display:block}
+}
 /* 列が少し細い幅では、日と時刻は1行に入らないので、「2027年1月7日（木）」のあとで折る */
 @container main (min-width:719.99px) and (max-width:1240.98px){.k-date ja-b{display:inline}}
 .is-word+.k-date{margin-top:4px}

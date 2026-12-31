@@ -593,10 +593,12 @@ export function changesPage(model: Model, today: string): ChangesPage {
   const plans = draftRows.sort(byPlan);
   talkRows.sort(weightier);
 
-  /* 名前：同じ名前のものが2つ以上あるときは、見分けられることばを添える（どの節のものでも）。1件ずつの行は、名前だけのまま。ただし、話し合い中の案どうし（か、決まったこと・政府の案の行）と同じ名前のものには、添える */
+  /* 名前：同じ名前のものが2つ以上あるときは、見分けられることばを添える（どの節のものでも）。1件ずつの行は、名前だけのまま。ただし、行どうしが同じ名前なら（よく似た法律が2本、よく似た案が2本）、行にも添える */
   const kept = [...lawRows, ...plans].map(r => r.name);
+  const twice = (r: ChangeRow): boolean => r.m?.origin === 'bill' && kept.indexOf(r.name) !== kept.lastIndexOf(r.name);
   const [same, sole] = [true, false].map(want => talkRows.filter(r => (kept.includes(r.name) || talkRows.some(x => x !== r && x.name === r.name)) === want)) as [ChangeRow[], ChangeRow[]];
-  const named = apart([...lawLines.map(x => x.line), ...draftLines, ...talkLines, ...stoppedLines, ...same], new Set([...kept, ...sole.map(r => r.name)]), today);
+  const named = apart([...lawLines.map(x => x.line), ...draftLines, ...talkLines, ...stoppedLines, ...same, ...[...lawRows, ...plans].filter(twice)], new Set([...kept, ...sole.map(r => r.name)]), today);
+  const [lawList, planList] = [lawRows, plans].map(rows => rows.map(r => (twice(r) ? named(r) : r))) as [ChangeRow[], ChangeRow[]];
   const talks = talkRows.map(r => (same.includes(r) ? named(r) : r));
   const [draftList, talkList, stopped] = [draftLines.map(named), talkLines.map(named), stoppedLines.map(named)];
 
@@ -616,7 +618,7 @@ export function changesPage(model: Model, today: string): ChangesPage {
     if (u) shown.add(u.id);
     for (const id of m ? [m.id, ...m.updateIds] : []) shown.add(id);
   };
-  for (const r of [...lawRows, ...plans, ...talks]) addShown(r.u, r.m);
+  for (const r of [...lawList, ...planList, ...talks]) addShown(r.u, r.m);
   const lines = [...groups.flatMap(g => g.lines), ...draftList, ...talkList, ...stopped];
   for (const l of lines) addShown(l.u, l.m);
   for (const c of [...picked, ...rest]) addShown(c.u, null);
@@ -624,9 +626,9 @@ export function changesPage(model: Model, today: string): ChangesPage {
   const main = mainNews(others, model, today);
   const mainIds = new Set(main.map(l => l.key));
 
-  const days = [...lawRows, ...plans, ...talks, ...lines].flatMap(r => r.c?.checked ?? []).sort();
+  const days = [...lawList, ...planList, ...talks, ...lines].flatMap(r => r.c?.checked ?? []).sort();
   /** 案の日：閣議で決めた日。国会に出した法律案は、ほかの日に決めたもの（日は、段階の線にある） */
-  const planDays = new Set([...plans, ...draftList].map(r => (r.m?.origin === 'bill' ? '' : (r.u?.date ?? ''))));
+  const planDays = new Set([...planList, ...draftList].map(r => (r.m?.origin === 'bill' ? '' : (r.u?.date ?? ''))));
   const sessionNo = (no: number): DietSession | null => sessions?.find(s => s.no === no) ?? null;
   const newestSession = latestSession(sessions, bills, today);
   // いつまでの記録か：いちばん新しい国会の法案のうち、いちばん古いもの（人が一部だけを新しくしたときに、残りも新しいように言わない）
@@ -637,12 +639,12 @@ export function changesPage(model: Model, today: string): ChangesPage {
     return !at || Date.parse(own) < Date.parse(at) ? own : at;
   }, '');
   return {
-    lead: leadOf(lawRows, today),
+    lead: leadOf(lawList, today),
     session: newestSession && sessionText(newestSession, seen, today),
     sessionNo: newestSession?.session.no ?? null,
     seen,
-    laws: { n: laws, rows: lawRows, groups, only: older ? null : sessionNo(lawSession), begun: lawRows.some(r => phaseOf(r) === 'begun' || phaseOf(r) === 'ended') },
-    drafts: { n: plans.length + draftList.length, rows: plans, lines: draftList, day: (planDays.size === 1 && [...planDays][0]) || null },
+    laws: { n: laws, rows: lawList, groups, only: older ? null : sessionNo(lawSession), begun: lawList.some(r => phaseOf(r) === 'begun' || phaseOf(r) === 'ended') },
+    drafts: { n: planList.length + draftList.length, rows: planList, lines: draftList, day: (planDays.size === 1 && [...planDays][0]) || null },
     undecided: {
       n: talks.length + talkList.length + stopped.length,
       rows: talks,

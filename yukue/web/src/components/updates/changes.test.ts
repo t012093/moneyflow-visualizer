@@ -240,6 +240,13 @@ describe('行を開いた中', () => {
     expect(body.match(/aria-current="step"/g)).toHaveLength(1);
   });
 
+  it('年が明けて、段階の日付に年が付いたら、「2026年」のあとでだけ折る（月日の途中では折らない）', () => {
+    const track = (now: string): string => between(opened(html(model, storeOf(model, 'updates/curated:vat', now)), 'curated:vat'), '<ol', '</ol>');
+    expect(track('2027-01-04T03:00:00Z')).toContain('<span class="tk-nb">2026年</span><wbr/><span class="tk-nb">12月18日</span>');
+    expect(textOf(track('2027-01-04T03:00:00Z'))).toContain('公布2026年12月18日');
+    expect(textOf(track(NOW))).toContain('公布12月18日');
+  });
+
   it('「だれに関係」は、行に出ている文と同じなら、くり返さない。くわしければ、出す', () => {
     expect(at('curated:vat')).not.toContain('だれに関係');
     expect(textOf(at('curated:vat~2'))).toContain('だれに関係給与の収入が、年480万円までの人です。');

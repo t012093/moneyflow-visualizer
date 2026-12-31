@@ -556,7 +556,7 @@ async function made(R) {
     const { where, page, day, noOverflow, done } = await openMade(R, size);
     // ホーム：日付は日本時間（UTC の 12月31日 15:30 は、日本では 1月1日 0:30）
     const eyebrow = flat(await page.locator('#v-home .hm-got').innerText());
-    check(where, '年をまたぐ更新日時も、日本時間で出す', eyebrow === flat(`動きと補助金は、${agoAt('2026-12-31T15:30:00.000Z', today)}に集めました。`) && eyebrow.includes('2027年1月1日（金）0:30'), eyebrow);
+    check(where, '年をまたぐ更新日時も、日本時間で出す', eyebrow === flat(`動きと補助金は、${agoAt('2026-12-31T15:30:00.000Z', today)}に集めました。`) && eyebrow.includes(`${today.startsWith('2027') ? '' : '2027年'}1月1日（金）0:30`), eyebrow);
     const nrows = await page.locator('#v-home .hm-news .f2-turn ol > li').evaluateAll(ls => ls.map(li => ({ t: li.querySelector('a.brief-item').textContent, ai: li.querySelectorAll('.up-ai').length })));
     check(where, '新しい動き：見つからない id は飛ばす（まとめの文は、1つの動きに1回）', nrows.filter(r => flat(r.t).includes('AIがまとめた、きょうの動き。')).length === 1 && !nrows.some(r => r.t.includes('消えた動き')) && new Set(nrows.map(r => r.t)).size === nrows.length, nrows);
     check(where, '新しい動き：AIがまとめた行に「AI要約」（題のすぐあと。まとめの下には出さない）', nrows.every(r => r.ai === (flat(r.t).includes('AIがまとめた') ? 1 : 0)) && (await page.locator('.brief-foot .up-ai').count()) === 0, nrows);

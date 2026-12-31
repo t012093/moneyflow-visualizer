@@ -63,10 +63,11 @@
 .chg-d>.up-acts{padding:8px 0 0}
 /* 変わることの書かれていないもの（おもな発表など）は、動きの一覧の行を開いた中と同じ部品 */
 .chg-d>.up-body{padding:0}
-/* 名前と額の並び（「400万円の人　3.6 → 4.1万円」） */
+/* 名前と額の並び（「400万円の人　3.6 → 4.1万円」）。1行に入らなければ、額は名前の下の行の、右はしに */
 .chg-mm{display:grid;max-width:520px;margin-top:2px}
-.chg-mm li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px;padding:4px 0}
-.chg-mm b{white-space:nowrap}
+.chg-mm li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 18px;padding:4px 0}
+.chg-mm li>span{min-width:0}
+.chg-mm b{margin-left:auto;white-space:nowrap}
 
 /* のこり（ほかの◯本を見る）。紙では、ボタンの代わりに「ほかに、22本あります。」 */
 .chg-pr{display:none}
