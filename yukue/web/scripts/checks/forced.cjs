@@ -392,6 +392,56 @@ function lostMarks(normal, img) {
   return [...new Set(bad)];
 }
 
+/**
+ * 字の下の地が、ほかの字をかくしている所（page.evaluate に渡す）。この表示では、ブラウザーが、段落ごと・行ごとに、字の下へ地の色を塗ってから
+ * 字を描く。大きな数字のある行は地も高いので、あとから描く段落の地が、先に描いた上の行の字にかぶさる（forced-color-adjust:none の字には塗らない）。
+ * 地が、字の芯（字の大きさの 84%。数字と英字だけなら 70%）にかかっている所を返す
+ */
+function plates() {
+  const clip = new Map();
+  /** その要素の字が、見える範囲（はみ出しをかくす親の中） */
+  const seen = el => {
+    if (!el || el === document.body) return [-Infinity, -Infinity, Infinity, Infinity];
+    if (!clip.has(el)) {
+      const up = seen(el.parentElement), cs = getComputedStyle(el), r = el.getBoundingClientRect();
+      const cut = cs.overflowX !== 'visible' || cs.overflowY !== 'visible' || cs.clipPath !== 'none';
+      clip.set(el, cut ? [Math.max(up[0], r.left), Math.max(up[1], r.top), Math.min(up[2], r.right), Math.min(up[3], r.bottom)] : up);
+    }
+    return clip.get(el);
+  };
+  const flows = new Map();
+  const walk = document.createTreeWalker(document.querySelector('main'), NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const el = n.parentElement;
+    if (!n.data.trim() || el.closest('.sr,svg') || !el.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true, opacityProperty: true })) continue;
+    let flow = el;
+    while (getComputedStyle(flow).display === 'inline') flow = flow.parentElement;
+    const cs = getComputedStyle(el), size = parseFloat(cs.fontSize), plate = cs.forcedColorAdjust === 'auto', [l, t, r, b] = seen(el);
+    const range = document.createRange();
+    range.selectNodeContents(n);
+    const runs = [...range.getClientRects()].filter(q => q.width > 1 && q.height > 1 && (q.left + q.right) / 2 > l && (q.left + q.right) / 2 < r && (q.top + q.bottom) / 2 > t && (q.top + q.bottom) / 2 < b);
+    if (!runs.length) continue;
+    if (!flows.has(flow)) flows.set(flow, { runs: [], lines: [] });
+    const f = flows.get(flow);
+    for (const q of runs) {
+      f.runs.push({ box: q, half: size * (/^[\x20-\x7e]+$/.test(n.data.trim()) ? 0.35 : 0.42), text: n.data.trim().slice(0, 12) });
+      if (!plate) continue;
+      const line = f.lines.find(x => Math.min(x.b, q.bottom) - Math.max(x.t, q.top) > Math.min(x.b - x.t, q.height) / 2);
+      if (line) Object.assign(line, { l: Math.min(line.l, q.left), r: Math.max(line.r, q.right), t: Math.min(line.t, q.top), b: Math.max(line.b, q.bottom) });
+      else f.lines.push({ l: q.left, r: q.right, t: q.top, b: q.bottom, text: n.data.trim().slice(0, 12) });
+    }
+  }
+  const list = [...flows.values()], bad = [];
+  list.forEach((f, i) => {
+    for (const line of f.lines) for (let j = 0; j < i; j++) for (const { box, half, text } of list[j].runs) {
+      if (box.top > line.b || box.bottom < line.t) continue;
+      const mid = (box.top + box.bottom) / 2;
+      if (Math.min(line.r, box.right) - Math.max(line.l, box.left) > 2 && Math.min(line.b, mid + half) - Math.max(line.t, mid - half) > 1.5) bad.push(`「${line.text}」の行が「${text}」に`);
+    }
+  });
+  return { n: list.length, bad: [...new Set(bad)] };
+}
+
 /** 色を強制する表示（Windows のコントラストテーマなど）で、印・線・えらんだ形・フォーカスの枠が、どの画面でも消えない */
 async function forced(R) {
   let n = 0;
@@ -414,6 +464,8 @@ async function forced(R) {
       check(at, '図の線と印は、地（Canvas）と 3 倍以上ちがう', lines.length > 3 && faint.length === 0, { n: lines.length, faint: faint.slice(0, 6).map(x => `${x.el} ${x.color.join()} on ${canvas.join()}`) });
       const chosen = await page.evaluate(onlyColour, true);
       check(at, 'えらんであるもの・いまの画面は、太い枠か下線か太さでも分かる', chosen.n > 0 && chosen.bad.length === 0, chosen);
+      const under = await page.evaluate(plates);
+      check(at, '字の下にブラウザーが塗る地が、ほかの字をかくさない（大きな数字の行と、その上の行）', under.n > 10 && under.bad.length === 0, { n: under.n, bad: under.bad.slice(0, 6) });
       const all = await wordsOf(page);
       // この表示では、字も地も、ブラウザーが決めた色になる（字を透明にもできない）。字の1行の四角の、いちばん多い色が地
       const weak = once(all.filter(w => w.box[3] < img.h && w.box[2] <= img.w).map(w => ({ ...w, ground: (coloursIn(img, w.box)[0] || [[]])[0] })).filter(w => w.ground.length && contrast(w.color, w.ground) < 4.5), w => w.el).map(w => `${w.el}「${w.t}」${w.color.join()} on ${w.ground.join()}`);

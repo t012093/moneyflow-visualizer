@@ -349,6 +349,9 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
   .nav-n{border:1px solid CanvasText}
   .brand-mark path{stroke:CanvasText}
   .skip,.tip{border:1px solid CanvasText}
+  /* この表示では、ブラウザーが、字の行ごとに、下へ地の色を塗ってから字を描く。大きな数字の行は地も高く、上の行の字をかくすので、
+     数字には塗らせず、同じ色を自分で指定する（リンクとボタンの中の数字は、その色のまま） */
+  .n:not(:is(a,button) .n){forced-color-adjust:none;color:CanvasText}
 }
 
 /* ---------- 印刷 ----------
