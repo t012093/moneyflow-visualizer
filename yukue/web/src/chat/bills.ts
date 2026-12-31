@@ -18,10 +18,11 @@
  * もとは、国会の議案の案件（matters.json の origin が bill）。数と短い名前は、ホームの「法案のゆくえ」と同じ読み方（lib/flow2/bills.ts の billLines）、
  * 段階のことばは、画面のどこでも同じ matterStageWord。記録のことだけを言い、この先のことは言わない
  */
+import { everydayName } from '../lib/changes.ts';
 import { eventDateLabel, dayText, jstDayOf } from '../lib/dates.ts';
 import { billLines, billShort, type BillLine } from '../lib/flow2/bills.ts';
 import { staleBillText } from '../lib/stale.ts';
-import { matterStageWord, matterStop } from '../lib/updates.ts';
+import { endWord, matterStageWord, matterStop } from '../lib/updates.ts';
 import { fileUnsure } from '../data/fileState.ts';
 import type { Matter } from '../types.ts';
 import { retryAct, searchLabel } from './actions.ts';
@@ -227,26 +228,38 @@ const isOpen = (b: Bill): boolean => !b.l.stop && b.l.gate < 2;
 
 /** 法案の短い名前（ホームの「法案のゆくえ」と同じ）。短くならないものは、もとの題（まだ成立していないものを「…法律」と呼ばない） */
 const nameOf = (l: BillLine): string => (/法律$/.test(l.name) ? l.title : l.name);
-/** 一覧の行の名前。記録に同じ名前の法案がほかにもあれば、出した院と日を添える（「公職選挙法の改正（参議院に12月10日（木）に提出）」） */
-function rowName(b: Bill, ctx: ChatContext): string {
-  const name = nameOf(b.l);
+/** ふだんの呼び方に添える、いまある法律の名前（「児童扶養手当法の改正」）。長い名前は、開いた中（「法律の名前」）で */
+const LAW_BESIDE = /^.{2,16}法の改正$/;
+/**
+ * 一覧の行の名前：ふだんの呼び方（人が書いたもの）に、短い法律の名前を添える（「ひとり親の手当（児童扶養手当法の改正）」）。呼び方が無ければ、正式な名前。
+ * word は、名前にそのことばのある法案を並べるときの、そのことば：呼び方に入っていなければ、長くても正式な名前を添える（なぜ並んでいるかが分かるように）。
+ * 記録に同じ名前の法案がほかにもあれば、出した院と日も（「公職選挙法の改正（参議院に12月10日（木）に提出）」）
+ */
+function rowName(b: Bill, ctx: ChatContext, word = ''): string {
+  const { upById, matters } = ctx.model;
+  const law = nameOf(b.l);
+  const own = everydayName(b.m, upById);
   const at = b.m.events.find(e => e.text === '提出')?.date;
-  const twin = ctx.model.matters.some(m => m.id !== b.m.id && m.origin === 'bill' && billShort(m.title) === b.l.name);
-  return twin && at ? `${name}（${b.l.house ?? '国会'}に${eventDateLabel(at, ctx.today)}に提出）` : name;
+  const twin = matters.some(m => m.id !== b.m.id && m.origin === 'bill' && (own ? everydayName(m, upById) === own : billShort(m.title) === b.l.name));
+  const beside = [
+    ...(own && (LAW_BESIDE.test(law) || (word && !plain(own).includes(word))) ? [law] : []),
+    ...(twin && at ? [`${b.l.house ?? '国会'}に${eventDateLabel(at, ctx.today)}に提出`] : [])
+  ];
+  return `${own || law}${beside.length ? `（${beside.join('。')}）` : ''}`;
 }
 
 /** 「衆議院で審議中」「参議院で審議中。衆議院では12月1日（火）に可決」 */
-function openRow(b: Bill, ctx: ChatContext): string {
+function openRow(b: Bill, ctx: ChatContext, topic?: string): string {
   const word = matterStageWord(b.m, ctx.model.upById) ?? '審議中';
-  return `・${rowName(b, ctx)}：${word}${b.l.gate === 1 && b.l.first ? `。${b.l.first}では${b.l.brief}に可決` : ''}`;
+  return `・${rowName(b, ctx, topic)}：${word}${b.l.gate === 1 && b.l.first ? `。${b.l.first}では${b.l.brief}に可決` : ''}`;
 }
 
-/** 「12月14日（月）に参議院で否決」。止まったことを記録した出来事が無ければ、審議状況のことばだけ（「未了」は、国会が閉じるまでに審議が終わらなかったこと） */
-function stopRow(b: Bill, ctx: ChatContext): string {
+/** 「12月14日（月）に参議院で否決」「話し合いが終わらず、成立せず」（記録のことば「未了」「議決不要」は、ふだんのことばで：lib/updates.ts の endWord） */
+function stopRow(b: Bill, ctx: ChatContext, topic?: string): string {
   const s = matterStop(b.m);
   const e = s?.idx != null ? b.m.events[s.idx] : undefined;
-  const word = s?.label ?? b.l.stop!;
-  return `・${rowName(b, ctx)}：${e ? `${eventDateLabel(e.date, ctx.today)}に${e.text}` : /未了/.test(word) ? `審議が終わらず、成立せず（${word}）` : word}`;
+  const word = endWord(b.m) || b.l.stop!;
+  return `・${rowName(b, ctx, topic)}：${/終わらず$/.test(word) ? `${word}、成立せず` : `${e ? `${eventDateLabel(e.date, ctx.today)}に` : ''}${word}`}`;
 }
 
 /**
@@ -520,9 +533,9 @@ function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits): ChatReply | 
   const open = hit.filter(isOpen);
   const stopped = hit.filter(b => b.l.stop);
   const lines = [
-    ...open.map(b => openRow(b, ctx)),
-    ...hit.filter(b => !open.includes(b) && !stopped.includes(b)).map(b => `・${rowName(b, ctx)}：${b.l.when}`),
-    ...stopped.map(b => stopRow(b, ctx))
+    ...open.map(b => openRow(b, ctx, topic!)),
+    ...hit.filter(b => !open.includes(b) && !stopped.includes(b)).map(b => `・${rowName(b, ctx, topic!)}：${b.l.when}`),
+    ...stopped.map(b => stopRow(b, ctx, topic!))
   ];
   return {
     text: [...old, ...other, `${till}${count}`, ...lines.slice(0, ROWS), ...(lines.length > ROWS ? [`ほかに${lines.length - ROWS}件あります。`] : [])].join('\n'),
@@ -562,6 +575,9 @@ function asOf({ model, today }: ChatContext): { old: string[]; day: string; till
   return { old: old ? [old] : [], day, till: old || !day ? 'この記録で、' : `${day}までの記録で、` };
 }
 
+/** 法案の記録が1週間より前のものなら、はじめに言う1行 */
+export const oldBills = (ctx: ChatContext): string[] => asOf(ctx).old;
+
 const isLaw = (b: Bill): boolean => !b.l.stop && b.l.gate >= 2;
 const enactedOf = (all: readonly Bill[]): number => all.filter(isLaw).length;
 /** 成立した法律が、記録に何件あるか（「成立した法律は何件？」と、新しいものだけを並べる一覧の前）。案件のデータが無いときは '' */
@@ -593,14 +609,14 @@ const enactedLaws = (known: readonly Bill[], promulgated: boolean): Enacted[] =>
     })
     .sort((a, b) => (a.to < b.to ? 1 : a.to > b.to ? -1 : 0));
 const inPast = (past: Past, { from, to }: Enacted): boolean => past.from <= from && to <= past.to;
-const lawRow = ({ b, from, to }: Enacted, word: string, today: string): string =>
-  `・${b.l.title}：${from === to ? `${eventDateLabel(to, today)}に${word}` : `${eventDateLabel(from, today)}から${eventDateLabel(to, today)}までのあいだに${word}`}`;
+const lawRow = ({ b, from, to }: Enacted, word: string, ctx: ChatContext): string =>
+  `・${rowName(b, ctx)}：${from === to ? `${eventDateLabel(to, ctx.today)}に${word}` : `${eventDateLabel(from, ctx.today)}から${eventDateLabel(to, ctx.today)}までのあいだに${word}`}`;
 
 /** 言われた時期に成立した法律（「11月11日に決まったことは？」）と、その日のことば。国会の議案の案件が1つも無いファイルなら null */
-export function lawsPassedIn(past: Past, ctx: ChatContext): { m: Matter; title: string; date: string; day: string }[] | null {
+export function lawsPassedIn(past: Past, ctx: ChatContext): { m: Matter; name: string; date: string; day: string }[] | null {
   const all = billsOf(ctx);
   const day = ({ from, to }: Enacted): string => (from === to ? dayText(to, ctx.today) : `${dayText(from, ctx.today)}から${dayText(to, ctx.today)}までのあいだ`);
-  return all.length ? enactedLaws(all.filter(isLaw), false).filter(l => inPast(past, l)).map(l => ({ m: l.b.m, title: l.b.l.title, date: l.to, day: day(l) })) : null;
+  return all.length ? enactedLaws(all.filter(isLaw), false).filter(l => inPast(past, l)).map(l => ({ m: l.b.m, name: rowName(l.b, ctx), date: l.to, day: day(l) })) : null;
 }
 
 /** 時期を言って聞かれた、成立・公布した法律の答え。国会の議案の案件が1つも無いファイルなら null */
@@ -617,7 +633,7 @@ export function ansLawTime({ past, promulgated, passed }: { past: Past; promulga
   const hit = laws.filter(l => inPast(past, l));
   const { old, till } = asOf(ctx);
   const said = `${past.name}に${word}した法律は`.replace('公布した', '公布された');
-  const row = (l: Enacted): string => lawRow(l, word, today);
+  const row = (l: Enacted): string => lawRow(l, word, ctx);
   const lines = [...old, `${till}${said}${hit.length ? `${hit.length}件です。` : 'ありません。'}`, ...hit.slice(0, ROWS).map(row)];
   if (hit.length > ROWS) lines.push(`ほかに${hit.length - ROWS}件あります。`);
   if (!hit.length && laws.length) lines.push(`いちばん新しく${word}${promulgated ? 'された' : 'した'}のは、次の法律です。`, row(laws[0]!));
@@ -634,24 +650,41 @@ export function ansLawTime({ past, promulgated, passed }: { past: Past; promulga
 const searchFor = (query: string): ReplyAction => ({ label: searchLabel(query), run: { kind: 'search', query } });
 const LAWS: ReplyAction = { label: '政策の動きを表示', run: { kind: 'updates', type: 'law', theme: 'all' } };
 
-const stopWord = (word: string): string => (word === '否決' ? '否決された' : `「${word}」となった`);
+/** 聞かれた止まり方（「否決された法案は？」「廃案になった法案は？」）を、聞かれたことばで */
+const stopSaid = (word: string): string => (/^(?:否決|撤回)$/.test(word) ? `${word}された` : /^(?:廃案|審議未了)$/.test(word) ? `${word}になった` : `「${word}」となった`);
+/** 記録の止まり方を、ふだんのことばで */
+const stopWord = (word: string): string =>
+  /未了/.test(word) ? '話し合いが終わらず、廃案になった' : /議決不要/.test(word) ? '採決しないことになった' : stopSaid(word);
 
-/** 国会の法案を、段階か、話題・名前で聞かれたときの答え。聞いていなければ null。laws は、成立した法律の並び、hits は、サイトの中をさがして当たるか（local.ts） */
-export function billAnswer(typed: string, ctx: ChatContext, laws: () => ChatReply, hits: SiteHits, inside?: (m: Matter) => ChatReply): ChatReply | null {
+/** 法案と予算の案件のファイルが、まだ届いていない・読めなかったときの答え。届いていれば null */
+export function lateBills({ model }: Pick<ChatContext, 'model'>): ChatReply | null {
+  const late = fileUnsure(model.data, 'matters');
+  if (!late) return null;
+  return late === 'waiting'
+    ? { text: '法案と予算の案件は、まだ読み込んでいるところです。読み込めたら、もう一度聞いてください。', actions: [LAWS] }
+    : { text: '法案と予算の案件を読み込めませんでした。下のボタンで、もう一度読み込めます。', actions: [LAWS, retryAct('matters')] };
+}
+
+/** ほかの答え（local.ts から）：laws は、成立した法律の並び、gone は、法律にならなかった案の中身（書いた記録が無ければ null）、hits は、サイトの中をさがして当たるか */
+export interface BillHelp {
+  laws: () => ChatReply;
+  gone: () => ChatReply | null;
+  hits: SiteHits;
+}
+
+/** 国会の法案を、段階か、話題・名前で聞かれたときの答え。聞いていなければ null */
+export function billAnswer(typed: string, ctx: ChatContext, { laws, gone, hits }: BillHelp, inside?: (m: Matter) => ChatReply): ChatReply | null {
   const time = lawTimeAsk(typed, ctx.today);
   const timed = time && time !== 'ahead' && ansLawTime(time, ctx);
   if (timed) return timed;
   const ask = billAsk(time === 'ahead' ? 'これから成立する法律は？' : typed);
   const { model } = ctx;
   const list = LAWS;
-  const late = fileUnsure(model.data, 'matters');
+  const late = lateBills(ctx);
   const byName = ask ? null : (ansNamed(typed.replace(DEBATE, ''), ctx, hits) ?? (inside ? ansContent(typed, ctx, hits, inside) : null));
   if (!ask && !byName) return null;
   // 案件のファイルがまだ無ければ、手元にあるのは一部だけなので、「1件です」「記録にありません」とは言わない
-  if (late && (!ask || ask.want !== 'passed'))
-    return late === 'waiting'
-      ? { text: '法案と予算の案件は、まだ読み込んでいるところです。読み込めたら、もう一度聞いてください。', actions: [list] }
-      : { text: '法案と予算の案件を読み込めませんでした。下のボタンで、もう一度読み込めます。', actions: [list, retryAct('matters')] };
+  if (late && (!ask || ask.want !== 'passed')) return late;
   if (!ask) return byName;
   const all = billsOf(ctx);
   // 国会の議案の案件が1つも無いファイルでは、「ありません」と言わない（ほかの規則が、政策の動きから答える）
@@ -676,19 +709,22 @@ export function billAnswer(typed: string, ctx: ChatContext, laws: () => ChatRepl
       };
     const a = laws();
     const half = ask.oneHouse ? all.filter(b => isOpen(b) && b.l.gate === 1 && of(null, b.l.first)) : [];
-    if (!half.length) return a;
+    if (!half.length) return ask.oneHouse && ask.house ? { ...a, text: `${a.text}\n${ask.house}だけで可決された法案は、記録にありません。` } : a;
     const said = [...new Set(half.map(b => `${b.l.first}で可決され、${matterStageWord(b.m, model.upById) ?? '審議中'}の`))];
     const where = said.length === 1 ? said[0]! : '一方の院で可決され、もう一方の院で審議中の';
     return { ...a, text: [a.text, `このほか、${where}法案が${half.length}件あります。`, ...rows(half, b => `・${rowName(b, ctx)}`)].join('\n') };
   }
   const place = ask.house ? `${ask.house}で` : '';
   if (ask.want === 'stopped') {
+    // 院も、止まり方も言っていなければ、何をする案だったかを並べる
+    const all = ask.house || ask.stop ? null : gone();
+    if (all) return all;
     const here = stopped.filter(b => of(matterStageWord(b.m, model.upById)));
     // 「未了」は、国会が閉じるまでに審議が終わらず、なくなった法案（廃案）の、記録のことば
     const lapsed = (b: Bill): boolean => (ask.stop === '廃案' || ask.stop === '審議未了') && /未了/.test(b.l.stop!);
     const mine = ask.stop ? here.filter(b => b.l.stop!.includes(ask.stop!) || lapsed(b)) : here;
-    const halted = `${place || '否決などで'}止まった法案は`;
-    const what = ask.stop ? `${place}${mine.some(lapsed) ? '審議が終わらず、廃案になった' : stopWord(ask.stop)}法案は` : halted;
+    const halted = place ? `${place}止まった法案は` : '法律にならなかった法案は';
+    const what = ask.stop ? `${place}${mine.some(lapsed) ? '話し合いが終わらず、廃案になった' : stopSaid(ask.stop)}法案は` : halted;
     lines.push(`${till}${what}${mine.length ? `${mine.length}件です。` : 'ありません。'}`, ...rows(mine, stopRow));
     // ほかの止まり方のもの：聞かれたものが無ければ並べ、あれば、数とことばだけ
     const others = here.filter(b => !mine.includes(b));
@@ -703,7 +739,7 @@ export function billAnswer(typed: string, ctx: ChatContext, laws: () => ChatRepl
   if (ask.kept) lines.push(`${till}${place}継続審議となった法案はありません。`);
   lines.push(`${ask.kept ? '' : till}${place}審議中の法案は${open.length ? `${open.length}件です。` : 'ありません。'}`, ...rows(open, openRow));
   if (ask.want === 'all') {
-    const more = [...(enacted ? [`成立した法律が${enacted}件`] : []), ...(stopped.length ? [`否決などで止まった法案が${stopped.length}件`] : [])];
+    const more = [...(enacted ? [`成立した法律が${enacted}件`] : []), ...(stopped.length ? [`法律にならなかった法案が${stopped.length}件`] : [])];
     if (more.length) lines.push(`このほか、${more.join('、')}あります。`);
     return { text: lines.join('\n'), action: list };
   }

@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { dayText, fyLabel, fyOf } from '../lib/dates.ts';
 import { amountText } from '../lib/format.ts';
 import { isPassedLaw } from '../lib/updates.ts';
+import { changesOf } from '../state/updatesPage.ts';
 import { appData, makeModel, update } from '../test/fixtures.ts';
 import { addDays } from '../test/days.ts';
 import { acts, ask, ctxOf, data, lastDay, model, nextBudgetLine, open, today } from '../test/realData.ts';
 import type { UpdateItem } from '../types.ts';
-import { basicAsk, saysNation, type BasicAsk } from './basics.ts';
+import { basicAsk, saysNation, turnsAsk, type BasicAsk } from './basics.ts';
 import { localAnswer } from './local.ts';
 import { differAsk, TERMS, termAsk, termBare, termHowAsk, termSources } from './terms.ts';
 
@@ -24,7 +25,7 @@ const laws: UpdateItem[] = model.visibleUpdates.filter(isPassedLaw);
 describe('このサイトの中心の質問を読む', () => {
   it('決まったことを聞く質問：国会か、閣議か、どちらとも言っていないか', () => {
     const SAID: Record<string, readonly string[]> = {
-      diet: ['国会で何が決まった？', '国会は何を決めた？', '国会で決まったことは？', '今の国会で何が決まった？', '臨時国会で決まったことを教えて', '成立したのは？', '可決されたのは？'],
+      diet: ['国会で何が決まった？', '国会は何を決めた？', '国会で決まったことは？', '今の国会で何が決まった？', '成立したのは？', '可決されたのは？'],
       cabinet: [
         ...['政府は何を決めた？', '政府が決めたことは？', '政府は最近何をした？', '内閣は何を決めた？', '高市首相は何をした？', '高市政権で決まったことは？', '総理大臣は何を決めたの'],
         ...['閣議で何が決まった？', '閣議決定は？', '最近の閣議決定は？', '先日の閣議で決まったことは？', '閣議決定されたことは？', '国は何を決めた？']
@@ -32,6 +33,37 @@ describe('このサイトの中心の質問を読む', () => {
       all: ['何が決まった？', '最近何が決まった？', '新しく決まったことは？', '最近決まったことを教えて', '暮らしにかかわることで決まったのは？']
     };
     for (const [by, qs] of Object.entries(SAID)) for (const q of qs) expect(read(q), q).toEqual({ kind: 'decided', by, past: null, of: '' });
+    // 国会の種類や回を言っていれば、それも
+    for (const [q, diet] of [['臨時国会で決まったことを教えて', { of: '臨時会' }], ['特別国会で成立した法律は？', { of: '特別会' }], ['第222回国会で何が決まった？', { no: 222 }]] as const) expect(read(q), q).toEqual({ kind: 'decided', by: 'diet', past: null, of: '', diet });
+  });
+  it('「政策の動き」のページの節を、見出しのことばで：成立した法律・政府の案・決まっていないこと・これから決まること・法律にならなかった案・意見・予算の案', () => {
+    const SAID: [BasicAsk, string[]][] = [
+      [{ kind: 'decided', by: 'diet', past: null, of: '' }, ['成立した法律は？', '成立した法律は何本？', 'できた法律は？', '法律は何本できた？', '決まった法律は？']],
+      [{ kind: 'drafts' }, ['政府の案は？', '政府の案には何がある？', '政府が出している案は？', '閣議で決めた案は？', '政府が考えている案は？', '政府の案の中身は？', '国の案は？']],
+      [{ kind: 'undecided', ahead: false }, ['まだ決まっていないことは？', '決まっていないことは？', '国会で決まっていない案は？', 'まだ決まっていない法律は？', '結論が出ていないことは？']],
+      [{ kind: 'undecided', ahead: true }, ['これから決まることは？', '次の国会で何が決まる？', '次の国会で話し合うことは？', '今後決まる予定は？', '来年の国会で何が決まる？']],
+      [{ kind: 'stopped', said: '' }, ['法律にならなかった案は？', '決まらなかった法案は？', '成立しなかった案は？', '通らなかった法律は？']],
+      [{ kind: 'debate', house: '' }, ['話し合い中のことは？', '審議中のものは？', '議論中の案は？']],
+      [{ kind: 'comments', how: false }, ['意見を出せることは？', '意見を出せるものは？', 'いま意見を募集しているものは？', '国が意見を集めている案は？', '意見を受け付けているのは？']],
+      [{ kind: 'comments', how: true }, ['国に意見を送りたい', '意見を言うには？', '意見はどこに送ればいい？', '意見はどうやって出せばいい？', '意見の送り先は？', '政府に意見を伝えたい']],
+      [{ kind: 'budget', year: null }, ['予算案のポイントは？', '予算案で何が変わる？', '予算で暮らしはどう変わる？']]
+    ];
+    for (const [want, qs] of SAID) for (const q of qs) expect(read(q), q).toEqual(want);
+    for (const q of ['来年度の予算で何が変わる？', '令和9年度予算で変わることは？']) expect(read(q), q).toMatchObject({ kind: 'budget', year: { fy: 2027 } });
+    // 似たことばの、ほかの話
+    const OTHER = [
+      ...['保険の案は？', '政府の案内所は？', '住民の意見は？', '意見が合わない', '意見書の書き方は？', '友だちに意見を言うには？', '上司に意見を言いたい', '会議で決まらなかったことは？'],
+      ...['決まっていない予定を消したい', 'まだ決まっていない進路', '予算案を作りたい', '会社の予算で何が変わる？', '家の予算で何が変わる？', '法律に詳しい人は？']
+    ];
+    for (const q of OTHER) expect(read(q), q).toBeNull();
+  });
+  it('「何が変わる？」：時期を言っているか、言わずに、これから先のことか。ほかの話題があれば、読まない', () => {
+    const SAID = {
+      span: ['4月から何が変わる？', '来年変わる法律は？', '来年、私たちの生活はどう変わる？', '2027年度から変わることは？', '来月から始まることは？'],
+      ahead: ['何が変わる？', 'いつから何が変わる？', '私たちの生活はどう変わる？', '生活で何が変わる？', 'これから変わることは？', '制度の変更は？', 'くらしに関係する変更は？', 'ルールが変わるのはいつ？', '法律はいつ変わる？', '何が始まる？']
+    };
+    for (const [want, qs] of Object.entries(SAID)) for (const q of qs) expect(turnsAsk(q), q).toBe(want);
+    for (const q of ['消費税は何が変わる？', '保育料はどう変わる？', '4月から保育料は変わる？', '引っ越しで何が変わる？', '天気はどう変わる？', '気持ちが変わる', '住所を変えるには？', '始まる補助金は？', 'これから始まる制度は？', '何が決まった？', '']) expect(turnsAsk(q), q).toBeNull();
   });
   it('言われた時期と、分野のことば', () => {
     expect(read('今週決まったことは？')).toMatchObject({ by: 'all', past: { from: '2026-12-14', to: DAY } });
@@ -113,13 +145,15 @@ describe('このサイトの中心の質問を読む', () => {
 describe('決まったことの答え', () => {
   it('国会は、成立した法律。政府は、閣議で決まったこと。どちらとも言っていなければ、両方', () => {
     const [diet, cabinet, all] = [ask('国会で何が決まった？'), ask('政府は何を決めた？'), ask('何が決まった？')];
-    expect(diet.text).toContain('成立した法律は');
-    expect(acts(diet)[0]?.run.kind).toBe('updates');
+    // 法律は、「政策の動き」のページと同じ1文から（行は、pageSays.test.ts）
+    const { session } = changesOf(model, today);
+    for (const a of [diet, all]) expect(a.text).toContain(session);
+    expect(acts(diet).at(-1)?.run.kind).toBe('updates');
     expect(cabinet.text).toMatch(/^政府としての決定は、首相と大臣の会議（閣議）で決まります。/);
     expect(cabinet.text).toContain(`${dayText(calls.at(-1)!.date, today)}からの${calls.length}件です。`);
     for (const [i, u] of calls.slice(0, 4).entries()) expect(rows('政府は何を決めた？')[i]).toContain(u.title);
-    expect(all.text.split('\n').filter(l => !l.startsWith('・'))).toEqual(['最近決まったことです。', expect.stringMatching(/^成立・公布された法律/), expect.stringMatching(/^閣議で決まったこと/)]);
-    for (const u of [...laws.slice(0, 3), ...calls.slice(0, 3)]) expect(all.text).toContain(u.title);
+    expect(all.text.split('\n').filter(l => !l.startsWith('・')).at(-1)).toMatch(/^閣議で決まったこと/);
+    for (const u of calls.slice(0, 3)) expect(all.text).toContain(u.title);
   });
   it('時期を言ったら、その時期の分だけ。記録の始まりより前からなら、そう言う', () => {
     // 人が書いた動きには、集めた日より後のものがある（「今月」は、見ている日まで）
@@ -168,7 +202,7 @@ describe('決まったことの答え', () => {
   it('集めてから日がたったら、いつまでの記録かを先に', () => {
     const later = addDays(lastDay, 8);
     for (const q of ['何が決まった？', '政府は何を決めた？', '補正予算は？']) expect(lines(q, undefined, later)[0], q).toMatch(/まで(?:のもの|の記録)です/);
-    expect(ask('何が決まった？', open(), later).text).toContain('その時点で新しく決まったことです。');
+    for (const q of ['何が決まった？', '国会で何が決まった？']) expect(ask(q, open(), later).text, q).toContain(changesOf(model, later).session);
   });
   it('閣議の記録も、成立した法律も無ければ、作った答えを出さない', () => {
     const none = makeModel(appData({ updates: { generatedAt: `${DAY}T04:30:00+09:00`, items: [update({ id: 'mhlw:1', title: '調査の結果', type: 'news', date: DAY })] } }));
@@ -265,11 +299,11 @@ describe('国会と、国のお金の答え', () => {
     for (const q of ['補正後の予算はいくら？', '補正予算を入れるといくら？']) expect(ask(q).text, q).toBe(`${with2.title}：${with2.summary}`);
   });
   it('可決・否決・廃案は、国会の議案の記録から', () => {
-    const TO = /^.*までの記録で、/;
-    expect(lines('衆議院で何が決まった？')[0]).toMatch(TO);
-    expect(ask('衆議院を通過したのは？').text).toBe(ask('衆議院で可決された法案は？').text);
+    // 一方の院だけで可決された法案があれば、それを。無ければ、できた法律と、無いこと
+    expect(ask('衆議院で可決された法案は？').text).toMatch(/(?:の記録で、衆議院で可決され、成立していない法案は\d+件です。|\n衆議院だけで可決された法案は、記録にありません。)/);
+    for (const q of ['衆議院で何が決まった？', '衆議院を通過したのは？']) expect(ask(q).text, q).toBe(ask('衆議院で可決された法案は？').text);
     expect(ask('国会で否決されたのは？').text).toBe(ask('否決された法案は？').text);
-    expect(lines('国会で通らなかったのは？')[0]).toMatch(/否決などで止まった法案は\d+件です。$|ありません。$/);
+    expect(lines('国会で通らなかったのは？')[0]).toMatch(/法律にならなかった(?:案は、|法案は)(?:\d+件です|ありません)。$/);
   });
 });
 

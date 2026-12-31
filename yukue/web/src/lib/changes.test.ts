@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildModel } from '../data/model.ts';
 import { appData, matter, update } from '../test/fixtures.ts';
 import type { Change, Matter, MatterEvent, UpdateItem } from '../types.ts';
-import { billTrack, changeSay, changesPage, draftTrack, fromWord, idOfKey, keyFor, lawName, linkName, sessionText, startPlain, startsIn, startView, startWords, talkView, toFace, type ChangesPage, type TrackStop } from './changes.ts';
+import { billTrack, changeSay, changesPage, draftTrack, everydayName, fromWord, idOfKey, keyFor, lawName, lawsOf, linkName, sessionText, startPlain, startsIn, startView, startWords, talkView, toFace, type ChangesPage, type TrackStop } from './changes.ts';
 import { endWord } from './updates.ts';
 
 const DAY = '2026-12-31';
@@ -27,6 +27,9 @@ describe('文の中で言う「いつから」', () => {
     expect(say({ month: '2027-10' })).toBe('2027年10月から');
     expect(say({ fy: 2027 })).toBe('2027年度から');
     expect(say({ fy: 2027, note: '始まる月は、書かれていません' })).toBe('2027年度。始まる月は、書かれていません');
+    // 年度で終わるもの（補正予算）は、「…年度から」と言わない
+    expect(say({ fy: 2026, until: '2027-03-31' })).toBe('2026年度。2027年3月31日（水）まで');
+    expect(say({ fy: 2027, until: '2029-03-31' })).toBe('2027年度から2029年3月31日（土）まで');
     expect(say({ by: '2027-06-08' })).toBe('2027年6月までに始まります');
     expect([say({ none: '未定' }), say(undefined)]).toEqual(['', '']);
   });
@@ -248,6 +251,24 @@ describe('決まったこと', () => {
     expect(p.laws.only).toBeNull();
     // 会期が書かれていない国会の法案があるあいだは、国会のことを言わない（前の国会を、いまの国会のように言わない）
     expect(p.session).toBeNull();
+  });
+});
+
+describe('「AIに聞く」が、ページと同じ中身から答えるための部品', () => {
+  it('1つの国会でできた法律：本数と、大事な順の行。1行だけで並べる小さな法律は入れず、中身をまだ書いていない法律は、題で', () => {
+    const { n, rows, plain } = lawsOf(model, 222, DAY);
+    expect([n, names(rows), plain]).toEqual([7, ['飲食料品の消費税', '働く人への支援金', '議員の数', '除雪の費用'], ['中身をまだ書いていない法律']]);
+    expect(n).toBe(at(DAY).laws.n);
+    // ほかに行が無ければ、小さな法律も
+    const small = buildModel(data({ matters: { generatedAt: '2026-12-31T03:30:00Z', items: MATTERS.filter(m => ['curated:pay1', 'curated:ship'].includes(m.updateIds[0]!)) } }));
+    expect(names(lawsOf(small, 222, DAY).rows).sort()).toEqual(['国の一般の職員', '船の保険']);
+    expect(lawsOf(model, 221, DAY)).toEqual({ n: 0, rows: [], plain: [] });
+  });
+  it('法案の、ふだんの呼び方：変わることの名前。書かれていなければ空', () => {
+    const say = (id: string): string => everydayName(MATTERS.find(m => m.updateIds.includes(id))!, model.upById);
+    expect([say('curated:vat'), say('curated:age'), say('gian:shu-222-9')]).toEqual(['飲食料品の消費税と、働く人への支援金', '選挙運動の年齢', '']);
+    const three = hand('three', DAY, ['手当', '税金', '保険'].map(name => change({ name })));
+    expect(everydayName(MATTERS[0]!, new Map([['curated:vat', { ...three, id: 'curated:vat' }]]))).toBe('手当と、税金など');
   });
 });
 

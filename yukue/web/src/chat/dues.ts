@@ -155,6 +155,8 @@ export interface DueAsk {
   span: Span | null;
   /** その日までに申請できるもの、と聞いている（締切がもっと先のものも、受付中なら申請できる） */
   doable?: true;
+  /** 締切や、近いものを聞いている意見募集（「締切が近い意見募集は？」）。言っていなければ、暮らしに近いものから並べる */
+  soon?: true;
 }
 
 /**
@@ -170,7 +172,8 @@ export function dueAsk(typed: string, today: string): DueAsk | null {
   const due = (until: string): boolean => DUE_RE.test(q) || (what !== 'all' && (/^までの|(?:終わる|おわる|終了)/.test(until) || DOABLE_RE.test(until)));
   if (!m) {
     const near = due(q) && NEAR_RE.test(q);
-    return (what === 'comments' && only(q, COMMENT, DUE, NEAR)) || (what === 'grants' && near && only(q, DUE, NEAR, GRANT)) ? { what, span: null } : null;
+    const soon = what === 'comments' && (DUE_RE.test(q) || NEAR_RE.test(q));
+    return (what === 'comments' && only(q, COMMENT, DUE, NEAR)) || (what === 'grants' && near && only(q, DUE, NEAR, GRANT)) ? { what, span: null, ...(soon ? { soon } : {}) } : null;
   }
   const after = q.slice(m.index + m[0].length);
   if (!due(after)) return null;
@@ -229,6 +232,8 @@ interface DueRow {
   short: string;
   /** 期間で並べるときに、名前に添えることば（「12月25日（金）15時まで（あと1日）」） */
   long: string;
+  /** 意見募集で、名前をふだんのことばで書いたもの（暮らしに近いもの） */
+  named?: boolean;
   program?: Program;
   link?: SourceLink;
 }
@@ -256,6 +261,8 @@ function openRows({ model, today }: ChatContext): DueRow[] {
 /** 意見募集の題は、省令や告示の正式な名前で、180字あるものもある。一覧の中では、はじめの部分だけ */
 const short = (title: string): string => clipChars(title, 80);
 
+/** ふだんのことばで名前を書いた意見募集（暮らしに近いもの）か */
+const isNamed = (u: UpdateItem): boolean => u.sourceId === 'curated';
 /** いま意見を募集しているものを、締切の近い順に */
 const commentRows = ({ model, today }: ChatContext): DueRow[] =>
   model.visibleUpdates
@@ -267,6 +274,7 @@ const commentRows = ({ model, today }: ChatContext): DueRow[] =>
       time: '',
       short: '',
       long: `${dayText(u.deadline, today)}まで（${leftText(daysBetween(today, u.deadline) ?? 0)}）`,
+      named: isNamed(u),
       link: u.links.filter(l => isHttps(l.url)).map(l => ({ name: short(u.title), url: l.url }))[0]
     }))
     .sort(byAct);
@@ -322,7 +330,7 @@ export function nearDues(ctx: ChatContext, lead?: string): ChatReply {
 }
 
 /** 聞かれた日・期間に締切が来るもの。無ければ、そのあとで締切がいちばん近いもの */
-function ansDues({ what, span, doable }: DueAsk, ctx: ChatContext): ChatReply {
+function ansDues({ what, span, doable, soon }: DueAsk, ctx: ChatContext): ChatReply {
   if (!span && what !== 'comments') return nearDues(ctx);
   const { model, today } = ctx;
   const comments = what === 'comments';
@@ -336,7 +344,9 @@ function ansDues({ what, span, doable }: DueAsk, ctx: ChatContext): ChatReply {
   // 聞かれた期間に無ければ、そのあとで、いちばん近い日のもの
   const later = hit.length || !span ? [] : all.filter(r => r.act > (past ? '' : span.to) && (!r.program || isOpenNow(r.program, today)));
   const near = later.filter(r => r.act === later[0]!.act);
-  const shown = hit.length ? hit : near;
+  // 締切のことを言わずに意見募集を聞かれたら、「政策の動き」のページと同じく、暮らしに近いものを先に
+  const named = comments && !span && !soon ? hit.filter(r => r.named) : [];
+  const shown = named.length ? [...named, ...hit.filter(r => !r.named)] : hit.length ? hit : near;
   const next = past || (span && span.from === today) ? 'いちばん近い' : 'そのあとで、いちばん近い';
   const [one] = near;
   // 1件なら、その名前を文の中で言う（名前にかぎかっこがあれば、かっこが重なるので、行で）
@@ -353,7 +363,7 @@ function ansDues({ what, span, doable }: DueAsk, ctx: ChatContext): ChatReply {
       ...(old ? [old] : []),
       ...late.text,
       ...(!span
-        ? [all.length ? `いま意見を募集しているものは、${all.length}件です。${all.length > 1 ? '締切の近いものから並べます。' : ''}` : 'いま意見を募集しているものは、載せていません。']
+        ? [all.length ? `いま意見を募集しているものは、${all.length}件です。${all.length < 2 ? '' : named.length ? '暮らしに近いものから並べます。' : '締切の近いものから並べます。'}` : 'いま意見を募集しているものは、載せていません。']
         : past
           ? [goneText(span, today)]
           : hit.length
@@ -361,7 +371,7 @@ function ansDues({ what, span, doable }: DueAsk, ctx: ChatContext): ChatReply {
             : [`${span.head}${noun}は、${late.text.length ? '人が確かめた制度の' : ''}一覧にはありません。`]),
       // 「1月末までに申請できる補助金は？」：締切がもっと先のものも、受付中なら、その日までに申請できる
       ...(doable && !past && all.some(r => r.act > span!.to) ? ['締切がそれより先の補助金も、受付中なら、いまから申請できます。'] : []),
-      ...(hit.length ? lines(hit, !!span && span.from === span.to) : nearText),
+      ...(hit.length ? lines(shown, !!span && span.from === span.to) : nearText),
       ...shut.map(p => `「${p.name}」は、きょう${deadlineTime(p)}で締め切られました。`),
       ...(comments ? [] : noHour(shown, today)),
       ...(more ? [`意見募集の締切も、この間に${more}件あります。`] : [])
@@ -527,11 +537,11 @@ export function dueAnswer(q: string, ctx: ChatContext): ChatReply | null {
  */
 export function budgetWhenAsk(q: string, matters: readonly Matter[]): string {
   // 「予算案は？」「政府予算案について教えて」「予算の政府案はどうなった？」：案といえば、その予算がいまどこまで進んだか
-  const draft = /^((?:(?:令和\d+|\d{4}|[来次]|新)年度?の?)?)(?:国の)?(補正予算案|政府予算案|予算の?政府案|予算案)(.*)$/.exec(plain(q));
+  const draft = /^((?:(?:令和\d+|\d{4}|[来次]|新)年度?の?)?)(?:国の)?(補正予算案|政府の?予算案|予算の?政府案|予算案)(.*)$/.exec(plain(q));
   if (draft && only(draft[3]!, 'について', '(?:閣議)?決定|発表|公表', 'どう(?:なった|なって(?:い)?る|なる)', '状況|段階|進み具合|その後')) return `${draft[2] === '補正予算案' ? `${draft[1]}補正予算` : `${draft[1] || '来年度の'}予算`}はどうなった？`;
   const m = /^((?:(?:令和\d+|来|今)年度の?)?(?:国の)?(?:第[\d一二三]次)?(?:補正)?予算)案?(?:の(?:政府案|成立))?(?:(?:は|って|が)?(?:いつ(?:ごろ|頃)?|何月(?:に|ごろ)?)(?:(?:決|き)ま|成立|でき|出来|固ま|出|通(?:る|過)|(?:閣議)?決定|閣議|です|なの|に?なる|か?$)|の(?:予定|日程|時期|スケジュール)(?=(?:は|を|って|教えて|知りたい|ですか?)*$))(.*)$/.exec(
     plain(q)
-      .replace(/^(?:政府予算案|予算政府案)/, '予算案')
+      .replace(/^(?:政府の?予算案|予算政府案)/, '予算案')
       .replace(/^(?:来年の?|新年度の?|次年度の?|次の|新しい|本)(?=(?:国の)?予算)/, '来年度の')
       .replace(/^(\d{4})年度?の?(?=(?:国の)?予算)/, (_, y: string) => `令和${Number(y) - 2018}年度の`)
       .replace(/(予算案?)(?:が|の)(成立|決ま)(?:する|る)?(?:の|時期|予定|見込み)(?:は|って)?(?:いつ(?:ごろ|頃)?)?$/, '$1はいつ$2')

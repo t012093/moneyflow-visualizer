@@ -46,8 +46,8 @@ import type { Briefing, BudgetFile, DietSession, DrillItem, FlowSource, FlowUse,
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
 import { aboutMe, ANY_TOWN, bareThing, boughtFirst, briefAsk, CHANNEL_RE, cityIn, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, dueAsk, firmKindAsk, followAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, homeThing, howAsk, isNounLike, judgeAsk, latestAsk, listAsk, localMoney, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, paidAsk, plainNews, resultAsk, saysPlace, saysThing, sentAsk, spanSaid, stateAsk, taxedAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, WAGE_FLOOR_RE, type Follow, type VatAsk, type YearSaid, USE_RE, vatAsk, wasteAsk, watchHelpAsk, whoAsk, yearDigits, yearName, yearsSaid } from './asks.ts';
 import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
-import { basicAsk, saysNation, type BasicAsk } from './basics.ts';
-import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billMentioned, enactedLine, lawAside, lawsPassedIn, onOpened, saidSponsor, sponsorName } from './bills.ts';
+import { basicAsk, saysNation, turnsAsk, type BasicAsk } from './basics.ts';
+import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billMentioned, enactedLine, lateBills, lawAside, lawsPassedIn, onOpened, saidSponsor, sponsorName, type BillHelp } from './bills.ts';
 import { changeNamed, changeSaid, changesFor, changesWith, spokenWords, type ChangeHit, type ChangeRef } from './changeSaid.ts';
 import { DRAFT_NAMES, draftBudget } from './draftBudget.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
@@ -56,7 +56,9 @@ import { findGrants, GRANT_WHO, grantLines, grantLinks, grantNote, grantsAct, ow
 import { absentIn, crisisIn, NEEDS, needsIn, TAX, whichAsk, withoutNeeds, type Absent, wayAsk, WORK_DESK } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
 import { only, plain, withoutLead } from './only.ts';
+import { firstLinks, updateLinks } from './links.ts';
 import { lacksIn, openedAsk, type OpenedAsk } from './opened.ts';
+import { ALL_MOVES, ansDrafts, ansGone, ansLaws, ansUndecided, lawsSay, startSay } from './pageSays.ts';
 import type { Past } from './past.ts';
 import { ansRsPage, loadRsPage, openedRs, type OpenedRs, type RsPageData } from './rsPage.ts';
 import { onlySaid, saidIn, statementsOf, type Said } from './said.ts';
@@ -97,8 +99,8 @@ const themeAlone = (q: string, w: string): boolean => /^(?:関係|費(?!用|の?
 /** 「税」「税金」「税制」だけで聞いているか（「税に関係する動き」。「消費税」「減税」「増税」は、語の一部） */
 const TAX_ALONE_RE = /(?<![\p{Script=Han}\p{Script=Katakana}ー])税(?:金|制)?(?![\p{Script=Han}\p{Script=Katakana}ー])/u;
 const TAX_TOPIC_RE = /^(?:税金|税制)$/;
-/** 毎年12月の「税制改正の大綱」のことを聞いているか（「税制改正大綱は？」「税制改正はいつ決まる？」）。「税制改正の動き」「税制改正の要望」は、大綱のことではない */
-const OUTLINE_RE = /税制(?:改正の?)?大綱|税制改正案?(?!の?(?:動き|ニュース|要望|法|記録|発表))/;
+/** 毎年12月の「税制改正の大綱」のことを聞いているか（「税制改正大綱は？」「税制改正はいつ決まる？」「税制改正の動きは？」）。「税制改正の要望」「税制改正法」は、大綱のことではない */
+const OUTLINE_RE = /税制(?:改正の?)?大綱|税制改正案?(?!の?(?:要望|法|記録|発表))/;
 
 const matchTheme = (q: string, ctx: ChatContext): ThemeId | undefined =>
   THEME_RE.find(([id, re]) => re.test(q) && ctx.model.useById.has(id))?.[0];
@@ -291,21 +293,6 @@ function budgetLinks(ctx: ChatContext, ids: readonly (string | undefined)[]): So
  */
 const changeLine = (c: Pick<Change, 'sen' | 'rate'> | null): string =>
   !c ? '' : c.sen === 0 ? '前年度の当初予算と同じ額です。' : `前年度の当初予算と比べると、${changeSentence(c)}です。`;
-
-/**
- * 動きの一次情報のリンク（https だけ。4件まで）。ちがう動きのリンクが同じ名前（「厚生労働省」が3つ など）のときは、どれのものかが
- * 分かるように、答えに並べた順を添える（「厚生労働省（2件目）」）
- */
-const updateLinks = (us: readonly UpdateItem[]): SourceLink[] | undefined => {
-  const out: (SourceLink & { at: number })[] = [];
-  us.forEach((u, at) => {
-    for (const l of safeLinks(u.links)) if (!out.some(o => o.url === l.url)) out.push({ name: l.name, url: l.url, at });
-  });
-  const shown = out.slice(0, 4);
-  return shown.length
-    ? shown.map(l => ({ name: shown.some(o => o.name === l.name && o.at !== l.at) ? `${l.name}（${l.at + 1}件目）` : l.name, url: l.url }))
-    : undefined;
-};
 
 /**
  * 質問の中の、かぎかっこで囲んだ題（はじめの「から、対になる」まで）。題の中の「」も、そのまま題に入れる
@@ -1289,7 +1276,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   if (due) return due;
   // 児童手当を開いたままの「手当の改正で何が変わる？」は、その制度のこと
   const own = openedProgram(ctx);
-  const bills = (field && themeWord(field) === field) || (own && onOpened(q, own.name, ctx)) ? null : billAnswer(q, ctx, () => ansUpdates(undefined, true, ctx), hits, inside);
+  const bills = (field && themeWord(field) === field) || (own && onOpened(q, own.name, ctx)) ? null : billAnswer(q, ctx, billHelp(ctx, hits), inside);
   // 「野党が反対した国籍法の改正案は？」には、賛否を載せていないことを、先に言う
   if (bills) return withAgo(/賛成|反対/.test(q) ? withLack(bills, q, ctx) : bills, q, ctx);
   // 2つ以上の制度を、名前で言っているとき（「児童手当と児童扶養手当のちがいは？」「児童手当と児童扶養手当はいくら出る？」：chat/sides.ts）。
@@ -2572,8 +2559,7 @@ function ansSinceBrief(ctx: ChatContext): ChatReply | null {
   return {
     text: `${old}${old ? 'そのあとの分' : `${dayText(till, today)}までの動き`}のうち、とくに大きなものは次の${rows.length}件です。\n${rows.map(u => updateRow(u, ctx)).join('\n')}`,
     action: { label: '政策の動きを表示', run: { kind: 'updates', type: 'all', theme: 'all' } },
-    // 出典は、1件に1つずつ（はじめの1件のページだけが並ばないように）
-    sources: updateLinks(rows.map(u => ({ ...u, links: safeLinks(u.links).slice(0, 1) })))
+    sources: firstLinks(rows)
   };
 }
 
@@ -2589,6 +2575,9 @@ const ALL_LAWS = /^(?:(?:最近|これまで|今まで|いままで|今年|今�
 const UPDATE_ROWS = 4;
 /** 最近の動き。theme はその分野だけ、lawsOnly は成立・公布まで進んだ法律だけ、only は種類が「税」「法律」のものだけ（「法案は？」は、国会に出ているものも、成立したものも） */
 function ansUpdates(theme: ThemeId | undefined, lawsOnly: boolean, ctx: ChatContext, only?: 'tax' | 'law', all = true): ChatReply {
+  // 分野も時期も言わずに、成立した法律を聞かれたら、「政策の動き」のページの「決まったこと」と同じ中身で
+  const laws = lawsOnly && all && !theme && !only ? ansLaws(ctx) : null;
+  if (laws) return laws;
   const { model } = ctx;
   const taxOnly = only === 'tax';
   const hit = model.visibleUpdates.filter(u => (!theme || u.theme === theme) && (!lawsOnly || isPassedLaw(u)) && (!only || u.type === only));
@@ -3662,7 +3651,6 @@ const passedDay = (q: string, a: ChatReply | null): ChatReply | null =>
 
 /* ---------- このサイトの中心の質問と、ことばの意味（chat/basics.ts・chat/terms.ts） ---------- */
 
-const ALL_MOVES: ReplyAction = { label: '政策の動きを表示', run: { kind: 'updates', type: 'all', theme: 'all' } };
 const FROM_ROWS = 'それぞれの公式ページは、一覧の各項目から開けます。';
 /** 閣議で決まったこと：首相官邸の「閣議案件」と、人が書いた記録の「…を閣議決定」（同じ決定の、府省の発表は数えない） */
 const byCabinet = (u: UpdateItem): boolean => u.sourceId === 'kakugi' || (u.sourceId === 'curated' && /閣議(?:決定|了解)/.test(u.title));
@@ -3679,8 +3667,9 @@ const sinceLine = (first: string, past: Past | null, what: string, ctx: ChatCont
  * 題か説明にそのことばがあるもの。1件も無ければ、分野のことば（「年金」）なら、その分野のもの。どちらでもなければ、国会や政府のことだと言っているか、
  * 予算の名前のときだけ、記録に無いと言う（ほかは、ほかの規則が答える）
  */
-function ansDecided({ by, past, of }: Extract<BasicAsk, { kind: 'decided' }>, ctx: ChatContext): ChatReply | null {
-  if (by === 'diet' && !of) return (past && ansLawTime({ past, promulgated: false, passed: false }, ctx)) ?? ansUpdates(undefined, true, ctx);
+function ansDecided({ by, past, of, diet }: Extract<BasicAsk, { kind: 'decided' }>, ctx: ChatContext): ChatReply | null {
+  // 時期を言っていて、成立した日の記録が無ければ、新しい法律を（その国会の本数や、おもなものではなく）
+  if (by === 'diet' && !of) return past ? (ansLawTime({ past, promulgated: false, passed: false }, ctx) ?? ansUpdates(undefined, true, ctx, undefined, false)) : (ansLaws(ctx, diet) ?? ansUpdates(undefined, true, ctx));
   const { model, today } = ctx;
   const old = oldLead(ctx);
   const tax = /^(?:税|税金|税制|減税|増税)$/.test(of);
@@ -3724,12 +3713,17 @@ function ansDecided({ by, past, of }: Extract<BasicAsk, { kind: 'decided' }>, ct
         .filter(x => fits(x.m))
         .map(x => {
           const u = x.m.updateIds.map(id => model.upById.get(id)).find(y => y?.date === x.date && isPassedLaw(y));
-          return u ? updateRow(u, ctx) : `・${x.day} ${x.title}（法律・成立）`;
+          return u ? updateRow(u, ctx) : `・${x.day} ${x.name}（法律・成立）`;
         })
     : rows(inTime(laws));
   // 閣議で公布を決めた条約などは、法律のほうに1度だけ
   const c = rows(inTime(calls.filter(u => !laws.includes(u))));
   const since = sinceLine(model.data.updates.items.reduce((a, u) => (u.date < a ? u.date : a), today), past, '動き', ctx);
+  const part = (name: string, us: readonly string[]): string[] =>
+    us.length ? [`${name}${us.length > EACH_ROWS ? `（${past ? `${us.length}件のうち、` : ''}新しい${EACH_ROWS}件）` : ''}`, ...us.slice(0, EACH_ROWS)] : [];
+  // 「何が決まった？」：法律は、暮らしに広くかかわるものから、何がどう変わるか
+  const main = by === 'all' && !of && !past ? lawsSay(ctx, EACH_ROWS) : null;
+  if (main) return reply([...main.lines, ...part('閣議で決まったこと', c)]);
   if (!l.length && !c.length) {
     const last = [...laws.slice(0, 1), ...calls.slice(0, 1)].sort((x, y) => (x.date < y.date ? 1 : -1));
     // 決まったことの記録が1つも無いとき：分野のことなら、その分野の動き。ほかのことばなら、記録に無いことと、さがすボタン
@@ -3737,65 +3731,73 @@ function ansDecided({ by, past, of }: Extract<BasicAsk, { kind: 'decided' }>, ct
     if (!last.length) return of ? { text: `${old}${what}決まったことは、記録にありません。`, actions: [...(heldHits(of, ctx) ? [{ label: searchLabel(of), run: { kind: 'search' as const, query: of } }] : []), ALL_MOVES] } : null;
     return reply([`${what}${past ? `${past.name}に` : ''}決まったことは、記録にありません。`, 'いちばん新しいのは、次のとおりです。', ...rows(last.slice(0, 1)), ...since]);
   }
-  const part = (name: string, us: readonly string[]): string[] =>
-    us.length ? [`${name}${us.length > EACH_ROWS ? `（${past ? `${us.length}件のうち、` : ''}新しい${EACH_ROWS}件）` : ''}`, ...us.slice(0, EACH_ROWS)] : [];
   const parts = [part(passed ? '成立した法律' : '成立・公布された法律', l), part('閣議で決まったこと', c)];
   return reply([`${lead}${what}${past ? `${past.name}に` : old ? 'その時点で新しく' : '最近'}決まったことです。`, ...(by === 'cabinet' ? parts.reverse() : parts).flat(), ...since]);
 }
 
-/** 「4月から何が変わる？」「来年変わる法律は？」：時期のことばと、変わる・始まるだけの質問 */
-const CHANGES_RE = new RegExp(
-  '^(?:(?:(?:来|再来|今|本)年度?|(?:新|次の?)年度|(?:令和)?\\d{1,4}年度?|(?:来|再来|今)[月週]|\\d{1,2}月(?:\\d{1,2}日)?|年明け|年内|(?:月|年度?)?[末初]め?|はじめ|[上中下]旬|以降|後半|前半|春|夏|秋|冬)(?:から|に|で|は|の)*)+' +
-    '(?:(?:何|なに|どんな(?:こと|もの|法律|制度|ルール)|どの(?:法律|制度))(?:が|か|は)?(?:変わ|かわ|始ま|はじま)(?:る|ります)' +
-    '|(?:新しく|あたらしく)?(?:変わ|かわ|始ま|はじま)(?:る|ります)(?:こと|もの|の|法律|制度|ルール|きまり|決まり)?)' +
-    '(?:の|ん|です|ます|は|か|が|って|ある|あり|何|なに|なん|教えて|知りたい|まとめて|ください)*$'
-);
 /** 文の中の日付（「2027年4月1日」「令和9年4月」）。年を書いたものだけ */
 const datesIn = (text: string): string[] =>
   [...text.normalize('NFKC').matchAll(/(?:(\d{4})|令和(\d{1,2}))年(\d{1,2})月(?:(\d{1,2})日)?/g)].map(m => `${m[1] ?? 2018 + Number(m[2])}-${m[3]!.padStart(2, '0')}${m[4] ? `-${m[4].padStart(2, '0')}` : ''}`);
-/** 言われた時期（これから）に、始まる・変わると書いてある記録。人が書いた「いつから」か、題に日付のあるものだけなので、そう断る */
+/**
+ * 言われた時期（「4月から」「来年」。言っていなければ、きょうから先。始まる日が決まっていないものも）に、始まる・変わると書いてある記録。
+ * 人が書いた「いつから」か、題に日付のあるものだけなので、そう断る
+ */
 function ansChanges(q: string, ctx: ChatContext): ChatReply | null {
   const { model, today } = ctx;
-  if (!CHANGES_RE.test(plain(q))) return null;
+  const asked = turnsAsk(q);
+  if (!asked) return null;
+  const ahead = asked === 'ahead';
   // 「来月」「今月」は、月の数字にして読む
   const month = (n: number): string => `${((Number(today.slice(5, 7)) + n - 1) % 12) + 1}月`;
-  const span = spanSaid(q.replace(/再来月|来月|今月/g, w => month({ 再来月: 2, 来月: 1 }[w] ?? 0)), today);
+  const span = ahead ? { from: today, to: '9999-12-31', on: false, said: 'これから' } : spanSaid(q.replace(/再来月|来月|今月/g, w => month({ 再来月: 2, 来月: 1 }[w] ?? 0)), today);
   if (!span || span.to < today) return null;
   // 「4月から」は、その月のうち
   const [from, to] = [span.on ? span.from.slice(0, 7) : span.from, span.on ? `${span.from.slice(0, 7)}-31` : span.to];
   const within = (d: string): boolean => (d.length === 7 ? from.slice(0, 7) <= d && d <= to.slice(0, 7) : (from.length === 7 ? `${from}-01` : from) <= d && d <= to);
   /** 1件ずつ：plan は、まだ決まっていないもの（政府や議員の案、意見を集めている案） */
-  const hit = model.visibleUpdates.flatMap((u): { u: UpdateItem; plan: boolean; name: string; line: string }[] => {
+  const hit = model.visibleUpdates.flatMap((u): { u: UpdateItem; id: string; plan: boolean; name: string; line: string }[] => {
     const m = model.matterOf(u.id);
     // 成立しなかった法案は、これから変わることではない
     if (STOPPED.test(u.stage?.label ?? '') || (m && matterStop(m))) return [];
     const plan = !isPassedLaw(u) && !!u.stage && u.type !== 'grant';
     // 何が・いくらから・いくらに・いつからを書いた記録（政策の動きのページと同じ）は、変わること1つずつ
     if (u.changes?.length) {
-      const own = u.changes.filter(c => startsIn(c.start, from.length === 7 ? `${from}-01` : from, to));
-      return own.map(c => ({ u, plan, name: c.name, line: `${changeSay(c)}（${startWords(c, today)}）` }));
+      const own = u.changes.flatMap((c, i) => (startsIn(c.start, from.length === 7 ? `${from}-01` : from, to) || (ahead && c.start?.none) ? [{ c, i }] : []));
+      return own.map(({ c, i }) => ({ u, id: rowKey(u, i), plan, name: c.name, line: `${changeSay(c)}（${startSay(c, today)}）` }));
     }
-    if (u.qa?.when && datesIn(u.qa.when).some(within)) return [{ u, plan, name: `${aiMark(aiTitle(u))}${u.title}`, line: u.qa.when }];
-    return datesIn(/から/.test(u.title) ? u.title : '').some(within) ? [{ u, plan, name: `${aiMark(aiTitle(u))}${u.title}`, line: '' }] : [];
+    const row = { u, id: u.id, plan, name: `${aiMark(aiTitle(u))}${u.title}` };
+    if (u.qa?.when && datesIn(u.qa.when).some(within)) return [{ ...row, line: u.qa.when }];
+    return datesIn(/から/.test(u.title) ? u.title : '').some(within) ? [{ ...row, line: '' }] : [];
   });
-  const only = '日付まで書いてある記録だけを見ています。ほかにも変わることがあるかもしれません。';
-  const when = `${oldLead(ctx)}${span.said}${span.on ? '' : 'に'}変わること`;
+  const only = `${ahead ? '中身を確かめた記録だけを見ています' : '日付まで書いてある記録だけを見ています'}。ほかにも変わることがあるかもしれません。`;
+  const when = `${oldLead(ctx)}${span.said}${span.on || ahead ? '' : 'に'}変わること`;
   if (!hit.length) return { text: `${when}は、記録にありません。${only}`, actions: [ALL_MOVES] };
   // 暮らしに広くかかわるものから（同じ重さなら、一覧の順）
   hit.sort((a, b) => b.u.importance - a.u.importance);
   const [sure, plans] = [hit.filter(x => !x.plan), hit.filter(x => x.plan)];
   const rows = (xs: typeof hit): string[] => [...xs.slice(0, UPDATE_ROWS).map(x => `・${x.name}${x.line && `：${x.line}`}`), ...moreLine(xs.length - UPDATE_ROWS)];
-  // ボタンと出典は、並べた順に。1つの動きは1回だけ
-  const top = [...sure.slice(0, UPDATE_ROWS), ...plans.slice(0, UPDATE_ROWS)].filter((x, i, xs) => xs.findIndex(y => y.u.id === x.u.id) === i);
+  // ボタンは、並べた順に、1つの動きは1回だけ。出典は、1件に1つずつ
+  const shown = [...sure.slice(0, UPDATE_ROWS), ...plans.slice(0, UPDATE_ROWS)];
+  const top = shown.filter((x, i) => shown.findIndex(y => y.u.id === x.u.id) === i);
   return {
     text: [
       `${when}で、決まっているのは、${sure.length ? `記録に${sure.length}件あります` : '記録にありません'}。${only}`,
       ...rows(sure),
       ...(plans.length ? [`まだ案のものは、${plans.length}件です。このとおりに決まると、変わります。`, ...rows(plans)] : [])
     ].join('\n'),
-    actions: [...top.slice(0, 2).map(x => ({ ...openUpdate(x.u), label: `「${x.name}」を開く` })), ALL_MOVES],
-    sources: updateLinks(top.map(x => x.u))
+    actions: [...top.slice(0, 2).map((x): ReplyAction => ({ label: `「${x.name}」を開く`, run: { kind: 'update', id: x.id } })), ALL_MOVES],
+    sources: firstLinks(shown.map(x => x.u))
   };
+}
+
+/** 法案の答え（bills.ts）が使う、ほかの答え */
+const billHelp = (ctx: ChatContext, hits: SiteHits): BillHelp => ({ laws: () => ansUpdates(undefined, true, ctx), gone: () => ansGone(ctx), hits });
+
+/** 予算の案の、変わること（「来年度の予算で何が変わる？」「予算案のポイントは？」）：その年度の予算の、人が書いた動き。年度を言っていなければ、次の年度（まだ案が無ければ、いまの年度）。無ければ null */
+function ansBudgetTurns(year: YearSaid | null, ctx: ChatContext): ChatReply | null {
+  const now = fyOf(ctx.today) ?? 0;
+  const u = (year ? [year.fy] : [now + 1, now]).map(fy => draftBudget(fy, ctx)?.u).find(Boolean);
+  return u ? ansUpdate(u, ctx) : null;
 }
 
 const inParen = (text: string | undefined): string => (text ? `（${text}）` : '');
@@ -4025,18 +4027,18 @@ const SESSION_LIST: SourceLink = { name: '衆議院「国会会期一覧」', ur
  * 国会の会期。記録にあるのは、召集された国会だけで、そのあとに次の国会が始まったかどうかは分からないので、「記録にある、いちばん新しい国会」と言い、
  * 次の国会の日は載せていないと言う
  */
-function ansSession({ next, of, year }: Extract<BasicAsk, { kind: 'session' }>, ctx: ChatContext): ChatReply {
+function ansSession({ next, of, year, no }: Extract<BasicAsk, { kind: 'session' }>, ctx: ChatContext): ChatReply {
   const { model, today } = ctx;
   const all = (model.data.matters.sessions ?? []).filter(s => s.from <= today);
-  const said = all.filter(s => !next && (!of || s.kind === of) && (year === null || s.from.startsWith(`${year}-`)));
+  const said = all.filter(s => !next && (!no || s.no === no) && (!of || s.kind === of) && (year === null || s.from.startsWith(`${year}-`)));
   const says = (s: DietSession): string =>
     today <= s.to ? `${dayText(s.from, today)}に始まりました。会期は、${dayText(s.to, today)}までです（延長されることがあります）。` : `${dayText(s.from, today)}に始まり、${dayText(s.to, today)}に閉じました。`;
   const last = all[0];
   const newest = last && `${today <= last.to ? 'いまの国会' : '記録にある、いちばん新しい国会'}は、${sessionName(last)}です。${says(last)}`;
-  const what = `${year ? `${year}年の` : next || !last ? '次の' : ''}${of ? sessionKindName(of) : '国会'}`;
+  const what = no ? `第${no}回国会` : `${year ? `${year}年の` : next || !last ? '次の' : ''}${of ? sessionKindName(of) : '国会'}`;
   const lines =
     !said.length ? [`${all.length ? what : '国会'}の会期や日程は、このサイトには載せていません。衆議院の「国会会期一覧」で確かめてください。`, ...(newest ? [newest] : [])]
-    : of || year !== null ? said.map(s => `${sessionName(s)}は、${says(s)}`)
+    : no || of || year !== null ? said.map(s => `${sessionName(s)}は、${says(s)}`)
     : [newest!, ...(today <= last!.to ? [] : ['次の国会の日程は、載せていません。衆議院の「国会会期一覧」で確かめてください。'])];
   return {
     text: [...lines, SESSIONS].join('\n'),
@@ -4052,11 +4054,19 @@ function ansBasic(ask: BasicAsk, ctx: ChatContext): ChatReply | null {
     case 'decided':
       return ansDecided(ask, ctx);
     case 'debate':
-      return billAnswer(`${ask.house && `${ask.house}で`}審議中の法案は？`, ctx, () => ansUpdates(undefined, true, ctx), NO_HITS);
+      return billAnswer(`${ask.house && `${ask.house}で`}審議中の法案は？`, ctx, billHelp(ctx, NO_HITS));
     case 'house':
-      return billAnswer(`${ask.house}で可決された法案は？`, ctx, () => ansUpdates(undefined, true, ctx), NO_HITS);
+      return billAnswer(`${ask.house}で可決された法案は？`, ctx, billHelp(ctx, NO_HITS));
+    case 'drafts':
+      return ansDrafts(ctx);
+    case 'undecided':
+      return lateBills(ctx) ?? ansUndecided(ctx, ask.ahead);
+    case 'comments':
+      return ask.how ? ansTerm(termAsk('意見募集って何？')!, ctx) : dueAnswer('意見募集は？', ctx);
+    case 'budget':
+      return ansBudgetTurns(ask.year, ctx);
     case 'stopped':
-      return billAnswer(ask.said ? `${ask.said}された法案は？` : '成立しなかった法案は？', ctx, () => ansUpdates(undefined, true, ctx), NO_HITS);
+      return billAnswer(ask.said ? `${ask.said}された法案は？` : '成立しなかった法案は？', ctx, billHelp(ctx, NO_HITS));
     case 'session':
       return ansSession(ask, ctx);
     case 'use':

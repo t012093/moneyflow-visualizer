@@ -1072,7 +1072,7 @@ async function walkBills(v) {
   check(where, '法案：数は、案件のファイルの国会の法案の数', flat(await page.locator('#homeBillsH').innerText()) === `${bills.length}の法案の、ゆくえ。` && new RegExp(`${bills.length > 30 ? '、' : 'この'}${bills.length}件を載せています。`).test(say), say);
   const drawn = Math.min(30, bills.length);
   // 太い棒の数は、図にした法案のうちの、止まったものの数（全部を描けないときは、下で、図の線・行と突き合わせる）
-  const stopSaid = Number((say.match(/太い棒で終わる(\d+)件は、否決などで止まった法案です。/) || [0, 0])[1]);
+  const stopSaid = Number((say.match(/太い棒で終わる(\d+)件は、法律にならなかった法案です。/) || [0, 0])[1]);
   check(where, '法案：止まった法案の数を言う（無ければ言わない）', (bills.length > drawn ? stopSaid <= stops.length : stopSaid === stops.length) && say.includes('太い棒') === stopSaid > 0, { stopSaid, stops: stops.length, say });
   /** 図にした法案（広い画面は線の名前、細い画面は行から） */
   let drawnIds = [];

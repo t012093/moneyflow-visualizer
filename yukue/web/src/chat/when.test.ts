@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { ABOUT_SECTIONS, COLLECT_RULE } from '../lib/about.ts';
 import { collectedText, dayText, fyFull, fyLabel, jstDayOf } from '../lib/dates.ts';
 import { laterText, staleOf, staleText } from '../lib/stale.ts';
-import { matterStageWord, matterStop } from '../lib/updates.ts';
+import { matterStageWord } from '../lib/updates.ts';
+import { changesOf } from '../state/updatesPage.ts';
 import { vatRates } from '../../../shared/vatRate.ts';
 import { DATA_FILES, LOAD_TEXT } from '../data/load.ts';
 import { AppStore } from '../state/store.ts';
@@ -216,29 +217,27 @@ describe('載せている情報が古いとき：動き・法律・補助金の�
   const lines = (q: string, day: string) => at(q, day).split('\n');
 
   it('動き・法律・税・法案の一覧：はじめに、いつまでのものか。見出しは「最近」と言わない', () => {
-    // 成立した法律は、新しいものだけを並べるので、ぜんぶで何件かが先
-    const n = data.matters.items.filter(m => m.origin === 'bill' && !matterStop(m) && ['成立', '公布', '施行'].includes(m.steps[m.cur]!)).length;
-    /** 古いとき：動きと同じ日に読んだ記録なら「この記録で」。法案の記録のほうが新しければ、その日まで */
-    const till = staleOf(data.matters.generatedAt, old) ? 'この記録で、' : `${dayText(jstDayOf(data.matters.generatedAt)!, old)}までの記録で、`;
-    const heads: [string, string | string[], string | string[]][] = [
+    const heads: [string, string, string][] = [
       ['今週の動きは？', '最近の動きです。', 'その時点で新しい動きです。'],
       ['新しいニュースある？', '最近の動きです。', 'その時点で新しい動きです。'],
-      ['最近、成立した法律は？', [`{いつ}までの記録で、成立した法律は${n}件です。`, '最近、成立・公布された法律のうち、新しい4件です。'], [`${till}成立した法律は${n}件です。`, 'その時点までに成立・公布された法律のうち、新しい4件です。']],
       ['通常国会の法案は？', '法律と法案の動きです。', 'その時点で新しい、法律と法案の動きです。'],
       ['税の動きは？', '税の動きです。', 'その時点で新しい、税の動きです。'],
       ['税の法律は？', '最近、成立・公布された、税の法律です。', 'その時点までに成立・公布された、税の法律です。'],
       ['防衛の動きは？', `${model.themeName('defense')}に関係する動きです。`, `その時点で新しい、${model.themeName('defense')}に関係する動きです。`]
     ];
     for (const [q, fresh, stale] of heads) {
-      const [now, then] = [[fresh].flat(), [stale].flat()];
-      // 日付は、見る日とちがう年なら年も書く（年をまたいで見るとき）
-      const said = (day: string) => now.map(t => t.replace('{いつ}', dayText(jstDayOf(data.matters.generatedAt)!, day)));
-      for (const day of [today, week]) expect(lines(q, day).slice(0, now.length), `${q} ${day}`).toEqual(said(day));
-      expect(lines(q, old).slice(0, 1 + then.length), q).toEqual([lead, ...then]);
+      for (const day of [today, week]) expect(lines(q, day)[0], `${q} ${day}`).toBe(fresh);
+      expect(lines(q, old).slice(0, 2), q).toEqual([lead, stale]);
       expect(lines(q, old).filter(l => l.startsWith('・')).length, q).toBe(lines(q, today).filter(l => l.startsWith('・')).length);
       expect(ask(q, open(), old).action, q).toEqual(ask(q, open(), today).action);
     }
-    for (const q of ['きょうのまとめは？', '厚労省の最近の動きは？', '決まった法律は？']) expect([lines(q, week)[0] === lead, lines(q, old)[0]], q).toEqual([false, lead]);
+    for (const q of ['きょうのまとめは？', '厚労省の最近の動きは？']) expect([lines(q, week)[0] === lead, lines(q, old)[0]], q).toEqual([false, lead]);
+    // 成立した法律は、「政策の動き」のページと同じ1文（いつの国会か、いつまでの記録かを言う）から。法案の記録が古くなったら、それを先に
+    const late = addDays(jstDayOf(data.matters.generatedAt)!, 8);
+    for (const q of ['最近、成立した法律は？', '決まった法律は？']) {
+      for (const day of [today, week, old, late]) expect(lines(q, day), `${q} ${day}`).toContain(changesOf(model, day).session);
+      expect(lines(q, late)[0], q).toMatch(/までの(?:もの|記録)です/);
+    }
     expect(at('厚労省は？', old)).toMatch(new RegExp(`\n${staleOf(data.updates.generatedAt, old)!.day}までに集めた動き(?:と、そのあとに確かめたおもな動き)?を、新しいものから並べます。\n`));
   });
 

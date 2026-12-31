@@ -55,7 +55,7 @@ export function Bills() {
       >
         <HomeText>
           {drawnText(layout)}
-          {layout.stopped > 0 && `太い棒で終わる${layout.stopped}件は、否決などで止まった法案です。`}
+          {layout.stopped > 0 && `太い棒で終わる${layout.stopped}件は、法律にならなかった法案です。`}
           名前を押すと、その法案の経過が出ます。
         </HomeText>
         {layout.rest.length > 0 && (

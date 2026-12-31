@@ -114,7 +114,7 @@ export function startPlain(s: ChangeStart, today: string): string {
   return `日は${s.none ?? '未定'}`;
 }
 
-/** 文の中で言う、始まる日：「2027年4月1日（木）から2029年3月31日（土）まで」「2027年4月から1年間」「2027年度から」「2028年6月までに始まります」。日が決まっていなければ '' */
+/** 文の中で言う、始まる日：「2027年4月1日（木）から2029年3月31日（土）まで」「2027年4月から1年間」「2027年度から」「2026年度。2027年3月31日（水）まで」「2028年6月までに始まります」。日が決まっていなければ '' */
 export function startWords(c: Pick<Change, 'label' | 'start'>, today: string): string {
   const s = c.start;
   if (!s) return '';
@@ -126,7 +126,10 @@ export function startWords(c: Pick<Change, 'label' | 'start'>, today: string): s
   }
   const ym = /^(\d{4})-(\d{2})/.exec(s.month ?? s.by ?? '');
   if (ym) return `${ym[1]}年${Number(ym[2])}月${s.month ? `から${s.note ?? till}` : 'までに始まります'}`;
-  return s.fy === undefined ? '' : s.note ? `${s.fy}年度。${s.note}` : `${s.fy}年度から${till}`;
+  if (s.fy === undefined) return '';
+  // その年度のうちに終わるもの（補正予算）は、「…年度から」と言わない
+  const rest = s.note ?? (fyOf(s.until) === s.fy ? till : '');
+  return rest ? `${s.fy}年度。${rest}` : `${s.fy}年度から${till}`;
 }
 
 /**
@@ -258,8 +261,28 @@ function ownUpdate(m: Matter, upById: ReadonlyMap<string, UpdateItem>): UpdateIt
   return own.find(u => u.changes?.length) ?? own.find(u => u.sourceId === 'curated') ?? own.find(u => u.id === m.id) ?? own[0] ?? null;
 }
 
+/** 法律・法案の、ふだんの呼び方（「選挙運動をしてよい年齢」）：人が書いた「変わること」の名前。書かれていなければ '' */
+export function everydayName(m: Matter, upById: ReadonlyMap<string, UpdateItem>): string {
+  const names = (ownUpdate(m, upById)?.changes ?? []).map(c => c.name);
+  return names.length > 2 ? `${names.slice(0, 2).join('と、')}など` : names.join('と、');
+}
+
 const rowsOf = (u: UpdateItem, m: Matter | null, today: string, decided: boolean): ChangeRow[] =>
   (u.changes ?? []).map((c, i) => ({ key: rowKey(u, i), u, c, m, start: startView(c.start, today, { decided, once: isOnce(c) }) }));
+
+/**
+ * 1つの国会でできた法律：本数と、変わること1件ずつの行（大事な順）、中身をまだ書いていないものの題（「AIに聞く」の「国会で何が決まった？」）。
+ * 1行だけで並べる小さな法律（給料の額など）は、ほかに行が無いときだけ
+ */
+export function lawsOf(model: Model, no: number, today: string): { n: number; rows: ChangeRow[]; plain: string[] } {
+  const passed = model.matters
+    .filter(m => m.origin === 'bill' && billSession(m.id) === no && hasPassed(m))
+    .sort((a, b) => billOrder(a.id) - billOrder(b.id))
+    .map(m => ({ m, u: ownUpdate(m, model.upById) }));
+  const all = passed.flatMap(({ m, u }) => (u ? rowsOf(u, m, today, true) : [])).sort(weightier);
+  const big = all.filter(r => !r.c.group);
+  return { n: passed.length, rows: big.length ? big : all, plain: passed.flatMap(({ m, u }) => (u?.changes?.length ? [] : [u?.title ?? m.title])) };
+}
 
 /** 「変わること」がまだ書かれていない法律・案を、題だけで1行に。u が無いのは、動きの記録が、一覧の上限で落ちた法案 */
 const plainLine = (u: UpdateItem | null, m: Matter): ChangeLine => ({ key: u?.id ?? m.id, name: u?.title ?? m.title, to: '', end: '', u, c: null, m, start: null });
