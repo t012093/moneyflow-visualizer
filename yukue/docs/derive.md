@@ -210,9 +210,9 @@ node src/cli.ts matters --dry-run
 ```json
 {
   "id": "curated:vat",
-  "date": "2026-12-14",
+  "date": "2026-12-18",
   "type": "tax",
-  "title": "飲食料品の消費税率を1%に下げる法律が成立",
+  "title": "飲食料品の消費税率を1%に下げる法律が公布",
   "originalTitle": "（法律の正式な名前）",
   "qa": { "what": "…", "who": "…", "when": "…" },
   "changes": [
