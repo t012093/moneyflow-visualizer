@@ -24,6 +24,7 @@ import {
   matchesQuery,
   insideHit,
   changesHit,
+  formalHit,
   eventAi,
   matterAi,
   matterAiTitle,
@@ -190,6 +191,25 @@ describe('政策の動き：並べ方と絞り込み', () => {
     expect([matchesQuery(ai, '耐火建築物'), insideHit(ai, '耐火建築物')]).toEqual([false, false]);
   });
 
+  it('キーワードは、開いた中の正式な名前も見る（題を、ふだんのことばで書いた法律案を、法律の名前でさがせるように）。行と、変わることに無いことばのときだけ、その名前を言う', () => {
+    const NAME = '公職選挙法の一部を改正する法律案';
+    const vote = (over: Partial<UpdateItem> = {}): UpdateItem => update({ id: 'vote', title: '選挙運動をしてよい年齢を下げる法律案', type: 'law', summary: '15歳からにする案です。', ministry: '衆議院議員提出の法案', originalTitle: NAME, ...over });
+    const said = (u: UpdateItem, q: string): [boolean, string, string[], boolean] => [matchesQuery(u, q), formalHit(u, q), changesHit(u, q).map(c => c.name), insideHit(u, q)];
+    expect(said(vote(), '公職選挙法')).toEqual([true, NAME, [], false]);
+    // 題や要約のことばといっしょでも。題や要約にあれば、言わない
+    expect(said(vote(), '年齢 公職選挙法')).toEqual([true, NAME, [], false]);
+    expect(said(vote(), '年齢 法律案')).toEqual([true, '', [], false]);
+    expect(said(vote(), '年金')).toEqual([false, '', [], false]);
+    // 変わることの説明にもあれば、そちらを言う。分かれていれば、どちらも
+    const change: Change = { name: '選挙運動をしてよい年齢', to: '15歳から', qa: { what: '公職選挙法の、選挙運動の年齢の決まりを変えます。', when: '公布から3か月後です。' }, checked: '2026-12-31' };
+    expect(said(vote({ changes: [change] }), '公職選挙法')).toEqual([true, '', [change.name], false]);
+    expect(said(vote({ changes: [change] }), '3か月 一部を改正')).toEqual([true, NAME, [change.name], false]);
+    // 題が正式な名前のままなら、もう行に出ている
+    expect(said(vote({ title: NAME }), '公職選挙法')).toEqual([true, '', [], false]);
+    // 題をAIが書いた動きの、発表元の題でも
+    expect(said(vote({ enriched: 'ai' }), '公職選挙法')).toEqual([true, NAME, [], false]);
+  });
+
   it('キーワードは、題・要約・発表元を見る。全角と半角、大文字と小文字は区別しない', () => {
     expect(ids(filterUpdates(items, { ...ALL, query: '肝炎' }))).toEqual(['a']);
     expect(ids(filterUpdates(items, { ...ALL, query: '初会合' }))).toEqual(['b']);
@@ -199,7 +219,6 @@ describe('政策の動き：並べ方と絞り込み', () => {
     expect(ids(filterUpdates(items, { ...ALL, query: 'ＡＩ　会議' }))).toEqual(['b']);
     expect(ids(filterUpdates(items, { ...ALL, query: 'ai 肝炎' }))).toEqual([]);
     expect(ids(filterUpdates(items, { ...ALL, query: '   ' }))).toEqual(['a', 'b', 'c', 'e', 'f']);
-    expect(matchesQuery(update({ id: 'x', title: '題', originalTitle: '正式な名前' }), '正式')).toBe(false);
     // 短い英字のことばは、ほかの英字のことばの一部には当てない（「さがす」と同じ決まり）
     expect(['INPITの公募', 'IT導入補助金'].map(title => matchesQuery(update({ id: 'x', title, summary: '', ministry: '' }), 'IT'))).toEqual([false, true]);
   });

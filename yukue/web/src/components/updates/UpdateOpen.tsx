@@ -3,7 +3,7 @@
  * 段階、できること（ウォッチ・お金の流れ・AIに聞く）、資料、正式な名前、同じ件の知らせ、公式ページ。どれも、記録があるものだけを出す
  */
 import { changeSay, keyFor, rowKey, startWords } from '../../lib/changes.ts';
-import { aiWritten, isStopped, safeLinks, type RowStage, type Twin } from '../../lib/updates.ts';
+import { aiWritten, formalName, isStopped, safeLinks, type RowStage, type Twin } from '../../lib/updates.ts';
 import { useApp } from '../../state/context.ts';
 import { routeHref, textArg } from '../../state/route.ts';
 import { changesOf } from '../../state/updatesPage.ts';
@@ -107,7 +107,7 @@ export function UpdateOpen({ id, u, st, twin, borrowed, today, of }: Props) {
   const matter = model.matterOf(matterId);
   // 相手の公式ページのリンクも並ぶ（名前の終わりの「（同じ件の知らせ）」で、相手の発表元のページと分かる）
   const links = safeLinks(u.links);
-  const formal = u.originalTitle && u.originalTitle !== u.title ? u.originalTitle : null;
+  const formal = formalName(u);
   const docs = u.docs ?? [];
   return (
     <div className="up-body" id={id}>

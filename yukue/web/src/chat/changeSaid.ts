@@ -67,6 +67,8 @@ interface Index {
   entries: Entry[];
   /** その変更の、書いてあることぜんぶ（小文字・半角） */
   text: ReadonlyMap<Change, string>;
+  /** そのうち、続きの項目（more）のほか：名前・変わること・だれに関係・動きの説明 */
+  main: ReadonlyMap<Change, string>;
 }
 
 /** その動きに書いてあること（変更が1つだけの動きなら、動きの説明も、その変更のこと） */
@@ -78,11 +80,13 @@ function indexOf(updates: readonly UpdateItem[]): Index {
   const hit = memo.get(updates);
   if (hit) return hit;
   const text = new Map<Change, string>();
+  const main = new Map<Change, string>();
   const entries: Entry[] = [];
   for (const u of updates) {
     (u.changes ?? []).forEach((c, i) => {
       if (c.name.includes('予算')) return;
       text.set(c, ownTexts(u, c));
+      main.set(c, ownTexts(u, { ...c, more: undefined }));
       // 1行で並べるもの（group）の名前は「検察官」「国の建物」のように短く、それだけでは何のことか決まらない。呼び方（aka）だけを使う
       for (const said of [...(c.group ? [] : [c.name]), ...(c.aka ?? [])]) {
         const parts = partsOf(said);
@@ -92,7 +96,7 @@ function indexOf(updates: readonly UpdateItem[]): Index {
       }
     });
   }
-  const made = { entries, text };
+  const made = { entries, text, main };
   memo.set(updates, made);
   return made;
 }
@@ -215,6 +219,20 @@ export function changesWith(words: readonly string[], updates: readonly UpdateIt
 }
 
 /**
+ * ことばが続きの項目（more）にだけ出てくる変更を、除く（「所得税の改正は？」に、政党への寄附の案の、これから検討することの1つに「所得税」とあるものを並べない）。
+ * どの変更も、続きの項目にだけなら、そのまま
+ */
+export function changesMain(words: readonly string[], refs: readonly ChangeRef[], updates: readonly UpdateItem[]): readonly ChangeRef[] {
+  const { main } = indexOf(updates);
+  const near = refs.filter(r => words.every(w => found(main.get(r.u.changes![r.i]!) ?? '', normalizeText(w)) !== null));
+  return near.length ? near : refs;
+}
+
+/** 「所得税の改正」の「改正」のように、どの変更のことかを言わないことば */
+const PLAIN_TURN = /^(?:法?改[正定](?:法|案|法案)?|見直し?|変更)$/;
+export const saysWhich = (word: string): boolean => !PLAIN_TURN.test(normalizeText(word));
+
+/**
  * ほかの規則では答えられなかった質問の、さがすことば（words）が書いてある変更と、当たったことば。変わること・決まったことを聞いていないとき
  * （「選挙に出たい」「学校を休みたい」）は、当てない。どの変更にも言えることば（「改正」「規制」）も、数えない。
  * ことばが1つだけのときは、その変更の主題のとき（main：名前か呼び方の、はじめのことば。「食料品はいつから安くなる？」）か、
@@ -227,7 +245,7 @@ export function changesFor(question: string, words: readonly string[], updates: 
   const own = words.filter(w => !ASKING_ONLY.test(normalizeText(w)));
   if (!own.length) return { words: [], refs: [], main: false };
   // 「所得税の減税の法律は？」は「所得税」と「減税」。それで当たらなければ、変わることのことばも除く（「食料品の値上げは？」の「食料品」）
-  const wide = words.filter(w => !HOW_ONLY.test(normalizeText(w)));
+  const wide = words.filter(w => !HOW_ONLY.test(normalizeText(w)) && saysWhich(w));
   const refs = wide.length > own.length ? changesWith(wide, updates) : [];
   if (refs.length) return { words: wide, refs, main: false };
   const all = changesWith(own, updates);

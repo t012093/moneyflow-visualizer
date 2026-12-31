@@ -382,4 +382,17 @@ describe('動きの一覧の、変わることの出し方', () => {
     // 題や発表元に当たったときは、言わない
     expect(list('updates/q=財務省')).not.toContain('up-in');
   });
+
+  it('絞り込みのことばが、開くと出る正式な名前にだけあるときは、その名前を、題の下に。どちらにもあれば、どちらも', () => {
+    const NAME = '公職選挙法の一部を改正する法律案';
+    const items = [
+      hand('nenrei', '2026-12-10', [change({ name: '選挙運動をしてよい年齢', to: '15歳から' })], { title: '選挙運動をしてよい年齢を下げる法律案', originalTitle: NAME }),
+      hand('nissu', '2026-12-09', [change({ name: '投票日までの日数', to: '26日以後にする' })], { title: '投票日までの日数を決める法律案', originalTitle: NAME })
+    ];
+    const m = buildModel(appData({ updates: { generatedAt: '2026-12-31T01:00:00Z', items: [...items, ...UPDATES] } }));
+    const lines = (q: string): string[] => [...list(`updates/q=${q}`, m).matchAll(/<p class="up-in">([\s\S]*?)<\/p>/g)].map(x => textOf(x[1]!));
+    expect(lines('公職選挙法')).toEqual([`正式な名前：${NAME}`, `正式な名前：${NAME}`]);
+    expect(lines('15歳 公職選挙法')).toEqual(['変わること：「選挙運動をしてよい年齢」', `正式な名前：${NAME}`]);
+    expect(lines('投票日 法律案')).toEqual([]);
+  });
 });

@@ -143,9 +143,9 @@ const GENERIC = /^(法律|法案|法律案|改正|改正案|改正法|一部|予
  */
 const KIND_TAIL = /(給付金|手当)$/;
 
-/** だれが・いつ・どこに出したかを言うことば（「参議院議員が出した」「内閣が決めた」「今の国会に」「12月4日に」）と、どの改正の題にもある「一部を改正する」。案件の名前ではない */
+/** だれが・いつ・どこに出したかを言うことば（「参議院議員が出した」「内閣が決めた」「今の国会に」「12月4日に」）と、頼むわけ（「気になっているので」）、どの改正の題にもある「一部を改正する」。案件の名前ではない */
 const NO_NAME =
-  /一部を改正する(?:等の)?(?:法律案?)?|(?:衆議院|参議院|衆院|参院)(?:の?(?:与党|野党))?(?:の?議員)?(?:ら|たち|有志)?(?=[がのはをにへで、]|から|による|提出)|(?:内閣|政府)(?=[がのはに、]|から|による|提出|案)|閣議決定(?:し|され)た|(?:(?:今|いま|今度|この|先)の?)?国会(?=[にでの、])|\d+月\d+日(?:\([日月火水木金土]\))?/g;
+  /一部を改正する(?:等の)?(?:法律案?)?|気にな(?:る|って|り)|(?:衆議院|参議院|衆院|参院)(?:の?(?:与党|野党))?(?:の?議員)?(?:ら|たち|有志)?(?=[がのはをにへで、]|から|による|提出)|(?:内閣|政府)(?=[がのはに、]|から|による|提出|案)|閣議決定(?:し|され)た|(?:(?:今|いま|今度|この|先)の?)?国会(?=[にでの、])|\d+月\d+日(?:\([日月火水木金土]\))?/g;
 
 /**
  * 名前の言い方の字の読み。待ち受けの条件の読み方（readCond）が、ことばとして残した語だけを見る（どこを読むかは readCond の決まりのまま。ここで書き直さない）。
@@ -331,11 +331,12 @@ const saysTitle = (body: string, m: Matter, ctx: ChatContext): boolean => {
 
 /**
  * 審議が止まった案件（lib/updates.ts の matterStop）で、名前が似ているだけのもの。題を言われたもの・開いているもの・ウォッチ中のものは、ちがう。
- * 題が同じ、止まっていない案件があるときも、ちがう（どちらのことかは pickTwin で決める）。
+ * 題が同じ、止まっていない案件があるときも、ちがう（どちらのことかは pickTwin で決める）。ただし、その題が似ているときだけ：「国籍の法律案」は、人が書いた題に
+ * 「国籍」のある公職選挙法の改正案のことで、題の同じ、ほかの公職選挙法の改正案のことではない。
  * 似た名前の、動いている案件や成立した法律があれば、そちらを先に（「消費税の法案は、その後どうなった？」に、成立した法律があるのに、止まった法案で答えない）
  */
 const onlyLike = (m: Matter, body: string, ctx: ChatContext): boolean =>
-  !!matterStop(m) && !isWatched(ctx, m.id) && ctxMatter(ctx)?.id !== m.id && !saysTitle(body, m, ctx) && twinsOf(m, ctx).every(t => !!matterStop(t));
+  !!matterStop(m) && !isWatched(ctx, m.id) && ctxMatter(ctx)?.id !== m.id && !saysTitle(body, m, ctx) && twinsOf(m, ctx).every(t => !!matterStop(t) || likenessTo(body, ctx)(t) < LIKE_MIN);
 
 /** 題が、名前のはじめの語から始まる法案・法律か（「児童扶養手当の法案」は、「特別児童扶養手当等…」より「児童扶養手当法…」のこと） */
 const startsWith = (body: string, ctx: ChatContext): ((m: Matter) => boolean) => {
@@ -414,16 +415,18 @@ const closedLike = (m: Matter, body: string, ctx: ChatContext): boolean => {
 export const atHand = (m: Matter, ctx: ChatContext): boolean => isWatched(ctx, m.id) || ctxMatter(ctx)?.id === m.id;
 /** 題だけの法案（titleOnly）で、開いても、ウォッチしてもいないもの：ほかに中身のある答えがあれば、それを先にしてよい */
 export const thinBill = (m: Matter, ctx: ChatContext): boolean => titleOnly(m, ctx) && !atHand(m, ctx);
-/** そのうち、名前が似ているだけのものか。題・題のはじめのことば（startsWith）・題にある法律の名前を言われたものは、ちがう */
-const thinLike = (m: Matter, body: string, ctx: ChatContext): boolean => {
+/** 開いても、ウォッチしてもいない法案で、名前が似ているだけのものか。題・題のはじめのことば（startsWith）・題にある法律の名前を言われたものは、ちがう */
+const nameLike = (m: Matter, body: string, ctx: ChatContext): boolean => {
   const law = /^.+?法(?![案律])/.exec(nameKey(body))?.[0];
-  return thinBill(m, ctx) && !saysTitle(body, m, ctx) && !startsWith(body, ctx)(m) && !(law && nameKey(m.title).includes(law));
+  return m.origin === 'bill' && !atHand(m, ctx) && !saysTitle(body, m, ctx) && !startsWith(body, ctx)(m) && !(law && nameKey(m.title).includes(law));
 };
+/** そのうち、題だけの法案（titleOnly）か */
+const thinLike = (m: Matter, body: string, ctx: ChatContext): boolean => titleOnly(m, ctx) && nameLike(m, body, ctx);
 /**
- * 制度の名前に何かを付けた頼み（「高額療養費の見直しが決まったら教えて」）で、その名前が題にあるだけの、題だけの法案（thinLike）。制度は、その案のとおりに
+ * 制度の名前に何かを付けた頼み（「高額療養費の見直しが決まったら教えて」）で、その名前が題にあるだけの法案（nameLike）。制度は、その案のとおりに
  * 変わるとは限らないので、ウォッチには足さない（ことばの待ち受けにして、似た名前の案件として添える：stoppedLike）。「…の法案をウォッチして」なら、足す
  */
-const onProgram = (m: Matter, name: string, ctx: ChatContext): boolean => !/法律?案/.test(name) && !!progStart(name, ctx) && thinLike(m, name, ctx);
+const onProgram = (m: Matter, name: string, ctx: ChatContext): boolean => !/法律?案/.test(name) && !!progStart(name, ctx) && nameLike(m, name, ctx);
 /** ウォッチに足す頼みで、えらんでよい案件：kindOnly のうち、受付が終わった公募（closedLike）と、制度の名前があるだけの法案（onProgram）でないもの */
 const watchOnly = (name: string, quoted: string | undefined, ctx: ChatContext): ((m: Matter) => boolean) | undefined => {
   const kind = kindOnly(name, quoted, ctx);
@@ -885,16 +888,20 @@ const bareTitle = (m: Matter): string => nameKey(m.title).replace(/について$
 /** 同じだけ似ている案件（evenLike）を並べる数 */
 const EVEN_ROWS = 5;
 /**
- * 名前から決めた案件 m と、同じだけ似ている、題のちがう案件（m が先）。その中のどれかを開いていれば、それだけ。名前の法律から始まる題の法案（startsWith）・
+ * 名前から決めた案件 m と、同じだけ似ている、題のちがう案件（m が先）。その中のどれかを開いていれば、それだけ。m の題が、名前の法律から始まれば（startsWith）、
+ * 同じように始まるものだけ（「自動車の法案」に、「自動車盗難対策…」と「自動車重量税率…」。ほかに言ったことばが無ければ、似ている度合いは問わない）。
  * 題のほとんどを言った案件・ウォッチ中の案件と、国の予算（「補正予算」は、いちばん新しい回のこと）なら、m だけ。m が案件の一覧（data/matters.json）の
  * ものなら、くらべるのも一覧の中だけ（「消費税をウォッチして」は、消費税率を下げる法律のこと。その法律の政令の発表とは、くらべない）
  */
 function evenLike(m: Matter, name: string, keep: ((m: Matter) => boolean) | undefined, ctx: ChatContext): Matter[] {
-  if (m.type === 'budget' || startsWith(name, ctx)(m) || saysTitle(name, m, ctx) || isWatched(ctx, m.id)) return [m];
+  if (m.type === 'budget' || saysTitle(name, m, ctx) || isWatched(ctx, m.id)) return [m];
   const { matters } = ctx.model;
   const like = likenessTo(name, ctx);
+  const first = startsWith(name, ctx);
+  const alone = /^[^のはがをにとやへで、・]+の(?:法律?|議|改正)案$/.test(nameKey(name));
+  const even = (x: Matter): boolean => (first(m) ? first(x) && (alone || like(x) === like(m)) : like(x) === like(m));
   const seen = new Set([bareTitle(m)]);
-  const others = (matters.some(x => x.id === m.id) ? matters : matterPool(ctx)).filter(x => (keep?.(x) ?? true) && like(x) === like(m) && !onlyLike(x, name, ctx) && !seen.has(bareTitle(x)) && !!seen.add(bareTitle(x)));
+  const others = (matters.some(x => x.id === m.id) ? matters : matterPool(ctx)).filter(x => (keep?.(x) ?? true) && even(x) && !onlyLike(x, name, ctx) && !seen.has(bareTitle(x)) && !!seen.add(bareTitle(x)));
   const same = oneCase([m, ...others], ctx);
   const here = same.find(x => x.id === ctxMatter(ctx)?.id);
   return here ? [here] : same;
@@ -1153,6 +1160,8 @@ export function nameForms(p: Program): NameForms {
   return f;
 }
 
+/** ことばが、制度の呼ばれる名前そのものか（「高額療養費」） */
+export const isProgramName = (word: string, ctx: ChatContext): boolean => ctx.model.programs.some(p => nameForms(p).said.has(progKey(word)));
 /** ことば（body）が、制度の名前に何かを付けたもの（「児童手当の改正」）なら、その制度の名前（progKey の形。いちばん長いもの）。ちがえば '' */
 function progStart(body: string, ctx: ChatContext): string {
   const b = progKey(body);

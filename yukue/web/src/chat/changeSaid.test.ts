@@ -5,7 +5,7 @@ import { rowKey } from '../lib/changes.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { appData, matter, program, update } from '../test/fixtures.ts';
 import type { Change, Matter, UpdateItem } from '../types.ts';
-import { changeNamed, changeSaid, changesFor, changesWith, partsOf, spokenWords } from './changeSaid.ts';
+import { changeNamed, changeSaid, changesFor, changesMain, changesWith, partsOf, saysWhich, spokenWords } from './changeSaid.ts';
 import { localAnswer } from './local.ts';
 import { screenLabel } from './screen.ts';
 import type { ChatContext, ChatReply } from './types.ts';
@@ -143,6 +143,23 @@ describe('質問が言っている「変わること」', () => {
     expect(changesWith([], UPDATES)).toEqual([]);
   });
 
+  it('続きの項目（more）にだけ出てくることばでは、そのことの変更とみなさない。どれも、続きにだけなら、そのまま', () => {
+    const own = [...UPDATES, move('kifu', '企業の寄附を制限する法律案', 'open', [change('企業の、政治への寄附', { to: '制限する', more: [{ k: 'これから検討すること', v: '寄附した人の所得税を軽くする決まりの、見直しです。' }] })]).u];
+    const ids = (words: string[]): string[] => changesMain(words, changesWith(words, own), own).map(r => rowKey(r.u, r.i).replace('curated:', ''));
+    expect(changesWith(['所得税'], own).map(r => r.u.id)).toEqual(['curated:taiko', 'curated:kifu']);
+    expect(ids(['所得税'])).toEqual(['taiko']);
+    expect(ids(['軽くする'])).toEqual(['kifu']);
+    expect(ids(['所得', '制限'])).toEqual(['jido1', 'jido2']);
+  });
+
+  it('「改正」「見直し」は、どの変更のことかを言わない。ほかのことばがあれば、そのことばだけでさがす', () => {
+    expect(['改正', '改正案', '法改正', '見直し', '見直', '変更'].filter(saysWhich)).toEqual([]);
+    for (const w of ['所得税', '制限', '改正薬事法']) expect(saysWhich(w), w).toBe(true);
+    const at = (q: string, words: string[]): string[] => changesFor(q, words, UPDATES).refs.map(r => rowKey(r.u, r.i).replace('curated:', ''));
+    expect(at('子どもの手当の改正はいつから？', ['子ども', '手当', '改正'])).toEqual(['jido1', 'jido2']);
+    expect(at('法律の改正は？', ['法律', '改正'])).toEqual([]);
+  });
+
   it('ほかの規則で答えられない質問：変わることを聞いていて、何のことかが決まるときだけ', () => {
     const at = (q: string, words: string[]) => {
       const { words: w, refs, main } = changesFor(q, words, UPDATES);
@@ -239,6 +256,25 @@ describe('変わることの答え', () => {
     // 払う時期のこと・案の無い税
     expect(ask('自動車税はいつ払う？', undefined, data).text).toBe('「自動車税」を払う時期は、載せていません。「自動車税」だけの額は、お金の流れのデータにはありません。');
     expect(ask('固定資産税は上がる？', undefined, data).text).toBe('「固定資産税」の税率や、それが変わる時期は、載せていません。「固定資産税」だけの額は、お金の流れのデータにはありません。');
+  });
+
+  it('「減税は？」：呼び方や説明に「減税」とある変わることを、5つまで並べる。多ければ、成立しなかった案を除き、それでも多ければ、税の動きの並び。開くボタンは3つまで', () => {
+    const cut = (id: string, name: string, fate: Fate): ReturnType<typeof move> => move(id, `${name}を下げる法律案`, fate, [change(name, { aka: [`${name}の減税`], to: '下げる' })], { type: 'tax' });
+    const extra = [cut('a', '船の税', 'open'), cut('b', '港の税', 'law'), cut('c', '橋の税', 'open'), cut('d', '道の税', 'lost'), cut('e', '川の税', 'open')];
+    const say = (n: number): string[] => {
+      const own = extra.slice(0, n);
+      const data: AppData = { ...DATA, updates: { ...DATA.updates, items: [...DATA.updates.items, ...own.map(x => x.u)] }, matters: { ...DATA.matters, items: [...DATA.matters.items, ...own.map(x => x.m!)] } };
+      const a = ask('減税は？', undefined, data);
+      return [...a.text.split('\n').map(l => /^・(.+?)：/.exec(l)?.[1] ?? l), String(runs(a).filter(r => r.kind === 'update').length)];
+    };
+    const HEAD = '「減税」のことは、次の動きの説明にあります。';
+    expect(say(2)).toEqual([HEAD, 'ベビーシッターの利用料', '船の税', '港の税', '3']);
+    // もとから「減税」のことばがあるのは、ベビーシッターの利用料だけ
+    expect(say(4)).toEqual([HEAD, 'ベビーシッターの利用料', '船の税', '港の税', '橋の税', '道の税', '3']);
+    expect(say(5)).toEqual([HEAD, 'ベビーシッターの利用料', '船の税', '港の税', '橋の税', '川の税', '3']);
+    const more = [...extra, cut('f', '森の税', 'open')];
+    const data: AppData = { ...DATA, updates: { ...DATA.updates, items: [...DATA.updates.items, ...more.map(x => x.u)] }, matters: { ...DATA.matters, items: [...DATA.matters.items, ...more.map(x => x.m!)] } };
+    expect(ask('減税は？', undefined, data).text).not.toContain(HEAD);
   });
 
   it('短く足すとき、だれが使えるか・対象かを聞かれていて、当たるものが1つなら、だれに関係するかも。成立しなかった案には、出さない', () => {

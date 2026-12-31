@@ -37,7 +37,7 @@ import type { SiteHits } from './local.ts';
 import { only, plain, shortFor } from './only.ts';
 import { notYet, PAST, pastSpan, type Past } from './past.ts';
 import type { ChatContext, ChatReply, ReplyAction, ThinBill } from './types.ts';
-import { atHand, ctxMatter, saysWatch, thinBill, topicTitle, watchAnswer } from './watch.ts';
+import { atHand, ctxMatter, isProgramName, saysWatch, thinBill, topicTitle, watchAnswer } from './watch.ts';
 
 /* ---------- 何を聞いているか ---------- */
 
@@ -236,14 +236,16 @@ function holding(all: readonly Bill[], word: string): Bill[] {
   const own = all.filter(b => lawIn(b.l.title, word));
   return own.length ? own : all.filter(b => lawIn(b.l.title, word, true));
 }
+/** ようすのことば（「古い」「新しい」「厳しい」） */
+const LOOKS = /^(?:.{0,3}しい|[古高安良悪強弱長短早遅広狭深浅重軽厚薄近遠多怖若]い|少ない|大きい|小さい|危ない|よい|いい|すごい|ひどい)$/;
 /** 法案のことを人が書いた動き（「何が変わるか」のあるもの）。無ければ undefined */
 const writtenOf = ({ m }: Bill, { model }: ChatContext): UpdateItem | undefined => [m.id, ...m.updateIds].map(id => model.upById.get(id)).find(u => u?.changes?.length);
 /**
  * 正式な名前にはそのことばが無くて、人が書いた題か、変わることの名前・呼び方（「企業献金」「空き家税」）にある法案（「献金の法案は？」）。
- * 法律の名前なら、正式な名前だけで決める
+ * 法律の名前なら、正式な名前だけで決める。「古い法律は？」の「古い」のような、ようすのことばは、話題ではない（「古い車の、自動車税の上乗せ」のことではない）
  */
 function calledSo(all: readonly Bill[], word: string, ctx: ChatContext): Bill[] {
-  if (LAW_NAME.test(word)) return [];
+  if (LAW_NAME.test(word) || LOOKS.test(word)) return [];
   const own = holding(all, word);
   return all.filter(b => {
     const u = writtenOf(b, ctx);
@@ -546,6 +548,12 @@ const thinOf = (bs: readonly Bill[], word: string, kind: string, ctx: ChatContex
 const isTheme = (word: string, { model }: ChatContext): boolean => word === '自治体' || Object.values(model.budget.themes).some(t => t.name.split('・').includes(word));
 /** 題が、そのことばから始まるか */
 const begins = (b: Bill, word: string): boolean => titleKey(b.l.title).startsWith(titleKey(word));
+/** 題の中のそのことばが、どこでも、もっと長いことばの一部か（「児童扶養手当」に「特別児童扶養手当等の…」） */
+const withinLonger = (b: Bill, word: string): boolean =>
+  titleKey(b.l.title)
+    .split(titleKey(word))
+    .slice(0, -1)
+    .every(before => /[\p{Script=Han}\p{Script=Katakana}ー]$/u.test(before));
 /**
  * 分野の名前（「教育」「産業」）が、1つの題の途中にあるだけか：その分野の法案とは限らない（「障害者及びその家族に対する福祉、教育等に係る支援…」）ので、
  * 中身を書いた法案でも、分野の動きを先に。「医療」「中小企業」のような、分野より狭いことばは、ちがう（その法案のことを答える）。開いているか、
@@ -615,10 +623,11 @@ function ansNamed(typed: string, ctx: ChatContext, hits: SiteHits, tell: Tell = 
   // 略した名前とみたときは、近いだけだと言う（「警察法」は、「警察官職務執行法」とは別の法律）
   const kind = kindOf(found);
   // 話題のことばが、題の中にあるだけの、題だけの法案（か、分野の名前が題の途中にあるだけの法案）なら、ほかに中身のある答えがあるかを、local.ts が見る
-  // （「教育の法案は？」に、「…に対する福祉、教育等に係る支援…」）
+  // （「教育の法案は？」に、「…に対する福祉、教育等に係る支援…」）。法案と言わずに、制度の名前を言ったときも（「高額療養費の改正は？」に、その決め方だけの案）
   const starts = (b: Bill): boolean => begins(b, topic!) && (topic!.length > 3 || topic!.endsWith('法'));
   const loose = !!topic && !titled && !same && !near && !by && !LAW_NAME.test(topic) && hit.length > 0;
-  const thin = loose && (hit.every(b => thinBill(b.m, ctx) && !starts(b)) || inPassing(hit, topic!, ctx)) ? thinOf(hit, topic!, kind, ctx) : undefined;
+  const onProgram = loose && !/法律|法案/.test(typed) && isProgramName(topic!, ctx) && !hit.some(b => atHand(b.m, ctx));
+  const thin = loose && (hit.every(b => (onProgram || thinBill(b.m, ctx)) && !starts(b)) || inPassing(hit, topic!, ctx)) ? thinOf(hit, topic!, kind, ctx) : undefined;
   const also = titled || same || near ? [] : alsoCalled(all, topic, by, tell, ctx);
   const count = `${near ? `名前が「${law}」に近い` : `名前に「${topic}」が入った`}${kind}${by && some ? `のうち、${saidAs(by)}が出したもの` : ''}は、${hit.length}件です。`;
   if (hit.length < 2) {
@@ -710,7 +719,8 @@ function ansTopic(typed: string, topic: string, ctx: ChatContext, inside?: (m: M
 }
 /**
  * 「自動車の法案はどうなった？」：当たる法案が2件以上あれば、1件を選ばずに、どれも。開いているか、ウォッチしている法案があれば、chat/watch.ts がそれを答える。
- * 正式な名前で当たるものだけで、止まっていないのが1つだけのときも（「消費税の法案は、その後どうなった？」に、成立した法律と、似た名前の止まった案）。
+ * 正式な名前で当たるものだけで、止まっていないのが1つだけのときも（「消費税の法案は、その後どうなった？」に、成立した法律と、似た名前の止まった案）、
+ * そのことばで始まるのが1つで、ほかは、もっと長いことばの一部のときも（「児童扶養手当の法案は、その後どうなった？」に、特別児童扶養手当の法案を並べない）。
  * 税のことば（「減税」）と、正式な名前には無い分野の名前（「自治体」）は、正式な名前だけで数える（税やその分野の動きの並びのほうが、もれが無い）
  */
 function ansOutcome(typed: string, ctx: ChatContext): ChatReply | null {
@@ -720,7 +730,9 @@ function ansOutcome(typed: string, ctx: ChatContext): ChatReply | null {
   const own = holding(all, topic);
   const found = [...own, ...(/税/.test(topic) || (!own.length && isTheme(topic, ctx)) ? [] : calledSo(all, topic, ctx))];
   if (found.length < 2 || found.some(b => atHand(b.m, ctx))) return null;
-  return found.length === own.length && own.filter(b => !b.l.stop).length === 1 ? null : ansTopic(typed, topic, ctx);
+  const exact = own.filter(b => !withinLonger(b, topic));
+  const single = own.filter(b => !b.l.stop).length === 1 || (exact.length === 1 && begins(exact[0]!, topic));
+  return found.length === own.length && single ? null : ansTopic(typed, topic, ctx);
 }
 /**
  * ほかの規則では答えられないか、新しい動きを並べるだけになる、話題のことばを言った法案の答え（「選挙の法案はいつ成立する？」「献金の法案は？」「空き家の法案で何が

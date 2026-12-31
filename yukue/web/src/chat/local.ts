@@ -49,7 +49,7 @@ import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, o
 import { basicAsk, saysNation, turnsAsk, type BasicAsk } from './basics.ts';
 import { billByNumber } from './billNumber.ts';
 import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billLate, billMentioned, enactedLine, lateBills, lawAside, lawsPassedIn, onOpened, saidSponsor, sponsorName, type BillHelp } from './bills.ts';
-import { changeNamed, changeSaid, changesFor, changesWith, spokenWords, type ChangeHit, type ChangeRef } from './changeSaid.ts';
+import { changeNamed, changeSaid, changesFor, changesMain, changesWith, saysWhich, spokenWords, type ChangeHit, type ChangeRef } from './changeSaid.ts';
 import { DRAFT_NAMES, draftBudget } from './draftBudget.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
 import { flowAsk, landsAsk, landsOnly, lowAsk, paidToAsk, partOnlyAsk, partsAsk, perHeadAsk, recordAsk, spentAsk, trendAsk, type PartsAsk, whatAsk, whichYearAsk, whyAsk, withoutLands, withoutYears, yearsOnly } from './flowAsk.ts';
@@ -402,9 +402,7 @@ function besideThin(typed: string, a: ChatReply, { lines, word, ids, open }: Thi
   const told = rows || (unknown || NOT_HERE_RE.test(b.text) || NO_RECORD_RE.test(b.text) || (bill && b.action?.run.kind === 'program') ? '' : b.text);
   if (told) return { ...b, text: [told, ...lines].join('\n'), actions: [...(b.actions ?? []), ...more] };
   // 「所得税の改正は？」：そのことばが、変わることの説明に出てくれば、それを
-  const refs = word && !bill ? changesWith([word], ctx.model.visibleUpdates) : [];
-  // 多くて並べられなければ、法律にならなかった案を除いて
-  const list = word ? (changeList([word], refs, false, ctx, typed) ?? changeList([word], refs.filter(r => placeOf(ctx.model, r.u, ctx.today) !== 'stopped'), false, ctx, typed)) : null;
+  const list = word && !bill ? changeList([word], changesWith([word], ctx.model.visibleUpdates), false, ctx, typed) : null;
   return list ? withChanges({ ...list, text: [list.text, ...lines].join('\n') }, { ...a, action: undefined, actions: [...more, ...(a.actions ?? [])] }) : a;
 }
 
@@ -1642,7 +1640,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
     if (first && 'words' in first) {
       // 額のほかのことが、法律や案の中身に書いてあるとき（「所得税の減税は？」）：そのことを先に、額はあとに
       const words = first.words.split(' ');
-      const list = changeList(words, changesWith(words, model.visibleUpdates), false, ctx);
+      const list = words.every(saysWhich) ? changeList(words, changesWith(words, model.visibleUpdates), false, ctx) : null;
       return list ? withChanges({ ...list, text: `${list.text}\n${a.text}` }, lateReply(a)) : handOff(first.words, a, hits, 'revenue', ctx);
     }
     const line = beside ? besideLine(beside, q) : first?.line;
@@ -3929,8 +3927,9 @@ function ansChange({ u, i }: ChangeRef, ctx: ChatContext): ChatReply {
 
 const openChange = ({ u, i }: ChangeRef): ReplyAction => ({ label: 'この動きを開く', run: { kind: 'update', id: rowKey(u, i) } });
 
-/** 1つの答えに並べる、変わることの数。これより多く当たることばは、何のことか決まらない */
+/** 1つの答えに並べる、変わることの数。これより多く当たることばは、何のことか決まらない。名前や呼び方に当たったとき（「減税は？」）は、5つまで */
 const CHANGE_ROWS = 3;
+const NAMED_ROWS = 5;
 /** 変わることの、短い答え：見出しの1文（changeLead）＋1つずつの行と、開くボタン */
 interface ChangeList {
   text: string;
@@ -3945,16 +3944,19 @@ const changeLead = (words: readonly string[], main: boolean): string => {
 };
 /**
  * 変わることを1行ずつ：「・電気自動車の重量税：年3,000円から9,400円を上乗せ。車の重さで決まります（政府の案。2028年5月1日から）」。同じ名前の案
- * （衆議院と参議院に出た、同じことの案）は、1行にまとめる。無ければ・多すぎて何のことか決まらなければ、null
+ * （衆議院と参議院に出た、同じことの案）は、1行にまとめる。多くて並べられなければ、法律にならなかった案を除く。
+ * 無ければ・それでも多すぎて何のことか決まらなければ、null
  */
 function changeList(words: readonly string[], refs: readonly ChangeRef[], main: boolean, ctx: ChatContext, q = ''): ChangeList | null {
   const same = new Map<string, ChangeRef[]>();
-  for (const r of refs) {
+  for (const r of main ? refs : changesMain(words, refs, ctx.model.visibleUpdates)) {
     const key = `${r.u.changes![r.i]!.name}\n${standing(r.u, ctx)}`;
     same.set(key, [...(same.get(key) ?? []), r]);
   }
-  const rows = [...same.values()];
-  if (!rows.length || rows.length > CHANGE_ROWS) return null;
+  const all = [...same.values()];
+  const max = main ? NAMED_ROWS : CHANGE_ROWS;
+  const rows = all.length > max ? all.filter(([r]) => placeOf(ctx.model, r!.u, ctx.today) !== 'stopped') : all;
+  if (!rows.length || rows.length > max) return null;
   const row = ([r, ...more]: ChangeRef[]): string => {
     const c = r!.u.changes![r!.i]!;
     const at = placeOf(ctx.model, r!.u, ctx.today);
@@ -3963,7 +3965,7 @@ function changeList(words: readonly string[], refs: readonly ChangeRef[], main: 
   };
   return {
     text: [changeLead(words, main), ...rows.map(row), ...(rows.length === 1 && FOR_WHOM_RE.test(q) ? forWhom(rows[0]![0]!, ctx) : [])].join('\n'),
-    actions: rows.map(([r]) => (rows.length > 1 ? { ...openChange(r!), label: `「${r!.u.changes![r!.i]!.name}」を開く` } : openChange(r!))),
+    actions: rows.slice(0, CHANGE_ROWS).map(([r]) => (rows.length > 1 ? { ...openChange(r!), label: `「${r!.u.changes![r!.i]!.name}」を開く` } : openChange(r!))),
     refs: rows.map(r => r[0]!)
   };
 }

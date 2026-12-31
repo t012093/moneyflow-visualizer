@@ -113,6 +113,8 @@ describe('ことばを条件に読みかえる', () => {
     // どの「…たら教えて」も、待つのは「が」「を」の前まで
     for (const end of ['が可決されたら教えて', 'が決定したら知らせて', 'が通ったら教えて', 'があったら教えて', 'あったら教えて', 'を見つけたら知らせて', 'が新しくできたら教えて', 'が復活したらすぐに教えて', 'が募集開始になったら連絡して', 'が追加されたら通知して', 'が予算に入ったら、教えて']) expect(standPhrase(`省エネの補助金${end}`), end).toBe('省エネの補助金');
     expect(standPhrase('国籍法の改正案が通ったら教えて')).toBe('国籍法の改正案');
+    // 頼むわけは、待つことばではない
+    for (const why of ['が気になるので', 'が気になっているので、', 'が気になってるから、', 'も気になりますので、', 'が気になっていますが、', 'が気になるんだけど、']) expect(standPhrase(`国籍法の改正案${why}ウォッチして`), why).toBe('国籍法の改正案');
     expect(standPhrase('省エネの補助金の公募が開始されたら教えて')).toBe('省エネの補助金の公募');
     // 「次世代」「もしもの時」の一部や、補助金のことではない「規模」は、名前のうち
     for (const [q, said] of [['次世代の補助金が出たら教えて', '次世代の補助金'], ['もしもの時の手当が出たら教えて', 'もしもの時の手当'], ['児童手当の額が決まったら教えて', '児童手当'], ['次の国会の法案が出たら教えて', '次の国会の法案']] as const) expect(standPhrase(q), q).toBe(said);
@@ -613,6 +615,28 @@ describe('条件に合うものをさがす', () => {
     // 前回見たあと（11月28日）に受付が始まったが、新しく合ったものとしては出さない
     const sum = summarizeWatch({ ...emptyWatch(new Date(SEEN)), conds: [readCond('省エネの補助金')] }, ix, { matterOf: () => null, themeName }, TODAY);
     expect(sum.changes.some(c => /交付申請|練習用/.test(c.text))).toBe(false);
+  });
+
+  it('題を、ふだんのことばで書いた法律案は、正式な名前にあることばでも合う。どちらに合ったかを、理由に言う', () => {
+    const ix = buildWatchIndex({
+      updates: [
+        update({ id: 'curated:iryo', type: 'law', title: '高額療養費を決めるときに、家計への影響を考えることを求める法律案', originalTitle: '国民が安心して医療を受けられるための高額療養費等の制度に係る措置に関する法律案' }),
+        update({ id: 'gian:iryo2', type: 'law', title: '医療の情報を守る法律案', originalTitle: '医療の情報を守る法律案' })
+      ],
+      updatesAt: '2026-12-01T21:00:00.000Z',
+      jgrants: [],
+      jgrantsAt: '',
+      programs: []
+    });
+    const why = (q: string): string[] => hitsOf(readCond(q), ix, TODAY, themeName).map(h => `${h.c.id}：${h.why}`);
+    expect(why('医療の法律')).toEqual(['curated:iryo：正式な名前に「医療」', 'gian:iryo2：題に「医療」']);
+    expect(why('家計の法律')).toEqual(['curated:iryo：題に「家計」']);
+    // ことばが2つ：題と、正式な名前に分かれていても
+    expect(why('家計の医療の法律')).toEqual(['curated:iryo：題に「家計」、正式な名前に「医療」']);
+    expect(why('年金の法律')).toEqual([]);
+    // 「題に…があるものは、いまはありません」と言うのは、正式な名前にも無いとき
+    const seen = (q: string): boolean[] => wordGroupFacts(readCond(q), ix, TODAY, themeName).map(f => f.seen);
+    expect([seen('国民の法律'), seen('年金の法律')]).toEqual([[true], [false]]);
   });
 
   it('3文字までの英字のことばは、ほかの英字のことばの一部には合わない（「さがす」と同じ決まり）', () => {
