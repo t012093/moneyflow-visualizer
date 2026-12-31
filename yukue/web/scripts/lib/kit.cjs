@@ -115,14 +115,29 @@ const liveLog = page => page.evaluate(() => window.__live.map(x => ({ at: x.host
 const settleSay = page => page.clock.runFor(2000);
 
 /**
- * 政策の動きの絞り込みの欄（種類・分野の札、ことばの欄、「定例の発表も出す」）は、絞り込みのボタン #upF で開く（views/UpdatesView.tsx）。
+ * 「政策の動き」には、2つのページがある（state/updatesPage.ts）。
+ *   ふだんのページ … #updates と、行のある1件のアドレス（#updates/動き）。何が、いつから、いくらに変わるか（部分 changes が見る）
+ *   動きの一覧 … UP_LIST（#updates/list）と、条件つきのアドレス（type=…&open=…）、ふだんのページに行の無い1件のアドレス（部分 updates が見る）
+ * upAt は、一覧の中でその1件を開いたアドレス（どの動きも、いつも一覧に出る。all は、ふだん外す発表も並べるとき）。
+ * listOnly は、1件だけのアドレスが、一覧の「この動き」に出る動きか：ふだんのページの行になりうるもの（中身を人が確かめて書いた動き・国会の法案・
+ * 重要度60からの発表。lib/changes.ts）を除いた、残りの動き
+ */
+const UP_LIST = 'updates/list';
+const upAt = (id, all = false) => 'updates/' + new URLSearchParams({ ...(all ? { all: '1' } : {}), open: id }).toString();
+const listOnly = (data, u) =>
+  !(u.changes && u.changes.length) && (u.importance || 0) < 60 && !/^gian:/.test(u.id) && !((data.matters && data.matters.items) || []).some(m => /^gian:/.test(m.id) && (m.updateIds || []).includes(u.id));
+/** そのアドレス（# は付けない）の画面が出るのを待つための、要素のえらび方。「政策の動き」の2つのページは、画面の名前が同じなので、一覧は並びまで待つ */
+const viewSel = hash => `section.view[data-view="${hash.split('/')[0]}"]${hash === UP_LIST ? ' .feed' : ''}`;
+
+/**
+ * 動きの一覧の絞り込みの欄（種類・分野の札、ことばの欄、「定例の発表も出す」）は、絞り込みのボタン #upF で開く（components/updates/ListPage.tsx）。
  * 閉じていれば開く（開いたかどうかは、その画面にいるあいだ覚えている。読み直す・ほかの画面から来ると、閉じた形から）
  */
 async function upOpen(page) {
   const b = page.locator('#upF');
   if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click();
 }
-/** 政策の動きの、ことばの欄に入れる（絞り込みの欄を開いてから） */
+/** 動きの一覧の、ことばの欄に入れる（絞り込みの欄を開いてから） */
 async function upFill(page, text) {
   await upOpen(page);
   await page.fill('#upQ', text);
@@ -134,14 +149,15 @@ async function upFill(page, text) {
  */
 const listedGrants = (data, today) => data.jgrants.items.filter(g => !g.procedure && (!g.end || g.end >= today));
 
-/** 画面と同じ決まり：その分野の、直近14日で重要度の高い動き（同じなら新しい順）。足りなければ前のものを足す */
+/** 画面と同じ決まり：その分野の、直近14日で重要度の高い動き（同じなら新しい順）。足りなければ前のものと、成立しなかった法案を足す */
 function pickByTheme(items, theme, count, today, days = 14) {
   const pool = items.filter(u => !u.noise && u.theme === theme);
   const byWeight = (a, b) => b.importance - a.importance || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
   const age = u => Math.round((Date.parse(today + 'T00:00:00Z') - Date.parse(u.date + 'T00:00:00Z')) / 86400000);
-  const recent = pool.filter(u => age(u) <= days).sort(byWeight);
+  const fresh = u => age(u) <= days && !STOPPED.test((u.stage && u.stage.label) || '');
+  const recent = pool.filter(fresh).sort(byWeight);
   if (recent.length >= count) return recent.slice(0, count);
-  return [...recent, ...pool.filter(u => age(u) > days).sort(byWeight)].slice(0, count);
+  return [...recent, ...pool.filter(u => !fresh(u)).sort(byWeight)].slice(0, count);
 }
 
 /**
@@ -204,6 +220,15 @@ const groupAt = (sources, today) => {
 /** 集めた日時の書き方（lib/dates.ts の collectedText と同じ決まり。docs/dates.md）。「12月3日（木）5:33（きょう）」 */
 const agoAt = (iso, today) => forms.collectedText(iso, today);
 /**
+ * 集めた日が、画面の日より1週間より前なら、その日の書き方と、何日前か（lib/stale.ts の staleOf と同じ決まり）。新しければ null。
+ * 人が法律と法案だけを書き足した日は、案件の記録が動きの一覧より新しいので、「きょう」（いちばん新しい記録の日）から見ると一覧が古いことがある
+ */
+const staleAt = (iso, today) => {
+  const { ymd } = jst(iso);
+  const age = daysUntil(ymd, today);
+  return age > 7 ? { day: forms.dayText(ymd, today), age } : null;
+};
+/**
  * 書体がそろうのを待つ。共通の準備（scripts/lib/faces.cjs）の settle を呼ぶ：サイトの書体の文脈では、書体は文書のはじめから入り、
  * 測る呼び出しも自分でそろえる。ここでは、それを先に済ませる。書体を配らないビルドや、ほかの状態の文脈では、すぐ戻る
  * （書体の CSS が入るのを時間の上限まで待つことはしない）。準備（faces.prepare）のあとで使う
@@ -250,7 +275,7 @@ const yenText = yen => {
 module.exports = {
   BASE, SHOTS, VIEWS, SITE, VIEW_TITLES, SIZES, SCHEMES, HOUR_MS, DAY_MS, JARGON,
   check, skip, inPart, tally, failures, skipped,
-  LIVE, spyLive, liveLog, settleSay, upOpen, upFill,
-  listedGrants, pickByTheme, STOPPED, stopOf, isMovingMatter, daysUntil, jst, todayJst, heldOf, groupAt, agoAt, norm, progRules,
+  LIVE, spyLive, liveLog, settleSay, UP_LIST, upAt, listOnly, viewSel, upOpen, upFill,
+  listedGrants, pickByTheme, STOPPED, stopOf, isMovingMatter, daysUntil, jst, todayJst, heldOf, groupAt, agoAt, staleAt, norm, progRules,
   fontsSettled, useFaces, getJson, yenText
 };

@@ -2,7 +2,7 @@
  * 作ったデータ：いまのデータに無い形（長い文字列、日付の無い項目、こわれた項目、年をまたぐ日時、続けて失敗した情報源など）も、型のとおりに
  * 出るか。同じ作ったデータを、それぞれの画面の部分（home.made・updates.made・find.made・about.made・chat.made）で開く
  */
-const { BASE, check } = require('../../lib/kit.cjs');
+const { BASE, viewSel, check } = require('../../lib/kit.cjs');
 /** 作ったデータで、その大きさのホームを開く。終わりは done()（コンソールの確かめをして、文脈を閉じる） */
 async function openMade(R, size) {
   const { browser, NOW_MS, today } = R;
@@ -133,7 +133,7 @@ async function openMade(R, size) {
     await page.evaluate(v => {
       window.location.hash = v;
     }, view);
-    await page.waitForSelector(`section.view[data-view="${view}"]`);
+    await page.waitForSelector(viewSel(view));
     await page.waitForTimeout(100);
   };
   await page.goto(BASE + '#home');

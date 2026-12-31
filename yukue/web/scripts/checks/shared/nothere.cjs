@@ -56,15 +56,24 @@ async function openNotHere(R, [width, scheme]) {
     if ((m.type() === 'error' || m.type() === 'warning') && !(m.location().url || '').startsWith('https://fonts.')) errors.push(m.text());
   });
   page.on('pageerror', e => errors.push('pageerror: ' + String(e)));
-  /** そのアドレスを新しく開き、1行が出るまで待って、1行・アドレス・読み上げを返す */
-  const arrive = async (hash, view) => {
+  /**
+   * そのアドレスを新しく開き、1行が出るまで待って、1行・アドレス・読み上げを返す。
+   * 1行を出さないはずのときは、かわりに、出るはずのもの（shown のセレクター）を待つ（1行を、出ないまま待ち切らない）
+   */
+  const arrive = async (hash, view, shown = '') => {
     await page.goto(BASE + '#' + hash);
     await page.waitForSelector(`section.view[data-view="${view}"]`);
-    await page.waitForSelector('main .nh-line', { timeout: 8000 }).catch(() => undefined);
-    // 1行の読み上げ（描き終わりのあと）を待つ
-    await page.waitForFunction(() => window.__said.some(t => /ありません。/.test(t)), null, { timeout: 4000 }).catch(() => undefined);
+    if (shown) {
+      await page.waitForSelector(shown, { timeout: 8000 }).catch(() => undefined);
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    } else {
+      await page.waitForSelector('main .nh-line', { timeout: 8000 }).catch(() => undefined);
+      // 1行の読み上げ（描き終わりのあと）を待つ
+      await page.waitForFunction(() => window.__said.some(t => /ありません。/.test(t)), null, { timeout: 4000 }).catch(() => undefined);
+    }
     return {
-      line: await page.locator('main .nh-line').innerText().catch(() => ''),
+      // 1行が無いときに、待たないように
+      line: (await page.locator('main .nh-line').allInnerTexts()).join(''),
       lines: await page.locator('main .nh-line').count(),
       ways: await page.locator('main .nh-line .nh-ways a').evaluateAll(as => as.map(a => [a.getAttribute('href'), a.textContent])),
       hash: await page.evaluate(() => decodeURIComponent(location.hash)),
@@ -72,7 +81,7 @@ async function openNotHere(R, [width, scheme]) {
       first: await page.evaluate(() => {
         // 1行は、その画面の見出しのすぐあと（一覧より上）にある
         const nh = document.querySelector('main .nh-line');
-        const list = document.querySelector('main .feed, main .progs, main .watch > section, main svg.fl, main .home-agenda, main ol.life');
+        const list = document.querySelector('main .feed, main .chg-rows, main .progs, main .watch > section, main svg.fl, main .home-agenda, main ol.life');
         return !!nh && !!list && !!(nh.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING);
       })
     };
