@@ -50,7 +50,7 @@ const cases = require('./lib/cases.cjs');
 const { pinFrom } = require('./lib/pin.cjs');
 const { STEP } = require('./lib/steps.cjs');
 const { setField } = require('./lib/settings.cjs');
-const { progRules, stopOf } = require('./lib/kit.cjs');
+const { progRules, stopOf, staleAt, staleLineOf } = require('./lib/kit.cjs');
 const { openAllRows, readRows, sectionCounts, FIT, LV_WORD } = require('./checks/shared/programs.cjs');
 const { wipeAll } = require('./checks/shared/records.cjs');
 // 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
@@ -320,8 +320,31 @@ async function fallbackPass(browser, F) {
   }
 }
 
+/**
+ * 載せている情報が古いとき（集めてから7日を過ぎた）は、動き・補助金の答えが、いつまでのものかを先に言い、「最近」「いま」と言い切らない
+ * （chat/asOf.ts）。その言い方を、台本の側の決まり（lib/kit.cjs の staleAt・staleLineOf）から作る。新しければ、ふだんの言い方
+ */
+function agedWords(today) {
+  const data = { updates: dataJson('updates/latest.json'), jgrants: dataJson('programs/jgrants.json'), matters: dataJson('matters.json') };
+  const oldMoves = staleAt(data.updates.generatedAt, today);
+  const oldGrants = data.jgrants && staleAt(data.jgrants.generatedAt, today);
+  return {
+    oldMoves,
+    oldGrants,
+    /** 動きを並べる答えの、はじめの1行（改行つき） */
+    lead: oldMoves ? `${staleLineOf(data, today, false)}\n` : '',
+    /** 受付中の補助金（Jグランツ）の数の行 */
+    grantsLine: oldGrants
+      ? new RegExp(`${oldGrants.day}までに集めた補助金（Jグランツ）のうち、いま受付中は([\\d,]+)件です。そのあとに始まった補助金は、入っていません。`)
+      : /受付中の補助金（Jグランツ）は([\d,]+)件です。/
+  };
+}
+
 async function runOne(browser, c, size, scheme, where) {
   const BASE = site(c.name) + '/';
+  /** 今日（画面の時計の日。日本時間） */
+  const pinDay = new Date(NOW + 9 * HOUR_MS).toISOString().slice(0, 10);
+  const { oldMoves, oldGrants, lead, grantsLine } = agedWords(pinDay);
   const context = await browser.newContext({
     viewport: { width: size.width, height: size.height },
     colorScheme: scheme,
@@ -910,8 +933,6 @@ async function runOne(browser, c, size, scheme, where) {
         await idle();
         return { t: await answerText(), acts: await acts(), hash: await hash() };
       };
-      /** 今日（画面の時計の日。日本時間） */
-      const pinDay = new Date(NOW + 9 * HOUR_MS).toISOString().slice(0, 10);
       const rules = progRules(pinDay);
       /** 行のいちばん左（いつまで）の文と、データから、その制度の状態のことば。締切の無い制度は、行のいちばん左にあることば（「通年」「春と秋」「入学時など」）のまま */
       const wordOf = (p, when) => {
@@ -966,7 +987,7 @@ async function runOne(browser, c, size, scheme, where) {
       // 答えの並びは、開いた画面の並びとくらべる）
       const openCards = all.filter(x => x.word === '受付中');
       const openNames = listed(calls.t);
-      const jgLine = /受付中の補助金（Jグランツ）は([\d,]+)件です。/.exec(calls.t);
+      const jgLine = grantsLine.exec(calls.t);
       check(
         where,
         'かんたん応答「いま受付中の補助金は？」：受付中の制度を、開いた「すべての制度」の受付中のカードと同じ並び（締切の近い順）・同じ締切で。答えのあとは「制度をさがす」のすべての制度',
@@ -1002,7 +1023,7 @@ async function runOne(browser, c, size, scheme, where) {
         jgBack = await useCase(jgMade.files);
         await visit('home', 'ホーム');
         jgCalls = await asked('いま受付中の補助金は？');
-        jgL = /受付中の補助金（Jグランツ）は([\d,]+)件です。/.exec(jgCalls.t);
+        jgL = grantsLine.exec(jgCalls.t);
       }
       cases.ran(where, 'かんたん応答：受付中の補助金（Jグランツ）の数とボタン', jgMade ? jgMade.item : { id: jgLine ? `${jgLine[1]}件` : '-' }, '受付中の補助金（Jグランツ）が0件', jgMade && jgMade.from);
       check(where, 'かんたん応答「いま受付中の補助金は？」：受付中の補助金（Jグランツ）の数を言う（無ければ作る）', !!jgL, jgCalls.t.slice(0, 200));
@@ -1039,7 +1060,7 @@ async function runOne(browser, c, size, scheme, where) {
         const again = await asked('いま受付中の補助金は？');
         await lastMsg().locator('.ch-acts .act', { hasText: '受付中の補助金を表示' }).click();
         await modeOn('受付中の補助金');
-        const said = (/受付中の補助金（Jグランツ）は([\d,]+)件です。/.exec(again.t) || [])[1];
+        const said = (grantsLine.exec(again.t) || [])[1];
         const opened = { q: await page.inputValue('#jgQ').catch(() => null), area: await page.inputValue('#jgArea').catch(() => null), n: await jgCount() };
         check(
           where,
@@ -1288,8 +1309,8 @@ async function runOne(browser, c, size, scheme, where) {
           where,
           'かんたん応答「半導体に関する最近の動きは？」：事業の一覧が届かないままなら、決まった長さで待つのをやめ、「いま調べきれませんでした」と先に言ってから、最近の動き（ボタンは、さがすを先に、一覧を2つめに）。画面は動かさず（「AIに聞く」も開いたまま、フォーカスもその中）、答えの下に一覧を開くボタン',
           held.length === 1 &&
-            late.t.startsWith('「半導体」ということばは、いま調べきれませんでした。かわりに、最近の動きを並べます。') &&
-            /\n・12月\d+日（.）/.test(late.t) &&
+            late.t.startsWith(`${lead}「半導体」ということばは、いま調べきれませんでした。かわりに、${lead ? 'その時点で新しい動き' : '最近の動き'}を並べます。`) &&
+            /\n・(?:\d{4}年)?\d+月\d+日（.）/.test(late.t) &&
             !late.t.includes('決まった規則では答えられません') &&
             late.acts[0] === '「半導体」でさがす' &&
             late.acts[1] === '政策の動きを表示' &&
@@ -1367,7 +1388,7 @@ async function runOne(browser, c, size, scheme, where) {
           '半導体の補助金は？',
           '半導体',
           '「制度をさがす」を表示',
-          '名前や説明に「半導体」とある制度や、受付中の補助金（Jグランツ）は、いまの一覧にはありません。\n下のボタンで、政策の動きや国の事業を「半導体」でさがせます。'
+          `名前や説明に「半導体」とある制度や、受付中の補助金（Jグランツ）は、いまの一覧にはありません。${oldGrants ? `補助金は、${oldGrants.day}までに集めたものです。` : ''}\n下のボタンで、政策の動きや国の事業を「半導体」でさがせます。`
         ],
         ['半導体に関する最近の動きは？', '半導体', '政策の動きを表示'],
         ['児童手当の予算は？', '児童手当', 'この制度を開く'],
@@ -1409,17 +1430,18 @@ async function runOne(browser, c, size, scheme, where) {
       }
       // 話題が、打ったままのひとつながりのことばでないとき（時・ようす・一覧そのものを言う語、かなで切れることば、制度の名前）は、
       // 答えられないと言わず、さがすボタンも出さない（いままでどおりの答え）。制度のお金を聞いても、使うお金（予算・支出）でなければ、制度の説明
+      const newMoves = lead ? `${lead}その時点で新しい動きです。` : '最近の動きです。';
       for (const [q, head] of [
-        ['今週の動きは？', '最近の動きです。'],
+        ['今週の動きは？', newMoves],
         ['人気の補助金は？', '制度の一覧で、'],
-        ['働き方改革の動きは？', '最近の動きです。'],
+        ['働き方改革の動きは？', newMoves],
         ['買い物弱者の補助金は？', '制度の一覧で、'],
         ['児童手当はいくら出る？', '児童手当は、'],
         ['出産育児一時金はいくら出ますか？', '出産育児一時金は、']
       ]) {
         await visit('home', 'ホーム');
         const a = await asked(q);
-        check(where, `かんたん応答「${q}」：いままでどおり「${head}」と答え、答えられないとは言わない。さがすボタンを出さない`, a.t.startsWith(head) && !a.t.includes('決まった規則では答えられません') && !a.acts.some(x => x.endsWith('でさがす')), a);
+        check(where, `かんたん応答「${q}」：「${head.slice(lead && head.startsWith(lead) ? lead.length : 0)}」と答え、答えられないとは言わない。さがすボタンを出さない`, a.t.startsWith(head) && !a.t.includes('決まった規則では答えられません') && !a.acts.some(x => x.endsWith('でさがす')), a);
       }
 
       // 聞かれたことに答えて、そのページを開く（かなの「すくない」・税率がいつ変わるか・国の予算の全体・2つをならべた質問・前の答えの続き）
@@ -1555,7 +1577,7 @@ async function runOne(browser, c, size, scheme, where) {
           await ask(`「${u.title}」をわかりやすく説明して`);
           await idle();
           const a = await lastMsg().innerText();
-          const m = /いまの段階は「(.+?)」です。/.exec(a);
+          const m = (oldMoves ? /までの記録では、「(.+?)」の段階です。そのあとの動きは、入っていません。/ : /いまの段階は「(.+?)」です。/).exec(a);
           said.push({ id: u.id, data: u.stage ? u.stage.label : null, said: m ? m[1] : null });
         }
         // 属する案件がその段階にまだ着いていなければ「…に向けて進行中」（lib/updates.ts の updateStage。政策の動きの行と同じことば）
