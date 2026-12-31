@@ -658,8 +658,14 @@ function openedProgram({ model, state }: ChatContext): Program | undefined {
   return state.view === 'find' && state.arg ? model.programs.find(x => x.id === argText(state.arg)) : undefined;
 }
 
-/** 名前を言わない「支援金」のことか（「支援金はいくら？」「この支援金はいつから？」）。開いている制度が支援金なら（高等学校等就学支援金）、その制度のことなので、ちがう */
-const bareAid = (q: string, ctx: ChatContext): boolean => /^(?:この|その)?支援金(?:[のはっがをもに?？。]|$)/.test(q) && !openedProgram(ctx)?.name.includes('支援金');
+/**
+ * 働き方や収入を言って、「支援金」のことを聞いているか（「パートでも支援金はもらえる？」「年収500万円だと支援金は？」「子どもがいると支援金は増える？」）。
+ * さがしている支援金（「個人事業主が使える支援金は？」）や、学校・災害の支援金は、ちがう
+ */
+const WORKER_AID_RE =
+  /(?:(?:自営業|個人事業主|フリーランス|パート|バイト|派遣|会社員|正社員|公務員|働|年収|収入|所得|給[与料]|年金|扶養|主[婦夫]|無職|[0-9][歳才]).{0,14}(?:でも|ても|も|だと|たら|ると|れば|なら|は|、)支援金(?:[のはっがをもに?？。]|$)|(?:子ども|子供|こども|子)が.{0,8}(?:と|ば|ら|、)支援金[はがも]?(?:増|足さ|加算|高く|いくら))/;
+/** 名前を言わない「支援金」のことか（「支援金はいくら？」「この支援金はいつから？」と、上の聞き方）。開いている制度が支援金なら（高等学校等就学支援金）、その制度のことなので、ちがう */
+const bareAid = (q: string, ctx: ChatContext): boolean => (/^(?:この|その)?支援金(?:[のはっがをもに?？。]|$)/.test(q) || WORKER_AID_RE.test(q)) && !openedProgram(ctx)?.name.includes('支援金');
 
 /** 予算の項目の名前を、文のはじめに言っているか（「公共事業はまだ申し込める？」「義務教育（先生の給与）は？」）。own（開いている制度の名前）の中のことばは、数えない（年金生活者支援給付金を開いた「年金が年100万円ですが、もらえますか」） */
 const startsWithBudget = (t: string, ctx: ChatContext, own = ''): boolean => {
@@ -1345,7 +1351,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   const watching = state.view === 'watch' ? move?.m : null;
   const opened = quoted ? undefined : move?.u;
   // 「支援金はいくら？」は、説明に「支援金」とある動きのこと（消費税の税率を下げる法律の「就業者負担軽減支援金」）。その動きを開いているか、そう書いた動きが1件だけのとき
-  const aids = !quoted && bareAid(q, ctx) && !/高校|学校|授業料|子ども|子育て|被災|災害|医療/.test(q) ? model.updates.filter(u => u.summary.includes('支援金')) : [];
+  const aids = !quoted && bareAid(q, ctx) && !(WORKER_AID_RE.test(q) ? /高校|学校|授業料|子育て|被災|災害|医療/ : /高校|学校|授業料|子ども|子育て|被災|災害|医療/).test(q) ? model.updates.filter(u => u.summary.includes('支援金')) : [];
   const thisOne = THIS_MOVE_RE.test(q);
   // 「この件はどうなってる？」「この予算はいつ決まる？」は、案件の進み具合（「その後どうなった？」と同じ答え）。動きの記録がまだ無い案件も
   if (watching && thisOne && !quoted && (!opened || /どうな|進み|段階|いつ(?:ごろ|頃)?(?:決ま|成立|通)/.test(q))) {
@@ -3852,7 +3858,7 @@ const changeLead = (words: readonly string[], main: boolean): string => {
  * 変わることを1行ずつ：「・電気自動車の重量税：年3,000円から9,400円を上乗せ。車の重さで決まります（政府の案。2028年5月1日から）」。同じ名前の案
  * （衆議院と参議院に出た、同じ中身のもの）は、1行にまとめる。無ければ・多すぎて何のことか決まらなければ、null
  */
-function changeList(words: readonly string[], refs: readonly ChangeRef[], main: boolean, ctx: ChatContext): ChangeList | null {
+function changeList(words: readonly string[], refs: readonly ChangeRef[], main: boolean, ctx: ChatContext, q = ''): ChangeList | null {
   const same = new Map<string, ChangeRef[]>();
   for (const r of refs) {
     const key = `${r.u.changes![r.i]!.name}\n${standing(r.u, ctx)}`;
@@ -3866,11 +3872,18 @@ function changeList(words: readonly string[], refs: readonly ChangeRef[], main: 
     return `・${c.name}：${changeSay(c)}${c.note ? `。${c.note}` : ''}（${standing(r!.u, ctx)}${more.length ? `が${more.length + 1}つ` : ''}${from && `。${from}`}）`;
   };
   return {
-    text: [changeLead(words, main), ...rows.map(row)].join('\n'),
+    text: [changeLead(words, main), ...rows.map(row), ...(rows.length === 1 && FOR_WHOM_RE.test(q) ? forWhom(rows[0]![0]!, ctx) : [])].join('\n'),
     actions: rows.map(([r]) => (rows.length > 1 ? { ...openChange(r!), label: `「${r!.u.changes![r!.i]!.name}」を開く` } : openChange(r!))),
     refs: rows.map(r => r[0]!)
   };
 }
+/** 自分も対象か・だれが対象かを聞いていること（「ベビーシッターの控除はだれが使える？」） */
+const FOR_WHOM_RE = /だれ|誰|対象|条件(?!(?:が|は|も)?(?:変|厳|緩|ゆる|きび))|使え|もらえ|受け(?:取|ら)/;
+/** その変わることの「だれに関係」の行。成立しなかった案には、出さない */
+const forWhom = ({ u, i }: ChangeRef, ctx: ChatContext): string[] => {
+  const who = isStopped(u, ctx.model.matterOf(u.id)) ? undefined : (u.changes![i]!.qa ?? u.qa)?.who;
+  return who ? [`・だれに関係：${who}`] : [];
+};
 /** 変わることの短い答えに、ほかの答え（a）のボタンと出典を足す */
 const withChanges = ({ text, actions, refs }: ChangeList, a: ChatReply): ChatReply => ({
   ...a,
@@ -3937,7 +3950,7 @@ function changeLate(q: string, a: ChatReply, ctx: ChatContext): ChatReply | null
   const said = hit ? { words: spokenWords(q, hit.words), refs: [hit, ...hit.twins], main: true } : changesFor(q, nounWords(q).split(' '), ctx.model.visibleUpdates);
   // 「年金は変わる？」のように、載せていないと答えられた質問には、1つのことばで当たるだけの行（公務員の遺族への年金）を足さない
   if (!hit && !unknown && said.words.length < 2) return null;
-  const list = changeList(said.words, said.refs, said.main, ctx);
+  const list = changeList(said.words, said.refs, said.main, ctx, q);
   if (!list) return null;
   // 「見つかりませんでした。かわりに、最近の動きを並べます。」の並びは、要らなくなる
   const lead = unknown ? (said.main && MOVED_RE.test(q) ? '' : UNKNOWN_LINE) : a.text.includes('かわりに、') ? cutOld(a.text, ctx)[0] : `${a.text}\n`;

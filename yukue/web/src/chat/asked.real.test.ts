@@ -102,7 +102,15 @@ describe('かんたん応答：暮らしの中の聞き方（実際のデータ�
       for (const u of news) expect(ask(q, open(`updates/${u.id}`)).action?.run, q).toEqual({ kind: 'update', id: row(u) });
     }
     for (const q of ['支援金はいくら？', '支援金の対象は？']) expect(programs(q, 'find/shugaku'), q).toEqual(['shugaku']);
-    for (const q of ['就学支援金はいくら？', '支援金 高校']) expect(programs(q), q).toEqual(['shugaku']);
+    for (const q of ['就学支援金はいくら？', '支援金 高校', '高校の支援金はいくら？', '公立高校でも支援金はもらえる？', '私立高校に通う子どもの支援金は？']) expect(programs(q), q).toEqual(['shugaku']);
+  });
+
+  it('働き方や収入を言って「支援金」のことを聞かれたら、働く人への支援金。学校・災害の支援金と、さがしている支援金は、ちがう', () => {
+    const news = model.updates.filter(u => u.changes?.some(c => c.name.includes('支援金')));
+    const row = (u: (typeof news)[number]): string => rowKey(u, u.changes!.findIndex(c => c.name.includes('支援金')));
+    const mine = (q: string): boolean => news.some(u => [ask(q).action, ...(ask(q).actions ?? [])].some(a => a?.run.kind === 'update' && a.run.id === row(u)));
+    if (news.length === 1) for (const q of ['自営業でも支援金はもらえる？', 'フリーランスでも支援金はもらえる？', 'パートでも支援金はもらえる？', '個人事業主も支援金の対象？', '年収500万円でも支援金はもらえる？', '年金をもらっていても支援金はもらえる？', '専業主婦でも支援金はもらえる？', '子どもがいると支援金は増える？']) expect(mine(q), q).toBe(true);
+    for (const q of ['個人事業主が使える支援金は？', '自営業の支援金はある？', '私立高校でも支援金はもらえる？', '年収600万円の家庭でも高校の支援金はもらえる？', '被災したら支援金はもらえる？', '学生でも支援金はもらえる？']) expect(mine(q), q).toBe(false);
   });
 
   it('開いた法律のことを「この法律は」と聞かれたら、その法律。何も開いていなければ、法律の一覧', () => {
