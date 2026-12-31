@@ -332,6 +332,28 @@ describe('変わることの答え', () => {
     expect(ask('固定資産税は上がる？', undefined, data).text).toBe('「固定資産税」の税率や、それが変わる時期は、載せていません。「固定資産税」だけの額は、お金の流れのデータにはありません。');
   });
 
+  it('もののことで聞いた税（「車の税金」）：国の税収の全体ではなく、名前か呼び方に、そのものと税の両方がある変わることを。無ければ、額が無いことだけ', () => {
+    const over = [
+      move('jido-zei', '古い車の税の上乗せをなくすよう求める法律案', 'open', [change('古い車の、自動車税の上乗せ', { aka: ['自動車税の上乗せ'], to: '上乗せを、なくす', label: '国に求める' })]),
+      move('akiya', '家の税の法律案', 'open', [change('人の住んでいない家などの税', { aka: ['空き家の税金'], to: '市区町村が決められる' }), change('マンションの短い期間の売り買いの税', { to: '重くする' }), change('家事を手伝う人の税', { to: '軽くする' })]),
+      move('densha', '電車の税の法律案', 'open', [change('電車の税', { to: '軽くする' })])
+    ];
+    const data: AppData = { ...DATA, updates: { ...DATA.updates, items: [...DATA.updates.items, ...over.map(x => x.u)] }, matters: { ...DATA.matters, items: [...DATA.matters.items, ...over.map(x => x.m!)] } };
+    const names = (q: string): string[] => ask(q, undefined, data).text.split('\n').flatMap(l => /^・(.+?)：/.exec(l)?.[1] ?? []);
+    const CARS = ['電気自動車の重量税', '古い車の、自動車税の上乗せ'];
+    for (const q of ['車の税金はどうなる？', '車の税金は？', '自動車の税金は上がる？', 'マイカーにかかる税金は？', 'くるまの税金は変わる？', '車検の税金は？', '車にはどんな税金がかかる？']) expect(names(q).sort(), q).toEqual([...CARS].sort());
+    // 「家」は「家事」のことではない。住まいの言い方は、どれも同じ
+    for (const q of ['家の税金は？', '住宅の税金はどうなる？', 'マンションの税金は上がる？']) expect(names(q).sort(), q).toEqual(['マンションの短い期間の売り買いの税', '人の住んでいない家などの税'].sort());
+    expect(names('電車の税金は？')).toEqual(['電車の税']);
+    // 「電気」は、「電気自動車」のことではない
+    expect(names('電気の税金は？')).toEqual([]);
+    // 変わることを聞いていなければ、額が無いことも言う
+    expect(ask('車の税金は？', undefined, data).text.split('\n').slice(0, 2)).toEqual(['「車の税金」だけの額は、お金の流れのデータにはありません。', '「車の税金」のことは、次の動きの説明にあります。']);
+    expect(ask('車の税金はどうなる？', undefined, data).text.split('\n')[0]).toBe('「車の税金」のことは、次の動きの説明にあります。');
+    // 変わることの無いもの
+    expect(ask('土地の税金は？', undefined, data).text).toBe('「土地の税金」だけの額は、お金の流れのデータにはありません。');
+  });
+
   it('「減税は？」：呼び方や説明に「減税」とある変わることを、5つまで並べる。多ければ、成立しなかった案を除き、それでも多ければ、税の動きの並び。開くボタンは3つまで', () => {
     const cut = (id: string, name: string, fate: Fate): ReturnType<typeof move> => move(id, `${name}を下げる法律案`, fate, [change(name, { aka: [`${name}の減税`], to: '下げる' })], { type: 'tax' });
     const extra = [cut('a', '船の税', 'open'), cut('b', '港の税', 'law'), cut('c', '橋の税', 'open'), cut('d', '道の税', 'lost'), cut('e', '川の税', 'open')];

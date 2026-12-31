@@ -247,6 +247,33 @@ export function changesMain(words: readonly string[], refs: readonly ChangeRef[]
   return near.length ? near : refs;
 }
 
+/** 聞くときのことばだけでできているか（「今年」「国」「人」）。もののことではない */
+export const askingOnly = (word: string): boolean => ASKING_ONLY.test(normalizeText(word));
+
+/** 同じもののことを言うことば（聞かれたことば、変わることの名前の中のことば）：車（電車や自転車は、ちがう）と、住まい（「家事」「家賃」の「家」は、ちがう） */
+const SAME_THINGS: readonly (readonly [RegExp, RegExp])[] = [
+  [/^(?:くるま|クルマ|マイカー|車検|.*(?<![電列]|自転|消防|救急)車)$/u, /(?<![電列]|自転|消防|救急)車(?!(?!税|重量税)\p{Script=Han})/u],
+  [/^(?:家|自宅|住宅|住居|住まい|すまい|不動産|マイホーム|一軒家|戸建て?|持ち家|(?:新築|中古|分譲|タワー)?マンション|タワマン)$/u, /家(?!(?!税)\p{Script=Han})|住宅|マンション/u]
+];
+/** 変わることの名前が、そのもののことを言っているか。「税」のほかの漢字が続くなら、ほかのことばの一部（「電気自動車」は「電気」のことではない） */
+function tellerOf(thing: string): (said: string) => boolean {
+  const same = SAME_THINGS.find(([asked]) => asked.test(thing))?.[1];
+  if (same) return said => same.test(said);
+  const word = normalizeText(thing);
+  return said => said.split(word).slice(1).some(after => !/^(?!税)\p{Script=Han}/u.test(after));
+}
+/**
+ * そのもの（「車」「マンション」）にかかる税の、変わること：名前か呼び方に、そのものと税の両方がある変更（「電気自動車の重量税」「古い車の税金」）。新しい順
+ */
+export function taxChangesOf(thing: string, updates: readonly UpdateItem[]): ChangeRef[] {
+  const tells = tellerOf(thing);
+  return updates
+    .flatMap(u => (u.changes ?? []).map((c, i) => ({ u, i, says: [c.name, ...(c.aka ?? [])].map(normalizeText) })))
+    .filter(({ says }) => says.some(s => s.includes('税') && tells(s)))
+    .map(({ u, i }) => ({ u, i }))
+    .sort(newer);
+}
+
 /** 「所得税の改正」の「改正」のように、どの変更のことかを言わないことば */
 const PLAIN_TURN = /^(?:法?改[正定](?:法|案|法案)?|見直し?|変更)$/;
 export const saysWhich = (word: string): boolean => !PLAIN_TURN.test(normalizeText(word));

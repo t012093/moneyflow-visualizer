@@ -49,12 +49,12 @@ import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, o
 import { basicAsk, saysNation, turnsAsk, type BasicAsk } from './basics.ts';
 import { billByNumber } from './billNumber.ts';
 import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billLate, billMentioned, billsAbout, enactedLine, lateBills, lawAside, lawsPassedIn, onOpened, saidSponsor, sponsorName, type BillHelp } from './bills.ts';
-import { changeNamed, changeSaid, changesFor, changesMain, changesWith, saysWhich, spokenWords, type ChangeHit, type ChangeRef } from './changeSaid.ts';
+import { askingOnly, changeNamed, changeSaid, changesFor, changesMain, changesWith, saysWhich, spokenWords, taxChangesOf, type ChangeHit, type ChangeRef } from './changeSaid.ts';
 import { DRAFT_NAMES, draftBudget } from './draftBudget.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
 import { flowAsk, landsAsk, landsOnly, lowAsk, paidToAsk, partOnlyAsk, partsAsk, perHeadAsk, recordAsk, spentAsk, trendAsk, type PartsAsk, whatAsk, whichYearAsk, whyAsk, withoutLands, withoutYears, yearsOnly } from './flowAsk.ts';
 import { findGrants, GRANT_WHO, grantLines, grantLinks, grantNote, grantsAct, ownGrants, prefAt, prefNote, prefOf, prefShort, topicParts, type GrantsFound } from './grants.ts';
-import { absentIn, crisisIn, NEEDS, needsIn, TAX, whichAsk, withoutNeeds, type Absent, wayAsk, WORK_DESK } from './needs.ts';
+import { absentIn, crisisIn, NEEDS, needsIn, TAX, TAX_STEP, whichAsk, withoutNeeds, type Absent, wayAsk, WORK_DESK } from './needs.ts';
 import { isOf, officeAsk, underOf, type OfficeAsk } from './office.ts';
 import { only, plain, withoutLead } from './only.ts';
 import { firstLinks, updateLinks } from './links.ts';
@@ -66,7 +66,7 @@ import { onlySaid, saidIn, statementsOf, type Said } from './said.ts';
 import { kindsAsk, MORE, nameIn, sidesAsk, type Side } from './sides.ts';
 import { CLOSE, ELDER, HOME, ME } from './signs.ts';
 import { siteAnswer, type SiteOpen } from './site.ts';
-import { besideLine, besideTax, taxFirst, taxLawAsk } from './taxes.ts';
+import { besideLine, besideTax, taxedThing, taxFirst, taxLawAsk } from './taxes.ts';
 import { BOTH_HOUSES, DIET_RECORD, DIET_RECORD_SAY, differAsk, SESSIONS, termAsk, termBare, termHowAsk, termLate, termSources, TERMS, type Term } from './terms.ts';
 import { TALK_SOS, talkLine, UNKNOWN_LINE } from './texts.ts';
 import type { ChatContext, ChatProvider, ChatReply, ReplyAction, ThinBill } from './types.ts';
@@ -370,6 +370,17 @@ const SAID_AS: readonly (readonly [RegExp, string])[] = [
   [/動き(?=ませ)/g, '動いてい'],
   // 「食品の消費税はどうなった？」を、食品の表示の決まりのことにしない
   [/(?<![\p{Script=Han}ー])食品(?=の?消費税)/gu, '食料品'],
+  // 「会社の税金は？」「お酒にかかる税金は？」：その税の名前で。「会社の税金の払い方」は、手続きのこと（chat/needs.ts の ABSENT）
+  ...(
+    [
+      ['(?:株式会社|会社|法人|企業)', '法人税'],
+      ['(?:消費|買い?物)', '消費税'],
+      ['酒', '酒税'],
+      ['(?:たばこ|タバコ|煙草)', 'たばこ税'],
+      ['ガソリン', 'ガソリン税'],
+      ['復興', '復興特別所得税']
+    ] as const
+  ).map(([thing, tax]) => [new RegExp(`(?<![\\p{Script=Han}\\p{Script=Katakana}ー])${thing}(?:の|に(?:かか|掛か)る)税金?(?![\\p{Script=Han}ー]|${TAX_STEP})`, 'gu'), tax] as const),
   // 「車の法案は？」は、名前に「自動車」がある法案のこと（1字のことばは、話題として読まない：chat/bills.ts の topicOf）
   [/(?<![\p{Script=Han}\p{Script=Katakana}ー])(?:車|くるま|クルマ)(?=(?:の|に関する|をめぐる)(?:法律?案|法改正))/gu, '自動車'],
   // 「改正育児・介護休業法はいつ施行？」は、その法律の改正のこと
@@ -1693,6 +1704,9 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   const otherTax = taxWord && !/^(?:国|新|増|減|納|課|免|間接|直接|地方)?税$|増税|減税/.test(taxWord) ? taxWord : undefined;
   if (taxQ && /税率/.test(rest)) return ansSeek(nounWords(q), q, hits, ctx);
   if (otherTax) return ansOtherTax(otherTax, ctx, q);
+  // 「車の税金はどうなる？」「マンションの税金は？」：国の税収の全体ではなく、そのものにかかる税のこと
+  const taxedOn = taxQ && !rank && !topTax ? taxedThing(q) : null;
+  if (taxedOn && !askingOnly(taxedOn.thing)) return ansOtherTax(taxedOn.said, ctx, q, taxChangesOf(taxedOn.thing, model.visibleUpdates));
   // 予算でも税でもないもの（「一番多い病気は？」「出生率が下がったのは？」）は、予算の項目をくらべて答えない。さがすことばは、「一番多い」を除く
   if ((rank || BIGGEST_RE.test(rest)) && otherThanMoney(rest)) return ansSeek(nounWords(q.replace(/(?:一番|いちばん)[^のはがをに]{1,3}?[いく]/, '')), q, hits, ctx);
   // 「いちばん小さい」「いちばん増えた」「いちばん減った」は、そのものさしで（いちばん大きいものを答えない）
@@ -2282,18 +2296,19 @@ function ansTotal(ctx: ChatContext): ChatReply {
 
 /**
  * 財源の名前にない税を聞かれたとき：「その他の税」の説明にある税なら、その財源で。なければ、額が無いことを言って、財源のページのボタンだけ（画面は動かさない）。
- * その税を変える案や法律があれば（「自動車税は下がる？」に、古い車の上乗せをなくす案）、それも。変わることを聞いていれば、それだけを
+ * その税を変える案や法律があれば（「自動車税は下がる？」に、古い車の上乗せをなくす案）、それも。変わることを聞いていれば、それだけを。
+ * もののことで聞かれたとき（「車の税金」）は、tax がその言い方で、of が、そのものの税の変わること（無ければ空）
  */
-function ansOtherTax(tax: string, ctx: ChatContext, q = ''): ChatReply {
-  const src = ctx.model.budget.src.find(s => s.tax && s.desc.includes(tax));
-  const turns = /変わ|かわっ|上が|下が|高くな|安くな|値上|なくな|廃止/.test(q);
+function ansOtherTax(tax: string, ctx: ChatContext, q = '', of?: readonly ChangeRef[]): ChatReply {
+  const src = of ? undefined : ctx.model.budget.src.find(s => s.tax && s.desc.includes(tax));
+  const turns = /変わ|かわっ|上が|下が|高くな|安くな|値上|なくな|廃止|どうな[るっ]/.test(q);
   const pays = !turns && /いつ.{0,8}(?:払|はら|納|おさめ)|納期/.test(q);
   // 「酒税が変わったのは10月だったかな」「住民税はいつ払うの」：聞かれたことも、載せていないと言う
   const asked = turns ? `「${tax}」の税率や、それが変わる時期は、載せていません。` : pays ? `「${tax}」を払う時期は、載せていません。` : '';
   const none = `「${tax}」だけの額は、お金の流れのデータにはありません。`;
   if (!src) {
     const a: ChatReply = { text: `${asked}${none}`, actions: [{ label: 'お金の流れを表示', run: { kind: 'view', view: 'flow' } }, { label: searchLabel(tax), run: { kind: 'search', query: tax } }] };
-    const { words, refs, main } = changesFor(q, [tax], ctx.model.visibleUpdates, !pays);
+    const { words, refs, main } = of ? { words: [tax], refs: of, main: of.length > 0 } : changesFor(q, [tax], ctx.model.visibleUpdates, !pays);
     const list = main ? changeList(words, refs, main, ctx, q) : null;
     return list ? withChanges({ ...list, text: turns ? list.text : `${none}\n${list.text}` }, a) : a;
   }

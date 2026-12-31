@@ -57,7 +57,7 @@ const STATE = '(?:(?:審議|いまの?|今の?)?状況|段階|提出(?:された
 /** 国会が閉じても、次の国会へ続けること（まだ審議中のうち） */
 const KEPT = '(?:(?:継続審[議査]|閉会中審査)(?:に|と)?(?:なった|なって(?:い)?る|された|中)?)';
 /** この先のこと（「審議中の法案はどうなる？」「いつ成立する？」）。見通しは、記録に無い */
-const AHEAD = '(?:(?:この先|今後|これから)?の?(?:どう(?:な(?:りそう|って(?:い)?く|る)|なの)|見通し|ゆくえ|行方)|いつ(?:ごろ|頃)?(?:成立|可決|決ま)(?:する|される|りそう|しそう|る|します|されます))';
+const AHEAD = '(?:(?:この先|今後|これから)?の?(?:どう(?:な(?:りそう|って(?:い)?く|る)|なの)|見通し|ゆくえ|行方)|いつ(?:ごろ|頃)?(?:成立|可決|決ま|通)(?:する|される|りそう|しそう|る|します|されます|ります))';
 
 /** これから成立する法律（「来年成立する法律は？」「年内に可決されそうな法案は？」） */
 const COMING = '(?:成立|可決|公布)(?:(?:する|される)(?:予定|見込み|見通し)?の?|します|されます|(?:され|し)そうな?|(?:予定|見込み|見通し)の?)';
@@ -96,7 +96,9 @@ export function billAsk(typed: string): BillAsk | null {
   if (!others && !/法律?案/.test(q) && !(/国会|議院|[衆参]院/.test(q) && /審議|議論|話し合/.test(q)) && !((now || stop || new RegExp(STOPPED).test(q)) && /法律/.test(q))) return null;
   if (/とは(?:何|なに|なん)?(?:ですか)?$|って(?:何|なに|なん)(?:ですか)?$/.test(q) || !only(q, BILL, '法律', HOUSE, KEPT, STOPPED, NOW, AHEAD, 'どうなった', PASSED, STATE, WHERE, KEY, ...(now ? [ELSE, '案件', '見たい|みたい', 'ど(?:れ|の)(?:くらい|ぐらい)'] : []))) return null;
   const house = /衆/.test(q) ? '衆議院' : /参/.test(q) ? '参議院' : null;
-  const want = new RegExp(STOPPED).test(q) ? 'stopped' : now || !/法/.test(q) ? 'now' : new RegExp(PASSED).test(q) ? 'passed' : 'all';
+  // 「法案はいつ成立する？」の「成立」は、これからのこと（成立した法律を並べない）
+  const past = q.replace(new RegExp(AHEAD, 'g'), '');
+  const want = new RegExp(STOPPED).test(q) ? 'stopped' : now || !/法/.test(q) ? 'now' : new RegExp(PASSED).test(past) ? 'passed' : 'all';
   const ahead = want !== 'passed' && want !== 'stopped' && new RegExp(AHEAD).test(q);
   return { want, house, stop: stop === '未了' ? '審議未了' : stop, oneHouse: /可決|通/.test(q), ...(kept ? { kept } : {}), ...(ahead ? { ahead } : {}) };
 }
@@ -173,7 +175,7 @@ const OF_MEMBERS = 'の(?:選挙|定数|人?数|給(?:[与料]|付金?)|負担|�
 /** だれが出したか（「参議院議員が出した」「野党の衆議院議員が提出した」「内閣提出の」「議員立法の」）。「内閣府設置法」「議員歳費法」の「内閣」「議員」は、ちがう */
 const SPONSOR = new RegExp(
   `^(?:(?:[与野]党|[\\p{L}ー]{2,8}党)の)?(?:(?:衆議院|参議院|衆院|参院|国会)の?議員(?!${OF_MEMBERS})|議員立法|議員(?!${OF_MEMBERS})|内閣|政府|[与野]党|[\\p{L}ー]{2,8}党)(?![がはもの](?:反対|賛成|批判|否定))` +
-    '(?:[がので](?:国会に)?(?:提出(?:した|して(?:い)?[るた]|の)?|出した|出して(?:い)?[るた])?|(?:国会に)?提出(?:した|の)?)',
+    '(?:[がので](?:国会に)?(?:提出(?:した|する|して(?:い)?[るた]|の)?|出した|出す|出して(?:い)?[るた])?|(?:国会に)?提出(?:した|する|の)?)',
   'u'
 );
 const sponsorOf = (typed: string): string => SPONSOR.exec(plain(typed).replace(/[「」]/g, ''))?.[0] ?? '';

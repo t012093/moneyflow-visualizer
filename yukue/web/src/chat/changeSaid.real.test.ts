@@ -54,6 +54,15 @@ describe('「変わること」の呼び方（実際のデータ）', () => {
     }
   });
 
+  it('もののことで聞いた税（「車の税金」「マンションの税金」）：そのものと税が、名前か呼び方に出てくる変わることだけを並べる', () => {
+    for (const [asked, thing] of [['車', /車/], ['自動車', /車/], ['マンション', /家|住宅|マンション/], ['家', /家|住宅|マンション/]] as const) {
+      const names = ROWS.filter(({ c }) => [c.name, ...(c.aka ?? [])].some(s => s.includes('税') && thing.test(s))).map(({ c }) => c.name);
+      const rows = ask(`${asked}の税金は変わる？`, undefined, lastDay).text.split('\n').filter(l => l.startsWith('・'));
+      expect(rows.length > 0, asked).toBe(names.length > 0);
+      for (const l of rows) expect(names.some(n => l.startsWith(`・${n}`)), `${asked}：${l}`).toBe(true);
+    }
+  });
+
   it('いくつもの中身がある動きの、行の「AIに聞く」（名前を、かぎかっこで引く）', () => {
     for (const r of NAMED.filter(({ u }) => u.changes!.length > 1)) {
       const a = ask(`「${r.c.name}」をわかりやすく説明して`, undefined, lastDay);

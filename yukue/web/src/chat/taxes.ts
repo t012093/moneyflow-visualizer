@@ -33,6 +33,24 @@ export function besideTax(q: string): BesideTax | null {
 const OTHER_TAX_RE = /(?:たばこ|[\p{Script=Han}\p{Script=Katakana}ー])+税(?![\p{Script=Han}ー])/gu;
 const NOT_A_TAX_RE = /^(?:国|地方|新|納|課|免|非課|節|脱|租|間接|直接|.*[増減])税$/;
 
+/** 「車の税金」「マンションにかかる税」：税のかかるもの（thing）と、聞かれた言い方（said） */
+export interface TaxedThing {
+  thing: string;
+  said: string;
+}
+const THING = '(働く人|(?:空き|持ち)家|(?:買い?|食べ|飲み|乗り)物|子ども|こども|くるま|住まい|すまい|(?!(?<=お)金[のに])[\\p{Script=Han}\\p{Script=Katakana}ー々A-Za-z0-9]+)';
+const TAXED_RE = new RegExp(`${THING}(?:の|に(?:かか|掛か|かけ)(?:る|っている|られる|られている))税金?(?![率制収務理額目源])`, 'u');
+/** 「車にはどんな税金がかかる？」「家に税金はかかる？」 */
+const TAXES_ON_RE = new RegExp(`${THING}に(?:は|も)?、?(?:どんな|どういう|どういった|何の|なんの|いくら(?:の|くらいの|ぐらいの)?|どれ(?:くらい|ぐらい)の)?税金?(?:が|は|って|も)?(?:いくら|どれ(?:くらい|ぐらい))?(?:かか|掛か)`, 'u');
+/** 国の税の全体のことで、1つのものの税ではないことば（時のことば・「国」「人」などは、changeSaid.ts の askingOnly） */
+const WHOLE_RE = /^(?:政府|国民|全[体部員]|総額|合計|皆|自分|[僕俺]|他|別|普通|一般|毎[年月日]|種類|以外|直接|間接|地方|市|県|市区?町村|都道府県|自治体)$/;
+/** 税のかかるものを言って、その税のことを聞いているか。国の税の全体（「国の税金」「今年の税金」）なら null */
+export function taxedThing(q: string): TaxedThing | null {
+  const m = TAXED_RE.exec(q);
+  const [, thing] = m ?? TAXES_ON_RE.exec(q) ?? [];
+  return thing && !WHOLE_RE.test(thing) ? { thing, said: m?.[0] ?? `${thing}の税金` } : null;
+}
+
 /** 税率を聞くことば */
 const RATE_RE = /税率|何[%％パ]/;
 
