@@ -229,6 +229,15 @@ const staleAt = (iso, today) => {
   return age > 7 ? { day: forms.dayText(ymd, today), age } : null;
 };
 /**
+ * いちばん新しい情報を集めた日時（lib/watch.ts の checkedAt と同じ決まり）：動き・補助金と、それよりあとの日に入った分（法律と法案の記録）。
+ * 案件の記録（matters.json）が、動きと同じ日のものなら数えない（同じ回の収集の、少しあとの時刻なので）
+ */
+const newestAt = data => {
+  const at = [data.updates.generatedAt, data.jgrants && data.jgrants.generatedAt].filter(Boolean).sort().pop();
+  const m = data.matters && data.matters.generatedAt;
+  return m && m > at && jst(m).ymd > jst(data.updates.generatedAt).ymd ? m : at;
+};
+/**
  * 書体がそろうのを待つ。共通の準備（scripts/lib/faces.cjs）の settle を呼ぶ：サイトの書体の文脈では、書体は文書のはじめから入り、
  * 測る呼び出しも自分でそろえる。ここでは、それを先に済ませる。書体を配らないビルドや、ほかの状態の文脈では、すぐ戻る
  * （書体の CSS が入るのを時間の上限まで待つことはしない）。準備（faces.prepare）のあとで使う
@@ -276,6 +285,6 @@ module.exports = {
   BASE, SHOTS, VIEWS, SITE, VIEW_TITLES, SIZES, SCHEMES, HOUR_MS, DAY_MS, JARGON,
   check, skip, inPart, tally, failures, skipped,
   LIVE, spyLive, liveLog, settleSay, UP_LIST, upAt, listOnly, viewSel, upOpen, upFill,
-  listedGrants, pickByTheme, STOPPED, stopOf, isMovingMatter, daysUntil, jst, todayJst, heldOf, groupAt, agoAt, staleAt, norm, progRules,
+  listedGrants, pickByTheme, STOPPED, stopOf, isMovingMatter, daysUntil, jst, todayJst, heldOf, groupAt, agoAt, staleAt, newestAt, norm, progRules,
   fontsSettled, useFaces, getJson, yenText
 };

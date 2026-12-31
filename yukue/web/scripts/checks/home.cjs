@@ -10,7 +10,7 @@ const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { PHONES, STEP, COL } = require('../lib/steps.cjs');
 const { SAVED } = require('../lib/visit.cjs');
-const { BASE, SHOTS, SITE, SIZES, DAY_MS, JARGON, check, skip, listedGrants, daysUntil, jst, heldOf, groupAt, agoAt, stopOf } = require('../lib/kit.cjs');
+const { BASE, SHOTS, SITE, SIZES, DAY_MS, JARGON, check, skip, listedGrants, daysUntil, jst, heldOf, groupAt, agoAt, staleAt, newestAt, stopOf } = require('../lib/kit.cjs');
 const { callFacts, openCalls } = require('./shared/calls.cjs');
 const { holdReading, holdStill } = require('./shared/late.cjs');
 const { openMade } = require('./shared/made.cjs');
@@ -97,8 +97,9 @@ const headOf = (u, parts) => (parts.length > 1 ? `${u.name}の${officialText(oku
 /* ---------- 「新しい動き」に並ぶはずのもの ---------- */
 
 /**
- * 動きのまとめ（briefing.json）の3件まで → 人が書いた60日以内の動き（締切のあるものは「締切と予定」に出るので除く）→ 要約のある大事な動き、の順に、
- * 同じ動き（id か、公式のページが同じ）は1回だけ、10件までえらび、新しい順に
+ * 動きのまとめ（briefing.json）の3件まで → 人が書いた60日以内の大事な動き（重さ55から。締切のあるものは「締切と予定」に出るので除く）→
+ * 人が書いた残りと、要約のある動き、の順に（2つめと3つめは、重い順。同じなら新しい順）、同じ動き（id か、公式のページが同じ）は1回だけ、
+ * 10件までえらび、新しい順に（lib/homeNews.ts と同じ決まり）
  */
 function wantedNews(data, visible, today) {
   const out = [];
@@ -121,9 +122,11 @@ function wantedNews(data, visible, today) {
   }
   for (const r of brief.slice(0, 3)) add(r.u, r.text, r.ai);
   const newer = (a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+  const weightier = (a, b) => b.importance - a.importance || newer(a, b);
   const byHand = u => u.sourceId === 'curated' || u.enriched === 'curated';
-  for (const u of visible.filter(u => byHand(u) && !u.deadline && daysUntil(u.date, today) <= 60).sort(newer)) add(u, u.title, u.enriched === 'ai');
-  for (const u of visible.filter(u => u.summary && !(u.deadline && u.deadline < today)).sort((a, b) => b.importance - a.importance || newer(a, b))) add(u, u.title, u.enriched === 'ai');
+  const hand = new Set(visible.filter(u => byHand(u) && !u.deadline && daysUntil(u.date, today) <= 60));
+  for (const u of [...hand].filter(u => u.importance >= 55).sort(weightier)) add(u, u.title, u.enriched === 'ai');
+  for (const u of visible.filter(u => hand.has(u) || (u.summary && !(u.deadline && u.deadline < today))).sort(weightier)) add(u, u.title, u.enriched === 'ai');
   return out.map((r, i) => ({ ...r, i })).sort((a, b) => newer(a.u, b.u) || a.i - b.i);
 }
 
@@ -209,7 +212,7 @@ async function walk(v) {
   // 集めた日時は、ほかの画面と同じ形で、古さつき（docs/dates.md）。動きと補助金で日時がちがえば、最初の画面では動きだけを言う
   const got = flat(await text('#v-home .hm-got'));
   const both = agoAt(data.updates.generatedAt, today) === agoAt(data.jgrants.generatedAt, today);
-  check(where, '更新の日時は日本時間', got === flat(`動き${both ? 'と補助金' : ''}は、${agoAt(data.updates.generatedAt, today)}に集めました。`), got);
+  check(where, '更新の日時は日本時間（1週間より前に集めたものなら、「集めました」と言わない）', got === flat(`動き${both ? 'と補助金' : ''}は、${agoAt(data.updates.generatedAt, today)}${staleAt(data.updates.generatedAt, today) ? 'のものです' : 'に集めました'}。`), got);
   // 新しい動き
   const news = wantedNews(data, visible, today);
   const first = wide ? 5 : 4;
@@ -750,7 +753,7 @@ async function stopped(R) {
   const { NOW_MS, data, today } = R;
   const { stopped } = stageFacts(R);
   // 数えはじめたのは、集めたあと：動きが無いとは言わず、いつ集めた情報までかを言う（watch.unread と同じ）
-  const news = forms.unread([data.updates.generatedAt, data.jgrants && data.jgrants.generatedAt].filter(Boolean).sort().pop(), today);
+  const news = forms.unread(newestAt(data), today);
   for (const [width, scheme] of STOP_FRAMES) {
     const where = `止まった法案・議員の法案/${width}/${scheme}`;
     console.log(`\n== ${where} ==`);
@@ -959,7 +962,8 @@ async function walkGrants(v) {
       far: marks && marks.querySelector('.f2-far') ? num(marks.querySelector('.f2-far .n')) : 0,
       later: [...document.querySelectorAll('#v-home .hm-due ul.sr[aria-label="先の締切と件数"] li')].map(e => e.textContent),
       cols: [...document.querySelectorAll('#v-home .hm-due .f2-col')].map(c => ({ n: num(c.querySelector('h3 .n')), dates: [...c.querySelectorAll('.f2-date')].map(e => e.textContent.replace(/\s+/g, '')), vis: vis(c) })),
-      say: document.querySelector('#v-home .hm-due .hm-p').textContent.replace(/\s+/g, '')
+      // 線の数え方を言う文（集めたのが前なら、その前に、いつまでに集めたかの文がある）
+      say: [...document.querySelectorAll('#v-home .hm-due .hm-p')].map(e => e.textContent.replace(/\s+/g, '')).find(t => t.startsWith('線1本')) || ''
     };
   }, wide);
   const per = (pic.say.match(/^線1本は(\d+)件/) || [])[1];
@@ -1058,8 +1062,14 @@ async function walkBills(v) {
   await sec.scrollIntoViewIfNeeded();
   const say = flat(await sec.locator('.hm-hd').innerText());
   check(where, '法案：数は、案件のファイルの国会の法案の数', flat(await page.locator('#homeBillsH').innerText()) === `${bills.length}の法案の、ゆくえ。` && new RegExp(`${bills.length > 30 ? '、' : 'この'}${bills.length}件を載せています。`).test(say), say);
-  check(where, '法案：止まった法案の数を言う（無ければ言わない）', stops.length ? say.includes(`太い棒で終わる${stops.length}件は、否決などで止まった法案です。`) : !say.includes('太い棒'), say);
   const drawn = Math.min(30, bills.length);
+  // 太い棒の数は、図にした法案のうちの、止まったものの数（全部を描けないときは、下で、図の線・行と突き合わせる）
+  const stopSaid = Number((say.match(/太い棒で終わる(\d+)件は、否決などで止まった法案です。/) || [0, 0])[1]);
+  check(where, '法案：止まった法案の数を言う（無ければ言わない）', (bills.length > drawn ? stopSaid <= stops.length : stopSaid === stops.length) && say.includes('太い棒') === stopSaid > 0, { stopSaid, stops: stops.length, say });
+  /** 図にした法案（広い画面は線の名前、細い画面は行から） */
+  let drawnIds = [];
+  /** 止まった法案の、いつ・どうなったかのことば（国会の記録のことば「未了」「議了」「議決不要」は、ふだんのことばに） */
+  const plainEnd = t => /否決|採決しないことに|取り下げ|話し合いが終わらず/.test(t) && !/未了|議了|議決不要/.test(t);
   check(where, '法案：全部を描けないときだけ、図にした数と、残りの数を言う', bills.length > drawn ? say.includes(`図にしたのは${drawn}件です。`) && say.includes(`図にしていない${bills.length - drawn}件`) : !say.includes('図にし'), say);
   const isWide = await sec.locator('.f2-gates > .f2-w').isVisible();
   // 節目ごとの数は、そこまで着いた法案の数（先へ進んだものも入る）
@@ -1094,9 +1104,11 @@ async function walkBills(v) {
       return line.length !== 1 || line[0].y <= gates[g].y || line[0].y >= next || n.y <= line[0].y;
     });
     check(where, '法案：線は1件に1本で、着いた節目を通り、次の節目の手前で終わる（名前はその先に）', lines.names.length === drawn && lines.lines.length === drawn && new Set(lines.names.map(n => n.id)).size === drawn && lines.names.every(n => byId.has(n.id)) && wrong.length === 0, wrong.slice(0, 3));
+    drawnIds = lines.names.map(n => n.id);
+    const drawnStops = drawnIds.filter(id => stopOf(byId.get(id)));
     const barWrong = byX.filter(({ n, line, bar }) => bar.length !== (stopOf(byId.get(n.id)) ? 1 : 0) || (bar.length && Math.abs(bar[0].y - line[0].y) > 1.5));
-    check(where, '法案：止まった法案だけが、止まった所で太い棒に終わる', lines.stops.length === stops.length && barWrong.length === 0, { stops: lines.stops, barWrong: barWrong.slice(0, 2) });
-    check(where, '法案：線の名前は、読み上げでは、法案の名前の全部と、いつ・どうなったか', lines.names.every(n => n.said.startsWith(`${byId.get(n.id).title}：`) && (stopOf(byId.get(n.id)) ? /否決|不要|撤回|審議未了|廃案|議了/.test(n.said) : /\d+日|日付/.test(n.said))), lines.names.filter(n => !n.said.startsWith(byId.get(n.id).title)).slice(0, 2));
+    check(where, '法案：止まった法案だけが、止まった所で太い棒に終わる', lines.stops.length === drawnStops.length && stopSaid === drawnStops.length && barWrong.length === 0, { stopSaid, stops: lines.stops.length, barWrong: barWrong.slice(0, 2) });
+    check(where, '法案：線の名前は、読み上げでは、法案の名前の全部と、いつ・どうなったか', lines.names.every(n => n.said.startsWith(`${byId.get(n.id).title}：`) && (stopOf(byId.get(n.id)) ? plainEnd(n.said.slice(byId.get(n.id).title.length)) : true) && /\d+日|日付/.test(n.said)), lines.names.filter(n => !n.said.startsWith(byId.get(n.id).title) || (stopOf(byId.get(n.id)) && !plainEnd(n.said.slice(byId.get(n.id).title.length)))).slice(0, 2));
     const on = lines.names.filter(n => n.on);
     check(where, '法案：はじめは、いちばん新しく動いた法案をえらんである。朱い線も、それだけ', on.length === 1 && byId.get(on[0].id).updatedAt === latest && lines.lines.filter(l => l.on).length === 1 && Math.abs(lines.lines.find(l => l.on).x - on[0].x) < 1.2, { on, red: lines.lines.filter(l => l.on) });
   } else {
@@ -1121,13 +1133,17 @@ async function walkBills(v) {
       const want = bills.filter(m => gateOf(m) === i).map(m => m.id);
       if (bills.length <= drawn && !same([...ids].sort(), [...want].sort())) odd.push({ i, ids, want });
     }
-    check(where, '法案：節目ごとに、そこまで着いた法案が並ぶ（「ほかN件を見る」はちょうどN件で、止まった数も合い、フォーカスは足した1件めへ）', odd.length === 0, odd);
+    drawnIds = await sec.locator('.f2-trunk button[id][aria-pressed]').evaluateAll(bs => bs.map(x => x.id.replace(/^hbn-/, '')));
+    const stopRows = drawnIds.filter(id => stopOf(byId.get(id))).length;
+    check(where, '法案：節目ごとに、そこまで着いた法案が並ぶ（「ほかN件を見る」はちょうどN件で、止まった数も合い、フォーカスは足した1件めへ）', odd.length === 0 && stopRows === stopSaid && drawnIds.length === drawn, { odd, stopRows, stopSaid, drawn: drawnIds.length });
     const on = await sec.locator('.f2-trunk button[id][aria-pressed="true"]').evaluateAll(bs => bs.map(b => b.id.replace(/^hbn-/, '')));
     check(where, '法案：はじめは、いちばん新しく動いた法案をえらんである', on.length === 1 && byId.get(on[0]).updatedAt === latest, on);
   }
   // えらんだ法案の経過：動いているものと止まったものを1つずつ、その法案の日付と文で
   const pickable = isWide ? 'hb' : 'hbn';
-  const picks = [bills.find(m => !stopOf(m) && gateOf(m) >= 2 && m.events.length > 2), stops[0], bills.find(m => gateOf(m) === 0 && !stopOf(m))].filter(Boolean);
+  const onMap = bills.filter(m => drawnIds.includes(m.id));
+  const stopped = onMap.find(m => stopOf(m));
+  const picks = [onMap.find(m => !stopOf(m) && gateOf(m) >= 2 && m.events.length > 2), stopped, onMap.find(m => gateOf(m) === 0 && !stopOf(m))].filter(Boolean);
   const storyBad = [];
   for (const m of picks) {
     const b = page.locator(`[id="${pickable}-${m.id}"]`);
@@ -1143,11 +1159,9 @@ async function walkBills(v) {
     if (got.length !== 1 || one.ev.length !== want.length || !want.every((w, i) => (w.d == null || w.d === one.ev[i].d) && flat(one.ev[i].t).endsWith(flat(w.t))) || !new RegExp(`^#(updates|watch)/${encodeURIComponent(m.id)}$`).test(one.more) || (m.links[0] && one.src !== m.links[0].url)) storyBad.push({ id: m.id, got, want });
   }
   check(where, `法案：えらんだ法案の経過は、その法案の日付と文で、くわしくと公式のページも、その法案（${picks.length}件で）`, picks.length > 0 && storyBad.length === 0, storyBad.slice(0, 1));
-  if (stops.length) {
-    const st = stops[0];
-    const last = flat(await page.locator(`[id="${pickable}-${st.id}"]`).textContent());
-    check(where, '法案：止まった法案は、止まったことを、日付と、出来事のことばで言う', /否決|議決不要|撤回|審議未了|廃案/.test(last), last);
-  }
+  const ends = await sec.locator(`button[id^="${pickable}-"]`).evaluateAll(bs => bs.map(b => ({ id: b.id.replace(/^hbn?-/, ''), t: b.textContent })));
+  const odd = ends.filter(e => drawnIds.includes(e.id) && stopOf(byId.get(e.id)) && (!plainEnd(e.t.replace(byId.get(e.id).title, '')) || !/\d+月\d+日/.test(e.t)));
+  if (stopSaid) check(where, '法案：止まった法案は、止まったことを、日付と、ふだんのことばで言う（「未了」「議決不要」とは言わない）', odd.length === 0, odd.slice(0, 3));
   await noOverflow('home（法案を開いて）');
   // えらんだ法案と、開いた残りは、ほかの画面へ行って戻っても残る
   const last = picks[picks.length - 1];
@@ -1261,7 +1275,7 @@ async function pond(R) {
   const dead = dl.map(g => ({ key: `jg:${g.id}`, title: g.title, date: g.end }));
   const none = { matters: [], conds: [], deadlines: [], follow: [], seen: now };
   const gone = { key: 'jg:syn-gone', title: '終わった補助金', date: addDays(today, -3) };
-  const fresh = forms.unread(data.updates.generatedAt, today);
+  const fresh = forms.unread(newestAt(data), today);
   const CASES = [
     { name: '何も置いていない（はじめて）', watch: null, h: 'ウォッチ中の動き', want: { kind: null, link: 'ウォッチを始める' } },
     { name: '前回から動いた案件がある', watch: { ...none, matters: moving.map(m => ({ id: m.id, cur: m.cur - 1, step: m.steps[m.cur - 1], title: m.title })), seen: long }, h: '変化', want: { kind: 'changes' } },
@@ -1509,11 +1523,15 @@ async function manyBills(R) {
     await head.locator('.k-fold-t').click();
     const links = await head.locator('.k-fold-b li a:visible').evaluateAll(as => as.map(a => ({ href: decodeURIComponent(a.getAttribute('href')), t: a.textContent, right: a.getBoundingClientRect().right <= innerWidth })));
     const drawn = await page.locator('#v-home .hm-bills button[id]').evaluateAll(bs => bs.map(b => b.id.replace(/^hbn?-/, '')));
-    check(where, '法案：図にしていない4件は、開くと名前があり、図の法案とは別のもの', links.length === 4 && links.every(l => l.t && l.right && /^#watch\/gian:/.test(l.href) && !drawn.includes(l.href.slice(7))), links);
+    check(where, '法案：図にしていない4件は、開くと名前があり、図の法案とは別のもの', links.length === 4 && links.every(l => l.t && l.right && /^#(?:updates|watch)\/gian:/.test(l.href) && !drawn.includes(l.href.replace(/^#\w+\//, ''))), links);
     const first = links[0] || { href: '', t: '' };
     await head.locator('.k-fold-b li a').first().click();
-    await page.waitForSelector('section.view[data-view="watch"]');
-    check(where, '法案：その名前を押すと、その法案のページが開く', decodeURIComponent(await page.evaluate(() => location.hash)) === first.href && flat(await page.locator('#v-watch').innerText()).includes('をウォッチ'), first);
+    // 政策の動きに行があれば、そこ（その行が開いている）。無ければ、ウォッチの案件
+    const at = first.href.startsWith('#updates/') ? 'updates' : 'watch';
+    await page.waitForSelector(`section.view[data-view="${at}"]`);
+    const shown = at === 'watch' ? page.locator('#v-watch', { hasText: 'をウォッチ' }) : page.locator('#v-updates .chg-t[aria-expanded="true"]');
+    await shown.first().waitFor({ timeout: 8000 }).catch(() => undefined);
+    check(where, '法案：その名前を押すと、その法案のページが開く', decodeURIComponent(await page.evaluate(() => location.hash)) === first.href && (await shown.count()) > 0 && (await page.locator('.nh-line').count()) === 0, first);
     await context.close();
   }
 }
