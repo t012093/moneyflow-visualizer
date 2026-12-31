@@ -1164,6 +1164,31 @@ describe('かんたん応答（実際のデータ）：聞かれたことに答�
     check('教育訓練給付金の使い方は？', '教育訓練給付金は、', { kind: 'program', id: 'kunren' });
   });
 
+  it('ふだんのことばで聞いた法案（「献金の法案は？」「車の盗難の法案は？」）：正式な名前か、人が書いた題と呼び方に当たる法案を、もらさず、中身を書いた名前で', () => {
+    const bills = model.matters.filter(m => m.id.startsWith('gian:'));
+    const written = (m: (typeof bills)[number]) => model.updates.find(u => u.changes?.length && (u.id === m.id || m.updateIds.includes(u.id)));
+    const calls = (m: (typeof bills)[number]): string[] => {
+      const u = written(m);
+      return [m.title, ...(u ? [u.title, ...u.changes!.flatMap(c => [c.name, ...(c.aka ?? [])])] : [])];
+    };
+    let said = 0;
+    for (const w of ['献金', '寄附', '政党', '空き家', '下請け', '窃盗', '盗難', '自動車', '脱炭素', '国籍', '年金', '高校', '特別市', '解散', '障害', 'ものづくり', '中小企業', '高額療養費']) {
+      const mine = bills.filter(m => calls(m).some(t => t.includes(w)));
+      if (!mine.length) continue;
+      const lines = ask(`${w}の法案は？`).text.split('\n');
+      if (mine.length > 8) continue;
+      for (const m of mine) {
+        const u = written(m);
+        const name = u ? u.changes![0]!.name : m.title.replace(/に関する法律案?$|(?:の一部)?を改正する法律案?$/, '');
+        expect(lines.some(l => l.includes(name)), `${w}：${name}`).toBe(true);
+        said += u ? 1 : 0;
+      }
+      // どの法案か聞き返したり、別の話で答えたりしない
+      expect(lines.join('\n'), w).not.toMatch(/どれのことか|決まった規則では答えられません/);
+    }
+    expect(said).toBeGreaterThan(0);
+  });
+
   it('「法案は？」は、国会の法案だけ（審議中のものと、ほかの法案の数）', () => {
     check('法案は？', /^(?:\d{4}年)?\d+月\d+日（.）までの記録で、審議中の法案は(?:\d+件です|ありません)。/, { kind: 'updates', type: 'law' });
     for (const l of ask('法案は？').text.split('\n').filter(x => x.startsWith('・'))) expect(l).toMatch(/：[衆参]議院で/);

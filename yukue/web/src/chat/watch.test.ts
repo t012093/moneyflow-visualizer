@@ -8,7 +8,7 @@ import { hitsOf, readCond, STANDS_MAX, wordGroupFacts, wordMissesOf, wordMissTex
 import { argText, textArg } from '../state/route.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
-import type { Matter, Program } from '../types.ts';
+import type { Change, Matter, Program } from '../types.ts';
 import { applyChatEffects, runViewAction } from './actions.ts';
 import { ChatController } from './controller.ts';
 import { createLocalProvider, localAnswer } from './local.ts';
@@ -92,6 +92,25 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(a.action?.run).toEqual({ kind: 'update', id: 'curated:hosei2' });
     expect(store.getState().view).toBe('updates');
     expect(a.source).toBe('出典：首相官邸');
+  });
+
+  it('人が書いた「変わること」のある法案は、段階のすぐあとに、その短い行も。変わる日が決まっていれば、いつからかも', () => {
+    /** 法案1本と、中身を書いた動き */
+    const say = (cur: number, start: Change['start'], more: { stop?: string; extra?: Change[] } = {}): string[] => {
+      const title = '港の使い方の見直しに関する法律案';
+      const m = matter({ id: 'gian:shu-222-30', title, type: 'law', origin: 'bill', steps: LAW, cur, updateIds: ['gian:shu-222-30'], events: [{ date: '2026-11-11', at: 0, text: '提出' }], ...(more.stop ? { stop: more.stop } : {}) });
+      const change: Change = { name: '港の使用料', from: '1万円', to: '8,000円', start, checked: TODAY };
+      const u = update({ id: m.id, title: '港の使用料を下げる法律案', type: 'law', stage: { steps: LAW, index: cur, label: more.stop ?? LAW[cur]! }, changes: [change, ...(more.extra ?? [])], qa: { what: '港の使用料を下げます。', who: '船を使う人です。', when: '公布の日からです。' } });
+      const lines = setup([m], [u]).ask(`「${title}」は、その後どうなった？`).text.split('\n');
+      const at = lines.findIndex(l => /^(?:何が変わる|案の中身)$/.test(l));
+      return at < 0 ? [] : lines.slice(at, at + 2);
+    };
+    expect(say(0, { none: '未定' })).toEqual(['何が変わる', '・港の使用料：1万円から8,000円に']);
+    expect(say(LAW.indexOf('公布'), { on: '2027-04-01' })).toEqual(['何が変わる', '・港の使用料：1万円から8,000円に（2027年4月1日（木）から）']);
+    // 成立しなかったものは、「案の中身」。いつからかは言わない
+    expect(say(0, { on: '2027-04-01' }, { stop: '未了' })).toEqual(['案の中身', '・港の使用料：1万円から8,000円に']);
+    // 変わることがいくつもあるもの（税制改正の大綱）は、ここには並べない
+    expect(say(0, { none: '未定' }, { extra: [{ name: '港の届け出', to: 'インターネットでできる', start: { none: '未定' }, checked: TODAY }] })).toEqual([]);
   });
 
   it('成立して公布を待つ法律：次の段階の時期は、かっこの中の1つの句（公布の日は未記録と、閣議で公布を決めた日）。かっこの中に文を入れない', () => {

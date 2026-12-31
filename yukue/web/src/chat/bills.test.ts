@@ -10,8 +10,8 @@ import { appData, matter, update } from '../test/fixtures.ts';
 import { data as realData, lastDay, today as realDay } from '../test/realData.ts';
 import { worked } from '../test/worked.ts';
 import type { AppData } from '../data/load.ts';
-import type { Matter } from '../types.ts';
-import { AGO, billAsk, billBy, billContent, billMentioned, billTopic, lawOnly, lawTimeAsk } from './bills.ts';
+import type { Matter, UpdateItem } from '../types.ts';
+import { AGO, billAsk, billBy, billContent, billMentioned, billTopic, lawOnly, lawTimeAsk, outcomeTopic } from './bills.ts';
 import { changeSaid } from './changeSaid.ts';
 import { localAnswer } from './local.ts';
 import { exampleParts, screenLabel, suggestions } from './screen.ts';
@@ -380,7 +380,11 @@ describe('話題や名前を言った法案', () => {
       for (const w of many) {
         const mine = items.filter(m => m.title.includes(w));
         const a = real(`${w}の法案は？`);
-        const rows = a.text.split('\n').filter(x => x.startsWith('・'));
+        // 呼び方だけにそのことばのある法案は、そのあとに分けて並べる
+        const [own = '', also = ''] = a.text.split(`\nこのほか、呼び方に「${w}」が入った`);
+        const rows = own.split('\n').filter(x => x.startsWith('・'));
+        const more = also.split('\n').filter(x => x.startsWith('・'));
+        for (const x of more) expect(rows, w).not.toContain(x);
         // 成立したものは、法律と言う（題の終わりが「案」でないもの）
         const bills = mine.filter(m => /案$/.test(m.title)).length;
         expect(a.text, w).toContain(`名前に「${w}」が入った${bills === mine.length ? '法案' : bills ? '法案と法律' : '法律'}は、${mine.length}件です。`);
@@ -500,6 +504,9 @@ describe('話題や名前を言った法案', () => {
   it('実際のデータで：分野の法案は、その分野の法律と法案だけ（府省の発表を並べない）。分野の法律は、これまでどおり成立した法律の並び', () => {
     const real = asker(realData, realDay);
     const written = new Set(realData.updates.items.filter(u => u.changes?.length).map(u => u.id));
+    /** 人が書いた題か呼び方に、そのことばのある法案があるか */
+    const called = (word: string): boolean =>
+      realData.matters.items.some(m => m.id.startsWith('gian:') && realData.updates.items.some(u => m.updateIds.includes(u.id) && u.changes?.length && [u.title, ...u.changes.flatMap(c => [c.name, ...(c.aka ?? [])])].some(t => t.includes(word))));
     for (const [q, name] of [['教育の法案は？', '教育・科学'], ['子育ての法案は？', '社会保障'], ['年金の法案は？', '社会保障'], ['医療の法案はいつ成立する？', '社会保障']] as const) {
       const [head, ...lines] = real(q).text.split('\n');
       // 分野より狭いことば（「医療」）が題にある法案の中身が書いてあれば、分野の動きではなく、その法案のこと
@@ -508,7 +515,12 @@ describe('話題や名前を言った法案', () => {
         expect(head, q).toMatch(new RegExp(`までの記録で、名前に「${word}」が入った(?:法案|法律|法案と法律)は、\\d+件です。$`));
         continue;
       }
-      // 「年金」のことだけに見せない
+      // 題には無くても、呼び方にあれば（「年金」：遺族への年金の法律）、それを
+      if (!name.split('・').includes(word) && called(word)) {
+        expect(head, q).toMatch(new RegExp(`までの記録で、名前や呼び方に「${word}」が入った(?:法案|法律|法案と法律)は、\\d+件です。$`));
+        continue;
+      }
+      // どちらも無ければ、分野の動き。「子育て」のことだけに見せない
       expect(head, q).toBe(`${name}に関係する、法律と法案の動きです。`);
       // 名前にそのことばがあるだけの、題だけの法案は、そのあとに短く
       const at = lines.findIndex(l => l.startsWith('このほか、'));
@@ -852,6 +864,131 @@ describe('法律の名前と、まぎらわしい言い方', () => {
 });
 
 /* ---------- 題だけを載せている法案 ---------- */
+
+describe('話題のことばで聞かれた法案（正式な名前か、人が書いた題と呼び方で）', () => {
+  const DAY1 = '2027-01-01';
+  const LAWS = { fund: '政治資金規正法の一部を改正する法律案', vote: '公職選挙法の一部を改正する法律案' };
+  /** 中身を書いた法案。はじめの行が、変わることの名前と呼び方 */
+  const told = (id: string, title: string, says: string, [name, ...aka]: string[], over: { to?: string; when?: string; events?: Matter['events']; cur?: number; stop?: string; theme?: UpdateItem['theme'] } = {}): ReturnType<typeof bill> => {
+    const b = bill(id, title, over.stop ?? (over.cur ? '公布' : `${id.startsWith('san') ? '参' : '衆'}議院で閉会中審査`), { cur: over.cur ?? 0, events: over.events ?? [{ date: '2026-10-05', at: 0, text: '衆議院の委員会に付託' }], ...(over.stop ? { stop: over.stop } : {}) });
+    const when = over.when ?? '可決されると、公布の日に始まります。';
+    return {
+      ...b,
+      u: { ...b.u, title: says, sourceId: 'curated', theme: over.theme ?? 'other', qa: { what: `${says}です。`, who: 'かかわる人です。', when }, changes: [{ name: name!, aka, to: over.to ?? '新しくする', checked: DAY1 }] }
+    };
+  };
+  const ITEMS = [
+    told('shu-221-16', '自動車税の種別割の特例の廃止に関する法律案', '古い車の税の上乗せをなくす法律案', ['古い車の、自動車税の上乗せ'], { to: 'なくすことを、国に求める', when: '可決されると、公布の日に始まります。税が変わる日は、まだ決まっていません。' }),
+    told('shu-221-19', '自動車盗難対策等の推進に関する法律案', '自動車の盗難を防ぐ対策を、国と自治体が進める法律案', ['自動車の盗難への対策', '車の盗難'], { to: '国と自治体の仕事にする' }),
+    told('shu-221-14', LAWS.fund, '企業や団体の寄附を禁止する法律案', ['企業や団体の寄附と、パーティー券', '企業献金の禁止'], { to: '禁止する', events: [{ date: '2026-07-01', at: 0, text: '提出' }] }),
+    told('shu-221-1', LAWS.fund, '企業や団体の政治への寄附を制限する法律案', ['企業や団体の、政治への寄附', '企業献金'], { to: '制限する', events: [{ date: '2026-03-02', at: 0, text: '提出' }] }),
+    told('shu-221-35', LAWS.vote, '解散から投票日までの日数を決める法律案', ['解散などから投票日までの日数', '解散から投票まで'], { to: '26日以後にする', events: [{ date: '2026-07-16', at: 0, text: '提出' }] }),
+    told('shu-221-24', '特別市の設置に係る制度の整備の推進に関する法律案', '大きな市が都道府県から離れる「特別市」の制度づくりを進める法律案', ['特別市'], { theme: 'local' }),
+    told('shu-221-36', '非居住住宅税の創設等に関する法律案', '人の住んでいない家に税をかける法律案', ['人の住んでいない家の税', '空き家税'], { to: '税をかけることを、国に求める' }),
+    told('san-222-6', '国籍法の一部を改正する法律案', '日本の国籍を取る条件を変える法律案', ['日本の国籍を取る条件'], { events: [{ date: '2026-12-04', at: 0, text: '提出' }] }),
+    told('shu-222-9', LAWS.vote, '外国の国籍も持つ人が、国会議員になれないようにする法律案、成立せず', ['外国の国籍も持つ人の立候補', '二重国籍の議員'], {
+      to: 'できないことにする',
+      stop: '未了',
+      events: [{ date: '2026-12-10', at: 0, text: '提出' }, { date: '2026-12-23', at: 0, text: '国会が閉じるまでに審議が終わらず' }]
+    }),
+    told('kaku-222-3', '地方公務員災害補償法の一部を改正する法律', '地方公務員の遺族への年金で、男女の差をなくす法律が公布', ['地方公務員の遺族への年金'], {
+      to: '夫も、妻と同じ条件にする',
+      cur: 2,
+      events: [{ date: '2026-11-13', at: 1, text: '参議院で可決し、成立' }, { date: '2026-11-20', at: 2, text: '公布（法律第91号）' }]
+    }),
+    told('kaku-222-4', '国家公務員災害補償法の一部を改正する法律', '国家公務員の遺族への年金で、男女の差をなくす法律が公布', ['国家公務員の遺族への年金'], {
+      to: '夫も、妻と同じ条件にする',
+      cur: 2,
+      events: [{ date: '2026-11-11', at: 1, text: '参議院で可決し、成立' }, { date: '2026-11-18', at: 2, text: '公布（法律第85号）' }]
+    })
+  ];
+  const snow = update({ id: 'curated:snow', type: 'law', theme: 'local', date: '2026-12-16', title: '雪の多い市町村の費用の法律が公布', stage: { steps: STEPS, index: 2, label: '公布' } });
+  const file = <T,>(items: T[]): { generatedAt: string; items: T[] } => ({ generatedAt: '2026-12-31T19:24:00.000Z', items });
+  const now = new Date(`${DAY1}T12:00:00+09:00`);
+  const model = buildModel({ ...realData, matters: { ...realData.matters, ...file(ITEMS.map(b => b.m)) }, updates: { ...realData.updates, ...file([...ITEMS.map(b => b.u), snow]) } }, undefined, now.getTime());
+  const app = (opened?: string): { store: AppStore; lines: (q: string) => string[] } => {
+    const store = new AppStore(model, { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => now });
+    if (opened) store.openUpdate(opened);
+    return { store, lines: q => localAnswer(q, { model, state: store.getState(), screen: screenLabel(model, store.getState()), today: DAY1 }).text.split('\n') };
+  };
+  const { lines } = app();
+  const TILL = '1月1日（金）までの記録で、';
+  const TAX = '・古い車の、自動車税の上乗せ：衆議院で継続審議';
+  const THEFT = '・自動車の盗難への対策：衆議院で継続審議';
+  const FUNDS = ['・企業や団体の寄附と、パーティー券（政治資金規正法の改正）：衆議院で継続審議', '・企業や団体の、政治への寄附（政治資金規正法の改正）：衆議院で継続審議'];
+  const state = (title: string, stage = '衆議院で継続審議'): string => `「${title}」は、いま「${stage}」の段階です。`;
+
+  it('「◯◯の法案はどうなった？」の◯◯を読む。法律の名前や、どうなったかを聞いていない質問は、ちがう', () => {
+    for (const [q, topic] of [['自動車の法案はどうなった？', '自動車'], ['選挙の法案は、その後どうなった？', '選挙'], ['献金の法律案はその後どう？', '献金']]) expect(outcomeTopic(q!), q).toBe(topic);
+    for (const q of ['自動車の法案は？', '国籍法の改正はどうなった？', '公職選挙法の改正案はどうなった？', '児童手当はどうなった？']) expect(outcomeTopic(q), q).toBeNull();
+  });
+
+  it('その後を聞かれたら、当たる法案をどれも、いまの段階といっしょに。中身を聞かれたら「何が変わる」も、いつからかを聞かれたら「いつから」も、1件ずつ', () => {
+    const head = `${TILL}名前に「自動車」が入った法案は、2件です。`;
+    for (const q of ['自動車の法案は？', '自動車の法案はどうなった？', '車の法案は？', 'クルマの法案はどうなった？']) expect(lines(q), q).toEqual([head, TAX, THEFT]);
+    for (const q of ['自動車の法案で何が変わる？', '自動車の法案の中身は？', '車の法案の内容は？']) expect(lines(q), q).toEqual([head, TAX, '　何が変わる：なくすことを、国に求める', THEFT, '　何が変わる：国と自治体の仕事にする']);
+    expect(lines('自動車の法案はいつから？')).toEqual([head, TAX, '　いつから：可決されると、公布の日に始まります。', THEFT, '　いつから：可決されると、公布の日に始まります。']);
+    // 先の見通しは言わない。どれも、もう成立していれば、そのことも言わない
+    expect(lines('自動車の法案はいつ成立する？')).toEqual(['この先の見通しは、載せていません。', head, TAX, THEFT]);
+    const paid = ['・地方公務員の遺族への年金（地方公務員災害補償法の改正）：2026年11月20日（金）公布', '・国家公務員の遺族への年金（国家公務員災害補償法の改正）：2026年11月18日（水）公布'];
+    expect(lines('公務員の法案はいつ成立する？')).toEqual([`${TILL}名前に「公務員」が入った法律は、2件です。`, ...paid]);
+  });
+
+  it('開いているか、ウォッチしている法案があれば、その法案のことを', () => {
+    const q = '自動車の法案はどうなった？';
+    const own = state('自動車盗難対策等の推進に関する法律案');
+    expect(app('gian:shu-221-19').lines(q)).toContain(own);
+    const mine = app();
+    mine.store.watchMatter('gian:shu-221-19');
+    expect(mine.lines(q)).toContain(own);
+  });
+
+  it('正式な名前に無い、ふだんのことば（献金・空き家・年金）でも、人が書いた題と呼び方から', () => {
+    for (const q of ['献金の法案は？', '献金の法案はどうなった？', '寄附に関する法案はある？']) {
+      const word = q.slice(0, 2);
+      expect(lines(q), q).toEqual([`${TILL}名前や呼び方に「${word}」が入った法案は、2件です。`, ...FUNDS]);
+    }
+    expect(lines('献金の法案で何が変わる？')).toEqual([`${TILL}名前や呼び方に「献金」が入った法案は、2件です。`, FUNDS[0], '　何が変わる：禁止する', FUNDS[1], '　何が変わる：制限する']);
+    expect(lines('年金の法案は？')[0]).toBe(`${TILL}名前や呼び方に「年金」が入った法律は、2件です。`);
+    const one = `${TILL}名前や呼び方に「空き家」が入った法案は、1件です。`;
+    expect(lines('空き家の法案は？').slice(0, 4)).toEqual([one, state('非居住住宅税の創設等に関する法律案'), '何が変わる', '・人の住んでいない家の税：税をかけることを、国に求める']);
+    const inside = lines('空き家の法案で何が変わる？');
+    expect(inside[0]).toBe(one);
+    expect(inside).toContain('・何が変わる：人の住んでいない家に税をかける法律案です。');
+  });
+
+  it('当たるのが1件で、同じ題の法案がほかにもあっても、聞き返さずに、その法案のことを', () => {
+    const said = lines('解散の法案は？');
+    expect(said[0]).toBe(`${TILL}名前や呼び方に「解散」が入った法案は、1件です。`);
+    expect(said.join('\n')).toContain('26日以後にする');
+    expect(said.join('\n')).not.toMatch(/どれのことか|立候補/);
+  });
+
+  it('正式な名前で当たる法案があれば、それを先に。呼び方だけにそのことばのある法案は、そのあとに', () => {
+    for (const q of ['国籍の法案は？', '国籍の法案で何が変わる？']) {
+      const said = lines(q);
+      expect(said.join('\n'), q).toContain('国籍法の一部を改正する法律案');
+      expect(said.slice(said.indexOf('このほか、呼び方に「国籍」が入った法案が1件あります。')).slice(0, 2), q).toEqual(['このほか、呼び方に「国籍」が入った法案が1件あります。', '・外国の国籍も持つ人の立候補（公職選挙法の改正）：話し合いが終わらず、成立せず']);
+    }
+    expect(lines('国籍の法案で何が変わる？').at(-1)).toBe('　案の中身：できないことにする');
+    expect(lines('国籍の法案はどうなった？')).toEqual([
+      `${TILL}名前や呼び方に「国籍」が入った法案は、2件です。`,
+      '・日本の国籍を取る条件（国籍法の改正）：参議院で継続審議',
+      '・外国の国籍も持つ人の立候補（公職選挙法の改正）：話し合いが終わらず、成立せず'
+    ]);
+    // 法律の名前で聞かれたら、正式な名前だけで
+    expect(lines('国籍法の改正は？').join('\n')).not.toContain('立候補');
+  });
+
+  it('分野のことば（自治体）と、税のことばは、その分野の動きの並びのまま', () => {
+    for (const q of ['自治体の法案は？', '自治体の法案はどうなった？']) {
+      const said = lines(q);
+      expect(said[0], q).toMatch(/^地方に関係する、法律と法案の動きです。$/);
+      expect(said.join('\n'), q).not.toContain('自動車');
+    }
+    for (const q of ['税金の法案は？', '税金の法律は？']) expect(lines(q).join('\n'), q).not.toContain('呼び方に「税金」');
+  });
+});
 
 describe('題だけを載せている法案（何が変わるかを、まだ書いていないもの）', () => {
   const DAY31 = '2026-12-31';

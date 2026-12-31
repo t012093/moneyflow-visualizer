@@ -120,7 +120,7 @@ function datedLine(m: Matter, upById: UpById | undefined, today: string): { line
  * 目安の時期を過ぎていれば、過ぎたことと、記録が無いことを、添える一文に足す（past）。
  * step なら、段階の並びから言う次の段階（名前と、時期について記録から言えること）。note は、ウォッチの案件を開いた中に出す文
  * （どの文も「。」で終わる）。short は、行（ウォッチの「これからのこと」・ホームの「ウォッチ中の動き」）とかんたん応答のかっこの中に出す、
- * 文にしない短い言い方（「。」もかっこも入れない）。dated は、note と short が、人が書いた動きの、先の日を言う文のとき（datedLine）
+ * 文にしない短い言い方（「。」を入れない）。dated は、note と short が、人が書いた動きの、先の日を言う文のとき（datedLine。文が2つ以上あれば、short ははじめの1つ）
  */
 export type NextWord = { kind: 'next'; what: string; when: string; note: string | null; past?: true } | { kind: 'step'; what: string; note: string; short: string; dated?: true };
 
@@ -145,7 +145,7 @@ export function nextWord(m: Matter, today: string, upById?: UpById): NextWord | 
   const what = stepLabel(nx);
   const dated = nx === '公布' ? null : datedLine(m, upById, today);
   if (dated === 'due') return { kind: 'step', what, note: `${NEXT_DUE}。`, short: NEXT_DUE_SHORT };
-  if (dated) return { kind: 'step', dated: true, what, note: /。$/.test(dated.line) ? dated.line : `${dated.line}。`, short: dated.line.replace(/。$/, '') };
+  if (dated) return { kind: 'step', dated: true, what, note: /。$/.test(dated.line) ? dated.line : `${dated.line}。`, short: dated.line.split('。')[0]! };
   if (nx !== '公布') return { kind: 'step', what, note: `${NEXT_UNDATED}。`, short: NEXT_UNDATED_SHORT };
   const decided = m.events
     .filter(e => e.text === CABINET_PROMULGATION && /^\d{4}-\d{2}-\d{2}$/.test(e.date))

@@ -48,7 +48,7 @@ import { aboutMe, ANY_TOWN, bareThing, boughtFirst, briefAsk, CHANNEL_RE, cityIn
 import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
 import { basicAsk, saysNation, turnsAsk, type BasicAsk } from './basics.ts';
 import { billByNumber } from './billNumber.ts';
-import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billMentioned, enactedLine, lateBills, lawAside, lawsPassedIn, onOpened, saidSponsor, sponsorName, type BillHelp } from './bills.ts';
+import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billLate, billMentioned, enactedLine, lateBills, lawAside, lawsPassedIn, onOpened, saidSponsor, sponsorName, type BillHelp } from './bills.ts';
 import { changeNamed, changeSaid, changesFor, changesWith, spokenWords, type ChangeHit, type ChangeRef } from './changeSaid.ts';
 import { DRAFT_NAMES, draftBudget } from './draftBudget.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
@@ -370,6 +370,8 @@ const SAID_AS: readonly (readonly [RegExp, string])[] = [
   [/動き(?=ませ)/g, '動いてい'],
   // 「食品の消費税はどうなった？」を、食品の表示の決まりのことにしない
   [/(?<![\p{Script=Han}ー])食品(?=の?消費税)/gu, '食料品'],
+  // 「車の法案は？」は、名前に「自動車」がある法案のこと（1字のことばは、話題として読まない：chat/bills.ts の topicOf）
+  [/(?<![\p{Script=Han}\p{Script=Katakana}ー])(?:車|くるま|クルマ)(?=(?:の|に関する|をめぐる)(?:法律?案|法改正))/gu, '自動車'],
   // 「改正育児・介護休業法はいつ施行？」は、その法律の改正のこと
   [/(?<![\p{Script=Han}\p{Script=Katakana}ー・「])改正([\p{Script=Han}\p{Script=Katakana}ー・]{1,20}?(?:(?<=医療)|(?<![方手技療作製司立違合適]))法)(?=の(?!改正)|[はがもをで]|って|について|[、。?？\s]|$)/gu, '$1の改正']
 ];
@@ -430,6 +432,11 @@ function answerTo(typed: string, ctx: ChatContext, hits: SiteHits, rs: RsReader)
   const bare = question.replace(/「([\p{Script=Han}\p{Script=Katakana}ー]{2,20}法(?:の?(?:一部)?改正(?:法?案)?)?)」/gu, '$1');
   const bill = (unknown || listed) && !bare.includes('「') ? billMentioned(bare, ctx, true) : null;
   if (bill && bill !== question) return withAgo(withLack(answerOf(bill, ctx, hits, rs), question, ctx), question, ctx);
+  // 話題のことばを言った法案（「選挙の法案はいつ成立する？」「献金の法案は？」）。税の動きの並びは、そのまま（呼び方で当たる法案だけより、もれが無い）
+  const news = run?.kind === 'updates' && run.type !== 'tax' ? run : null;
+  const none = a.text.endsWith(NOT_IN_DATA) || a.text.includes('見つかりませんでした。かわりに');
+  const late = unknown || news || none ? billLate(question, ctx, m => billInside(m, ctx, hits, rs), !!news && news.theme !== 'all') : null;
+  if (late) return late;
   // ほかの規則では答えられない質問のことばが、法律や案の中身に書いてあれば、それを
   const change = changeLate(question, a, ctx);
   if (change) return change;
@@ -1275,6 +1282,10 @@ function withLack(a: ChatReply, q: string, ctx: ChatContext): ChatReply {
   return line && !a.text.includes(line) ? { ...a, text: `${line}\n${a.text}` } : a;
 }
 
+/** 名前を言って中身を聞かれた法案（「国籍法の改正案は何が変わるの？」）の答え：その法案を開いて聞いたときと同じ */
+const billInside = (m: Matter, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply =>
+  usualAnswer('この法案の内容は？', { ...ctx, state: { ...ctx.state, view: 'watch', arg: m.id, openUp: null } }, hits, rs);
+
 function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader): ChatReply {
   const { model, state } = ctx;
   // このサイトのこと（「ウォッチって何？」「アプリはある？」「だれが作っているの？」）と、あいさつ（chat/site.ts）
@@ -1312,8 +1323,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   // 段階で聞かれた国会の法案（「審議中の法案は？」「否決された法案は？」：chat/bills.ts）。どちらもせまく読むので、ウォッチの規則より先に見る
   // （「防衛の法律は？」は、その分野の、成立した法律の並び：下の theme の規則）
   const field = /^(.+?)の法律(?!案)/.exec(q)?.[1];
-  // 名前を言って中身を聞かれた法案（「国籍法の改正案は何が変わるの？」）は、その法案を開いて聞いたときと同じ答え
-  const inside = (m: Matter): ChatReply => usualAnswer('この法案の内容は？', { ...ctx, state: { ...state, view: 'watch', arg: m.id, openUp: null } }, hits, rs);
+  const inside = (m: Matter): ChatReply => billInside(m, ctx, hits, rs);
   const due = dueAnswer(q, ctx);
   if (due) return due;
   // 児童手当を開いたままの「手当の改正で何が変わる？」は、その制度のこと
