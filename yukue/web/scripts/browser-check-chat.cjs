@@ -50,7 +50,7 @@ const cases = require('./lib/cases.cjs');
 const { pinFrom } = require('./lib/pin.cjs');
 const { STEP } = require('./lib/steps.cjs');
 const { setField } = require('./lib/settings.cjs');
-const { progRules, stopOf, staleAt, staleLineOf } = require('./lib/kit.cjs');
+const { progRules, stopOf, plainWord, saidDone, DIET_WORDS, staleAt, staleLineOf } = require('./lib/kit.cjs');
 const { openAllRows, readRows, sectionCounts, FIT, LV_WORD } = require('./checks/shared/programs.cjs');
 const { wipeAll } = require('./checks/shared/records.cjs');
 // 日付と年度の書き方の決まり（docs/dates.md）を、画面の関数とは別に書いたもの
@@ -1617,7 +1617,7 @@ async function runOne(browser, c, size, scheme, where) {
     }
     /*
      * 審議が止まった法案（否決・審議未了・本院議了・参議院議了・議決不要など：docs/derive.md）をウォッチして、カードの「その後は？」で聞くと、
-     * ウォッチのカードの「審議の状況」の欄と同じく、記録だけを言う（「…は、11月6日に衆議院で否決されました。いまの状況は「本院議了」です。」）。
+     * ウォッチのカードの「審議の状況」の欄と同じく、記録だけを言う（「…は、11月6日に衆議院で否決されました。いまの状況は「成立せず」です。」）。
      * 次の段階も、次の節目も、いまの段階も言わない。未定の点が1つも無ければ、未定の点のことも言わない（chat/watch.ts。lib/watch.ts の stoppedRecord）。
      * 見る法案は、決まった番号ではなく、そのときのデータから選ぶ（止まった印 stop のあるものを先に。いまの状況は、そのことばで言う）
      */
@@ -1633,15 +1633,14 @@ async function runOne(browser, c, size, scheme, where) {
       if (!m) skip(where, label, '実データ（matters.json）に、否決・審議未了・本院議了・参議院議了・議決不要などで止まったことを記録した法案が無い');
       else {
         const year = new Date(NOW + 9 * HOUR_MS).toISOString().slice(0, 4);
-        const DONE_BY = /(?:提出|付託|可決|否決|修正|議決|公布)$/;
-        /** 答えの1行め：止まったことを記録した出来事とその日、審議状況のことば。題はかぎかっこで囲む（chat/watch.ts の titleOf） */
+        /** 答えの1行め：止まったことを記録した出来事とその日、いまの状況（国会だけのことばは、ふだんのことばで）。題はかぎかっこで囲む（chat/watch.ts の titleOf） */
         const firstOf = st => {
           const e = st.idx != null ? m.events[st.idx] : null;
           // 日付は、文と一覧の日の形（「12月14日（月）」。年がちがえば年から：docs/dates.md）
           const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec((e && e.date) || '');
           const day = ymd ? forms.dayText(e.date, `${year}-01-01`) : null;
-          const told = e && day && e.text !== st.label ? `${day}に${e.text}${DONE_BY.test(e.text) ? 'されました' : 'となりました'}` : null;
-          return told ? `「${m.title}」は、${told}。いまの状況は「${st.label}」です。` : `「${m.title}」の、いまの状況は「${st.label}」です。`;
+          const told = e && day && e.text !== st.label ? `${day}に${saidDone(e.text)}` : null;
+          return told ? `「${m.title}」は、${told}。いまの状況は「${plainWord(st.label)}」です。` : `「${m.title}」の、いまの状況は「${plainWord(st.label)}」です。`;
         };
         const first = firstOf(stopOf(m));
         // 保存したウォッチに足し（ほかのものはそのまま）、読み込み直す
@@ -1666,7 +1665,7 @@ async function runOne(browser, c, size, scheme, where) {
         check(
           where,
           `${label}（#watch/${m.id}：「${first}」）`,
-          a.includes(first) && !/(?:不要|議了|未了|廃案|撤回)されました|次の段階|次の節目|時期の目安|この先の段階|いま「|」の段階です。/.test(a) && (!quiet || !/未定/.test(a)),
+          a.includes(first) && !DIET_WORDS.test(a) && !/(?:廃案|撤回)されました|次の段階|次の節目|時期の目安|この先の段階|いま「|」の段階です。/.test(a) && (!quiet || !/未定/.test(a)),
           { first, stop: m.stop, open: m.open, a: a.slice(0, 400) }
         );
         await noOverflow('かんたん応答（審議が止まった法案のその後）');

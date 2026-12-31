@@ -9,7 +9,7 @@ const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { STEP, COL, under, widths, PHONES } = require('../lib/steps.cjs');
 const {
-  BASE, SHOTS, SIZES, SCHEMES, DAY_MS, JARGON, check, skip, upFill, listedGrants, pickByTheme, STOPPED, stopOf, isMovingMatter,
+  BASE, SHOTS, SIZES, SCHEMES, DAY_MS, JARGON, check, skip, upFill, listedGrants, pickByTheme, STOPPED, stopOf, plainWord, plainSaid, saidDone, DIET_WORDS, isMovingMatter,
   daysUntil, jst, fontsSettled, newestAt, UP_LIST, upAt, viewSel
 } = require('../lib/kit.cjs');
 const { lookedAt } = require('../lib/visit.cjs');
@@ -738,6 +738,11 @@ async function track(R) {
       // 審議が止まった法案のいまの段階のことば（止まったことを記録した出来事の文）
       '衆議院で｜否決',
       '参議院で｜否決',
+      // 国会だけのことばを、ふだんのことばにしたもの（shared/dietWords.ts）
+      '成立せず',
+      '参議院で｜採決せず',
+      '衆議院で｜継続審議',
+      '参議院で｜継続審議',
       // 国会の議案の経過のことばが、そのまま段階の名前になったもの（参議院で否決された法案）。漢字だけの名前だが、院の名前のあとが句の切れ目
       '参議院｜議了',
       '参議院で｜議決不要',
@@ -2711,7 +2716,6 @@ async function stages(R) {
 async function stopped(R) {
   const { data, today } = R;
   const { staged, want, recordedStops, stopped, sw } = stageFacts(R);
-  const DONE_BY = /(?:提出|付託|可決|否決|修正|議決|公布)$/;
   /** 採決まで行かなかった法案（「未了」）の、ことばの意味 */
   const LAPSED = '国会が閉じるまでに、話し合いが終わりませんでした';
   const ymdOf = d => /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || '');
@@ -2747,20 +2751,21 @@ async function stopped(R) {
     if (stopped) {
       const s = stopOf(stopped);
       const e = stopped.events[s.idx];
-      /** 要約の文と同じ形の、止まった記録の文（lib/watch.ts の stoppedNote。「12月14日に参議院で否決されました。いまの状況は「参議院議了」です」）。行では、くり返さない */
+      /** 要約の文と同じ形の、止まった記録の文（lib/watch.ts の stoppedNote。「12月14日に参議院で否決されました。いまの状況は「成立せず」です」）。行では、くり返さない */
       const noteOf = (m, st) => {
         const ev = st.idx != null ? m.events[st.idx] : null;
-        const told = ev && ev.text !== st.label ? `${recordDay(ev.date)}に${ev.text}${DONE_BY.test(ev.text) ? 'されました' : 'となりました'}` : /未了/.test(st.label) ? LAPSED : null;
-        return `${told ? `${told}。` : ''}いまの状況は「${st.label}」です`;
+        const told = ev && ev.text !== st.label ? `${recordDay(ev.date)}に${saidDone(ev.text)}` : /未了/.test(st.label) ? LAPSED : null;
+        return `${told ? `${told}。` : ''}いまの状況は「${plainWord(st.label)}」です`;
       };
       /**
-       * 「審議の状況」の欄（lib/watch.ts の stoppedState）：止まったことを記録した日（time）、審議状況のことば（b。止まった印 stop があれば、そのことば）、
+       * 「審議の状況」の欄（lib/watch.ts の stoppedState）：止まったことを記録した日（time）、いまの状況（b。止まった印 stop があれば、そのことば。国会だけのことばは、ふだんのことばで）、
        * 次の行に、その出来事の文と、先の段階の記録が無いこと
        */
       const stateOf = (m, st) => {
         const ev = st.idx != null ? m.events[st.idx] : null;
-        const small = `${ev && ev.text !== st.label ? `${ev.text}。` : /未了/.test(st.label) ? `${LAPSED}。` : ''}この先の段階の記録はありません。`;
-        return { date: ev ? ev.date : null, day: ev ? recordDay(ev.date) : null, b: st.label, small, text: `${ev ? `${recordDay(ev.date)}　` : ''}${st.label}${small}` };
+        const small = `${ev && ev.text !== st.label ? `${plainSaid(ev.text)}。` : /未了/.test(st.label) ? `${LAPSED}。` : ''}この先の段階の記録はありません。`;
+        const b = plainWord(st.label);
+        return { date: ev ? ev.date : null, day: ev ? recordDay(ev.date) : null, b, small, text: `${ev ? `${recordDay(ev.date)}　` : ''}${b}${small}` };
       };
       /** 開いた中身の「審議の状況」の欄の中身と、欄の見出し */
       const stateIn = c =>
@@ -2840,7 +2845,8 @@ async function stopped(R) {
       check(
         where,
         `止まった法案（#watch/${stopped.id}）：次の節目の欄の代わりに「審議の状況」の欄で、記録だけを形で出す（${want.day || ''}・${want.b}・「${want.small}」）。次の段階の名前も「次の段階」も言わない`,
-        sameState(st0, want) && !later.some(x => g.next.includes(x)) && !/次の段階/.test(g.all) && !/次は/.test(g.next),
+        // 「成立せず」は、先の段階（成立）の名前を言ったのではない
+        sameState(st0, want) && !later.some(x => g.next.replace(want.b, '').includes(x)) && !/次の段階/.test(g.all) && !/次は/.test(g.next),
         { want, got: st0, stop: stopped.stop }
       );
       check(
@@ -2864,7 +2870,7 @@ async function stopped(R) {
       check(
         where,
         `止まった法案：段階のことばは止まったことを記録した出来事（「${sw.word}」）で、読み上げは「この段階で${sw.word}」`,
-        sw.stopped && sw.toward == null && g.cur === sw.at && g.label === sw.step && g.word === sw.word && g.word === (e ? e.text : null) && g.lead === 'この段階で' && g.spoken.includes(`この段階で${sw.word}`),
+        sw.stopped && sw.toward == null && g.cur === sw.at && g.label === sw.step && g.word === sw.word && g.word === (e ? plainWord(e.text) : null) && g.lead === 'この段階で' && g.spoken.includes(`この段階で${sw.word}`),
         { want: { at: sw.at, step: sw.step, word: sw.word }, label: g.label, word: g.word, lead: g.lead, spoken: g.spoken }
       );
       check(
@@ -2877,7 +2883,7 @@ async function stopped(R) {
       check(where, '止まった法案の行：横にはみ出さない', w1.doc <= w1.win, w1);
 
       if (width === 320 && scheme === 'light') {
-        // 止まったことを記録した、どの法案も（参議院議了・議決不要を含む）：「審議の状況」の欄は記録のとおり（止まった日・審議状況のことば・その出来事）
+        // 止まったことを記録した、どの法案も（参議院議了・議決不要を含む）：「審議の状況」の欄は記録のとおり（止まった日・いまの状況・その出来事）。国会だけのことばは、ふだんのことばで
         const notes = [];
         for (const x of recordedStops) {
           const c = await openPreview(x.id);
@@ -2885,8 +2891,8 @@ async function stopped(R) {
           const got = await stateIn(c);
           notes.push({ id: x.id, stop: x.stop, got: got.text, want: want.text, ok: sameState(got, want) });
         }
-        const off = notes.filter(n => !n.ok || /(?:不要|議了|未了|廃案|撤回)されました/.test(n.got || ''));
-        check(where, `止まったことを記録したどの法案（${notes.length}件）も、「審議の状況」の欄は記録のとおり（止まった印があれば、そのことば）`, notes.length > 0 && off.length === 0, off.length ? off : notes.map(n => n.got));
+        const off = notes.filter(n => !n.ok || /(?:廃案|撤回)されました/.test(n.got || '') || DIET_WORDS.test(n.got || ''));
+        check(where, `止まったことを記録したどの法案（${notes.length}件）も、「審議の状況」の欄は記録のとおりで、国会だけのことば（「未了」「参議院議了」）は無い`, notes.length > 0 && off.length === 0, off.length ? off : notes.map(n => n.got));
         // 止まった印の無い前のファイル：いちばん新しい出来事の文の中のことばで、止まった法案として出す
         if (!unmarked) skip(where, '止まった印の無い前のファイルの、止まった法案の審議の状況の欄', '実データに、いちばん新しい出来事の文で止まったと読める法案が無い');
         else {

@@ -38,7 +38,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
-const { BASE, SHOTS, SCHEMES, STOPPED, check, skip, inPart, tally, failures, skipped, useFaces, getJson, stopOf, todayJst, upAt } = require('./lib/kit.cjs');
+const { BASE, SHOTS, SCHEMES, STOPPED, check, skip, inPart, tally, failures, skipped, useFaces, getJson, stopOf, plainWord, todayJst, upAt } = require('./lib/kit.cjs');
 const cases = require('./lib/cases.cjs');
 const { COL, MORE_WIDTHS, PHONES, STEP, widths } = require('./lib/steps.cjs');
 const { factsOf, strip } = require('./checks/shared/flow.cjs');
@@ -790,7 +790,7 @@ async function run() {
 
   // 関連する動きの行の段階の印：政策の動きの行と同じ印とことば（lib/updates.ts の updateStage。動きが属する案件を渡す）。
   // 審議が止まった法案（否決・審議未了・本院議了・参議院議了・議決不要など：docs/derive.md）の動きを、この確かめの中だけ、ある使いみちの分野の、きょうの日付・重要度100の動きにして、
-  // 関連する動きに出す。行のことば（.sg-w）は、政策の動きの行のことばと同じで、止まったことを記録した出来事の文（「衆議院で否決」）。
+  // 関連する動きに出す。行のことば（.sg-w）は、政策の動きの行のことばと同じで、止まったことを記録した出来事の文（「衆議院で否決」。国会だけのことばは、ふだんのことばで）。
   // 見る法案は、決まった番号ではなく、そのときのデータから選ぶ（止まった印 stop のあるものを先に）
   {
     const collected = await getJson('updates/latest.json');
@@ -811,7 +811,7 @@ async function run() {
       const e = s.idx != null ? m.events[s.idx] : null;
       const i = Math.min(u.stage.steps.length - 1, Math.max(0, Math.round(u.stage.index)));
       // 止まったことを記録した出来事が、動きのいまの段階と同じ名前の段階にあれば、ことばはその出来事の文
-      const wantWord = e && STOPPED.test(u.stage.label || '') && m.steps[e.at] === u.stage.steps[i] ? e.text : null;
+      const wantWord = e && STOPPED.test(u.stage.label || '') && m.steps[e.at] === u.stage.steps[i] ? plainWord(e.text) : null;
       const day = todayJst();
       for (const [width, scheme] of [[390, 'light'], [1440, 'dark']]) {
         const where = `関連する動きの段階の印/${width}/${scheme}`;

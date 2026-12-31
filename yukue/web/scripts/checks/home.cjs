@@ -10,7 +10,7 @@ const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { PHONES, STEP, COL } = require('../lib/steps.cjs');
 const { SAVED } = require('../lib/visit.cjs');
-const { BASE, SHOTS, SITE, SIZES, DAY_MS, JARGON, check, skip, listedGrants, daysUntil, jst, heldOf, groupAt, agoAt, staleAt, newestAt, stopOf } = require('../lib/kit.cjs');
+const { BASE, SHOTS, SITE, SIZES, DAY_MS, JARGON, check, skip, listedGrants, daysUntil, jst, heldOf, groupAt, agoAt, staleAt, newestAt, stopOf, plainSaid } = require('../lib/kit.cjs');
 const { callFacts, openCalls } = require('./shared/calls.cjs');
 const { holdReading, holdStill } = require('./shared/late.cjs');
 const { openMade } = require('./shared/made.cjs');
@@ -1162,7 +1162,7 @@ async function walkBills(v) {
     // 同じ日の「閣議で法律案を決定」と「提出」は、1つの文にする。提出は、どこに出たかを言う
     const want = m.events
       .filter((e, i) => !(e.text === '閣議で法律案を決定' && m.events[i + 1] && m.events[i + 1].text === '提出' && m.events[i + 1].date === e.date))
-      .map(e => ({ d: /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? forms.dayText(e.date, today) : null, t: e.text === '提出' ? '提出' : e.text }));
+      .map(e => ({ d: /^\d{4}-\d{2}-\d{2}$/.test(e.date) ? forms.dayText(e.date, today) : null, t: plainSaid(e.text) }));
     const one = got[0] || { ev: [] };
     if (got.length !== 1 || one.ev.length !== want.length || !want.every((w, i) => (w.d == null || w.d === one.ev[i].d) && flat(one.ev[i].t).endsWith(flat(w.t))) || !new RegExp(`^#(updates|watch)/${encodeURIComponent(m.id)}$`).test(one.more) || (m.links[0] && one.src !== m.links[0].url)) storyBad.push({ id: m.id, got, want });
   }

@@ -15,7 +15,7 @@ const path = require('path');
 /** 日付の書き方の決まり（docs/dates.md）を、確かめの側で別に書いたもの */
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
-const { BASE, SHOTS, DAY_MS, check, skip, stopOf, daysUntil, newestAt, fontsSettled } = require('../lib/kit.cjs');
+const { BASE, SHOTS, DAY_MS, DIET_WORDS, check, skip, stopOf, daysUntil, newestAt, fontsSettled } = require('../lib/kit.cjs');
 const { STEP, COL, under, widths, PHONES } = require('../lib/steps.cjs');
 const { measure, headOrder } = require('./shared/measure.cjs');
 
@@ -395,7 +395,7 @@ async function facts(R) {
   const early = rows.filter(r => r.now && r.sec !== 'chg-done' && !/の記録$/.test(r.now)).map(r => `${r.key} ${r.now}`);
   check(where, 'まだ決まっていない案には、「あと何日」「始まっています」を言わない', early.length === 0, early);
   // 法律にならなかった案のことばは、ふだんのことば（国会の用語のままにしない）
-  const jargon = rows.filter(r => /未了|本院議了|参議院議了|議決不要|閉会中審査/.test(`${r.what || ''}${r.day || ''}`)).map(r => `${r.key} ${r.what || r.day}`);
+  const jargon = rows.filter(r => DIET_WORDS.test(`${r.what || ''}${r.day || ''}`)).map(r => `${r.key} ${r.what || r.day}`);
   check(where, '国会の用語（未了・議決不要・閉会中審査など）のままの行が無い', jargon.length === 0, jargon);
 
   /* 並び：決まったことは、始まる日が近い順。日の分からないものはそのあと、もう始まったものは、いちばん下 */

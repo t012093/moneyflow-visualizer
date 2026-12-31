@@ -182,6 +182,31 @@ const stopOf = m => {
   const hit = top ? STOPPED.exec(top.e.text || '') : null;
   return hit ? { label: hit[0], idx: top.idx } : null;
 };
+/**
+ * 国会の記録だけのことばを、画面で言うふだんのことばに（shared/dietWords.ts と同じ決まりを、こちらで別に書いたもの：ことばごとの表）。
+ * plainWord は段階のことば・いまの状況（「未了」→「成立せず」）、plainSaid は出来事（「参議院で議決不要」→「参議院で、採決しないことに」）、
+ * saidDone は出来事を文にしたもの（「参議院で否決されました」「参議院で、採決しないことになりました」）
+ */
+const PLAIN_WORD = new Map([
+  ...['未了', '審議未了', '衆議院で審議未了', '参議院で審議未了', '本院議了', '衆議院議了', '参議院議了', '議決不要'].map(w => [w, '成立せず']),
+  ['閉会中審査', '継続審議'],
+  ['衆議院で閉会中審査', '衆議院で継続審議'],
+  ['参議院で閉会中審査', '参議院で継続審議'],
+  ['衆議院で議決不要', '衆議院で採決せず'],
+  ['参議院で議決不要', '参議院で採決せず']
+]);
+const PLAIN_SAID = new Map(
+  ['衆議院', '参議院'].flatMap(h => [
+    [`${h}で議決不要`, `${h}で、採決しないことに`],
+    [`${h}で審議未了`, `${h}で、話し合いが終わらないままに`],
+    [`${h}で閉会中審査`, `${h}で、継続審議に`]
+  ])
+);
+const plainWord = w => PLAIN_WORD.get(w) || w;
+const plainSaid = t => PLAIN_SAID.get(t) || t;
+const saidDone = t => (PLAIN_SAID.has(t) ? `${PLAIN_SAID.get(t)}なりました` : `${t}${/(?:提出|付託|可決|否決|修正|議決|公布)$/.test(t) ? 'されました' : 'となりました'}`);
+/** 画面に出さない、国会の記録だけのことば（人が書いた説明の「採決しないこと（議決不要）」は、ことばの説明なのでよい） */
+const DIET_WORDS = /(?:未了|本院議了|衆議院議了|参議院議了|(?<!採決しないこと（)議決不要|閉会中審査)/;
 /** 画面と同じ決まり：動いている（最後の段階の前で、審議が止まっていない）案件か */
 const isMovingMatter = m => m.cur < m.steps.length - 1 && !stopOf(m);
 
@@ -326,6 +351,6 @@ module.exports = {
   BASE, SHOTS, VIEWS, SITE, VIEW_TITLES, SIZES, SCHEMES, HOUR_MS, DAY_MS, JARGON,
   check, skip, inPart, tally, failures, skipped,
   LIVE, spyLive, liveLog, settleSay, UP_LIST, upAt, listOnly, viewSel, upOpen, upFill,
-  listedGrants, pickByTheme, STOPPED, stopOf, isMovingMatter, daysUntil, jst, todayJst, heldOf, groupAt, agoAt, staleAt, newestAt, laterOf, staleLineOf, norm, progRules,
+  listedGrants, pickByTheme, STOPPED, stopOf, plainWord, plainSaid, saidDone, DIET_WORDS, isMovingMatter, daysUntil, jst, todayJst, heldOf, groupAt, agoAt, staleAt, newestAt, laterOf, staleLineOf, norm, progRules,
   fontsSettled, useFaces, getJson, yenText
 };
