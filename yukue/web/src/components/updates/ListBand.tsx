@@ -1,15 +1,16 @@
 /**
- * 政策の動きの帯。答え（何件あるか）、えらんでいる条件の札（押すと外す）、数に入れていない発表の件数、「法律」に入っていない税の法律のありか、集めた日時。左に種類の切りかえ、右に絞り込みを開くボタン。
+ * 動きの一覧の帯。答え（何件あるか）、えらんでいる条件の札（押すと外す）、数に入れていない発表の件数、「法律」に入っていない税の法律のありか、集めた日時。左に種類の切りかえ、右に絞り込みを開くボタンと、ふだんの「政策の動き」のページへ戻るリンク。
  * 種類の数は、その種類をえらんだら何件出るか（ほかの条件はそのまま）
  */
-import { TYPES, TYPE_IDS } from '../../content.ts';
-import { routineLeft, taxLaws, typeCounts } from '../../lib/updates.ts';
+import { MOVES_LIST, TYPES, TYPE_IDS } from '../../content.ts';
+import { listFilter, routineLeft, taxLaws, typeCounts } from '../../lib/updates.ts';
 import { collectedText } from '../../lib/dates.ts';
 import { staleOf } from '../../lib/stale.ts';
 import { useApp, useUi } from '../../state/context.ts';
+import { routeHref } from '../../state/route.ts';
 import { Ic } from '../Icons.tsx';
 import { KeepDates } from '../KeepDates.tsx';
-import { Band, Local, P } from '../Kit.tsx';
+import { Band, Ja, Local, P } from '../Kit.tsx';
 import { StaleLine } from '../StaleLine.tsx';
 import type { UpdateCond } from './conds.ts';
 
@@ -46,14 +47,15 @@ interface Props {
   onOpen: () => void;
 }
 
-export function UpdatesBand({ n, conds, open, onOpen }: Props) {
+export function ListBand({ n, conds, open, onOpen }: Props) {
   const { store, model } = useApp();
   const st = useUi();
-  const counts = typeCounts(model.updates, { type: 'all', theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
+  const f = listFilter(st, model);
+  const counts = typeCounts(model.updates, f);
   /** 出していない、定例の発表（人事・入札・会見など。帯の件数にも、種類の数にも入れていない） */
-  const left = routineLeft(model.updates, { type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll });
+  const left = routineLeft(model.updates, f);
   /** 種類「法律」の一覧に入っていない、税の法律と法案（種類は「税」） */
-  const taxed = st.upType === 'law' ? taxLaws(model.updates, { type: 'tax', theme: st.upTheme, query: st.upQuery, showAll: st.upAll }) : 0;
+  const taxed = st.upType === 'law' ? taxLaws(model.updates, f) : 0;
   const kinds = [{ k: 'all' as const, label: 'すべて' }, ...TYPE_IDS.map(k => ({ k, label: TYPES[k].n }))];
   /** 一覧を減らす条件があるか（「定例の発表も」は、増やす条件） */
   const narrowed = conds.some(c => c.key !== 'all');
@@ -65,7 +67,7 @@ export function UpdatesBand({ n, conds, open, onOpen }: Props) {
   return (
     <Band
       className="up-band"
-      title="政策の動き"
+      title={MOVES_LIST}
       local={<Local className="chips up-types" label="種類" items={kinds.map(({ k, label }) => ({ label, n: counts.get(k) ?? 0, on: st.upType === k, go: () => store.setUpType(k) }))} />}
       answer={
         <>
@@ -92,21 +94,31 @@ export function UpdatesBand({ n, conds, open, onOpen }: Props) {
           {left > 0 && <P className="k-sup up-left">{`定例の発表（人事・入札・会見など）${left.toLocaleString('ja-JP')}件は、数に入れていません。`}</P>}
           {taxed > 0 && (
             <P className="k-sup up-tax">
-              {`税の法律と法案${taxed.toLocaleString('ja-JP')}件は、種類の「税」に入れています。`}
+              {`税の法律と法案${taxed.toLocaleString('ja-JP')}件は、`}
+              {/* 電話の幅では、1行に収める（「税の法律と法案5件は、「税」を見る」） */}
+              <span className="k-long">
+                <Ja text="種類の「税」に入れています。" />
+              </span>
               <button className="lnk" type="button" onClick={() => change(() => store.setUpType('tax'))}>
                 「税」を見る
               </button>
             </P>
           )}
-          {/* 古くなったら、いつまでの情報かの1行に替える（同じ日付を2回言わない） */}
+          {/* 古くなったら、いつまでの情報かの1行に替える（同じ日付を2回言わない）。電話の幅では短く（1件めの題を、最初の画面に） */}
           {staleOf(model.data.updates.generatedAt, st.today) ? <StaleLine /> : <Collected today={st.today} />}
         </>
       }
       action={
-        <button className="btn" id="upF" type="button" aria-expanded={open} aria-controls={open ? 'upFP' : undefined} onClick={onOpen}>
-          絞り込む
-          <Ic name="chev" />
-        </button>
+        <>
+          <button className="btn" id="upF" type="button" aria-expanded={open} aria-controls={open ? 'upFP' : undefined} onClick={onOpen}>
+            絞り込む
+            <Ic name="chev" />
+          </button>
+          <a className="lnk" href={routeHref('updates')}>
+            {/* 電話の幅では、「政策の動きへ」（絞り込みのボタンと、1行にならべる） */}
+            政策の動き<span className="k-long">のページ</span>へ
+          </a>
+        </>
       }
     />
   );

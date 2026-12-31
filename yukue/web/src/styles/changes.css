@@ -1,0 +1,197 @@
+/* 「政策の動き」のふだんのページ（components/updates/ChangesPage.tsx）。共通の部品は kit.css、開いた中の一部は updates.css。
+   行は1つの格子：いつから ／ 何が・だれに ／ いくらから、いくらに ／ くわしく。文書の順は、何が → いつから → いくらに → くわしく */
+
+/* 見出しの下の説明は、1文ずつ折る */
+.chg-s{display:inline-block;max-width:100%}
+
+/* 帯の答えの、数の入った所（「4月から1%です。」）は、ひとまとまりで次の行へ。列がそれより細いときだけ、中で折れる */
+.chg-hold{display:inline-block;max-width:100%}
+
+.chg-r{position:relative;display:grid;grid-template-columns:154px minmax(0,1fr) minmax(0,1.16fr) 92px;gap:0 24px;align-items:start;padding:24px 0 26px}
+.chg{border-bottom:1px solid var(--rule)}
+/* 節のはじめの行は、見出しと高さをそろえる */
+.k-b>.chg-rows>.chg:first-child>.chg-r{padding-top:2px}
+.chg-day{grid-area:1/1;color:var(--quiet);font-size:16px;line-height:1.5;font-feature-settings:"palt"}
+.chg-n{grid-area:1/2;min-width:0}
+.chg-c{grid-area:1/3;min-width:0}
+.chg-t{grid-area:1/4;justify-self:end}
+
+/* いつから：年は小さく、日は大きく。「あと◯日」は太字、2週間以内なら朱 */
+.chg-day>*{display:block}
+.chg-day b{color:var(--ink);font-size:27px;font-weight:700;line-height:1.3;white-space:nowrap}
+.chg-y,.chg-z{color:var(--ink)}
+.chg-z{font-weight:700}
+.chg-day.is-soon .chg-z{color:var(--soon)}
+
+/* 何が・だれに */
+.chg-n h3{font-size:21px;font-weight:700;line-height:1.5}
+.chg-w{color:var(--quiet);font-size:16px;line-height:1.65}
+.chg-n .chg-w{margin-top:4px}
+
+/* いくらから、いくらに */
+.chg-ft{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px}
+.chg-c .chg-w{margin-top:4px}
+.chg-a{color:var(--quiet);font-size:22px;font-weight:500;line-height:1.5}
+.chg-a i{margin-right:9px;font-size:15px;font-style:normal}
+.chg-to{display:inline-flex;align-items:center;gap:13px;min-width:0}
+.chg-arr{flex:none;width:46px;height:14px;fill:none;stroke:var(--bar);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.chg-b{min-width:0;font-size:24px;font-weight:700;line-height:1.45}
+.chg-b .n{margin:0 2px;font-size:47px;font-weight:300;line-height:1.06}
+/* 句のもの（「15歳になった後の、最初の4月から」）は、読む大きさ */
+.chg-ft.is-text .chg-a{font-size:19px}
+.chg-ft.is-text .chg-b{font-size:19px;line-height:1.65}
+/* 変わる前の額が無いもの：札（新しく）と、つくるもの */
+.chg-ft.is-new{display:block;padding-top:3px}
+.chg-ft.is-new .chg-b{display:block;line-height:1.2}
+.chg-ft.is-new.is-text .chg-b{line-height:1.65}
+.chg-lb{display:inline-block;margin-bottom:5px;padding:0 9px;border:1.5px solid var(--bar);border-radius:4px;font-size:15px;font-weight:700;line-height:23px}
+
+/* くわしく ⇄ とじる。押せる所は、行の全体（開いた中は、そのまま） */
+.chg-t{display:inline-flex;align-items:center;gap:7px;padding:4px 0;font-size:16px;font-weight:700;line-height:1.5;white-space:nowrap;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
+.chg-t::after{content:"";position:absolute;inset:0 -8px}
+.chg-t .ic{width:13px;height:13px;stroke-width:3;transform:rotate(90deg);transition:transform .15s}
+.chg-t[aria-expanded="true"] .ic{transform:rotate(-90deg)}
+.chg-r:hover .chg-t,.chg-lr:hover .chg-t{text-decoration-thickness:3px}
+
+/* 開いた中 */
+.chg-d{margin:-4px 0 0 178px;padding-bottom:32px}
+.chg-track .life{margin-top:0}
+.chg-track+.k-dl{margin-top:22px}
+.chg-d .chg-law{margin-top:14px;color:var(--quiet);font-size:16px;font-weight:500;line-height:1.7}
+.chg-src{margin-top:10px;gap:6px 30px}
+.chg-src .srcl{font-size:17px}
+.chg-d>.up-acts{padding:8px 0 0}
+/* 変わることの書かれていないもの（おもな発表など）は、動きの一覧の行を開いた中と同じ部品 */
+.chg-d>.up-body{padding:0}
+/* 名前と額の並び（「400万円の人　3.6 → 4.1万円」） */
+.chg-mm{display:grid;max-width:520px;margin-top:2px}
+.chg-mm li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px;padding:4px 0}
+.chg-mm b{white-space:nowrap}
+
+/* のこり（ほかの◯本を見る）。紙では、ボタンの代わりに「ほかに、22本あります。」 */
+.chg-pr{display:none}
+.chg-more>.chg-rows{margin-top:22px;border-top:1px solid var(--rule)}
+.chg-g{margin-top:30px}
+.k-b>.chg-g:first-child{margin-top:0}
+.chg-g>.k-h3{margin-bottom:6px}
+.chg-g>.k-note{margin:0 0 6px}
+.chg-rows+.chg-ls,.k-rest+.chg-ls,.chg-more+.chg-ls{margin-top:14px}
+
+/* 短い行：名前と、何が変わるか */
+.chg-l{border-bottom:1px solid var(--rule-2)}
+.chg-lr{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) 92px;gap:0 24px;align-items:baseline;padding:13px 0}
+.chg-ln{font-size:18px;font-weight:700;line-height:1.55}
+/* 題だけの行：題を、「何が変わるか」の列まで広げる（パソコンでは、ほとんどの題が1行に） */
+.is-bare>.chg-ln{grid-column:1/3}
+/* 成立しなかった案の、終わり方（「話し合いが終わらず」）は、次の行に */
+.chg-lr .chg-w b{display:block;color:var(--ink)}
+.chg-lr .chg-t{grid-area:1/3}
+/* AIの札（題のあとの空白が間になる）。短い行では、行全体を押せる所の上に重ねる */
+:is(.chg-ln,.chg-pl) .up-ai{margin-left:0}
+.chg-lr .up-ai-l{position:relative;z-index:1}
+.chg-l>.chg-d{margin:6px 0 0;padding-bottom:28px}
+
+/* 意見を出せること：いつまで ／ 何に・どこの ／ 募集のページ */
+.is-call .chg-r{grid-template-columns:154px minmax(0,1fr) var(--b);align-items:center;padding:17px 0 18px}
+.is-call .chg-go{grid-area:1/3}
+.is-call .chg-day>b{font-size:24px;line-height:1.2}
+.is-call .chg-day>span b{display:inline;color:inherit;font-size:inherit;font-weight:inherit;line-height:inherit}
+.is-call .chg-day .n{margin:0 2px;font-size:44px;font-weight:300;line-height:1.06}
+.is-call .is-soon b{color:var(--soon)}
+
+/* 日ごとの発表 */
+.is-days .chg-r{grid-template-columns:154px minmax(0,1fr) 92px;align-items:center;padding:14px 0}
+.is-days .chg-day{display:grid;grid-template-columns:auto auto;justify-content:start;align-items:baseline}
+.is-days .chg-y{grid-column:1/-1;line-height:1.3}
+.is-days .chg-day b{font-size:22px}
+.is-days .chg-t{grid-area:1/3}
+.is-days .chg-n{font-size:17px;font-weight:700}
+.is-days .chg-n .n{margin-right:3px;font-size:36px;font-weight:300;line-height:1.1}
+
+/* 題のリンクだけの並び（のこりの意見募集・その日の発表） */
+.chg-pls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 36px;margin-top:18px}
+.chg-d>.chg-pls{margin-top:4px}
+:is(.chg-d,.chg-more)>.ai-help{padding:8px 0}
+.chg-more>.ai-help{margin-top:14px}
+.ai-help+.chg-pls{margin-top:0}
+.chg-pls li{padding:10px 0 14px;border-bottom:1px solid var(--rule-2)}
+.chg-pl{font-size:17px;font-weight:500;line-height:1.6;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.28em}
+.chg-pl:hover{text-decoration-thickness:3px}
+.chg-ps{display:block;margin-top:2px;color:var(--quiet);font-size:15px;line-height:1.6}
+
+/* いちばん下：いつ、何で確かめたか */
+.chg-end{margin:64px var(--m) 0}
+.chg-end .k-note{margin-top:0}
+
+@container main (max-width:1240px){
+  .chg-r{grid-template-columns:142px minmax(0,1fr) 92px}
+  .chg-day{grid-row:1/span 2}
+  .chg-c{grid-area:2/2;margin-top:8px}
+  .chg-t{grid-area:1/3}
+  .chg-d{margin-left:166px}
+  .is-call .chg-r{grid-template-columns:142px minmax(0,1fr) var(--b)}
+  .is-days .chg-r{grid-template-columns:142px minmax(0,1fr) 92px}
+  .is-call .chg-day,.is-days .chg-day{grid-row:1}
+}
+@container main (max-width:1023.98px){
+  .chg-d{margin-left:0}
+}
+@container main (max-width:719.98px){
+  .chg-r{grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:20px 0}
+  .k-b>.chg-rows>.chg:first-child>.chg-r{padding-top:8px}
+  .chg-day{grid-area:1/1;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 5px}
+  .chg-day b{font-size:21px}
+  .chg-t{grid-area:1/2;margin:-6px 0;padding:10px 0}
+  .chg-n{grid-area:2/1/auto/-1;margin-top:4px}
+  .chg-n h3{font-size:20px}
+  .chg-c{grid-area:3/1/auto/-1;margin-top:8px}
+  .chg-ft{gap:0 11px}
+  .chg-a{font-size:19px}
+  .chg-a i{margin-right:7px}
+  .chg-to{gap:11px}
+  .chg-arr{width:38px;height:12px}
+  .chg-b{font-size:21px}
+  .chg-b .n{font-size:45px}
+  .chg-ft.is-text :is(.chg-a,.chg-b){font-size:18px}
+  .chg-d{margin-top:0;padding-bottom:24px}
+  .chg-mm{gap:0}
+  .chg-lr{grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:14px 0}
+  .chg-lr .chg-t{grid-area:1/2}
+  .is-bare>.chg-ln{grid-column:1}
+  .chg-lr .chg-w{grid-area:2/1/auto/-1;margin-top:2px}
+  .is-call .chg-r{grid-template-columns:minmax(0,1fr) auto;padding:14px 0 15px}
+  .is-call .chg-day{grid-area:1/1}
+  .is-call .chg-day>b{font-size:19px}
+  .is-call .chg-day .n{font-size:32px}
+  /* 電話の幅では、ボタンの形をやめて、右上のことばのリンクに（行の高さをおさえる） */
+  .is-call .chg-go{grid-area:1/2;align-self:start;gap:6px;min-height:44px;margin:-6px 0;padding:0;border:0;border-radius:0;font-size:16px;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.28em}
+  .is-days .chg-r{grid-template-columns:auto minmax(0,1fr) auto;gap:0 14px;padding:14px 0}
+  .is-days .chg-day{grid-area:1/1}
+  .is-days .chg-day b{font-size:20px}
+  .is-days .chg-n{grid-area:1/2;margin-top:0}
+  .is-days .chg-n .n{font-size:30px}
+  .is-days .chg-t{grid-area:1/3}
+  .chg-pls{grid-template-columns:minmax(0,1fr)}
+  .chg-end{margin-top:44px}
+}
+/* 指で押す幅：リンクの高さ44px */
+@media (max-width:1023.98px),(pointer:coarse){
+  .chg-pl{position:relative;display:inline-block;padding:9px 0}
+  .chg-pls li{padding:2px 0 10px}
+  .chg-ps{margin-top:-4px}
+  .chg-d>.ai-help .lnk,.chg-more>.ai-help .lnk{padding:10px 0}
+}
+
+@media print{
+  .chg-r,.chg-lr,.chg-pls li,.chg-mm li{break-inside:avoid}
+  .chg-t{display:none}
+  .chg-pr{display:inline;color:var(--quiet);font-size:16px}
+  /* 節の説明は、紙では行のすぐ上に来る */
+  .k-b>.chg-rows>.chg:first-child>.chg-r{padding-top:16px}
+  .k-b>.chg-g:first-child{margin-top:18px}
+  /* 募集のページの住所は長い：細いボタンの列ではなく、名前の下に。紙は電話の幅の形になるので、置き場所を、どれも決め直す */
+  .is-call .chg-r{grid-template-columns:154px minmax(0,1fr)}
+  .is-call .chg-day{grid-area:1/1/span 2/auto}
+  .is-call .chg-n{grid-area:1/2;margin-top:0}
+  .is-call .chg-go{grid-area:2/2;display:block;min-height:0;margin:4px 0 0;padding:0;border:0;font-size:16px;text-align:left}
+}

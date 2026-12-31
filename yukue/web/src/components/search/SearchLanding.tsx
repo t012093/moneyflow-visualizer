@@ -7,7 +7,7 @@ import { KIND_NAMES, SEARCH_KINDS, type SearchKind } from '../../lib/search/type
 import { listHref, programsWhat, stateWord, type SourceState } from '../../lib/search/view.ts';
 import { isHttps } from '../../lib/updates.ts';
 import { useApp } from '../../state/context.ts';
-import { routeHref } from '../../state/route.ts';
+import { routeHref, updatesArg } from '../../state/route.ts';
 import { SrcLink } from '../Bits.tsx';
 import { LOAD_FAILED } from '../FileNote.tsx';
 import { Go, Row, Rows, Section, When } from '../Kit.tsx';
@@ -48,7 +48,7 @@ export function SearchLanding({ data, today }: { data: SearchData; today: string
     datasets: 'e-Govデータポータルに載っている、府省などのデータ'
   };
   const href: Record<SearchKind, string | null> = {
-    updates: routeHref('updates'),
+    updates: routeHref('updates', updatesArg()),
     matters: routeHref('watch'),
     programs: routeHref('find'),
     budget: routeHref('flow'),

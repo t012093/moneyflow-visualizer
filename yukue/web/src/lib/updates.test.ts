@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { matter, program, update } from '../test/fixtures.ts';
-import type { JGrant, Matter, Program, UpdateItem } from '../types.ts';
+import type { Change, JGrant, Matter, Program, UpdateItem } from '../types.ts';
 import { callProgram, grantProgram } from './callProgram.ts';
 import { areaLabel, areaParts, filterJGrants, isListedGrant, jgrantPhase, jgrantProcedureCount } from './jgrants.ts';
 import {
@@ -22,6 +22,8 @@ import {
   lastRecorded,
   marksStep,
   matchesQuery,
+  insideHit,
+  changesHit,
   eventAi,
   matterAi,
   matterAiTitle,
@@ -135,6 +137,57 @@ describe('政策の動き：並べ方と絞り込み', () => {
     expect(ids(filterUpdates(items, { ...ALL, type: 'news', showAll: true }))).toEqual(['d', 'f']);
     expect(ids(filterUpdates(items, { ...ALL, theme: 'social' }))).toEqual(['a', 'f']);
     expect(ids(filterUpdates(items, { ...ALL, type: 'law', theme: 'other' }))).toEqual([]);
+  });
+
+  it('キーワードは、変わること（法律や案の中身）も見る。行に出ている字に無いことばが、どれに書いてあるかも分かる', () => {
+    const u = update({
+      id: 'plan',
+      title: '税制改正の大綱を閣議決定',
+      summary: '税の変え方の案です。',
+      ministry: '財務省',
+      changes: [
+        { name: 'ベビーシッターと、家事サービス', to: '利用料の20%', qa: { what: '所得税から引く制度をつくります。', when: '2028年1月1日（土）からです。' }, checked: '2026-12-31' },
+        { name: '電気自動車の重量税', aka: ['EVの重量税'], to: '年3,000円から9,400円', more: [{ k: 'いくら', list: [{ name: '軽自動車', v: '年3,000円' }] }], checked: '2026-12-31' }
+      ]
+    });
+    const hit = (query: string): string => `${matchesQuery(u, query)} ${changesHit(u, query).map(c => c.name).join('／')}`;
+    // 名前・ほかの呼び方・説明・いくらの並び
+    expect(hit('ベビーシッター')).toBe('true ベビーシッターと、家事サービス');
+    expect(hit('ＥＶの重量税')).toBe('true 電気自動車の重量税');
+    expect(hit('所得税')).toBe('true ベビーシッターと、家事サービス');
+    expect(hit('軽自動車')).toBe('true 電気自動車の重量税');
+    // 行の字と、中身に分かれていてもよい。行の字だけで足りれば、どれに書いてあるかは言わない
+    expect(hit('大綱 軽自動車')).toBe('true 電気自動車の重量税');
+    expect(hit('財務省 大綱')).toBe('true ');
+    expect(hit('ベビーシッター 軽自動車')).toBe('true ベビーシッターと、家事サービス／電気自動車の重量税');
+    expect(hit('大綱 防衛')).toBe('false ');
+    expect(hit('')).toBe('true ');
+    expect(changesHit(update({ id: 'x', title: '題' }), '肝炎')).toEqual([]);
+  });
+
+  it('キーワードは、開いた中の「何が変わる・だれに関係・いつから」も見る（人が書いたものだけ）', () => {
+    const qa = { what: '耐火建築物の決まりが変わります。', who: '豪雪地帯の自治体です。', when: '2027年4月1日（木）からです。' };
+    const one: Change = { name: '庁舎を建てるときの決まり', to: '新しくする', start: { on: '2027-04-01' }, checked: '2026-12-31' };
+    const law = (over: Partial<UpdateItem>): UpdateItem => update({ id: 'law', title: '庁舎の法律が公布', type: 'law', summary: '庁舎の決まりを変える法律です。', ministry: '国土交通省', qa, ...over });
+    // 変わることが1つ：その行に書いてある
+    const single = law({ changes: [one] });
+    for (const q of ['耐火建築物', '豪雪地帯', '庁舎 耐火建築物']) {
+      expect(matchesQuery(single, q), q).toBe(true);
+      expect(changesHit(single, q).map(c => c.name), q).toEqual(['庁舎を建てるときの決まり']);
+      expect(insideHit(single, q), q).toBe(false);
+    }
+    // 変わることが無い：開いた中の説明にある、とだけ言う。行に出ている字だけで足りれば、言わない
+    const none = law({});
+    expect([matchesQuery(none, '耐火建築物'), changesHit(none, '耐火建築物'), insideHit(none, '耐火建築物')]).toEqual([true, [], true]);
+    expect([matchesQuery(none, '国土交通省 庁舎'), insideHit(none, '国土交通省 庁舎'), insideHit(none, '')]).toEqual([true, false, false]);
+    expect(matchesQuery(none, '防衛')).toBe(false);
+    // 変わることが2つ以上：それぞれの説明を見る（動きの全体の説明には、別の行のことも書いてあるため）
+    const two = law({ changes: [{ ...one, qa: { what: '役所の建物の決まりです。', when: '2027年4月1日（木）からです。' } }, { ...one, name: '学校の決まり', qa: { what: '木で建てやすくします。', when: '2027年4月1日（木）からです。' } }] });
+    expect([matchesQuery(two, '耐火建築物'), matchesQuery(two, '木で建てやすく')]).toEqual([false, true]);
+    expect(changesHit(two, '木で建てやすく').map(c => c.name)).toEqual(['学校の決まり']);
+    // AIが書いた説明は、見ない（どこに当たったかを、AIの札なしで出してしまうため）
+    const ai = law({ enriched: 'ai' });
+    expect([matchesQuery(ai, '耐火建築物'), insideHit(ai, '耐火建築物')]).toEqual([false, false]);
   });
 
   it('キーワードは、題・要約・発表元を見る。全角と半角、大文字と小文字は区別しない', () => {
@@ -252,6 +305,9 @@ describe('ホームに出す分', () => {
     expect(ids(pickByTheme(list, 'social', 2, '2026-11-25', 3))).toEqual(['opinion', 'visit']);
     expect(ids(pickByTheme(list, 'industry', 2, '2026-11-25'))).toEqual(['other']);
     expect(pickByTheme(list, 'defense', 2, '2026-11-25')).toEqual([]);
+    // 成立しなかった法案は、新しくても、先に出さない（前の月の動きといっしょに、重要度の高い順）
+    const dead = update({ id: 'dead', date: '2026-11-24', theme: 'social', importance: 60, title: '法律案、成立せず', stage: { steps: ['国会審議', '成立'], index: 0, label: '未了' } });
+    expect(ids(pickByTheme([...list, dead], 'social', 6, '2026-11-25'))).toEqual(['bill', 'law', 'opinion', 'visit', 'old', 'dead']);
     // 元の配列は並べ替えない
     expect(ids(list)).toEqual(['visit', 'law', 'bill', 'opinion', 'old', 'jinji', 'other']);
   });
@@ -842,18 +898,20 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
   it('参議院で否決（「参議院議了」）・「議決不要」で止まった議員の法案：ことばは止まったことを記録した出来事。動きの行も同じ', () => {
     const MEMBER_LAW = ['国会審議', '成立', '公布', '施行'];
     const LAW = ['検討', '閣議決定', '国会審議', '成立', '公布', '施行'];
-    for (const [stop, text, steps, old] of [
-      ['参議院議了', '参議院で否決', MEMBER_LAW, LAW],
-      ['議決不要', '参議院で議決不要', MEMBER_TAX, TAX]
+    for (const [stop, text, word, steps, old] of [
+      ['参議院議了', '参議院で否決', '参議院で否決', MEMBER_LAW, LAW],
+      ['議決不要', '参議院で議決不要', '参議院で採決せず', MEMBER_TAX, TAX]
     ] as const) {
       const item = update({ id: 'gian:san-222-9', date: '2026-12-14', stage: { steps: old, index: old.indexOf('国会審議'), label: stop } });
       const m = matter({ id: item.id, steps, cur: 0, origin: 'bill', stop, events: [{ date: '2026-11-11', at: 0, text: '提出' }, { date: '2026-12-14', at: 0, text }], updateIds: [item.id] });
-      expect(matterStage(m, new Map([[item.id, item]])), stop).toMatchObject({ at: 0, toward: null, word: text, stopped: true });
-      expect(updateStage(item, m)?.word, stop).toBe(text);
+      expect(matterStage(m, new Map([[item.id, item]])), stop).toMatchObject({ at: 0, toward: null, word, stopped: true });
+      expect(updateStage(item, m)?.word, stop).toBe(word);
       // 印の無い前のファイルでも
       const { stop: _s, ...plain } = m;
-      expect(matterStage(plain, new Map([[item.id, item]]))?.word, stop).toBe(text);
-      expect(updateStage(item, plain)?.word, stop).toBe(text);
+      expect(matterStage(plain, new Map([[item.id, item]]))?.word, stop).toBe(word);
+      expect(updateStage(item, plain)?.word, stop).toBe(word);
+      // 止まったことを記録した出来事も、動きの呼び名も無ければ、止まった印のことば（「国会審議」とは言わない）
+      expect(matterStage({ ...m, events: m.events.slice(0, 1) }, new Map())?.word, stop).toBe('成立せず');
     }
   });
 
@@ -975,12 +1033,12 @@ describe('案件のいまの段階（matterStage）：どの画面・答えも�
     expect(updateStage(rejectedItem, old)).toEqual({ n: 6, reached: 3, at: 3, word: '衆議院で否決', stopped: true, recorded: ON_DIET });
     // 案件の種類（origin）の分からない案件は、議案としては読まない：印が無ければ、出来事の文の「否決」からは止まったと読まない
     const { origin: _o, ...noOrigin } = old;
-    expect(updateStage(rejectedItem, noOrigin)).toEqual({ n: 6, reached: 3, at: 3, word: '本院議了', recorded: ON_DIET });
-    // 止まった印はあるが、止まったことを記録した出来事が無い案件でも、止まった審議状況の動きは止まった形（ことばは動きの呼び名のまま）
-    expect(updateStage(rejectedItem, { ...rejected, events: rejected.events.slice(0, 1) })).toEqual({ n: 6, reached: 3, at: 3, word: '本院議了', stopped: true, recorded: ON_DIET });
-    // 案件が無い・出来事の無い案件なら、動きの呼び名のまま
-    expect(updateStage(rejectedItem, null)?.word).toBe('本院議了');
-    expect(updateStage(rejectedItem, { steps: MEMBER_TAX, cur: 0 })?.word).toBe('本院議了');
+    expect(updateStage(rejectedItem, noOrigin)).toEqual({ n: 6, reached: 3, at: 3, word: '成立せず', recorded: ON_DIET });
+    // 止まった印はあるが、止まったことを記録した出来事が無い案件でも、止まった審議状況の動きは止まった形（ことばは、動きの呼び名を、ふだんのことばにしたもの）
+    expect(updateStage(rejectedItem, { ...rejected, events: rejected.events.slice(0, 1) })).toEqual({ n: 6, reached: 3, at: 3, word: '成立せず', stopped: true, recorded: ON_DIET });
+    // 案件が無い・出来事の無い案件でも、同じ
+    expect(updateStage(rejectedItem, null)?.word).toBe('成立せず');
+    expect(updateStage(rejectedItem, { steps: MEMBER_TAX, cur: 0 })?.word).toBe('成立せず');
     // 止まった案件の、審議状況でない呼び名の動き（審議中だったころの動き）は、その呼び名のまま
     const earlier = update({ id: 'x', stage: { steps: MEMBER_TAX, index: 0, label: '衆議院で審議中' } });
     expect(updateStage(earlier, rejected)).toEqual({ n: 3, reached: 0, at: 0, word: '衆議院で審議中', recorded: [true, false, false] });

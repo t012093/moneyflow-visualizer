@@ -284,14 +284,13 @@
       "name": "衆議院 議案情報",
       "kind": "html",
       "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm",
-      "checkedAt": "2026-12-16T19:30:13.035Z",
+      "checkedAt": "2026-12-31T03:30:00.262Z",
       "ok": true,
-      "fetched": 0,
+      "fetched": 65,
       "added": 0,
-      "unchanged": true,
-      "ms": 2564,
+      "ms": 23549,
       "failures": 0,
-      "lastOk": "2026-12-16T19:30:13.035Z"
+      "lastOk": "2026-12-31T03:30:00.262Z"
     },
     {
       "id": "jgrants",

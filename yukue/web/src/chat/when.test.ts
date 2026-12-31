@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { ABOUT_SECTIONS, COLLECT_RULE } from '../lib/about.ts';
 import { collectedText, dayText, fyFull, fyLabel, jstDayOf } from '../lib/dates.ts';
-import { staleOf, staleText } from '../lib/stale.ts';
-import { matterStageWord, matterStop } from '../lib/updates.ts';
+import { laterText, staleOf, staleText } from '../lib/stale.ts';
+import { matterStageWord } from '../lib/updates.ts';
+import { changesOf } from '../state/updatesPage.ts';
 import { vatRates } from '../../../shared/vatRate.ts';
 import { DATA_FILES, LOAD_TEXT } from '../data/load.ts';
 import { AppStore } from '../state/store.ts';
 import { addDays } from '../test/days.ts';
 import { appData, budget, makeModel, matter, update } from '../test/fixtures.ts';
-import { acts, ask, data, model, open, today } from '../test/realData.ts';
+import { acts, ask, data, model, nextBudgetLine, open, today } from '../test/realData.ts';
 import { grantsNow } from './asOf.ts';
 import { budgetAsk, dataAsk, latestAsk, spanSaid, vatAsk, yearsSaid } from './asks.ts';
 import { localAnswer } from './local.ts';
@@ -47,19 +48,25 @@ describe('今年度・来年度・去年：画面の日の年度から数える'
 
 describe('予算の額が、何年度のものか', () => {
   const here = `下の額は、${model.fy.label}の当初予算です。`;
-  it('まだ予算データに無い年度を聞かれたら、その年度の名前と、まだ入っていないこと、下の額の年度を先に言う', () => {
+  it('まだ予算データに無い年度を聞かれたら、その年度の名前と、案の額か、まだ入っていないこと、下の額の年度を先に言う', () => {
     const none = (name: string) => `${name}の予算は、まだこのサイトに入っていません。${here}\n`;
     const next = fyLabel(FY + 1);
+    /** 次の年度の額を聞いた答えの、はじめの行と、その続き */
+    const first = (q: string, day: string, name: string): string => {
+      const [head, ...rest] = at(q, day).split('\n');
+      expect(head, `${day} ${q}`).toMatch(nextBudgetLine(name, FY + 1));
+      return rest.join('\n');
+    };
     // 予算データの年度のうちは、「今年度」は、その年度のこと
     for (const q of ['今年度の予算はいくら？', '今年の予算は？']) expect(at(q, `${FY + 1}-03-31`), q).toMatch(/^国の予算（/);
-    for (const q of ['今年度の予算はいくら？', '今年の予算は？']) expect(at(q, APRIL), q).toBe(none(`今年度（${next}）`) + at('国の予算はいくら？', APRIL));
-    for (const q of ['防衛費は今年いくら？', '今年の防衛費は？']) expect(at(q, APRIL).startsWith(`${none(`今年度（${next}）`)}${DEFENSE}は`), q).toBe(true);
-    for (const day of [`${FY}-12-17`, `${FY + 1}-01-15`]) expect(at('来年度の防衛費は？', day).startsWith(`${none(`来年度（${next}）`)}${DEFENSE}は`), day).toBe(true);
+    for (const q of ['今年度の予算はいくら？', '今年の予算は？']) expect(first(q, APRIL, `今年度（${next}）`), q).toBe(at('国の予算はいくら？', APRIL));
+    for (const q of ['防衛費は今年いくら？', '今年の防衛費は？']) expect(first(q, APRIL, `今年度（${next}）`).startsWith(`${DEFENSE}は`), q).toBe(true);
+    for (const day of [`${FY}-12-17`, `${FY + 1}-01-15`]) expect(first('来年度の防衛費は？', day, `来年度（${next}）`).startsWith(`${DEFENSE}は`), day).toBe(true);
     expect(at('来年度の予算は？', APRIL).startsWith(none(`来年度（${fyLabel(FY + 2)}）`))).toBe(true);
     expect(at('再来年度の予算は？', `${FY}-12-17`).startsWith(none(`再来年度（${fyLabel(FY + 2)}）`))).toBe(true);
     // 書いた年度は、そのまま。西暦で聞かれたら、西暦も
-    expect(at(`${next}の予算はいくら？`, `${FY}-12-17`).startsWith(none(next))).toBe(true);
-    expect(at(`${FY + 1}年の防衛費は？`, `${FY}-12-17`).startsWith(none(fyFull(FY + 1)))).toBe(true);
+    first(`${next}の予算はいくら？`, `${FY}-12-17`, next);
+    first(`${FY + 1}年の防衛費は？`, `${FY}-12-17`, fyFull(FY + 1));
   });
   it('前の年度を聞かれたら、その年度の額を先に（chat/flowAsk.test.ts）。補正予算は、下の額とちがうことだけ。4月からの「去年」「昨年度」は、予算データの年度のこと', () => {
     const other = `${here}聞かれた年度や、補正予算の額ではありません。\n`;
@@ -206,32 +213,32 @@ describe('消費税の率：画面の日の率を、いまの率として言う'
 describe('載せている情報が古いとき：動き・法律・補助金の答えは、いつまでのものかを先に言う', () => {
   /** 集めた日から7日あと（まだ言わない）と、8日あと */
   const [week, old] = [addDays(today, 7), addDays(today, 8)];
-  const lead = staleText(data.updates.generatedAt, old)!;
+  const lead = staleText(data.updates.generatedAt, old, model.later)!;
   const lines = (q: string, day: string) => at(q, day).split('\n');
 
   it('動き・法律・税・法案の一覧：はじめに、いつまでのものか。見出しは「最近」と言わない', () => {
-    // 成立した法律は、新しいものだけを並べるので、ぜんぶで何件かが先
-    const n = data.matters.items.filter(m => m.origin === 'bill' && !matterStop(m) && ['成立', '公布', '施行'].includes(m.steps[m.cur]!)).length;
-    const heads: [string, string | string[], string | string[]][] = [
+    const heads: [string, string, string][] = [
       ['今週の動きは？', '最近の動きです。', 'その時点で新しい動きです。'],
       ['新しいニュースある？', '最近の動きです。', 'その時点で新しい動きです。'],
-      ['最近、成立した法律は？', [`{いつ}までの記録で、成立した法律は${n}件です。`, '最近、成立・公布された法律のうち、新しい4件です。'], [`この記録で、成立した法律は${n}件です。`, 'その時点までに成立・公布された法律のうち、新しい4件です。']],
       ['通常国会の法案は？', '法律と法案の動きです。', 'その時点で新しい、法律と法案の動きです。'],
       ['税の動きは？', '税の動きです。', 'その時点で新しい、税の動きです。'],
       ['税の法律は？', '最近、成立・公布された、税の法律です。', 'その時点までに成立・公布された、税の法律です。'],
       ['防衛の動きは？', `${model.themeName('defense')}に関係する動きです。`, `その時点で新しい、${model.themeName('defense')}に関係する動きです。`]
     ];
     for (const [q, fresh, stale] of heads) {
-      const [now, then] = [[fresh].flat(), [stale].flat()];
-      // 日付は、見る日とちがう年なら年も書く（年をまたいで見るとき）
-      const said = (day: string) => now.map(t => t.replace('{いつ}', dayText(jstDayOf(data.matters.generatedAt)!, day)));
-      for (const day of [today, week]) expect(lines(q, day).slice(0, now.length), `${q} ${day}`).toEqual(said(day));
-      expect(lines(q, old).slice(0, 1 + then.length), q).toEqual([lead, ...then]);
+      for (const day of [today, week]) expect(lines(q, day)[0], `${q} ${day}`).toBe(fresh);
+      expect(lines(q, old).slice(0, 2), q).toEqual([lead, stale]);
       expect(lines(q, old).filter(l => l.startsWith('・')).length, q).toBe(lines(q, today).filter(l => l.startsWith('・')).length);
       expect(ask(q, open(), old).action, q).toEqual(ask(q, open(), today).action);
     }
-    for (const q of ['きょうのまとめは？', '厚労省の最近の動きは？', '決まった法律は？']) expect([lines(q, week)[0] === lead, lines(q, old)[0]], q).toEqual([false, lead]);
-    expect(at('厚労省は？', old)).toContain(`\n${staleOf(data.updates.generatedAt, old)!.day}までの動きを、新しいものから並べます。\n`);
+    for (const q of ['きょうのまとめは？', '厚労省の最近の動きは？']) expect([lines(q, week)[0] === lead, lines(q, old)[0]], q).toEqual([false, lead]);
+    // 成立した法律は、「政策の動き」のページと同じ1文（いつの国会か、いつまでの記録かを言う）から。法案の記録が古くなったら、それを先に
+    const late = addDays(jstDayOf(data.matters.generatedAt)!, 8);
+    for (const q of ['最近、成立した法律は？', '決まった法律は？']) {
+      for (const day of [today, week, old, late]) expect(lines(q, day), `${q} ${day}`).toContain(changesOf(model, day).session);
+      expect(lines(q, late)[0], q).toMatch(/までの(?:もの|記録)です/);
+    }
+    expect(at('厚労省は？', old)).toMatch(new RegExp(`\n${staleOf(data.updates.generatedAt, old)!.day}までに集めた動き(?:と、そのあとに確かめたおもな動き)?を、新しいものから並べます。\n`));
   });
 
   it('話題が見つからないときも、いつまでのものかを先に。かわりに並べるものも「最近」と言わない', () => {
@@ -281,34 +288,40 @@ describe('載せている情報が古いとき：動き・法律・補助金の�
 });
 
 describe('載せている情報が古いとき：案件の段階は「いま」と言わず、いつまでの記録かを言う', () => {
-  const [week, old] = [addDays(today, 7), addDays(today, 8)];
-  const { day } = staleOf(data.updates.generatedAt, old)!;
+  /** その記録がいつまでのものか（国会の議案と、人が確かめて書いた動きは、動きを集めた日より、後のことがある）。そこから7日あと（まだ言わない）と、8日あと */
+  type Recorded = Parameters<typeof model.recordedAt>[0];
+  const weekOf = (x: Recorded): string => addDays(jstDayOf(model.recordedAt(x))!, 7);
+  const oldOf = (x: Recorded): string => addDays(jstDayOf(model.recordedAt(x))!, 8);
+  const dayOf = (x: Recorded): string => staleOf(model.recordedAt(x), oldOf(x))!.day;
   const REST = 'そのあとの動きは、入っていません。';
-  const bills = model.matters.filter(m => m.steps.length && !m.stop && /審議中$/.test(matterStageWord(m, model.upById) ?? ''));
-  const stopped = model.matters.filter(m => m.steps.length && m.stop && !/撤回|廃案/.test(m.stop));
+  /** 同じ題の案件がほかに無い（あれば、並べて、どれのことかを聞く：下の「同じ題の案件を並べるときは」） */
+  const alone = (m: { title: string }): boolean => model.matters.filter(x => x.title === m.title).length === 1;
+  const bills = model.matters.filter(m => m.steps.length && !m.stop && alone(m) && /(?:審議中|継続審議)$/.test(matterStageWord(m, model.upById) ?? ''));
+  const stopped = model.matters.filter(m => m.steps.length && m.stop && alone(m) && !/撤回|廃案/.test(m.stop));
 
   it('「どうなった？」：段階の文に、記録の日と、そのあとは入っていないこと。新しければ、これまでどおり「いま」', () => {
+    expect(bills.length + stopped.length).toBeGreaterThan(0);
     for (const m of bills.slice(0, 5)) {
       const [q, word] = [`「${m.title}」はどうなった？`, matterStageWord(m, model.upById)];
-      for (const on of [today, week]) expect(at(q, on).split('\n')[0], m.title).toBe(`「${m.title}」は、いま「${word}」の段階です。`);
-      expect(at(q, old).split('\n')[0], m.title).toBe(`「${m.title}」は、${day}までの記録では、「${word}」の段階です。${REST}`);
+      for (const on of [today, weekOf(m)]) expect(at(q, on).split('\n')[0], m.title).toBe(`「${m.title}」は、いま「${word}」の段階です。`);
+      expect(at(q, oldOf(m)).split('\n')[0], m.title).toBe(`「${m.title}」は、${dayOf(m)}までの記録では、「${word}」の段階です。${REST}`);
     }
     for (const m of stopped) {
       const q = `「${m.title}」はどうなった？`;
       expect(at(q, today).split('\n')[0], m.title).toMatch(/いまの状況は「[^」]+」です。$/);
       // 年がちがえば、日付の書き方が「2026年12月14日（月）」になる：年は、くらべない
       const bare = (t: string): string => t.replace(/\d{4}年(?=\d+月\d+日（)/g, '');
-      expect(bare(at(q, old).split('\n')[0]!), m.title).toBe(bare(at(q, today).split('\n')[0]!.replace('いまの状況は', `${day}までの記録では、状況は`) + REST));
+      expect(bare(at(q, oldOf(m)).split('\n')[0]!), m.title).toBe(bare(at(q, today).split('\n')[0]!.replace('いまの状況は', `${dayOf(m)}までの記録では、状況は`) + REST));
     }
   });
 
   it('どの案件を聞いても、古い記録を「いま」のこととして言わない。いつまでの記録かは、1回だけ', () => {
     for (const m of model.matters) {
       for (const q of [`「${m.title}」はどうなった？`, `「${m.title}」が決まったら教えて`]) {
-        const text = at(q, old);
+        const text = at(q, oldOf(m));
         expect(text, q).not.toMatch(/いまは「|いま「|いまの(?:段階|状況)/);
         if (q.endsWith('どうなった？')) expect(text.split(REST).length, q).toBe(2);
-        expect(at(q, week), q).not.toContain(REST);
+        expect(at(q, weekOf(m)), q).not.toContain(REST);
       }
     }
   });
@@ -318,10 +331,10 @@ describe('載せている情報が古いとき：案件の段階は「いま」�
     const q = (t: string) => `「${t}」をわかりやすく説明して`;
     if (u) {
       expect(at(q(u.title), today)).toMatch(/いまは.議院で審議中です。\nいまの段階は「/);
-      expect(at(q(u.title), old)).toContain(`${day}の時点では、`);
+      expect(at(q(u.title), oldOf(u))).toContain(`${dayOf(u)}の時点では、`);
     }
     for (const x of model.visibleUpdates.filter(y => y.stage).slice(0, 40)) {
-      const text = at(q(x.title), old);
+      const text = at(q(x.title), oldOf(x));
       expect(text, x.title).not.toMatch(/いまは.議院で|いまの(?:段階|状況)は/);
     }
   });
@@ -344,7 +357,9 @@ describe('載せている情報が古いとき：案件の段階は「いま」�
     const store = open();
     store.watchMatter(model.matters[0]!.id);
     const list = (on: string) => ask('ウォッチしているものは？', store, on).text;
-    expect(list(week)).not.toContain(REST);
+    const old = addDays(today, 8);
+    const { day } = staleOf(data.updates.generatedAt, old)!;
+    expect(list(addDays(today, 7))).not.toContain(REST);
     // 「新しい情報は、まだありません。」のときは、いつ集めたものかを、もう言っている
     expect(list(old)).toMatch(new RegExp(`${day}までの記録です。${REST}|いちばん新しい情報は、[^\\n]+に集めたものです。`));
   });
@@ -494,7 +509,8 @@ describe('国の予算が、どうなったか：言われた年度の案件で�
 });
 
 describe('載せている情報が、いつのものか（「最終更新はいつ？」「データは古くない？」）：集めた日時と、その古さ', () => {
-  const gathered = (day: string) => `動きと補助金は、${collectedText(data.updates.generatedAt, day)}に集めたものです。そのあとのことは、入っていません。`;
+  // 動きを集めた日より後の分（法律・法案と、人が書いた動き）があれば、何が、いつまで入っているか
+  const gathered = (day: string) => `動きと補助金は、${collectedText(data.updates.generatedAt, day)}に集めたものです。${laterText(model.later, day) || 'そのあとのことは、入っていません。'}`;
   const money = `国の予算の額は、${model.fy.label}の当初予算です。`;
   const PROGRAMS = '制度の説明には、公式ページで確かめた日を、制度ごとに書いています。';
   const days = [today, addDays(today, 1), addDays(today, 8), addDays(today, 60)];

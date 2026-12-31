@@ -10,7 +10,7 @@
  *     ことばを進んだ日の下に分けて出す（.tk-w。読み上げの前置きは「いまは」、審議が止まった案件は「この段階で」）。いま立っている段階の、いちばん新しい動きの日は「最新」と書き添える
  *   ・衆議院から参議院へ進んだ法案：「参議院で審議中」の上に、提出の日（国会審議に進んだ日）を置かない
  *   ・審議が止まった法案（否決・審議未了・本院議了など：docs/derive.md）：#watch/<id> で（320px・1440px、ライト・ダーク）、次の節目の欄の代わりに
- *     「審議の状況」の欄で記録だけを形で出す（「11月6日」「本院議了」「衆議院で否決。この先の段階の記録はありません」。要約の文はくり返さず、
+ *     「審議の状況」の欄で記録だけを形で出す（「11月6日」「成立せず」「衆議院で否決。この先の段階の記録はありません」。要約の文はくり返さず、
  *     次の段階の名前も、次の節目の印も出さない）、段階のことばは止まったことを記録した出来事（「衆議院で否決」）で、その先の段階を進めているところとしても、
  *     これから進む道としても描かない（.stp：線でつながず、点は着いていない段階よりうすい輪。線の下に、この先へ進んでいないことを1文で言う）。ウォッチに足す候補にも、ホームの「次は…」にも出さない
  *   ・審議が止まった法案の動き：#updates/<id> で（320px・1440px、ライト・ダーク）、開いた中の段階の線と行の段階の点も、ウォッチの案件の段階の線と
@@ -25,7 +25,7 @@
  *   ・AIの札：行のほかのことば（段階・種類・分野・発表元）と形がちがう（細いふちの丸い札は、AIの札だけ）
  */
 const cases = require('../../lib/cases.cjs');
-const { BASE, check, skip, stopOf, fontsSettled } = require('../../lib/kit.cjs');
+const { BASE, check, skip, STOPPED, stopOf, plainWord, fontsSettled } = require('../../lib/kit.cjs');
 /** 見る大きさと色（段階の形） */
 const STAGE_FRAMES = [
   [1440, 'light'],
@@ -65,10 +65,11 @@ function stageFacts(R) {
       .filter(u => u && u.stage && u.stage.steps[u.stage.index] === m.steps[at])
       .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
     const step = stepName(m.steps[at]);
-    // 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」）
+    // 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」）。無ければ、止まった状態のことば。国会だけのことばは、ふだんのことばで
     const stopEvent = stop && stop.idx != null ? m.events[stop.idx] : null;
-    const label = stopEvent && stopEvent.at === at ? stopEvent.text : own ? stepName((own.stage.label || '').trim() || step) : step;
-    const word = toward != null && label === step ? `${step}に向けて進行中` : label;
+    const said = own ? (own.stage.label || '').trim() : '';
+    const label = stopEvent && stopEvent.at === at ? stopEvent.text : stop && !STOPPED.test(said) ? stop.label : own ? stepName(said || step) : step;
+    const word = toward != null && label === step ? `${step}に向けて進行中` : plainWord(label);
     // 段階に進んだ日は、その段階に進んだことの記録のうち、いちばん古いものの日。閣議で公布を決めたこと（収集システムが成立の段階に置く）は、
     // 成立した日の記録ではないので数えない（いちばん新しい動きには数える。lib/updates.ts の marksStep）
     const marksStep = ({ e }) => e.text !== '閣議で公布を決定';

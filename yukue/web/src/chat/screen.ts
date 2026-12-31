@@ -2,6 +2,8 @@
 import { AUD, VIEW_NAMES } from '../content.ts';
 import type { Model } from '../data/model.ts';
 import { rsNameNow } from '../data/lazy.ts';
+import { aiMarked } from '../lib/aiMark.ts';
+import { changeOfKey } from '../lib/changes.ts';
 import { todayJst } from '../lib/dates.ts';
 import { tidyText } from '../lib/text.ts';
 import { aiTitle, matterAiTitle } from '../lib/updates.ts';
@@ -26,11 +28,14 @@ export function screenLabel(model: Model, st: UiState): string {
   }
   if (st.view === 'updates' && st.openUp) {
     const u = model.upById.get(st.openUp);
-    if (u) t += ' › ' + u.title;
+    // 予算案や税制改正の大綱のように、中身がいくつもある動きは、いま読んでいる行の名前を先に言う（電話の幅では、長い1行の終わりが切れる）。
+    // どの動きの行かは、そのあとのかっこの中で
+    const row = u && changeOfKey(u, st.openRow);
+    if (u) t += row ? ` › ${row.name}（${aiMarked(u.title, aiTitle(u))}）` : ' › ' + model.nameOf(u);
   }
   // ウォッチの画面でアドレスが指している案件（#watch/案件。案件の「その後は？」が「この件」で聞く相手）
   const m = watchMatterOf(model, st);
-  if (m) t += ' › ' + m.title;
+  if (m) t += ' › ' + model.nameOf(m);
   // 事業・支出先：名前は、あとから読む一覧の中なので、読み終わっていれば言う。番号は、AIがその1件を調べるのに使う（サーバーの get_project・search_payees）
   const rs = openedRs(st);
   if (rs) {
@@ -64,7 +69,7 @@ function watchMatterOf(model: Model, st: UiState): Matter | null {
 export function screenAi(model: Model, st: UiState): boolean {
   if (st.view === 'updates') {
     const u = st.openUp ? model.upById.get(st.openUp) : undefined;
-    return !!u && aiTitle(u);
+    return !!u && aiTitle(u) && !changeOfKey(u, st.openRow);
   }
   const m = watchMatterOf(model, st);
   return !!m && matterAiTitle(m, model.upById);
@@ -77,11 +82,13 @@ function watchSuggestions(model: Model, st: UiState, today: string): string[] {
     .filter(m => m != null)
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
   const m = watched[0] ?? model.matters.find(x => x.top);
+  // 同じ題の法案がほかにもあれば、議案の番号で聞く（chat/billNumber.ts が読む）。長い題は電話の幅では終わりを縮めるので（exampleParts）、番号を先に
+  const no = m ? model.twinNo(m.id) : '';
   const ex = exampleConditions(model.watchIndex, today, model.themeName, st.pf, st.watch.conds, 1)[0];
   // 質問の例には札を付けられない（押すと、そのまま聞いた文になる）ので、AIが書いた題（AIが書いた動きから写した案件の名前）は引かない。
   // そのときは、ウォッチの一覧を聞く（答えでは、その題に［AI要約］が付く）
   return [
-    m && !matterAiTitle(m, model.upById) ? `「${m.title}」は、その後どうなった？` : 'いま何をウォッチしている？',
+    m && !matterAiTitle(m, model.upById) ? `${no && `${no}の`}「${m.title}」は、その後どうなった？` : 'いま何をウォッチしている？',
     ex ? `${ex.phrase}が出たら教えて` : '待ち受けって何？',
     '締切が近いものは？'
   ];

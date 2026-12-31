@@ -1,6 +1,8 @@
 /** 「政策の動き」の並べ方・絞り込み・ホームに出す分の取り出し。どれも純粋な関数。 */
+import { billWords, isBillOf } from '../../../shared/billNo.ts';
+import { plainStage } from '../../../shared/dietWords.ts';
 import { holdsWord } from '../../../shared/spellings.ts';
-import type { Briefing, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
+import type { Briefing, Change, Matter, MatterEvent, Program, ThemeId, UpdateItem, UpdateType } from '../types.ts';
 import { dayText, daysBetween, deadlineLabel, eventDateLabel, parseYmd } from './dates.ts';
 import { CUT_PAST_NOTE, cutNextText, cutoffOf, cutPastText, deadlineTime, isTimeUp, statusWord, type Dated } from './find.ts';
 
@@ -18,13 +20,47 @@ export const withoutNoise = (items: readonly UpdateItem[]): UpdateItem[] => item
 /** 全角・半角、大文字・小文字のちがいをそろえる */
 export const normalizeText = (s: string): string => s.normalize('NFKC').toLowerCase();
 
-/** キーワード（空白で区切ると、すべてを含むもの）。題・要約・発表元を見る */
+const qaTexts = (qa: UpdateItem['qa'] | Change['qa']): string[] => [qa?.what, qa?.who, qa?.when].filter((x): x is string => !!x);
+/** 変わること（changes）1つに書いてあること：説明（だれに・いくらから、いくらに・いつから・つづきの項目） */
+export const changeDetails = (c: Change): string[] =>
+  [c.who, c.from, c.to, c.note, ...qaTexts(c.qa), c.group, ...(c.more ?? []).map(f => `${f.k}：${f.v ?? (f.list ?? []).map(x => `${x.name} ${x.v}`).join('、')}`)].filter((x): x is string => !!x);
+/**
+ * 動きの「何が変わる・だれに関係・いつから」（人が書いたもの）。変わることが1つの動きの説明は、ここに書いてある（2つ以上なら、1つずつの qa にあるので、入れない）。
+ * AIが書いた文も、入れない（どこに当たったかを、AIの札なしで出してしまうため）
+ */
+export const ownDetails = (u: UpdateItem): string[] => (aiWritten(u) || (u.changes?.length ?? 0) > 1 ? [] : qaTexts(u.qa));
+/** 名前・ほかの呼び方と、説明。ことばでさがすときに見る字（動きの一覧の絞り込み・AIに聞く） */
+export const changeTexts = (c: Change): string[] => [c.name, ...(c.aka ?? []), ...changeDetails(c)];
+
+const termsOf = (query: string): string[] => normalizeText(query).split(/\s+/).filter(Boolean);
+const rowText = (u: UpdateItem): string => normalizeText(`${u.title}\n${u.summary}\n${u.ministry}`);
+
+/** 行に出ていない、開いた中の字：「何が変わる・だれに関係・いつから」と、変わること（法律や案の中身） */
+const insideText = (u: UpdateItem): string => normalizeText([...ownDetails(u), ...(u.changes ?? []).flatMap(changeTexts)].join('\n'));
+
+/** キーワード（空白で区切ると、すべてを含むもの）。題・要約・発表元と、開いた中の説明を見る */
 export function matchesQuery(u: UpdateItem, query: string): boolean {
-  const terms = normalizeText(query).split(/\s+/).filter(Boolean);
+  const terms = termsOf(query);
   if (!terms.length) return true;
-  const hay = normalizeText(`${u.title}\n${u.summary}\n${u.ministry}`);
-  return terms.every(t => holdsWord(hay, t));
+  const own = rowText(u);
+  const left = terms.filter(t => !holdsWord(own, t));
+  if (!left.length) return true;
+  const more = insideText(u);
+  return !!more && left.every(t => holdsWord(more, t));
 }
+
+/** キーワードのうち、行に出ている字（題・要約・発表元）に無いものが書いてある、変わること。行に、どこに当たったかを出すため。無ければ空 */
+export function changesHit(u: UpdateItem, query: string): Change[] {
+  if (!u.changes?.length) return [];
+  const left = leftOver(u, query);
+  return left.length ? u.changes.filter(c => left.some(t => holdsWord(normalizeText([...changeTexts(c), ...ownDetails(u)].join('\n')), t))) : [];
+}
+
+/** 変わることの無い動きで、キーワードが、開いた中の説明（「何が変わる・だれに関係・いつから」）にだけあるか */
+export const insideHit = (u: UpdateItem, query: string): boolean => !u.changes?.length && leftOver(u, query).some(t => holdsWord(insideText(u), t));
+
+/** キーワードのうち、行に出ている字に無いもの */
+const leftOver = (u: UpdateItem, query: string): string[] => termsOf(query).filter(t => !holdsWord(rowText(u), t));
 
 export interface UpdateFilter {
   type: UpdateType | 'all';
@@ -32,15 +68,26 @@ export interface UpdateFilter {
   query: string;
   /** 人事・入札・会見なども出す */
   showAll: boolean;
+  /** 動きのIDから、案件のIDを引く（data/model.ts の matterIdOf）。人が書いた動きも、議案の番号（「参議院9号」）でしぼれるように */
+  matterIdOf?: (updateId: string) => string;
 }
 
+/** 「動きの一覧」の画面の状態から、しぼりの条件を */
+export const listFilter = (
+  st: { upType: UpdateFilter['type']; upTheme: UpdateFilter['theme']; upQuery: string; upAll: boolean },
+  model: Required<Pick<UpdateFilter, 'matterIdOf'>>
+): UpdateFilter => ({ type: st.upType, theme: st.upTheme, query: st.upQuery, showAll: st.upAll, matterIdOf: model.matterIdOf });
+
 export function filterUpdates(items: readonly UpdateItem[], f: UpdateFilter): UpdateItem[] {
+  // 議案の番号は、その番号の法案の動きにだけ当てる。ほかのことばは、いつもの決まりで
+  const no = billWords(f.query);
+  const asked = (u: UpdateItem): boolean => !!no?.numbers.some(n => isBillOf(n, u.id) || isBillOf(n, f.matterIdOf?.(u.id) ?? '')) && matchesQuery(u, no.rest);
   return items.filter(
     u =>
       (f.showAll || !u.noise) &&
       (f.type === 'all' || u.type === f.type) &&
       (f.theme === 'all' || u.theme === f.theme) &&
-      matchesQuery(u, f.query)
+      (matchesQuery(u, f.query) || asked(u))
   );
 }
 
@@ -160,6 +207,25 @@ export function matterStop(m: Pick<Matter, 'stop' | 'events' | 'origin'> & Parti
   return top && hit ? { label: hit[0], idx: top.idx } : null;
 }
 
+/** 動きが、止まった法案（成立しなかった案）のものか。案件の記録が無ければ、動きの段階のことばで読む */
+export const isStopped = (u: Pick<UpdateItem, 'stage'>, m: Parameters<typeof matterStop>[0] | null): boolean => (m ? !!matterStop(m) : STOPPED.test(u.stage?.label ?? ''));
+
+/**
+ * 成立しなかった案が、どうなったか。国会の記録のことば（「未了」「本院議了」）を、ふだんのことばに。止まっていなければ空
+ * （政策の動きの「成立しなかった案」と、ホームの法案の図）
+ */
+export function endWord(m: Pick<Matter, 'stop' | 'events' | 'origin'>): string {
+  const stop = matterStop(m);
+  if (!stop) return '';
+  const text = stop.idx != null ? (m.events[stop.idx]?.text ?? '') : '';
+  const house = /^(衆議院|参議院)/.exec(text)?.[1];
+  if (/否決/.test(text)) return `${house ?? '国会'}で否決`;
+  if (/議決不要/.test(stop.label)) return `${house ?? '国会'}で、採決しないことに`;
+  if (/未了|廃案/.test(stop.label)) return '話し合いが終わらず';
+  if (/撤回/.test(stop.label)) return '撤回';
+  return stop.label;
+}
+
 /* ---------- 案件のいまの段階（どの画面・答えも、この読み方とことば） ---------- */
 
 /**
@@ -202,7 +268,7 @@ export interface MatterStage {
   latest: { date: string; idx: number } | null;
   /**
    * 審議が止まった案件か（matterStop）。止まった案件は、先の段階へ進めているところとしては描かず（toward は null）、
-   * 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」。審議状況の「本院議了」ではなく）
+   * 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」。審議状況の「本院議了」ではなく）。ふだんのことばで（shared/dietWords.ts）
    */
   stopped: boolean;
   /**
@@ -267,10 +333,12 @@ export function matterStage(m: Pick<Matter, 'id' | 'steps' | 'cur' | 'events' | 
     .filter((u): u is UpdateItem => !!u?.stage && u.stage.steps[u.stage.index] === m.steps[at])
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))[0];
   const step = stepLabel(m.steps[at] ?? '');
-  // 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」）。審議状況のことば（「本院議了」）は、ウォッチの案件の「審議の状況」の欄で言う
+  // 止まった段階のことばは、止まったことを記録した出来事の文（「衆議院で否決」）。無ければ、止まった状態のことば（「未了」）。
+  // どちらも、国会だけのことばは、ふだんのことばで（「参議院で採決せず」「成立せず」：shared/dietWords.ts）
   const stopEvent = stop?.idx != null ? m.events[stop.idx] : null;
-  const label = stopEvent && stopEvent.at === at ? stopEvent.text : own?.stage ? stepLabel(own.stage.label.trim() || step) : step;
-  const word = toward != null && label === step ? `${step}に向けて進行中` : label;
+  const said = own?.stage?.label.trim() ?? '';
+  const label = stopEvent && stopEvent.at === at ? stopEvent.text : stop && !STOPPED.test(said) ? stop.label : said ? stepLabel(said) : step;
+  const word = toward != null && label === step ? `${step}に向けて進行中` : plainStage(label);
   const reachedOn = m.steps.map((name, i) => {
     if (i > reached) return null;
     // 税の法案の段階には「公布」が無く、公布の記録は成立の段階に置く。公布の日は成立した日ではないので、成立した日が記録に無ければ、日付は出さない
@@ -312,6 +380,7 @@ export type RowStage = Pick<MatterStage, 'n' | 'reached' | 'at' | 'word'> & Part
  * 収集より先に進んだ、人が書いた動きだけ（書いたままの段階を出す。docs/derive.md の「先に進んでいる」。「…法律が施行」を「施行に向けて進行中」とは言わない）。
  * 案件が審議の止まった案件（matterStop）なら、進めているところとしては描かず、動きの呼び名が止まった審議状況のことば（「本院議了」）で、
  * 止まったことを記録した出来事が同じ名前の段階にあれば、ことばはその出来事の文（「衆議院で否決」。案件の段階の線の matterStage と同じ）。
+ * 国会だけのことば（「本院議了」「未了」）は、ふだんのことばで出す（shared/dietWords.ts）。
  * 案件の種類（origin）の無い owner は、国会の議案の案件としては読まない（止まった印が無ければ、出来事の文からは止まったと読まない：matterStop）。
  * 動きの呼び名が止まった審議状況のことばなら stopped（その先の段階は、案件の段階の線と同じ止まった形）。止まっていなければ stopped は付けない。
  * 案件が、この動きそのものの記録（同じ id。国会の議案の動きと、その案件）で、記録に出来事があるのに、この動きの段階（名前で引く）に置いた出来事が
@@ -330,7 +399,7 @@ export function updateStage(
   const n = s.steps.length;
   const at = Math.min(n - 1, Math.max(0, Math.round(Number.isFinite(s.index) ? s.index : 0)));
   const step = stepLabel(s.steps[at] ?? '');
-  const word = stepLabel(stageName(u) ?? s.steps[at] ?? '');
+  const word = plainStage(stepLabel(stageName(u) ?? s.steps[at] ?? ''));
   // 種類の分からない案件は、国会の議案の案件としては読まない（人が定義した案件と同じく、止まった印だけを見る）
   const stop = owner?.events ? matterStop({ stop: owner.stop, events: owner.events, origin: owner.origin ?? 'curated', steps: owner.steps, cur: owner.cur }) : null;
   const stopEvent = stop?.idx != null ? owner?.events?.[stop.idx] : null;
@@ -339,7 +408,7 @@ export function updateStage(
   // 段階ごとの記録の有無（属する案件の出来事。段階は名前で引く）
   const recorded = owner?.events?.length ? s.steps.map(name => owner.events!.some(e => owner.steps[e.at] === name)) : [];
   const rec = { ...(recorded.some(Boolean) ? { recorded } : {}), ...(unsure ? { unsure } : {}) };
-  if (stopped && stopEvent && owner?.steps[stopEvent.at] === s.steps[at]) return { n, reached: at, at, word: stopEvent.text, stopped, ...rec };
+  if (stopped && stopEvent && owner?.steps[stopEvent.at] === s.steps[at]) return { n, reached: at, at, word: plainStage(stopEvent.text), stopped, ...rec };
   const same = !stop && !!owner && owner.origin !== 'bill' && owner.steps.length === n && owner.steps.every((x, i) => x === s.steps[i]);
   const reached = same ? Math.min(at, Math.max(0, Math.round(Number.isFinite(owner.cur) ? owner.cur : 0))) : at;
   // その段階へ進めているときの呼び名（「政府案を編成中」）は、案件がその段階に着いたら、段階の名前で言う
@@ -756,8 +825,10 @@ export function pickByTheme(
     const age = daysBetween(u.date, today);
     return age != null && age <= days;
   };
-  const recent = pool.filter(isRecent).sort(byWeight);
+  // 会期の終わりに、成立しなかった法案がまとめて「未了」になる。新しいというだけで、その分野の動きとして先に出さない
+  const fresh = (u: UpdateItem): boolean => isRecent(u) && !STOPPED.test(u.stage?.label ?? '');
+  const recent = pool.filter(fresh).sort(byWeight);
   if (recent.length >= count) return recent.slice(0, count);
-  const older = pool.filter(u => !isRecent(u)).sort(byWeight);
+  const older = pool.filter(u => !fresh(u)).sort(byWeight);
   return [...recent, ...older].slice(0, count);
 }

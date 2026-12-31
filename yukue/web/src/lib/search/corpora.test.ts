@@ -68,6 +68,60 @@ describe('結果の形（種類ごと）', () => {
     expect(hitContext(hit, '2026-12-05')).toBe('財務省');
   });
 
+  it('政策の動き：法律や案の中身（changes）でも見つかる。1つの動きに変わることが2つ以上あれば、2つめからは、それぞれ1行で、その行へ行く', () => {
+    const plan = update({
+      id: 'curated:taiko',
+      title: '税制改正の大綱を閣議決定',
+      type: 'tax',
+      ministry: '財務省',
+      date: '2026-12-25',
+      summary: '税の変え方の案です。',
+      changes: [
+        { name: 'ベビーシッターと、家事サービス', aka: ['家事代行'], to: '利用料の20%', who: '利用料を払う人。', checked: '2026-12-31' },
+        { name: '新築マンションを、早く売ったときの税金', from: '39%', to: '52%', qa: { what: '投機を減らすための変更です。', when: '2028年からです。' }, checked: '2026-12-31' },
+        { name: '電気自動車の重量税', aka: ['EVの重量税'], to: '年3,000円から9,400円', label: '上乗せ', checked: '2026-12-31' }
+      ]
+    });
+    const law = update({ id: 'curated:kifu', title: '政治への寄附を制限する法律案', type: 'law', ministry: '参議院議員提出の法案', date: '2026-12-23', changes: [{ name: '企業や団体の、政治への寄附', aka: ['企業献金'], to: '政党の支部への寄附を制限する、長い説明の句です', checked: '2026-12-31' }] });
+    const c = updatesCorpus([plan, law]);
+    const rows = (q: string): string[] => searchCorpus(c, parseQuery(q), 9).hits.map(h => `${h.id} ${h.title} ${h.href}`);
+    expect(c.docs).toHaveLength(4);
+    expect(new Set(c.docs.map((_, i) => c.hit(i).id)).size).toBe(4);
+    // 1つめの変わることは、動きの行。題に無いことばは、どこに書いてあるかを抜き出す
+    const one = first(c, 'ベビーシッター');
+    expectUniform(one);
+    expect(one).toMatchObject({ id: 'curated:taiko', title: '税制改正の大綱を閣議決定', href: '#updates/curated%3Ataiko', excerpt: '変わること：ベビーシッターと、家事サービス' });
+    // 2つめからは、名前と、いくらから、いくらに。何の中身かを、説明に
+    const two = first(c, 'マンション');
+    expectUniform(two);
+    expect(two).toMatchObject({ id: 'curated:taiko~2', title: '新築マンションを、早く売ったときの税金：39%から52%に', context: '財務省 ・ 税制改正の大綱を閣議決定', href: '#updates/curated%3Ataiko~2', date: '2026-12-25', badge: { text: '税' } });
+    expect(rows('大綱 マンション')).toEqual(['curated:taiko~2 新築マンションを、早く売ったときの税金：39%から52%に #updates/curated%3Ataiko~2']);
+    expect(first(c, '投機').excerpt).toBe('説明：39% 52% 投機を減らすための変更です。 2028年からです。');
+    // ふだんの呼び方は、名前がぴったり同じものと同じに先へ。府省の名前では、動きの行だけ
+    expect(first(c, 'EVの重量税')).toMatchObject({ id: 'curated:taiko~3', title: '電気自動車の重量税：年3,000円から9,400円を上乗せ', exact: true });
+    expect(first(c, '企業献金')).toMatchObject({ id: 'curated:kifu', exact: true, excerpt: 'ほかの呼び方：企業献金' });
+    expect(rows('財務省')).toEqual(['curated:taiko 税制改正の大綱を閣議決定 #updates/curated%3Ataiko']);
+    // 変わることの名前がぴったり同じでも、制度の呼び方（制度と補助金の別名）より先にはしない
+    expect(first(c, '電気自動車の重量税').exact).toBe(false);
+  });
+
+  it('政策の動き：開いた中の「何が変わる・だれに関係・いつから」（人が書いたもの）でも見つかる。変わることが2つ以上あれば、それぞれの説明で', () => {
+    const qa = { what: '耐火建築物の決まりが変わります。', who: '国と自治体です。', when: 'まだ決まっていません。' };
+    const change = { name: '庁舎の決まり', to: '新しくする', checked: '2026-12-31' };
+    const c = updatesCorpus([
+      update({ id: 'one', title: '庁舎の法律が公布', type: 'law', qa, changes: [change] }),
+      update({ id: 'none', title: '建物の計画を閣議決定', type: 'system', qa: { ...qa, what: '免震の建物を増やします。' } }),
+      update({ id: 'two', title: '学校の法律が公布', type: 'law', qa: { ...qa, what: '木造の校舎のことです。' }, changes: [change, { ...change, name: '校庭の決まり', qa: { what: '芝生を植えやすくします。', when: 'まだ決まっていません。' } }] }),
+      update({ id: 'ai', title: '駅の法律が公布', type: 'law', qa: { ...qa, what: '改札の決まりが変わります。' }, enriched: 'ai' })
+    ]);
+    const ids = (q: string): string[] => searchCorpus(c, parseQuery(q), 9).hits.map(h => h.id);
+    expect(ids('耐火建築物')).toEqual(['one']);
+    expect(first(c, '耐火建築物').excerpt).toContain('耐火建築物の決まりが変わります。');
+    expect(ids('免震')).toEqual(['none']);
+    expect(first(c, '免震').excerpt).toBe('説明：免震の建物を増やします。 国と自治体です。 まだ決まっていません。');
+    expect([ids('木造'), ids('芝生'), ids('改札')]).toEqual([[], ['two~2'], []]);
+  });
+
   it('政策の動き：公募・意見募集は、段階の名前を説明に書かず、段階と締切を持つ（きょうの状態は、画面が日付で決める）', () => {
     const stage = { steps: ['予告', '公募中', '審査', '採択'], index: 1, label: '公募中' };
     const hit = first(
@@ -253,7 +307,7 @@ describe('結果の形（種類ごと）', () => {
     const m = matter({ id: u.id, title: u.title, type: 'tax', steps: MEMBER_TAX, cur: 0, stop: '議決不要', events, updateIds: [u.id] });
     const row = first(mattersCorpus([m], new Map([[u.id, u]])), '消費税');
     expectUniform(row);
-    expect(row.stage).toEqual({ n: 3, reached: 0, at: 0, word: '参議院で議決不要', stopped: true, recorded: [true, false, false] });
+    expect(row.stage).toEqual({ n: 3, reached: 0, at: 0, word: '参議院で採決せず', stopped: true, recorded: [true, false, false] });
     expect(first(updatesCorpus([u], () => null, x => (x.id === u.id ? m : null)), '消費税').stage).toEqual(row.stage);
     // 動いている案件には、止まった印を付けない
     expect(first(mattersCorpus([{ ...m, stop: undefined, events: events.slice(0, 1) }], new Map()), '消費税').stage).toEqual({ n: 3, reached: 0, at: 0, word: '国会審議', recorded: [true, false, false] });

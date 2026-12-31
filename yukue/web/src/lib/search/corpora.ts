@@ -3,6 +3,7 @@
  * どの欄をどの重みでさがすか、同じ点数のときに何を先にするか、結果に何を出すか、をここに書く。
  * 大きなデータ（事業・支出先・国のデータ）は、同じファイルなら1回だけ作る（WeakMap で覚えておく）。
  */
+import { billNo } from '../../../../shared/billNo.ts';
 import { vatDescOn } from '../../../../shared/vatRate.ts';
 import { AUD, typeInfo } from '../../content.ts';
 import { fileUnsure } from '../../data/fileState.ts';
@@ -10,14 +11,15 @@ import type { Lazy } from '../../data/lazy.ts';
 import type { Model } from '../../data/model.ts';
 import { CATALOG_SOURCE_ID, heldCount, RS_SOURCE_ID, type HeldKey } from '../../data/runs.ts';
 import { routeHref, textArg } from '../../state/route.ts';
-import type { BudgetFile, CatalogFile, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, RunReport, UpdateItem } from '../../types.ts';
+import type { BudgetFile, CatalogFile, Change, JGrant, Matter, Program, RsIndexFile, RsPayeesFile, RunReport, UpdateItem } from '../../types.ts';
 import { callProgram } from '../callProgram.ts';
+import { changeSay, rowKey, toFace } from '../changes.ts';
 import { grantDue, programDue, rowAmt } from '../due.ts';
 import { cutNextText, cutoffOf, statusWord, withDeadline } from '../find.ts';
 import { amountParts, choOf } from '../format.ts';
 import { areaLabel, filterJGrants } from '../jgrants.ts';
 import { asRecorded } from '../stale.ts';
-import { aiTitle, aiWritten, callKind, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterAiTitle, matterCallUpdate, matterStage, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
+import { aiTitle, aiWritten, callKind, changeDetails, isCallStep, isHttps, lastMarked, lastRecorded, matterAi, matterAiTitle, matterCallUpdate, matterStage, ownDetails, safeLinks, twinSeen, updateStage, type RowStage } from '../updates.ts';
 import { canonicalKey, programKey } from '../watch.ts';
 import { fmtYen } from '../yen.ts';
 import { makeDoc, rawField, type Corpora } from './engine.ts';
@@ -95,6 +97,9 @@ function withDate(out: HitBase, date: string | null | undefined, role: NonNullab
   return out;
 }
 
+/** 議案のIDなら、そのまま（番号で、直接当てる：Doc.bill） */
+const billId = (id: string): string | undefined => (billNo(id) ? id : undefined);
+
 /** 文を、そのまま使う */
 const same = (text: string): string => text;
 
@@ -106,11 +111,30 @@ const UPDATE_FIELDS: readonly FieldSpec[] = [
   { key: 'ministry', w: W.meta, org: true },
   { key: 'type', w: W.meta },
   { key: 'summary', w: W.text, ex: true, label: '要約' },
-  { key: 'amount', w: W.text, ex: true, label: '金額' }
+  { key: 'amount', w: W.text, ex: true, label: '金額' },
+  // 人が書いた、法律や案の中身（changes と、「何が変わる・だれに関係・いつから」）。どこに当たったかは、呼び方より、説明のことばで見せる。変わることの名前は、名前がぴったり同じとは数えない
+  // （「ひとり親手当」は、制度の呼び方。「ひとり親の手当」を変える案より、制度を先に出す）
+  { key: 'change', w: W.name, ex: true, label: '変わること' },
+  { key: 'details', w: W.text, ex: true, label: '説明' },
+  { key: 'aka', w: W.name, name: true, ex: true, label: 'ほかの呼び方' },
+  // 2つめからの変わることの行（下）：どの動きの中身か。行の説明に出すので、抜き出さない
+  { key: 'of', w: W.meta }
 ];
 
+/** 1つの動きの、2つめからの変わること（予算案の中の「2人目からの、2歳児の保育料」）。1つめと、変わることが1つの動きは、動きの行に入れる */
+interface ChangeOf {
+  u: UpdateItem;
+  c: Change;
+  i: number;
+}
+const changeRows = (u: UpdateItem): ChangeOf[] => (u.changes ?? []).map((c, i) => ({ u, c, i })).slice(1);
+/** その行の題：名前と、いくらから、いくらに（「新築マンションを、早く売ったときの税金：39%から52%に」）。長い句は付けない */
+const changeTitle = (c: Change): string => (toFace(c.to).kind === 'text' ? c.name : `${c.name}：${changeSay(c)}`);
+const changeValues = (c: Change | undefined, own: readonly string[] = []): FieldValue[] => [c?.name, [...(c ? changeDetails(c) : []), ...own].join(' '), c?.aka];
+
 /**
- * 政策の動き。同じ点数なら新しい順（同じ日なら重要度の高い順）。人事・入札・会見などは noise の印を付ける。
+ * 政策の動き。1つの動きに変わることが2つ以上あれば、2つめからは、それぞれ1行（行き先は「政策の動き」のページの、その行：lib/changes.ts の rowKey）。
+ * 府省や種類の名前では、動きの行だけに当てる（「財務省」とさがして、予算案の中身が何行も並ばないように）。同じ点数なら新しい順（同じ日なら重要度の高い順）。人事・入札・会見などは noise の印を付ける。
  * 段階は、説明の文には書かず stage に入れる（行の印。ことばは政策の動きの行と同じ updateStage の word）。
  * 公募・意見募集の段階にあるものは、段階と締切を call に入れる（きょうの状態は、画面が日付で決める）。
  * 公募と同じ公募の、人が確かめた制度（progOf。lib/callProgram.ts の callProgram）も call に入れる（締切より前の手順の期限を言うため）。
@@ -119,7 +143,8 @@ const UPDATE_FIELDS: readonly FieldSpec[] = [
  * 記録のいちばん新しい出来事の日を「最後の記録」（dateRole の last）として出す。
  * 段階と締切は、同じ件の知らせと読み合わせたもの（lib/updates.ts の twinSeen。upById は動きの一覧：政策の動きの行と同じ状態・締切・ことば）。
  * unsure は、案件のファイルがまだ届いていないか、読めなかったこと（そのあいだは、前の段階を「記録なし」と言わない：updateStage）。
- * say は、要約の言い方（載せている情報が古いとき、「いまは…審議中です」を、集めた日のことに：lib/stale.ts の asRecorded）
+ * say は、要約の言い方（載せている情報が古いとき、「いまは…審議中です」を、集めた日のことに：lib/stale.ts の asRecorded）。
+ * twinNo は、同じ題の法案がほかにもあるときの、議案の番号（行に添えて、見分けられるように：lib/matters.ts）
  */
 export function updatesCorpus(
   items: readonly UpdateItem[],
@@ -127,15 +152,20 @@ export function updatesCorpus(
   ownerOf: (u: UpdateItem) => Matter | null = () => null,
   upById: ReadonlyMap<string, UpdateItem> = new Map(),
   unsure = false,
-  say: (text: string) => string = same
+  say: (text: string, of: UpdateItem | Matter) => string = same,
+  twinNo: (id: string) => string = () => ''
 ): Corpus {
-  return corpus(
+  return corpus<UpdateItem | ChangeOf>(
     'updates',
     UPDATE_FIELDS,
-    items,
-    u => [u.title, u.originalTitle, u.ministry, typeInfo(u.type).n, say(u.summary), u.amount],
-    (u, v) => makeDoc(v, ymdNumber(u.date) * 1000 + Math.max(0, Math.min(999, Math.round(u.importance))), { noise: u.noise }),
-    u => {
+    items.flatMap(u => [u, ...changeRows(u)]),
+    x => ('c' in x ? [changeTitle(x.c), null, null, null, null, null, ...changeValues(x.c), x.u.title] : [x.title, x.originalTitle, x.ministry, typeInfo(x.type).n, say(x.summary, x), x.amount, ...changeValues(x.changes?.[0], ownDetails(x))]),
+    (x, v) => {
+      const u = 'c' in x ? x.u : x;
+      return makeDoc(v, ymdNumber(u.date) * 1000 + Math.max(0, Math.min(999, Math.round(u.importance))), { noise: u.noise, bill: 'c' in x ? undefined : billId(u.id) ?? billId(ownerOf(u)?.id ?? '') });
+    },
+    x => {
+      const [u, one] = 'c' in x ? [x.u, x] : [x, null];
       const t = typeInfo(u.type);
       const seen = twinSeen(u, upById).item;
       const prog = seen.stage && callKind(seen) ? progOf(seen) : null;
@@ -144,11 +174,11 @@ export function updatesCorpus(
       const stage = updateStage(seen, owner, unsure);
       const out: HitBase = {
         kind: 'updates',
-        id: u.id,
-        title: u.title,
-        context: join([u.ministry]),
+        id: one ? rowKey(u, one.i) : u.id,
+        title: one ? changeTitle(one.c) : u.title,
+        context: join([u.ministry, twinNo(u.id), one && u.title]),
         badge: { text: t.n },
-        href: routeHref('updates', textArg(u.id)),
+        href: routeHref('updates', textArg(one ? rowKey(u, one.i) : u.id)),
         external: false,
         ...(stage ? { stage } : {}),
         ...(call ? { call } : {}),
@@ -219,14 +249,15 @@ export function mattersCorpus(
   items: readonly Matter[],
   upById: ReadonlyMap<string, UpdateItem> = new Map(),
   progOf: (u: UpdateItem) => Program | null = () => null,
-  say: (text: string) => string = same
+  say: (text: string, of: UpdateItem | Matter) => string = same,
+  twinNo: (id: string) => string = () => ''
 ): Corpus {
   return corpus(
     'matters',
     MATTER_FIELDS,
     items,
-    m => [m.title, typeInfo(m.type).n, matterRowStage(m, upById)?.word, m.summary && say(m.summary), m.qa ? [m.qa.what, m.qa.who, m.qa.when] : null, m.amount],
-    (m, v) => makeDoc(v, ymdNumber(matterDate(m, matterRowStage(m, upById)).date)),
+    m => [m.title, typeInfo(m.type).n, matterRowStage(m, upById)?.word, m.summary && say(m.summary, m), m.qa ? [m.qa.what, m.qa.who, m.qa.when] : null, m.amount],
+    (m, v) => makeDoc(v, ymdNumber(matterDate(m, matterRowStage(m, upById)).date), { bill: billId(m.id) }),
     m => {
       const t = typeInfo(m.type);
       const stage = matterRowStage(m, upById);
@@ -237,7 +268,7 @@ export function mattersCorpus(
         kind: 'matters',
         id: m.id,
         title: m.title,
-        context: join([m.amount]),
+        context: join([twinNo(m.id), m.amount]),
         badge: { text: t.n },
         ...matterHref(m),
         ...(u?.stage ? { call: { stage: u.stage, ...(u.deadline ? { deadline: u.deadline } : {}), ...(prog ? { prog } : {}) } } : {}),
@@ -555,7 +586,7 @@ export const datasetsCorpus = cached((file: CatalogFile): Corpus => {
  * 補助金は、受付の終わったものを外す。人が整えた制度と同じ補助金は、ウォッチと同じ決まり（lib/watch.ts の索引）で1行にまとめる。
  */
 export function modelCorpora(
-  model: Pick<Model, 'updates' | 'upById' | 'matters' | 'programs' | 'budget' | 'data' | 'watchIndex'> & Partial<Pick<Model, 'matterOf'>>,
+  model: Pick<Model, 'updates' | 'upById' | 'matters' | 'programs' | 'budget' | 'data' | 'watchIndex' | 'recordedAt'> & Partial<Pick<Model, 'matterOf' | 'twinNo'>>,
   today: string
 ): Corpora {
   const grants = filterJGrants(model.data.jgrants.items, { query: '', area: '' }, today);
@@ -563,10 +594,10 @@ export function modelCorpora(
     const key = canonicalKey(model.watchIndex, programKey(p.id));
     return key.startsWith('jg:') ? key.slice(3) : null;
   };
-  const say = (text: string): string => asRecorded(text, model.data.updates.generatedAt, today);
+  const say = (text: string, of: UpdateItem | Matter): string => asRecorded(text, model.recordedAt(of), today);
   return {
-    updates: updatesCorpus(model.updates, u => callProgram(u, model), u => model.matterOf?.(u.id) ?? null, model.upById, fileUnsure(model.data, 'matters') !== null, say),
-    matters: mattersCorpus(model.matters, model.upById, u => callProgram(u, model), say),
+    updates: updatesCorpus(model.updates, u => callProgram(u, model), u => model.matterOf?.(u.id) ?? null, model.upById, fileUnsure(model.data, 'matters') !== null, say, model.twinNo),
+    matters: mattersCorpus(model.matters, model.upById, u => callProgram(u, model), say, model.twinNo),
     programs: programsCorpus(model.programs, grants, { today, grantOf }),
     budget: budgetCorpus(model.budget, today)
   };

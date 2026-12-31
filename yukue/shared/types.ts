@@ -54,6 +54,8 @@ export interface UpdateItem {
   deadline?: string;
   /** 何が変わる／だれに関係／いつから。人かAIが書いたときだけ入る */
   qa?: { what: string; who: string; when: string };
+  /** 変わることを、1つずつ（いくらから、いくらに）。人が書いたときだけ入る（data/updates/curated.json） */
+  changes?: Change[];
   /** 一次情報 */
   links: SourceLink[];
   /** 収集元のID（collector/src/sources/registry.ts） */
@@ -88,6 +90,71 @@ export interface UpdateItem {
   section?: string;
   /** 閣議案件だけ：案件名のあとの印（（決定）（了解）（報告））。印のない案件（配布の欄の資料など）には入らない */
   mark?: '決定' | '了解' | '報告';
+}
+
+/**
+ * いつから。on・month・fy・by・none の、どれか1つだけを書く（and・until・note は、それに添える）。
+ * 「あと何日」「始まっています」は書かない（画面が、きょうの日付から出す）
+ */
+export interface ChangeStart {
+  /** 始まる日（YYYY-MM-DD） */
+  on?: string;
+  /** on のほかに、もう1つある日（統一地方選の、2つ目の投票日） */
+  and?: string;
+  /** 始まる月（YYYY-MM） */
+  month?: string;
+  /** 始まる年度（2027 なら、2027年4月から） */
+  fy?: number;
+  /** この日までに始まる（YYYY-MM-DD。法律が「公布の日から6か月以内」のように決めているときの、いちばん遅い日） */
+  by?: string;
+  /** 日付が無いとき：これから決まる（未定）か、資料に書かれていない（記載なし） */
+  none?: '未定' | '記載なし';
+  /** 終わる日（YYYY-MM-DD）。期間が決まっているものだけ */
+  until?: string;
+  /** 日付に添える、短いことば（「別の法律で決めます」） */
+  note?: string;
+}
+
+/** 開いたときに読む1項目。k は見出し（「たとえば」「守らないと」）。文（v）か、名前と額の並び（list）のどちらかを書く */
+export interface ChangeFact {
+  k: string;
+  v?: string;
+  list?: { name: string; v: string }[];
+}
+
+/**
+ * 変わること1つ。法律・政府の案・議員の案で、何が、いくらから、いくらになるか。
+ * 人が、法律の本文や府省の資料で確かめて書く（data/updates/curated.json。書き方は docs/derive.md）
+ */
+export interface Change {
+  /** 何のことか。ふだんのことばで（「飲食料品の消費税」） */
+  name: string;
+  /**
+   * ほかの呼び方（「議員定数」「EVの重量税」）。画面には並べない。「さがす」・「AIに聞く」・AIのサーバーが、聞かれたことばを当てるのに使う。
+   * 中身がちがうものの名前は書かない（旧姓を使える場面を広げる案に「夫婦別姓」と書かない）
+   */
+  aka?: string[];
+  /** 関係する人を、短く（「食料品を買う、すべての人。」） */
+  who?: string;
+  start?: ChangeStart;
+  /** 変わる前（「8%」）。新しくつくるものには、書かない */
+  from?: string;
+  /** 変わったあと（「1%」）。数でないものは、短い句で（「防ぐ方法をすぐに伝えることを、警察官の義務に」） */
+  to: string;
+  /** to の上に付ける札。書かなければ「新しく」（from があるときは、札を付けない） */
+  label?: string;
+  /** to の下に添える1行（「酒と外食は、10%のままです」） */
+  note?: string;
+  /** この変更の、何が変わる／だれに関係／いつから。動き（UpdateItem）の変更が1つだけなら書かない（動きの qa を使う） */
+  qa?: { what: string; who?: string; when: string };
+  /** 3つの答えのあとに並べるもの */
+  more?: ChangeFact[];
+  /** 1行だけで並べるときの、まとまりの見出し（「公務員などの給与」）。書かなければ、1件ずつの行で出す */
+  group?: string;
+  /** ページのいちばん上に出す文（「食料品の消費税は、2027年4月から1%です。」）。暮らしに広くかかわるものだけに書く */
+  lead?: string;
+  /** 公式の本文や資料で確かめた日（YYYY-MM-DD） */
+  checked: string;
 }
 
 /** 資料の種類。画面の印と、読み方の切り替えに使う */
@@ -518,8 +585,23 @@ export interface Matter {
   updatedAt: string;
 }
 
+/** 国会の会期。人が、衆議院の「国会会期一覧」から写す（data/matters/curated.json の sessions） */
+export interface DietSession {
+  /** 国会の回次（222）。法案の案件のID（gian:kaku-222-1）の、まん中の番号と同じ */
+  no: number;
+  /** 国会の種類（一覧の書き方のまま）。画面と答えでは、ふだんのことば（「通常国会」「臨時国会」「特別国会」）で言う */
+  kind?: '常会' | '臨時会' | '特別会';
+  /** 召集の日（YYYY-MM-DD） */
+  from: string;
+  /** 会期の終わりの日（YYYY-MM-DD）。開いているあいだに延長されたら、書き直す */
+  to: string;
+}
+
 export interface MattersFile {
+  /** 国会の議案の記録を読んだ日時。案件を組み立て直しただけでは、進めない（法律と法案の記録が、いつまでのものかとして画面に出す） */
   generatedAt: string;
+  /** 国会の会期。新しいものから */
+  sessions?: DietSession[];
   items: Matter[];
 }
 

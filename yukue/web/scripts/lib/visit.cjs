@@ -14,7 +14,7 @@ const fs = require('fs');
 const path = require('path');
 const cases = require('./cases.cjs');
 const { STEP } = require('./steps.cjs');
-const { BASE, SHOTS, check } = require('./kit.cjs');
+const { BASE, SHOTS, viewSel, check } = require('./kit.cjs');
 
 /**
  * 「例でためす」の2つの例を押したときと同じ設定（src/lib/profile.ts の PRESETS）。保存した設定（yukue.profile）として渡すと、
@@ -88,7 +88,7 @@ function visit(R, size, scheme) {
     await page.evaluate(v => {
       window.location.hash = v;
     }, view);
-    await page.waitForSelector(`section.view[data-view="${view}"]`);
+    await page.waitForSelector(viewSel(view));
     await page.waitForTimeout(120);
   };
   /** ページ全体が横にはみ出していないか */
@@ -103,14 +103,14 @@ function visit(R, size, scheme) {
   const text = sel => page.locator(sel).first().innerText();
   const count = sel => page.locator(sel).count();
   const hashNow = () => page.evaluate(() => location.hash);
-  /** 政策の動きの開いた中の段階の線を「検討 → 意見募集 → 【閣議決定】 → 開始」の形に（【】は、いまの段階：aria-current） */
+  /** 動きの一覧の、開いた中の段階の線を「検討 → 意見募集 → 【閣議決定】 → 開始」の形に（【】は、いまの段階：aria-current） */
   const lifeLine = async card => {
     // 段階の線が出なければ、空の文字（それを読む確かめが失敗する。ここで止まらない）
     if (!(await page.waitForSelector(`${card} .up-life > li`, { timeout: 8000 }).then(() => true).catch(() => false))) return '';
     return page.locator(`${card} .up-life > li`).evaluateAll(ls => ls.map(li => (li.getAttribute('aria-current') === 'step' ? `【${li.querySelector('.tk-l').textContent}】` : li.querySelector('.tk-l').textContent)).join(' → '));
   };
   /**
-   * 政策の動きの行を開く。もう開いている行は押さない（押すと閉じて、中身を読む確かめが待ったまま止まる）。
+   * 動きの一覧の行を開く。もう開いている行は押さない（押すと閉じて、中身を読む確かめが待ったまま止まる）。
    * データから項目をえらぶ確かめは、同じ項目を続けてえらぶことがある：成立して題が法律の名前になり、閣議のページへのリンクも持つ法案は、
    * 「#:~:text= の付いたリンク」と「正式な名前」のどちらでも最初の項目になる（2026-12-11 のデータで起きた）
    */
@@ -160,7 +160,7 @@ function visit(R, size, scheme) {
     });
     listen(c.page);
     await c.page.goto(BASE + hash);
-    await c.page.waitForSelector(`section.view[data-view="${hash.slice(1).split('/')[0]}"]`);
+    await c.page.waitForSelector(viewSel(hash.slice(1)));
     page = c.page;
     follow(page);
     if (isOverlay) await closeDock();

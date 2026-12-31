@@ -5,15 +5,20 @@
  * 2. ほかの書き方（otherSpellings）：
  *   ・「子供」「こども」「子ども」
  *   ・「手当て」と「手当」
- *   ・制度の呼び名の、字の間の「の」（「高校の無償化」と「高校無償化」、「IT導入の補助金」と「IT導入補助金」）
+ *   ・制度の呼び名の、字の間の「の」（「高校の無償化」と「高校無償化」、「IT導入の補助金」と「IT導入補助金」）。どちらで打っても、どちらにも当たる
  *   ・略した呼び名（「もの補助」と「ものづくり補助金」、「公選法」と「公職選挙法」）
  *   ・ひらがなで打った、制度と予算のことば（「じどうてあて」と「児童手当」）
+ *   ・成立しなかった法案と、次の国会に続く法案の言い方（「廃案」「未了」と、画面に書いてある「成立せず」）
  * 「の」を除くのは、制度の種類のことばで終わるときだけ。どのことばでも除くと、「東京の大学」が「東京大学」に、「日本の銀行」が「日本銀行」に当たる。
  */
 const KIDS = /子ども|子供|こども/g;
 const KIDS_AS = ['子ども', 'こども', '子供'] as const;
 /** 制度の種類のことばで終わる呼び名 */
-const KIND_END = /(?:手当|無償化|補助金?|助成金?|給付金?|支援金?|奨学金|減免)$/;
+const KIND = '(?:手当|無償化|補助金?|助成金?|給付金?|支援金?|奨学金|減免)$';
+const KIND_END = new RegExp(KIND);
+/** 呼び名の、「の」があってもなくても同じ所：種類のことばの前（「高校｜無償化」）と、「子ども」のあと（「子ども｜医療費助成」。すぐあとが漢字のときだけ） */
+const BEFORE_KIND = new RegExp(`(?<=.[^の])(?=${KIND})`, 'u');
+const AFTER_KIDS = /(?<=^(?:子ども|子供|こども))(?=\p{Script=Han})/u;
 
 /** 略した呼び名 → もとの名前。「独占禁止法」も略した名前だが、発表の題に書いてあるのは、この名前 */
 const SHORT: ReadonlyMap<string, string> = new Map([
@@ -35,6 +40,12 @@ const TITLED: ReadonlyMap<string, string> = new Map([
   ['政府予算案', '予算政府案'],
   ['予算案', '予算政府案']
 ]);
+/** 法案の終わり方の、同じことを言うことば。画面に出すのは、それぞれのはじめのことば（dietWords.ts）。「未了」「閉会中審査」「議決不要」は、国会の記録のことば */
+const SAME_END: readonly (readonly string[])[] = [
+  ['成立せず', '廃案', '未了', '審議未了', '不成立', '成立しなかった'],
+  ['継続審議', '継続審査', '閉会中審査'],
+  ['採決せず', '採決しないこと', '議決不要']
+];
 const SHORT_IN = new RegExp(`(?:${[...SHORT.keys()].join('|')})(?!金)`, 'g');
 
 /** 文の中の、略した呼び名を、もとの名前に（「公選法の改正案をウォッチして」。「AIに聞く」は、答える前にそろえる） */
@@ -212,8 +223,12 @@ export const fromKana = (text: string): string => text.replace(KANA_IN, kana => 
 /** word（さがすときにそろえた形）の、ほかの書き方。無ければ空 */
 export function otherSpellings(word: string): string[] {
   const base = SHORT.get(word) ?? TITLED.get(word) ?? fromKana(word).replace(/手当て/g, '手当');
-  const joined = KIND_END.test(base) ? base.replace(/(?<=..)の(?=..)/gu, '') : base;
-  const out = new Set([base, joined].flatMap(w => KIDS_AS.map(k => w.replace(KIDS, k))));
+  const names = [base, ...(SAME_END.find(same => same.includes(base)) ?? [])];
+  if (KIND_END.test(base)) {
+    const joined = base.replace(/(?<=..)の(?=..)/gu, '');
+    names.push(joined, ...[BEFORE_KIND, AFTER_KIDS].map(at => joined.replace(at, 'の')));
+  }
+  const out = new Set(names.flatMap(w => KIDS_AS.map(k => w.replace(KIDS, k))));
   out.delete(word);
   return [...out];
 }

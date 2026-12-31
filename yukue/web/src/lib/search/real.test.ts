@@ -6,12 +6,16 @@ import files from '../../data/files.json';
 import lazyFiles from '../../data/lazy-files.json';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../../data/load.ts';
 import { buildModel, type Model } from '../../data/model.ts';
+import { routeHref, textArg } from '../../state/route.ts';
+import { updatesPageOf } from '../../state/updatesPage.ts';
+import { rowKey } from '../changes.ts';
 import { filterJGrants } from '../jgrants.ts';
 import { corpRows, filterCorps, filterProjects, ministryNames, projectRows } from '../projects.ts';
 import { namesTown } from '../place.ts';
 import { foldText } from '../text.ts';
 import { SHORT_NAMES } from '../../../../shared/offices.ts';
 import type { JGrant } from '../../types.ts';
+import { makeModel, matter, update } from '../../test/fixtures.ts';
 import { canonicalKey, jgrantIdOfUrl, programKey } from '../watch.ts';
 import { datasetsCorpus, modelCorpora, payeesCorpus, projectsCorpus } from './corpora.ts';
 import { clipQuery, FIRST_LIMIT, orderKinds, parseQuery, QUERY_MAX, QUOTE_MAX, quoteText, scoreDoc, searchAll, searchCorpus, type Corpora } from './engine.ts';
@@ -99,7 +103,8 @@ describe('実際のデータ：そろえるのは1回だけ', () => {
     expect(corpora.payees!.docs.length).toBe(payees.items.length);
     expect(corpora.datasets!.docs.length).toBe(catalog.items.length);
     expect(corpora.matters!.docs.length).toBe(model.matters.length);
-    expect(corpora.updates!.docs.length).toBe(model.updates.length);
+    // 変わることが2つ以上ある動きは、2つめから、それぞれ1行
+    expect(corpora.updates!.docs.length).toBe(model.updates.reduce((n, u) => n + Math.max(1, u.changes?.length ?? 0), 0));
     // 何千件もある：遅さを確かめる意味がある大きさ
     expect(corpora.projects!.docs.length + corpora.payees!.docs.length + corpora.datasets!.docs.length).toBeGreaterThan(20000);
   });
@@ -527,6 +532,32 @@ describe('実際のデータ：結果の形', () => {
   });
 });
 
+describe('実際のデータ：法律や案の中身（人が書いた、変わること）', () => {
+  const all = model.updates.flatMap(u => (u.changes ?? []).map((c, i) => ({ u, c, key: rowKey(u, i) })));
+
+  it('どの「ほかの呼び方」でさがしても、政策の動きの先頭に、その行が出る（同じ中身の案が2つあれば、どちらも）', () => {
+    expect(all.length).toBeGreaterThan(40);
+    const bad: string[] = [];
+    for (const { c, key } of all) {
+      for (const w of c.aka ?? []) {
+        const same = all.filter(x => x.c.aka?.includes(w)).length;
+        const hits = searchCorpus(corpora.updates!, parseQuery(w), same).hits;
+        if (!hits.some(h => h.id === key && h.exact)) bad.push(`${w}: ${hits.map(h => h.id).join(' ')}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
+
+  it('その行の行き先は、ページにある行（#updates/動き~番号）か、動きの一覧の、その動き', () => {
+    for (const { u, key } of all) {
+      const i = corpora.updates!.docs.findIndex((_, k) => corpora.updates!.hit(k).id === key);
+      expect(corpora.updates!.hit(i).href, key).toBe(routeHref('updates', textArg(key)));
+      const at = updatesPageOf(model, textArg(key), TODAY);
+      expect(at.kind === 'changes' ? at.key !== null : at.pointed === u.id, key).toBe(true);
+    }
+  });
+});
+
 describe('実際のデータ：法案と予算の案件の行き先', () => {
   it('どの案件も、ウォッチの画面のその案件（#watch/<ID>）へ行く', () => {
     const r = searchCorpus(corpora.matters!, parseQuery('の'), 100);
@@ -548,14 +579,29 @@ describe('実際のデータ：日によって変わる文', () => {
     expect(vat('2027-04-01')).not.toContain('下がります');
   });
 
-  it('議案の「いまは…審議中です」は、集めてから7日を過ぎたら、集めた日のこととして', () => {
-    const day = (iso: string, n: number): string => new Date(Date.parse(iso) + 9 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
-    for (const kind of ['updates', 'matters'] as const) {
-      const at = (n: number): string[] => [...rawOn(day(data.updates.generatedAt, n), kind).values()];
-      const now = (texts: string[]): number => texts.filter(t => /いまは[^。「」]*審議中|いまの状況は/.test(t)).length;
-      expect(now(at(7)), kind).toBeGreaterThan(0);
-      expect(now(at(8)), kind).toBe(0);
-      expect(at(8).filter(t => /の時点(?:では、.議院で審議中です。|の状況は「)/.test(t)).length, kind).toBeGreaterThan(0);
+  it('議案の「いまは…審議中です」は、記録を読んでから7日を過ぎたら、その日のこととして。議案の記録が、動きより新しければ、議案の日から数える', () => {
+    // 集めるしくみが議案の説明に書く文（collector/src/sources/shugiin.ts）。国会が閉じているあいだは、データに無い
+    const said = ['参議院議員提出の法案です。12月9日に提出されました。いまは参議院で審議中です。', '参議院議員提出の法案です。11月11日に提出、12月14日に参議院で否決されました。いまの状況は「参議院議了」です。'];
+    const ids = said.map((_, i) => `gian:san-222-${i + 1}`);
+    const made = (mattersAt: string): Model =>
+      makeModel({
+        updates: { generatedAt: '2026-12-16T19:30:00.000Z', items: said.map((summary, i) => update({ id: ids[i]!, sourceId: 'shugiin', type: 'law', summary })) },
+        matters: { generatedAt: mattersAt, items: said.map((summary, i) => matter({ id: ids[i]!, type: 'law', origin: 'bill', updateIds: [ids[i]!], summary })) }
+      });
+    const texts = (m: Model, day: string, kind: 'updates' | 'matters'): string => {
+      const c = modelCorpora(m, day)[kind]!;
+      return c.docs.map((_, i) => c.raw(i).join('\n')).join('\n');
+    };
+    // 動きは12月17日に集めた。議案の記録は、同じ日か、12月31日に読んだ
+    for (const [mattersAt, last, old, on] of [['2026-12-16T19:30:00.000Z', '2026-12-24', '2026-12-25', '12月17日（木）'], ['2026-12-31T03:30:00.000Z', '2027-01-07', '2027-01-08', '2026年12月31日（木）']] as const) {
+      const m = made(mattersAt);
+      for (const kind of ['updates', 'matters'] as const) {
+        const [now, then] = [texts(m, last, kind), texts(m, old, kind)];
+        expect(now, `${kind} ${last}`).toMatch(/いまは参議院で審議中です。[^]*いまの状況は「/);
+        expect(then, `${kind} ${old}`).not.toMatch(/いまは[^。「」]*審議中|いまの状況は/);
+        expect(then, `${kind} ${old}`).toContain(`${on}の時点では、参議院で審議中です。`);
+        expect(then, `${kind} ${old}`).toContain(`${on}の時点の状況は「成立せず」です。`);
+      }
     }
   });
 });

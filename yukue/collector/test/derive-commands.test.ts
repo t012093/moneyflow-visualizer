@@ -71,3 +71,14 @@ test('matters：人が定義した案件の題や要約に部首の字があっ�
   assert.deepEqual(matters.items.map(m => [m.id, m.title, m.summary]), [['m:x', '小規模事業者持続化補助金', '小規模の事業者を支える補助金です。']]);
   assert.deepEqual(spots(dir, 'matters.json'), []);
 });
+
+test('matters：国会のページは読まないので、いつまでの記録か（generatedAt）は、前のまま。前のファイルが無ければ、一覧の日時', () => {
+  const dir = setup([item({ id: 'mof:a' })]);
+  const at = () => (JSON.parse(readFileSync(join(dir, 'matters.json'), 'utf8')) as MattersFile).generatedAt;
+  for (const [before, after] of [[null, '2026-12-01T00:00:00.000Z'], ['2026-12-05T03:30:00.000Z', '2026-12-05T03:30:00.000Z'], ['', '2026-12-01T00:00:00.000Z']] as const) {
+    if (before !== null) writeFileSync(join(dir, 'matters.json'), JSON.stringify({ generatedAt: before, items: [] } satisfies MattersFile));
+    const r = run(dir, ['matters']);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(at(), after, `前：${before}`);
+  }
+});

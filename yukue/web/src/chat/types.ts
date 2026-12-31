@@ -132,6 +132,17 @@ export interface ChatReply {
    * up：サーバーが受けた（答えた・使いすぎで断った など）／down：AIにつながらず、かんたん応答が答えた
    */
   reach?: 'up' | 'down';
+  /**
+   * かんたん応答の中だけで使う印：この答えが、名前にそのことばがあるだけの、題だけの法案（chat/watch.ts の titleOnly）のことだけのとき。
+   * ほかに中身のある答えがあれば、それを先に出して、法案は lines で添える（chat/local.ts の localAnswer が使い、答えからは外す）
+   */
+  thin?: ThinBill;
+}
+/** 題だけの法案のことを、短く言う文と、そのことば（名前のどのことばで当たったか。似ているだけなら無い）、1件ならそれを開くボタン */
+export interface ThinBill {
+  lines: string[];
+  word?: string;
+  open?: ReplyAction;
 }
 
 export interface ChatContext {
@@ -156,6 +167,11 @@ export interface ChatContext {
    * 手元の規則だけが使う（サーバーには送らない）
    */
   storedWatch?: WatchState;
+  /**
+   * 名前からさがすときに、わきに置く案件のID（題だけを載せている法案）。手元の規則が、ほかに中身のある答えがあるかを見るとき
+   * （chat/local.ts の localAnswer）だけ使う（サーバーには送らない）
+   */
+  aside?: ReadonlySet<string>;
 }
 
 export interface AskOptions {

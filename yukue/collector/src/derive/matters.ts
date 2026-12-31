@@ -1,4 +1,4 @@
-import type { Matter, MatterEvent, MatterNext, OpenPoint, SourceLink, ThemeId, UpdateItem, UpdateType } from '../../../shared/types.ts';
+import type { DietSession, Matter, MatterEvent, MatterNext, OpenPoint, SourceLink, ThemeId, UpdateItem, UpdateType } from '../../../shared/types.ts';
 import { join } from 'node:path';
 import { DATA_DIR } from '../config.ts';
 import { billEventsFromSummary, billEventsOn, billStageAgain, billStepsAgain, billSummaryAgain, CABINET_BILL, CABINET_PROMULGATION, cabinetEvents, markPassed } from '../sources/shugiin.ts';
@@ -39,14 +39,50 @@ export interface CuratedMatterDef {
 export interface CuratedMattersFile {
   /** 人が最後に見直した日（任意） */
   updatedAt?: string;
+  /** 国会の会期（衆議院の「国会会期一覧」から写す）。新しいものから */
+  sessions?: DietSession[];
   items: CuratedMatterDef[];
 }
 
-/** 人が定義した案件を読み、書きまちがい（正規表現、段階の番号）があるものは外して知らせる */
-export function loadCuratedMatters(file: string): { defs: CuratedMatterDef[]; errors: string[] } {
+/** 暦にある日（年月日）か。Date.parse は、2月30日を3月2日と読むので、書きもどして比べる */
+function onCalendar(v: string | undefined): boolean {
+  if (!v || !ISO_DATE.test(v)) return false;
+  const t = Date.parse(`${v}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().startsWith(v);
+}
+
+/** 国会の種類（衆議院の「国会会期一覧」の書き方） */
+const SESSION_KINDS: readonly unknown[] = ['常会', '臨時会', '特別会'] satisfies DietSession['kind'][];
+
+/** 国会の会期の書きまちがい。無ければ null */
+function sessionProblem(s: Partial<DietSession>): string | null {
+  if (!Number.isInteger(s.no) || (s.no as number) < 1) return '国会の会期の no（回次）が、番号ではありません';
+  if (s.kind !== undefined && !SESSION_KINDS.includes(s.kind)) return `第${s.no}回国会の kind（種類）が、${SESSION_KINDS.join('・')} のどれでもありません`;
+  for (const [k, v] of [['from', s.from], ['to', s.to]] as const) if (!onCalendar(v)) return `第${s.no}回国会の ${k} が、暦にある日付（YYYY-MM-DD）ではありません`;
+  return s.from! > s.to! ? `第${s.no}回国会の会期の終わりが、召集の日より前です` : null;
+}
+
+/** 法案の案件のID（gian:kaku-222-1）が言う、国会の回次。法案でなければ null */
+export const billSession = (id: string): number | null => Number(/^gian:[a-z]+-(\d+)-\d+$/.exec(id)?.[1]) || null;
+
+/** 記録に法案があるのに、会期がまだ書かれていない、新しい国会の回次 */
+export function sessionsMissing(items: readonly Pick<Matter, 'id'>[], sessions: readonly DietSession[]): number[] {
+  const last = Math.max(0, ...sessions.map(s => s.no));
+  return [...new Set(items.map(m => billSession(m.id) ?? 0))].filter(no => no > last).sort((a, b) => a - b);
+}
+
+/** 人が定義した案件と、国会の会期を読み、書きまちがい（正規表現、段階の番号、日付）があるものは外して知らせる */
+export function loadCuratedMatters(file: string): { defs: CuratedMatterDef[]; sessions: DietSession[]; errors: string[] } {
   const raw = readJson<CuratedMattersFile>(file, { items: [] });
   const defs: CuratedMatterDef[] = [];
   const errors: string[] = [];
+  const sessions: DietSession[] = [];
+  for (const s of raw.sessions ?? []) {
+    const problem = sessionProblem(s) ?? (sessions.some(x => x.no === s.no) ? `第${s.no}回国会の会期が、2つあります` : null);
+    if (problem) errors.push(problem);
+    else sessions.push({ no: s.no, ...(s.kind ? { kind: s.kind } : {}), from: s.from, to: s.to });
+  }
+  sessions.sort((a, b) => b.no - a.no);
   for (const d of raw.items ?? []) {
     const problems: string[] = [];
     if (!/^m:/.test(d.id ?? '')) problems.push('id は m: で始めてください');
@@ -63,7 +99,7 @@ export function loadCuratedMatters(file: string): { defs: CuratedMatterDef[]; er
     if (problems.length) errors.push(`${d.id ?? '（idなし）'}: ${problems.join('、')}`);
     else defs.push(d);
   }
-  return { defs, errors };
+  return { defs, sessions, errors };
 }
 
 export interface BuildInput {

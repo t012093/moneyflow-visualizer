@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { rowKey } from '../lib/changes.ts';
+import { fyLabel, fyOf, jstDayOf } from '../lib/dates.ts';
 import { isOver, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants, nearArea } from '../lib/jgrants.ts';
 import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
-import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
+import { acts, ask, data, lastDay, model, nextBudgetLine, open, prog, today } from '../test/realData.ts';
 import { worked } from '../test/worked.ts';
 import { aboutMe, bareThing, cityIn, doItForMeAsk, firmKindAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, howAsk, localMoney, needAsk, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, wasteAsk, watchHelpAsk, whoAsk, yearDigits } from './asks.ts';
 import { prefShort } from './grants.ts';
 import { ansSelf, nounWords } from './local.ts';
+import { BRIEF_QUESTION } from './screen.ts';
 import { NEEDS } from './needs.ts';
 import { withoutLead } from './only.ts';
 
@@ -17,6 +20,18 @@ const UNKNOWN = 'この質問には、決まった規則では答えられませ
 describe('まとめ：「今日」だけ、または動きのことばといっしょのときだけ', () => {
   it('まとめを答える', () => {
     for (const q of ['今日の動きは？', '今日のニュースを教えて', '今日のまとめ', 'まとめを見せて', '今日何があった？', '今日は？', 'けさの発表は？', '今週の政策のまとめは？', '今日の政治ニュース']) expect(ask(q).text, q).toMatch(/発表された動きのうち/);
+  });
+  it('「最近の大きな動きをまとめて教えて」：動きを集めた日より後に、人が書いた大きな動き（法律・予算など）があれば、そのいちばん大事なものから答える', () => {
+    const from = jstDayOf(data.updates.generatedAt)!;
+    const big = model.visibleUpdates.filter(u => u.sourceId === 'curated' && !u.deadline && u.importance >= 60 && u.date > from && u.date <= lastDay);
+    const a = ask(BRIEF_QUESTION, open(), lastDay);
+    const rows = a.text.split('\n').filter(l => l.startsWith('・'));
+    expect(rows.length).toBeGreaterThan(0);
+    if (!big.length) return;
+    expect(rows).toHaveLength(Math.min(5, big.length));
+    const top = Math.max(...big.map(u => u.importance));
+    for (const u of big.filter(u => u.importance === top)) expect(a.text).toContain(u.title);
+    expect(a.sources).toHaveLength(Math.min(4, rows.length));
   });
   it('天気・株価などは、答えられないと言い、何なら答えられるかを言う。空のさがし先へのボタンは出さない', () => {
     for (const q of ['今日の天気は？', '今日は何の日？', '今日の運勢', '今日もありがとう', '今日ひま']) {
@@ -458,9 +473,13 @@ describe('聞かれたことに答える：近いことばの、ほかのこと�
     if (!u) return;
     const store = open('updates');
     store.openUpdate(u.id);
-    expect(ask('支援金はいくら？', store).text).toBe(ask('この動きは？', store).text);
+    const said = ask('支援金はいくら？', store).text;
+    // 中身がいくつもある動き（消費税と支援金の法律）なら、支援金の行のこと
+    store.readChange(rowKey(u, Math.max(0, u.changes?.findIndex(c => c.name.includes('支援金')) ?? 0)), true);
+    expect(said).toBe(ask('この動きは？', store).text);
+    expect(ask('支援金はいくら？', store).text).toBe(said);
     // 開いていなければ、どの動きの説明にあることかを、先に言う
-    if (model.updates.filter(x => x.summary.includes('支援金')).length === 1) expect(ask('支援金はいくら？').text).toBe(`「支援金」のことは、次の動きの説明にあります。\n${ask('この動きは？', store).text}`);
+    if (model.updates.filter(x => x.summary.includes('支援金')).length === 1) expect(ask('支援金はいくら？').text).toBe(`「支援金」のことは、次の動きの説明にあります。\n${said}`);
   });
 });
 
@@ -636,13 +655,14 @@ describe('市区町村や都道府県の予算・税金の使いみち', () => {
 });
 
 describe('予算の政府案', () => {
-  it('「政府案」「予算案」は、これから決まる来年度の予算のこと。額なら、まだ入っていないことを先に', () => {
+  it('「政府案」「予算案」は、これから決まる来年度の予算のこと。額なら、その年度の案の額か、まだ入っていないことを先に', () => {
     const now = ask('来年度の予算案はどうなった？').text;
     expect(now).toMatch(/^「令和\d+年度予算」は、/);
     for (const q of ['予算案は？', '予算案について教えて', '予算案はどうなった？']) expect(ask(q).text, q).toBe(now);
     for (const q of ['政府案は？', '政府案はいつ決まる？', '国の政府案はいつ決まる？', '政府案', '政府予算案は？']) expect(ask(q).text, q).toBe(ask('予算の政府案は？').text);
     expect(ask('政府案が決まったら教えて').effects).toEqual(ask('予算案が決まったら教えて').effects);
-    expect(ask('予算案はいくら？').text).toMatch(/^来年度（令和\d+年度）の予算は、まだこのサイトに入っていません。/);
+    const year = fyOf(today)! + 1;
+    expect(ask('予算案はいくら？').text.split('\n')[0]).toMatch(nextBudgetLine(`来年度（${fyLabel(year)}）`, year));
     // 法案を開いていれば、その法案のこと
     const bill = model.matters.find(m => m.id.startsWith('gian:') && !m.stop);
     if (bill) expect(ask('政府案はいつ決まる？', open(`watch/${bill.id}`)).text).toMatch(new RegExp(`^「${bill.title.slice(0, 8)}`));

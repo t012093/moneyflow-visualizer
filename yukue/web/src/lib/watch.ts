@@ -4,6 +4,8 @@
  * ことばを条件に読みかえる規則（standPhrase・readCond）、条件に合うものをさがす規則（hitsOf）、変化の数え方（changes）は、
  * デザインのファイル（design/yukue-sample/index.html）の同じ名前の関数を、実際のデータ（Jグランツ、人が整えた制度、政策の動き）に合わせて移したもの。
  */
+import { plainRecord, plainStage } from '../../../shared/dietWords.ts';
+import { newestAt } from '../../../shared/recorded.ts';
 import { holdsWord, otherSpellings } from '../../../shared/spellings.ts';
 import { AUD, KIND, PREFS, isThemeId } from '../content.ts';
 import type { Audience, JGrant, Matter, Program, ThemeId, UpdateItem } from '../types.ts';
@@ -1126,7 +1128,7 @@ export interface WatchIndex {
   aiTitles: ReadonlySet<string>;
   /** 動きのIDから動き（案件のいまの段階のことばを、画面と同じ決まりで引く：lib/updates.ts の matterStage）。無ければ段階の名前で言う */
   upById?: ReadonlyMap<string, UpdateItem>;
-  /** データの新しさ（「最後に確かめた」） */
+  /** データの新しさ（「最後に確かめた」）：動き・補助金を集めた日時と、そのあとの分（laterAt）の、いちばん新しいもの */
   checkedAt: string;
 }
 
@@ -1199,6 +1201,8 @@ export function buildWatchIndex(src: {
   jgrants: readonly JGrant[];
   jgrantsAt: string;
   updatesAt: string;
+  /** 動きを集めた日よりあとの分として入っているもの（議案の記録・人が確かめて書いた動き）が、いつまでの分か（shared/recorded.ts の laterRecords） */
+  laterAt?: string | undefined;
   programs: readonly Program[];
 }): WatchIndex {
   const candidates: Candidate[] = [];
@@ -1321,7 +1325,7 @@ export function buildWatchIndex(src: {
     byKey.set(own, c);
     candidates.push(c);
   }
-  const checkedAt = [src.updatesAt, src.jgrantsAt].filter(Boolean).sort().pop() ?? '';
+  const checkedAt = newestAt(src.updatesAt, src.jgrantsAt, src.laterAt);
   return { candidates, byKey, shut, updateSeen, aiTitles, upById, checkedAt };
 }
 
@@ -1946,6 +1950,8 @@ export interface WatchSummary {
 export interface WatchDeps {
   matterOf: (id: string) => Matter | null;
   themeName: (t: ThemeId) => string;
+  /** 案件の名前（同じ題の法案がほかにもあれば、番号を添えたもの）。渡さなければ、題のまま（テスト） */
+  nameOf?: (m: Matter) => string;
 }
 
 /** 待ち受けに新しく合ったもの（それ自身が新しいもの）を言う1行。制度は、いまの受付の状態で言う（いつ始まったかは、データに無い） */
@@ -1964,6 +1970,7 @@ const hitText = (c: Candidate): string => {
  */
 export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps, today: string): WatchSummary {
   const seenDay = jstDayOf(w.seen) ?? today;
+  const nameOf = deps.nameOf ?? ((m: Matter): string => m.title);
   const matters = w.matters
     .map(x => ({ w: x, m: deps.matterOf(x.id) }))
     .sort((a, b) => {
@@ -2017,7 +2024,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       if (!fresh.has(i)) return;
       // 出来事の文は、もとになった動きの題（collector の derive/matters.ts）
       const eAi = !!index.upById && eventAi(e, index.upById);
-      push({ key: e.updateId ? canonicalKey(index, updateKey(e.updateId)) : `ev:${m.id}:${i}`, kind: 'matter', date: e.date, text: e.text, of: m.title, target: 'wm-' + m.id, ...aiOf(eAi && e.text, mAi && m.title) });
+      push({ key: e.updateId ? canonicalKey(index, updateKey(e.updateId)) : `ev:${m.id}:${i}`, kind: 'matter', date: e.date, text: plainRecord(e.text), of: nameOf(m), target: 'wm-' + m.id, ...aiOf(eAi && e.text, mAi && m.title) });
     });
     // 控えの段階は、いまの段階の並びの番号に読みかえてからくらべる（watchedAt。段階の並びが変わった議員の法案でも、同じ段階どうしをくらべる）
     const was = watchedAt(wm, m);
@@ -2033,7 +2040,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
         // いまの段階のことば（画面の段階の線・行の印と同じ：lib/updates.ts の matterStage。「公募中」は「公募」。
         // 公募・意見募集の、きょうの状態は、案件の札が締切の日付で言う）
         text: `段階が「${st?.word ?? matterStepName(m)}」に進みました`,
-        of: m.title,
+        of: nameOf(m),
         target: 'wm-' + m.id,
         ...aiOf(false, mAi && m.title)
       });
@@ -2088,7 +2095,7 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       // 次の節目・次の段階の言い方は、ウォッチの案件を開いた中の「次の節目」の欄・かんたん応答と同じ（lib/matters.ts の nextWord）
       const nw = nextWord(m, today, index.upById);
       if (!nw) return [];
-      const row = { date: null, of: m.title, kind: 'matter' as const, target: 'wm-' + m.id, ...ai };
+      const row = { date: null, of: nameOf(m), kind: 'matter' as const, target: 'wm-' + m.id, ...ai };
       if (nw.kind === 'next') return [{ ...row, text: nw.what, note: `${nw.when}${nw.past ? ` ・ ${NEXT_PAST_SHORT}` : ''}` }];
       // 次の段階の時期は、行の短い言い方（文にしない。くわしい文は、案件を開いた中の「次の節目」の欄：lib/matters.ts の nextWord）
       return [{ ...row, text: `次は「${nw.what}」`, note: nw.short }];
@@ -2104,13 +2111,17 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
  */
 const DONE_BY = /(?:提出|付託|可決|否決|修正|議決|公布)$/;
 
+/** 国会が閉じるまでに、採決まで行かなかった法案（審議状況の「未了」）。記録に出来事の日が無いので、ことばの意味を言う */
+const LAPSED = '国会が閉じるまでに、話し合いが終わりませんでした';
+
 /** 記録の日付（「11月6日（金）」。きょうと年がちがえば年も。日の分からないものは「6月」「2025年6月」）。lib/dates.ts の eventDateLabel */
 const recordDay = (d: string, today: string): string => eventDateLabel(d, today);
 
 /**
  * 審議が止まった案件（lib/updates.ts の matterStop）の記録。撤回・廃案は、そのことば（end）。ほかの止まり方（否決・審議未了・本院議了など）は、
- * 止まったことを記録した出来事とその日の文（told：「11月6日に衆議院で否決されました」。出来事の文が審議状況のことばと同じ・記録が無ければ null）と、
- * 一覧の審議状況のことば（label：「本院議了」）。この先のことは言わない（記録だけ）。動いている案件は null。
+ * 止まったことを記録した出来事とその日の文（told：「11月6日に衆議院で否決されました」。出来事の文が審議状況のことばと同じ・記録が無ければ null。
+ * 「未了」は、その意味を言う：LAPSED）と、いまの状況（label：審議状況の「本院議了」「未了」は「成立せず」）。
+ * 国会だけのことばは、ふだんのことばで言う（shared/dietWords.ts）。この先のことは言わない（記録だけ）。動いている案件は null。
  * 案件の種類（origin）も受け取る：止まった印の無い前のファイルで、いちばん新しい出来事の文から止まったと読むのは、国会の議案の案件だけだから
  * （人が定義した案件の出来事の文には、集めた発表の題も入るので読まない：matterStop）
  */
@@ -2120,13 +2131,13 @@ export function stoppedRecord(m: Pick<Matter, 'stop' | 'events' | 'origin'>, tod
   const end = /撤回|廃案/.exec(stop.label);
   if (end) return { end: end[0] };
   const e = stop.idx != null ? m.events[stop.idx] : null;
-  const told = e && e.text !== stop.label ? `${recordDay(e.date, today)}に${e.text}${DONE_BY.test(e.text) ? 'されました' : 'となりました'}` : null;
-  return { told, label: stop.label };
+  const told = e && e.text !== stop.label ? `${recordDay(e.date, today)}に${plainRecord(`${e.text}${DONE_BY.test(e.text) ? 'されました' : 'となりました'}`)}` : /未了/.test(stop.label) ? LAPSED : null;
+  return { told, label: plainStage(stop.label) };
 }
 
 /**
  * 審議が止まった案件の説明の文（かんたん応答の答え：chat/watch.ts）。撤回・廃案は「この案件は「撤回」となり、この先の段階には進みません」。
- * ほかの止まり方は、記録だけ：「11月6日に衆議院で否決されました。いまの状況は「本院議了」です」（stoppedRecord）。動いている案件は null
+ * ほかの止まり方は、記録だけ：「11月6日に衆議院で否決されました。いまの状況は「成立せず」です」（stoppedRecord）。動いている案件は null
  */
 export const stoppedNote = (m: Pick<Matter, 'stop' | 'events' | 'origin'>, today: string): string | null => {
   const r = stoppedRecord(m, today);
@@ -2137,8 +2148,9 @@ export const stoppedNote = (m: Pick<Matter, 'stop' | 'events' | 'origin'>, today
 
 /**
  * 審議が止まった案件の、ウォッチの案件を開いた中の「審議の状況」の欄（次の節目の欄の代わり）に、文にせず形で出すもの：
- * 止まったことを記録した出来事の日（date：「2026-12-14」、day：「12月14日」。記録が無ければ null）、一覧の審議状況のことば（label：止まった印「参議院議了」。
- * 印の無い前のファイルの国会の議案の案件では、出来事の文の中のことば「否決」）、その出来事の文（event：「参議院で否決」。審議状況のことばと同じ・記録が無ければ null）。
+ * 止まったことを記録した出来事の日（date：「2026-12-14」、day：「12月14日」。記録が無ければ null）、いまの状況（label：止まった印「参議院議了」は「成立せず」。
+ * 印の無い前のファイルの国会の議案の案件では、出来事の文の中のことば「否決」）、その出来事の文（event：「参議院で否決」。審議状況のことばと同じ・記録が無ければ null。「未了」は、その意味：LAPSED）。
+ * 国会だけのことばは、ふだんのことばで（shared/dietWords.ts）。
  * 要約（内容の欄）が同じことを文で言うので、文はくり返さない。この先のことは言わない（記録だけ）。動いている案件は null。
  * 案件の種類（origin）を受け取るわけは、stoppedRecord と同じ
  */
@@ -2146,5 +2158,5 @@ export function stoppedState(m: Pick<Matter, 'stop' | 'events' | 'origin'>, toda
   const stop = matterStop(m);
   if (!stop) return null;
   const e = stop.idx != null ? m.events[stop.idx] : null;
-  return { date: e?.date ?? null, day: e ? recordDay(e.date, today) : null, label: stop.label, event: e && e.text !== stop.label ? e.text : null };
+  return { date: e?.date ?? null, day: e ? recordDay(e.date, today) : null, label: plainStage(stop.label), event: e && e.text !== stop.label ? plainRecord(e.text) : /未了/.test(stop.label) ? LAPSED : null };
 }

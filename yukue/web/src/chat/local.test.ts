@@ -294,6 +294,28 @@ describe('かんたん応答（手元の規則で答える）', () => {
     expect(a.action?.run).toEqual({ kind: 'updates', type: 'all', theme: 'all' });
   });
 
+  it('まとめより後に、法律・法案や予算のおもな動きが入っていれば、その大きなもの（大事な順に5件まで。新しい順に並べる）を答える。日付を言って聞けば、その日のまとめ', () => {
+    const { store } = setup();
+    const hand = (n: number, date: string, importance: number, over = {}) =>
+      update({ id: `curated:${n}`, sourceId: 'curated', enriched: 'curated', date, importance, title: `動き${n}`, type: 'law', links: [{ name: `公式${n}`, url: `https://example.go.jp/${n}` }, { name: '別の表', url: `https://example.go.jp/${n}/b` }], ...over });
+    const big = [hand(1, '2026-12-25', 94), hand(2, '2026-12-18', 72), hand(3, '2026-12-23', 78), hand(4, '2026-12-23', 62), hand(5, '2026-12-23', 50), hand(6, '2026-12-24', 90, { deadline: '2027-01-10' })];
+    const model = (items = big) => makeModel({ updates: { generatedAt: '2026-11-24T09:00:00.000Z', items: [...updates, ...items] }, briefing });
+    const on = (m: ReturnType<typeof model>, q: string, today: string) => localAnswer(q, { model: m, state: store.getState(), screen: '', today });
+    const rows = '\n・12月25日（金） 動き1（法律）\n・12月23日（水） 動き3（法律）\n・12月23日（水） 動き4（法律）\n・12月18日（金） 動き2（法律）';
+    for (const q of [BRIEF_QUESTION, 'きょうの動きをまとめて教えて']) {
+      const a = on(model(), q, '2026-12-31');
+      expect(a.text, q).toMatch(/^載せている情報は、11月24日（火）までのものです（37日前）。.+（12月25日（金）まで）。\n/);
+      expect(a.text.endsWith(`\nそのあとの分のうち、とくに大きなものは次の4件です。${rows}`), `${q}\n${a.text}`).toBe(true);
+      expect(a.action?.run, q).toEqual({ kind: 'updates', type: 'all', theme: 'all' });
+      expect(a.sources?.map(s => s.name), q).toEqual(['公式1', '公式3', '公式4', '公式2']);
+    }
+    // 集めてから日が浅ければ、いつまでの動きかだけを言う
+    expect(on(model(big.map(u => ({ ...u, date: '2026-11-27' }))), BRIEF_QUESTION, '2026-11-28').text).toMatch(/^11月27日（金）までの動きのうち、とくに大きなものは次の4件です。\n・11月27日（金） 動き1（法律）/);
+    expect(on(model(), '11月24日（火）の動きをまとめて教えて', '2026-12-31').text).toMatch(/^11月24日（火）に集めた中で、とくに大きな動きは次の1件です。37日前のまとめで/);
+    // 大きなものが無ければ、まとめで
+    expect(on(model([hand(5, '2026-12-23', 50)]), BRIEF_QUESTION, '2026-12-31').text).toMatch(/^11月24日（火）に集めた中で/);
+  });
+
   it('ホームの「新しい動きについてAIに聞く」の質問（briefQuestion：見出しと同じ日の言い方）は、どの形でも日付つきのまとめで答える', () => {
     const { model, store } = setup();
     const askOn = (m: typeof model, q: string, today: string) => localAnswer(q, { model: m, state: store.getState(), screen: screenLabel(m, store.getState()), today });

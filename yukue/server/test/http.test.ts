@@ -911,7 +911,8 @@ describe('サーバーを起動して止める（main.ts）', () => {
       const port = /起動しました：http:\/\/127\.0\.0\.1:(\d+)/.exec(out)![1];
       const c = await raw(`http://127.0.0.1:${port}`);
       // 質問の頭だけを送る。100 Continue が返る＝サーバーが質問を受け取った（本文は、止めはじめてから送る）
-      const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_calendar', arguments: { limit: 1 } } });
+      // 起動したサーバーは本物の時計で動くので、日で答えが変わらない道具を呼ぶ（get_calendar だと、テスト用の予定が過ぎた日から0件になる）
+      const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_updates', arguments: { limit: 1 } } });
       c.socket.write(`POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nAccept: application/json, text/event-stream\r\nContent-Length: ${Buffer.byteLength(body)}\r\nExpect: 100-continue\r\n\r\n`);
       await until(() => /^HTTP\/1\.1 100 /.test(c.text()), '100 Continue が届く');
       child.kill('SIGTERM');

@@ -15,6 +15,10 @@ import type {
   Briefing,
   BudgetFile,
   CalendarEntry,
+  Change,
+  ChangeFact,
+  ChangeStart,
+  DietSession,
   DocKind,
   DocLink,
   DocPoint,
@@ -353,6 +357,11 @@ const DOC_KINDS: Record<DocKind, true> = { pdf: true, sheet: true, csv: true, zi
 const isHttpsUrl = (v: unknown): v is string => isStr(v) && /^https:\/\/[^\s]+$/.test(v);
 const isInt = (v: unknown): v is number => isNum(v) && Number.isInteger(v);
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
+/** 暦にある日か（Date.parse は、2月30日を3月2日と読む） */
+const onCalendar = (d: string): boolean => {
+  const t = Date.parse(`${d}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().startsWith(d);
+};
 
 /**
  * 発表に付いていた資料と、AIが資料から作ったポイント。
@@ -407,6 +416,7 @@ function cleanUpdate(v: unknown): UpdateItem | null {
     stage,
     deadline: isStr(v.deadline) && /^\d{4}-\d{2}-\d{2}$/.test(v.deadline) ? v.deadline : undefined,
     qa,
+    changes: cleanChanges(v.changes),
     links: cleanLinks(v.links),
     sourceId: strOr(v.sourceId, ''),
     firstSeen: strOr(v.firstSeen, ''),
@@ -422,6 +432,43 @@ function cleanUpdate(v: unknown): UpdateItem | null {
 
 function cleanQa(v: unknown): UpdateItem['qa'] {
   return isObj(v) && isStr(v.what) && isStr(v.who) && isStr(v.when) ? { what: v.what, who: v.who, when: v.when } : undefined;
+}
+
+const text = (v: unknown): string | undefined => (isStr(v) && v.trim() ? v : undefined);
+const ymd = (v: unknown): string | undefined => (isStr(v) && YMD.test(v) && onCalendar(v) ? v : undefined);
+
+/** いつから。日・月・年度・この日まで・日付が無い理由の、どれか1つだけ。2つ以上あるか、どれも読めなければ、無いものとして扱う（画面は、文の「いつから」を出す） */
+function cleanStart(v: unknown): ChangeStart | undefined {
+  if (!isObj(v)) return undefined;
+  const kinds: ChangeStart[] = [
+    ...(ymd(v.on) ? [{ on: ymd(v.on), and: ymd(v.and) }] : []),
+    ...(isStr(v.month) && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(v.month) ? [{ month: v.month }] : []),
+    ...(isInt(v.fy) && v.fy > 2000 && v.fy < 2100 ? [{ fy: v.fy }] : []),
+    ...(ymd(v.by) ? [{ by: ymd(v.by) }] : []),
+    ...(v.none === '未定' || v.none === '記載なし' ? [{ none: v.none } as ChangeStart] : [])
+  ];
+  return kinds.length === 1 ? { ...kinds[0], until: ymd(v.until), note: text(v.note) } : undefined;
+}
+
+/** 変わること（人が書いた動きだけにある）。名前と、変わったあとが無いもの・確かめた日の読めないものは出さない */
+export function cleanChanges(v: unknown): Change[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out = v.flatMap((c): Change[] => {
+    if (!isObj(c)) return [];
+    const [name, to, checked] = [text(c.name), text(c.to), ymd(c.checked)];
+    if (!name || !to || !checked) return [];
+    const more = (Array.isArray(c.more) ? c.more : []).flatMap((m): ChangeFact[] => {
+      const k = isObj(m) ? text(m.k) : undefined;
+      if (!k || !isObj(m)) return [];
+      const list = (Array.isArray(m.list) ? m.list : []).flatMap(x => (isObj(x) && text(x.name) && text(x.v) ? [{ name: text(x.name)!, v: text(x.v)! }] : []));
+      return list.length ? [{ k, list }] : text(m.v) ? [{ k, v: text(m.v) }] : [];
+    });
+    const qa = isObj(c.qa) && text(c.qa.what) && text(c.qa.when) ? { what: text(c.qa.what)!, who: text(c.qa.who), when: text(c.qa.when)! } : undefined;
+    return [
+      { name, aka: cleanTexts(c.aka), who: text(c.who), start: cleanStart(c.start), from: text(c.from), to, label: text(c.label), note: text(c.note), qa, more: more.length ? more : undefined, group: text(c.group), lead: text(c.lead), checked }
+    ];
+  });
+  return out.length ? out : undefined;
 }
 
 export function cleanUpdates(v: unknown): UpdatesFile | null {
@@ -791,6 +838,20 @@ function cleanMatter(v: unknown): Matter | null {
   };
 }
 
+const SESSION_KINDS = ['常会', '臨時会', '特別会'] as const;
+
+/** 国会の会期。新しいものから。番号と日付が読めないものは捨てる（種類は、読めなければ、その印だけを捨てる） */
+function cleanSessions(v: unknown): DietSession[] {
+  if (!Array.isArray(v)) return [];
+  const out = v.flatMap((s): DietSession[] => {
+    if (!isObj(s) || !isInt(s.no)) return [];
+    const [from, to] = [ymd(s.from), ymd(s.to)];
+    const kind = SESSION_KINDS.find(k => k === s.kind);
+    return from && to && from <= to ? [{ no: s.no, ...(kind ? { kind } : {}), from, to }] : [];
+  });
+  return out.sort((a, b) => b.no - a.no);
+}
+
 export function cleanMatters(v: unknown): MattersFile | null {
   if (!isObj(v) || !Array.isArray(v.items)) return null;
   const items: Matter[] = [];
@@ -802,7 +863,8 @@ export function cleanMatters(v: unknown): MattersFile | null {
       items.push(m);
     }
   }
-  return { generatedAt: strOr(v.generatedAt, ''), items };
+  const sessions = cleanSessions(v.sessions);
+  return { generatedAt: strOr(v.generatedAt, ''), ...(sessions.length ? { sessions } : {}), items };
 }
 
 /* ---------- 読み込み ---------- */

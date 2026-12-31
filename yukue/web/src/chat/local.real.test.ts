@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { plainStage } from '../../../shared/dietWords.ts';
 import files from '../data/files.json';
 import { cleanCatalog, cleanRsIndex, cleanRsPayees } from '../data/lazy.ts';
 import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
 import { buildModel, type Model } from '../data/model.ts';
 import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { dayText, fyLabel, fyOf, jstDayOf } from '../lib/dates.ts';
+import { nextBudgetLine } from '../test/realData.ts';
 import { confirmNow, fitList, groupPrograms, isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { matchPrograms, type Match } from '../lib/match.ts';
@@ -216,10 +218,15 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   const CAN = `${UNKNOWN}答えられるのは、国の予算と税金、政策の動き、制度と補助金のことです。`;
   /** くらべる質問（local.questions.json）：ふだんの質問と、制度の名前を入れて聞く形（{N}。一覧のどの制度の名前でも聞く） */
   const QUESTIONS = JSON.parse(readFileSync(fileURLToPath(new URL('./local.questions.json', import.meta.url)), 'utf8')) as { questions: string[]; forms: string[] };
+  /**
+   * この確かめのあいだは、動きの「変わること」（changes）の記録を外す。あとの回から、質問のことばがそこに書いてあれば、それで答えるので
+   * （chat/changeSaid.ts）、どの質問が前の回とちがう答えになるかが、記録しだいで変わる。その答えは changeSaid.test.ts と changeSaid.real.test.ts が確かめる
+   */
+  const bare = buildModel({ ...data, updates: { ...data.updates, items: data.updates.items.map(({ changes: _, ...u }) => u) } });
   /** さがすの画面と同じ7種類（画面のデータの4種類と、要るときに読む事業・支出先・国のデータの目録）。かんたん応答の provider と同じ */
   const later = [cleanRsIndex(read('rs/index.json')), cleanRsPayees(read('rs/payees.json')), cleanCatalog(read('catalog/datasets.json'))] as const;
   const corpora: Corpus[] = [
-    ...Object.values(modelCorpora(model, today)),
+    ...Object.values(modelCorpora(bare, today)),
     ...(later[0] ? [projectsCorpus(later[0])] : []),
     ...(later[1] ? [payeesCorpus(later[1])] : []),
     ...(later[2] ? [datasetsCorpus(later[2])] : [])
@@ -228,7 +235,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const q = parseQuery(w);
     return corpora.some(c => anyMatch(c, q));
   };
-  const ctx = (): ChatContext => ctxOf(new AppStore(model, env));
+  const ctx = (): ChatContext => ctxOf(new AppStore(bare, env), bare);
   /** いまの答え（provider と同じく、7種類でさがして当たるときだけ、さがすボタンを先に） */
   const now = (q: string) => localAnswer(q, ctx(), hits);
   /** ボタンの名前だけ、いまの「制度をさがす」のメニューの名前（「受付中の補助金」）にそろえる。開くものは同じ */
@@ -242,6 +249,14 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     const budget = { ...model.budget, use: model.budget.use.map(u => (u.drill ? { ...u, drill: { ...u.drill, items: u.drill.items.filter(i => !inside.includes(i.id)) } } : u)) };
     const a = round1Answer(q, inside.length ? { ...c, model: { ...c.model, budget } } : c);
     return { ...a, ...(a.action ? { action: grantsLabel(a.action) } : {}), ...(a.actions ? { actions: a.actions.map(grantsLabel) } : {}) };
+  };
+  /**
+   * 「所得税の法律は？」のことばが、いまの記録の法案の名前にあれば、あとの回から、その法案のことを答える（chat/bills.ts。答えは bills.test.ts の
+   * 「題だけを載せている法案」が確かめる）。どの質問がそうなるかは、集めた法案しだいで変わる
+   */
+  const byBillName = (q: string, a: ChatReply): boolean => {
+    const w = /名前に「([^」]+)」が入った(?:法案|法律)/.exec(a.text)?.[1];
+    return !!w && q.includes(w) && bare.matters.some(m => m.origin === 'bill' && m.title.includes(w));
   };
   /** さがすボタンを先に出さないとき（どのことばも当たらないとしたとき）の答え */
   const missed = (q: string): ChatReply => untold(localAnswer(q, ctx(), () => false), q);
@@ -689,7 +704,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   ];
   const wordsNow = (b: ChatReply): ChatReply => {
     const act = <A extends ReplyAction | undefined>(a: A): A => (a && a.label === '制度をさがす を表示' ? { ...a, label: '「制度をさがす」を表示' } : a);
-    return { ...b, text: WORDS.reduce((t, [re, to]) => t.replace(re, to), b.text), ...(b.source ? { source: b.source.replace(/^それぞれの一次情報は、/, 'それぞれの公式ページは、') } : {}), ...(b.action ? { action: act(b.action) } : {}), ...(b.actions ? { actions: b.actions.map(act) } : {}) };
+    return { ...b, text: WORDS.reduce((t, [re, to]) => t.replace(re, to), b.text).replace(/(?<=（[^（）\n]*)(未了|本院議了|参議院議了|議決不要|閉会中審査)(?=）(?:です。)?$)/gm, plainStage), ...(b.source ? { source: b.source.replace(/^それぞれの一次情報は、/, 'それぞれの公式ページは、') } : {}), ...(b.action ? { action: act(b.action) } : {}), ...(b.actions ? { actions: b.actions.map(act) } : {}) };
   };
 
   const TAX_ONLY = new Map([
@@ -713,9 +728,9 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     [/^こんにちは$/, 'こんにちは。'],
     [/^(?:予算|日本の予算は？)$/, `国の予算（${model.fy.label}の一般会計・当初予算）は122.3兆円です。`],
     [/^(?:定額減税はまだ|防衛増税の動きは|減税の動きは)？$/, '税の動きです。'],
-    // まだ予算データに無い年度は、どの年度のことかと、まだ入っていないことを言う（前は「聞かれた年度や、補正予算の額ではありません」とだけ）
-    [/^令和9年度予算$/, `令和9年度の予算は、まだこのサイトに入っていません。下の額は、${model.fy.label}の当初予算です。`],
-    [/^来年度の予算は？$/, `来年度（${fyLabel(fyOf(today)! + 1)}）の予算は、まだこのサイトに入っていません。下の額は、${model.fy.label}の当初予算です。`],
+    // まだ予算データに無い年度は、どの年度のことかと、その年度の案の額か、まだ入っていないことを言う（前は「聞かれた年度や、補正予算の額ではありません」とだけ。文は draftBudget.test.ts）
+    [/^令和9年度予算$/, '令和9年度の予算'],
+    [/^来年度の予算は？$/, `来年度（${fyLabel(fyOf(today)! + 1)}）の予算`],
     // 「何に使われているの？」には、何のお金かの説明を先に（前は、額だけ）
     [/^防衛費は何に使われているの？$/, '自衛隊の人件費、装備品の購入や維持、基地の運営などにあてるお金です。'],
     // 載せている情報がいつのものかを聞かれて、制度の一覧で答えていた
@@ -741,7 +756,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     [/^(?:2026年度?の補助金|補助金の(?:補助率|公募要領|規模))は？$/, '制度の一覧で、期間を決めて受け付けている制度は'],
     [/^2026年の動きは？$/, '最近の動きです。'],
     // 分野で絞った法律の並びは、どの分野かを言う（年金の法律だけに見せない）
-    [/^年金の法律は？$/, '最近、成立・公布された、社会保障に関係する法律です。'],
+    [/^年金の法律は？$/, '最近、成立・公布された、社会保障に関係する法律'],
     // 市区町村の制度は、ほとんど載せていないのに、国の制度の一覧だけで答えていた
     [/^市の補助金は？$/, '市区町村の制度は、ほとんど載せていません。お住まいの市区町村のページで確かめてください。'],
     // 自分の設定（マイページ）が無くても、「会社」「店」と言っていれば、事業者の制度の一覧
@@ -800,6 +815,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
         continue;
       }
       const now = together(plain(q));
+      if (byBillName(q, now)) continue;
       const first = changed(q);
       if (first) {
         expect(now.text.startsWith(first), `${q}：${now.text}`).toBe(true);
@@ -876,7 +892,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
         expect(runs.map(r => (r.kind === 'program' ? r.id : r.kind === 'programs' ? r.aud : r.kind === 'search' ? r.query : r.kind)), q).toEqual(opens.flatMap(opened));
         continue;
       }
-      if (TOPIC.has(q) || basicAsk(q, today)) continue;
+      if (TOPIC.has(q) || basicAsk(q, today) || byBillName(q, now(q))) continue;
       if (NEVER.includes(q)) expect(t, q).toBe('');
       if (topicQs.has(q)) expect(t, q).toBe(topicQs.get(q));
       // いくつものことばは、どれも入ったものが無ければ、1つずつさがした答え（下のテストが確かめる）
@@ -887,7 +903,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
   });
 
   it('話題のことばを言って補助金や支援を聞くと（TOPIC）、名前や説明にそのことばのある制度と受付中の補助金を並べる。画面は動かさない。ボタンで開く一覧の数は、答えに書いた数と同じ', () => {
-    const held = Object.values(modelCorpora(model, today));
+    const held = Object.values(modelCorpora(bare, today));
     for (const [q, topic] of TOPIC) {
       const a = now(q);
       const where = `${q}：${a.text}`;
@@ -1062,9 +1078,11 @@ describe('かんたん応答（実際のデータ）：聞かれたことに答�
     check('ガソリンの暫定税率いつなくなる', 'この質問には、決まった規則では答えられません。', null);
   });
 
-  it('増税・減税・税制改正：税収や防衛の額で答えない（ことばが載っていなければ、そう言ってから税の動き）。財源の名前にない税は、額が無いと言う', () => {
-    for (const q of ['減税の法律は？', '防衛増税はいつから', '減税される？', '税制改正いつ']) {
-      check(q, /^(?:この質問には、決まった規則では答えられません。下のボタンで|「[^」]+」ということばは、このサイトのデータには見つかりませんでした。かわりに、税の動きを並べます。\n)/, null);
+  it('増税・減税・税制改正：税収や防衛の額で答えない（変わることの説明にあれば、それを。ことばが載っていなければ、そう言ってから税の動き）。財源の名前にない税は、額が無いと言う', () => {
+    // 税制改正の動きは、いちばん新しい大綱の説明
+    expect(ask('税制改正の動きは？')).toEqual(ask('税制改正の大綱は？'));
+    for (const q of ['減税の法律は？', '防衛増税はいつから', '減税される？']) {
+      check(q, /^(?:この質問には、決まった規則では答えられません。下のボタンで|「[^」]+」のことは、次の動きの説明にあります。\n・|「[^」]+」ということばは、このサイトのデータには見つかりませんでした。かわりに、税の動きを並べます。\n)/, null);
     }
     check('固定資産税はいくら？', '「固定資産税」だけの額は、お金の流れのデータにはありません。', null);
     check('相続税いくら', '「相続税」だけの額は、お金の流れのデータにはありません。「その他の税」に入っています。\nその他の税は', { kind: 'flow', id: 'othertax' });
@@ -1080,7 +1098,8 @@ describe('かんたん応答（実際のデータ）：聞かれたことに答�
     check('防衛費の補正予算は？', `${lead}防衛関係費は`, { kind: 'flow', id: 'defense' });
     check('平成20年度の防衛費は？', /^平成20年度の額は、載せていません。いちばん古いのは平成\d+年度の当初予算で、防衛関係費は[\d.]+兆円です。\n下の額は、令和\d+年度の当初予算です。\n防衛関係費は/, { kind: 'flow', id: 'defense' });
     // まだ無い年度は、どの年度かを言う（chat/when.test.ts）
-    check('来年度の防衛費は？', `来年度（${fyLabel(fyOf(today)! + 1)}）の予算は、まだこのサイトに入っていません。下の額は、${model.fy.label}の当初予算です。\n防衛関係費は`, { kind: 'flow', id: 'defense' });
+    const next = fyOf(today)! + 1;
+    check('来年度の防衛費は？', new RegExp(`${nextBudgetLine(`来年度（${fyLabel(next)}）`, next).source.replace(/\$$/, '')}\n防衛関係費は`), { kind: 'flow', id: 'defense' });
     for (const q of [`${model.fy.label}の防衛費は？`, '防衛費は去年より増えた？']) check(q, '防衛関係費は', { kind: 'flow', id: 'defense' });
   });
 

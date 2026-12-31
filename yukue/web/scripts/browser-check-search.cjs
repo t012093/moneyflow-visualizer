@@ -397,7 +397,9 @@ async function run() {
   console.log(`data: updates ${updates.items.length}, projects ${index.projects.length}, payees ${payees.items.length}, datasets ${catalog.items.length}; 「${WORD}」は少なくとも ${roughKinds} 種類に当たる`);
 
   // 当たるのが定例の発表だけのことば（題・府省・説明のどこにも、定例でない動きに当たらないもの。ほかの種類はページで確かめる）
-  const noiseHay = u => fold([u.title, u.originalTitle, u.ministry, u.summary, u.amount].join(' '));
+  // 人が書いた動きは、変わること（changes）の名前・ほかの呼び方・説明でも見つかる
+  const inChanges = u => (u.changes || []).map(c => JSON.stringify(c)).join(' ');
+  const noiseHay = u => fold([u.title, u.originalTitle, u.ministry, u.summary, u.amount, inChanges(u)].join(' '));
   const noiseWord = NOISE_CANDIDATES.find(w => {
     const f = fold(w);
     return updates.items.some(u => u.noise && noiseHay(u).includes(f)) && !updates.items.some(u => !u.noise && noiseHay(u).includes(f));
@@ -1709,18 +1711,30 @@ async function run() {
       await page.waitForSelector('#v-search #sx-clip');
       const rows = await page.locator('#v-search .sx-g .sx-rows > li').count();
       check(where, '貼りつけた長いことば（「医療 」を2万回）：「医療」の結果と、切ったという1行', rows > 0 && (await page.locator('#v-search #sx-clip').innerText()).trim() === NOTE, rows);
-      // 種類で絞って、その種類には無いとき：その1行も、はじめの40文字と「…」だけを引く
-      const zeros = (await kindsOf(page)).filter(k => k.n === '0');
-      let none = null;
-      if (zeros.length) {
-        await page.click(`#sx-k-${zeros[0].id}`);
-        await page.waitForSelector('#v-search .sx-none');
-        none = await bandOf(page);
+      // 種類で絞って、その種類には無いとき：その1行も、はじめの40文字と「…」だけを引く。
+      // 当たる種類も、当たらない種類もあることばで見る（「医療」がどの種類にも当たる日は、ほかのことばで）
+      let half = null;
+      for (const word of [WORD, '年金', '学校', '漁業', '消防', '鉄道', '灯台']) {
+        await page.fill('#sxQ', word);
+        await page.waitForFunction(w => document.querySelector('#v-search .k-band').textContent.includes(`「${w}」`), word);
+        const kinds = await kindsOf(page);
+        const zero = kinds.find(k => k.n === '0');
+        if (zero && kinds.some(k => k.id !== 'all' && k.n !== '0')) half = { word, zero };
+        if (half) break;
       }
-      check(where, '絞った種類に無いときも、答えにはことばを引かず、下の行に、はじめの40文字と「…」だけを引く', zeros.length > 0 && !!none && none.ans === `合う${zeros[0].name}は、ありませんでした。` && none.sup.includes(`「${quote(clip((WORD + ' ').repeat(20000)))}」でさがしました。`), { zeros, none });
-      // 絞り込みを外す（絞っている間は、見つからないときのまとめを出さない）
-      if (zeros.length) await page.click('#sx-k-all');
-      await page.waitForFunction(() => !/&k=/.test(location.hash));
+      if (!half) skip(where, '絞った種類に無いとき', 'いまのデータに、当たる種類と当たらない種類のあることばが見つからない');
+      else {
+        const pasted = (half.word + ' ').repeat(20000);
+        await page.fill('#sxQ', pasted);
+        await page.waitForSelector('#v-search #sx-clip');
+        await page.click(`#sx-k-${half.zero.id}`);
+        await page.waitForSelector('#v-search .sx-none');
+        const none = await bandOf(page);
+        check(where, `絞った種類に無いときも（「${half.word} 」を2万回、${half.zero.name}）、答えにはことばを引かず、下の行に、はじめの40文字と「…」だけを引く`, none.ans === `合う${half.zero.name}は、ありませんでした。` && none.sup.includes(`「${quote(clip(pasted))}」でさがしました。`), { half, none });
+        // 絞り込みを外す（絞っている間は、見つからないときのまとめを出さない）
+        await page.click('#sx-k-all');
+        await page.waitForFunction(() => !/&k=/.test(location.hash));
+      }
       // ことばを1つ減らす札：見つからないことばでは出さない。長いことば（データにある長い題）が残るときは、見せるのは、はじめの40文字と「…」。
       // 押すと、そのことばの全部でさがす
       await page.fill('#sxQ', 'あ'.repeat(300) + ' ' + 'い'.repeat(300));
@@ -1919,29 +1933,46 @@ async function run() {
    *     scripts/checks/shared/stages.cjs の recordedStops と同じ決まり）：2つの行の点が同じ並びで、止まった段階より先の点は .stp（前の点とつなぐ線が無く、輪は着いていない点よりうすい）
    *   ・いまの段階の日付が記録に無い法案（記録に出来事があるのに、いまの段階に進んだことの記録が無い。閣議で公布を決めたことだけでは、成立した日ではない。
    *     進めている段階も無い）：2つの行の日付は
-   *     「最後の記録」といちばん新しい出来事の日で、段階の印に「日付は未記録」（行の日付を、その段階の日と読ませない）
+   *     「最後の記録」といちばん新しい出来事の日で、段階の印に「日付は未記録」（行の日付を、その段階の日と読ませない）。
+   *     実データに無ければ、作って見る（cases.cjs の undatedLaw）
    *   ・成立させた議決の日のある、成立した法案（いまの段階「成立」に出来事のあるもの。成立のあとに閣議で公布を決めた法律を先に）：
    *     日付は呼び名の無い出来事の日（動きの行は動きの日付、案件の行は段階に進んだことの記録のうち、いちばん新しい出来事の日。
    *     閣議で公布を決めた日は、印の「成立」の横に置かない：lib/search/corpora.ts の matterDate）で、2つの行は同じ日。「日付は未記録」も無い
    */
   if (want('rows')) {
     const where0 = 'さがすの法案の2つの行';
-    const upById = new Map(updates.items.map(u => [u.id, u]));
-    const bills = matters.items.filter(m => /^gian:/.test(m.id) && Array.isArray(m.steps) && m.steps.length && Array.isArray(m.events) && upById.has(m.id) && upById.get(m.id).stage);
-    const recordedStops = bills.filter(m => {
-      const st = stopOf(m);
-      return st && st.idx != null && !/撤回|廃案/.test(st.label);
-    });
-    const stopped = recordedStops.find(m => (m.stop || '').trim()) || recordedStops[0];
     // 止まっておらず、いまの段階より先に出来事の無い（進めている段階の無い）法案
     const standing = m => !stopOf(m) && !m.events.some(e => Number.isInteger(e.at) && e.at > m.cur && e.at < m.steps.length);
     // いまの段階に進んだことの記録：閣議で公布を決めたこと（収集システムが成立の段階に置く）は、成立した日の記録ではない（lib/updates.ts の marksStep）
     const marksStep = e => e.text !== '閣議で公布を決定';
-    const undated = bills.find(m => standing(m) && m.events.length > 0 && !m.events.some(e => e.at === m.cur && marksStep(e)));
     const enacted = m => standing(m) && m.steps[m.cur] === '成立' && m.events.some(e => e.at === m.cur && marksStep(e));
     // 閣議で公布を決めた日（成立の段階に置く。成立した日ではない）
     const cabinetOf = m => m.events.filter(e => !marksStep(e)).map(e => e.date);
-    const dated = bills.find(m => enacted(m) && cabinetOf(m).length > 0) || bills.find(enacted);
+    /** その動きの一覧（同じ id の動きのある法案）から選ぶ、3つの法案 */
+    const pick = us => {
+      const upById = new Map(us.items.map(u => [u.id, u]));
+      const bills = matters.items.filter(m => /^gian:/.test(m.id) && Array.isArray(m.steps) && m.steps.length && Array.isArray(m.events) && upById.has(m.id) && upById.get(m.id).stage);
+      const recordedStops = bills.filter(m => {
+        const st = stopOf(m);
+        return st && st.idx != null && !/撤回|廃案/.test(st.label);
+      });
+      return {
+        upById,
+        stopped: recordedStops.find(m => (m.stop || '').trim()) || recordedStops[0],
+        undated: bills.find(m => standing(m) && m.events.length > 0 && !m.events.some(e => e.at === m.cur && marksStep(e))),
+        dated: bills.find(m => enacted(m) && cabinetOf(m).length > 0) || bills.find(enacted)
+      };
+    };
+    // 人が中身を書いた法案は、集めた動きが一覧に無い。それで見られない法案があれば、集めたままの動きを一覧にもどした形で見る（cases.cjs の collectedBills）
+    const asIs = pick(updates);
+    const backC = cases.real(asIs.stopped && asIs.undated && asIs.dated ? asIs : null) ? null : cases.collectedBills({ updates, matters });
+    if (backC) console.log(`\n${where0}：集めたままの法案の動きを、一覧にもどして見る（${backC.from}）`);
+    const { upById, stopped, dated, ...found } = backC ? pick(backC.updates) : asIs;
+    // いまの段階の日付が記録に無い法案が無ければ、成立の日のある法律を写して作る（cases.cjs の undatedLaw）
+    const bare = found.undated ? null : cases.undatedLaw({ updates: backC ? backC.updates : updates, matters });
+    const undated = found.undated || (bare && bare.item);
+    if (undated) cases.ran(where0, 'いまの段階の日付が記録に無い法案', undated, '記録に出来事があるのに、いまの段階に進んだ日の無い法案が無い', bare && bare.from);
+    const files = { ...(backC && backC.files), ...(bare && bare.files) };
     const lastOf = m => m.events.reduce((top, e) => (e.date > top ? e.date : top), '');
     /** 段階に進んだことの記録のうち、いちばん新しい出来事の日（lib/updates.ts の lastMarked） */
     const lastMarkedOf = m => m.events.filter(marksStep).reduce((top, e) => (e.date > top ? e.date : top), '');
@@ -1957,7 +1988,7 @@ async function run() {
     ]) {
       const where = `${where0}/${width}/${scheme}`;
       console.log(`\n== ${where} ==`);
-      const { context, page, errors } = await newPage(browser, { viewport: { width, height: 900 }, colorScheme: scheme });
+      const { context, page, errors } = await newPage(browser, { viewport: { width, height: 900 }, colorScheme: scheme }, backC || bare ? cases.serve(BASE, files) : undefined);
       /** 法案の題でさがした結果の、動きの行と案件の行（点の形・日付の呼び名と日・段階の印に添えたことば）。行が無ければ null */
       const rowsOf = async m => {
         const hrefs = [`#updates/${encodeURIComponent(m.id)}`, `#watch/${encodeURIComponent(m.id)}`];

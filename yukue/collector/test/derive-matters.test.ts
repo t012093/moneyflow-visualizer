@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Matter, MattersFile, UpdateItem, UpdatesFile } from '../../shared/types.ts';
 import { MEMBER_STAGES, STAGES, stageOf } from '../src/classify.ts';
-import { BUDGET_SETTLEMENT, BUDGET_UNDERWAY, buildMatters, loadCuratedMatters, matterChanges, mattersAhead, rewordMatters, type CuratedMatterDef } from '../src/derive/matters.ts';
+import { billSession, BUDGET_SETTLEMENT, BUDGET_UNDERWAY, buildMatters, loadCuratedMatters, matterChanges, mattersAhead, rewordMatters, sessionsMissing, type CuratedMatterDef } from '../src/derive/matters.ts';
 import type { BillState } from '../src/sources/types.ts';
 import { kakugiToItems } from '../src/sources/kakugi.ts';
 import { CABINET_BILL, CABINET_PROMULGATION, cabinetEvents } from '../src/sources/shugiin.ts';
@@ -16,6 +16,7 @@ import { plainSentence } from '../src/sources/wording.ts';
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const CURATED = fileURLToPath(new URL('../../data/matters/curated.json', import.meta.url));
 const UPDATES_CURATED = fileURLToPath(new URL('../../data/updates/curated.json', import.meta.url));
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const BUDGET_FY2026 = fileURLToPath(new URL('../../data/budget/fy2026.json', import.meta.url));
 
 function item(over: Partial<UpdateItem> & { id: string }): UpdateItem {
@@ -275,6 +276,43 @@ test('人が定義した案件の書きまちがいは、その案件だけを�
   assert.match(r.errors[0], /正規表現として読めません/);
 });
 
+test('国会の会期：人が書いた回次と日付を、新しいものから。書きまちがいのあるものは外して知らせる', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'yukue-sessions-'));
+  const file = join(dir, 'curated.json');
+  writeFileSync(file, JSON.stringify({
+    sessions: [{ no: 221, from: '2026-02-18', to: '2026-07-25' }, { no: 222, kind: '臨時会', from: '2026-10-05', to: '2026-12-23', memo: 'x' }, { no: 0, from: '2026-01-01', to: '2026-01-02' }, { no: 223, from: '2027年1月', to: '2027-06-20' }, { no: 224, from: '2027-08-10', to: '2027-08-01' }, { no: 225, from: '2027-02-30', to: '2027-08-01' }, { no: 222, from: '2026-10-05', to: '2026-12-24' }, { no: 220, kind: '通常国会', from: '2026-01-23', to: '2026-01-23' }],
+    items: []
+  }));
+  const r = loadCuratedMatters(file);
+  assert.deepEqual(r.sessions, [{ no: 222, kind: '臨時会', from: '2026-10-05', to: '2026-12-23' }, { no: 221, from: '2026-02-18', to: '2026-07-25' }]);
+  assert.deepEqual(r.errors, [
+    '国会の会期の no（回次）が、番号ではありません',
+    '第223回国会の from が、暦にある日付（YYYY-MM-DD）ではありません',
+    '第224回国会の会期の終わりが、召集の日より前です',
+    '第225回国会の from が、暦にある日付（YYYY-MM-DD）ではありません',
+    '第222回国会の会期が、2つあります',
+    '第220回国会の kind（種類）が、常会・臨時会・特別会 のどれでもありません'
+  ]);
+  // 会期を書いていないファイルも、いままでどおり読める
+  writeFileSync(file, JSON.stringify({ items: [hosei] }));
+  assert.deepEqual(loadCuratedMatters(file).sessions, []);
+});
+
+test('data/matters/curated.json：国会の会期が、国会の議案の記録と合っている（成立・否決などの日が、会期の中にある）', () => {
+  const { sessions } = loadCuratedMatters(CURATED);
+  const matters = JSON.parse(readFileSync(fileURLToPath(new URL('../../data/matters.json', import.meta.url)), 'utf8')) as MattersFile;
+  assert.deepEqual(matters.sessions, sessions, 'matters.json の会期は、matters/curated.json の写し（reclassify がそろえる）');
+  // 会期の分かる国会の法案は、議決の日が、どれかの会期の中にある（閉会中に審査した法案は、次の国会で議決することがある）。
+  // 会期をまだ書いていない国会の法案は、ここでは見ない（新しい国会が始まっても、収集は止めない。health と reclassify --check が「△」で知らせる）
+  const last = sessions[0]!;
+  for (const m of matters.items) {
+    const s = sessions.find(x => x.no === billSession(m.id));
+    if (!s) continue;
+    for (const e of m.events.filter(x => /可決|否決/.test(x.text) && ISO.test(x.date) && x.date <= last.to)) assert.ok(e.date >= s.from && sessions.some(x => e.date >= x.from && e.date <= x.to), `${m.title}：${e.date} ${e.text}`);
+  }
+  assert.deepEqual(sessionsMissing([{ id: 'gian:kaku-222-1' }, { id: 'gian:shu-999-2' }, { id: 'm:r9-budget' }], sessions), [999]);
+});
+
 test('data/matters/curated.json：書きまちがいがなく、人が書いた点の引用と時期の書き方が決まりどおり', () => {
   const r = loadCuratedMatters(CURATED);
   assert.deepEqual(r.errors, []);
@@ -313,8 +351,11 @@ test('人が書いた説明（data/updates/curated.json・data/matters/curated.j
 test('人が書いた説明で、まだ決まっていない・公表されていないと言う文には、いつの時点のことかを書く（あとから決まっても、まちがいにならないように）', () => {
   const updates = JSON.parse(readFileSync(UPDATES_CURATED, 'utf8')) as UpdatesFile;
   const texts = [...updates.items, ...loadCuratedMatters(CURATED).defs].flatMap(x => [x.summary ?? '', ...Object.values(x.qa ?? {})].map(t => [x.id, t] as const));
-  const unknown = texts.flatMap(([id, t]) => t.split(/(?<=。)/).filter(s => /未公表|未定|(?:公表されて|決まって|分かり)(?:いません|おらず|いない|ません)|まだ/.test(s)).map(s => `${id}：${s}`));
-  assert.ok(unknown.length >= 4, `決まっていないと言う文を読めている（${unknown.length}）`);
+  const UNKNOWN = /未公表|未定|(?:公表されて|決まって|分かり)(?:いません|おらず|いない|ません)|まだ/;
+  // 見つけ方が、いろいろな言い方を拾えるか（決まっていない文がいくつあるかは、案が決まるたびに変わる）
+  for (const s of ['日程は公表されていません。', '日程は決まっておらず、規模も公表されていません。', '規模は未公表です。', '始まる日は未定です。', '時期はまだ分かりません。']) assert.match(s, UNKNOWN);
+  const unknown = texts.flatMap(([id, t]) => t.split(/(?<=。)/).filter(s => UNKNOWN.test(s)).map(s => `${id}：${s}`));
+  assert.ok(unknown.length >= 1, `決まっていないと言う文を読めている（${unknown.length}）`);
   assert.deepEqual(unknown.filter(s => !s.includes('時点')), []);
 });
 

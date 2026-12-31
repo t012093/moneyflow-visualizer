@@ -2,11 +2,12 @@
  * 国会の法案1件を、四つの節目（提出・一方の院で可決・成立・公布）の絵と一覧に出すための読み方。
  * 段階の並び（Matter.steps）は法案ごとにちがい、「衆議院で可決」は段階ではなく出来事なので、出来事の文からも読む。
  */
+import { plainRecord } from '../../../../shared/dietWords.ts';
 import type { Matter, MatterEvent } from '../../types.ts';
 import { eventDateLabel } from '../dates.ts';
 import { PROMULGATION_UNDATED_SHORT, isBill } from '../matters.ts';
 import { phrases } from '../phrase.ts';
-import { matterStop } from '../updates.ts';
+import { endWord, matterStop } from '../updates.ts';
 
 /** 0 提出 ／ 1 一方の院で可決 ／ 2 成立 ／ 3 公布 */
 export type Gate = 0 | 1 | 2 | 3;
@@ -14,10 +15,12 @@ export type BillMatter = Pick<Matter, 'id' | 'title' | 'steps' | 'cur' | 'events
 
 export interface BillLine {
   id: string;
-  /** 公式の名前 */
+  /** 公式の名前。同じ題の法案がほかにもあるときは、終わりに番号（no）を添える */
   title: string;
-  /** 決まりで短くした名前（billShort） */
+  /** 決まりで短くした名前（billShort）。番号は title と同じ */
   name: string;
+  /** 同じ題の法案を見分ける番号「（第221回国会・衆議院14号）」（かっこも入れて。同じ題のものが無ければ空） */
+  no: string;
   gate: Gate;
   /** 審議が止まった法案の、その状態のことば（「否決」）。動いていれば null */
   stop: string | null;
@@ -25,9 +28,9 @@ export interface BillLine {
   house: '衆議院' | '参議院' | null;
   /** 先に可決した院（記録が無ければ null） */
   first: '衆議院' | '参議院' | null;
-  /** いまの節目に着いた日と、そのこと（「12月11日（金）成立」「参議院に提出、12月4日（金）」） */
+  /** いまの節目に着いた日と、そのこと（「12月11日（金）成立」「参議院に提出、12月4日（金）」「参議院に提出、12月4日（金）。話し合いが終わらず」） */
   when: string;
-  /** 節目の名前の横に出す、短い形（着いた日だけ。提出と止まったものは when と同じ） */
+  /** 節目の名前の横に出す、短い形（着いた日だけ。提出は when と同じ。止まったものは、止まった日とそのこと。日の記録が無ければ、そのことだけ） */
   brief: string;
   /** 着いた日（分からなければ空）。並べるときに使う */
   at: string;
@@ -85,13 +88,13 @@ export function billEvents(m: BillMatter, today: string): BillLine['events'] {
   return m.events.flatMap((e, i, all) => {
     const cabinet = (x: MatterEvent | undefined): boolean => x?.text === '閣議で法律案を決定';
     if (cabinet(e) && all[i + 1]?.text === '提出' && all[i + 1]?.date === e.date) return [];
-    const text = e.text !== '提出' ? e.text : cabinet(all[i - 1]) && all[i - 1]?.date === e.date ? '閣議で決め、国会に提出' : `${house ?? '国会'}に提出`;
+    const text = e.text !== '提出' ? plainRecord(e.text) : cabinet(all[i - 1]) && all[i - 1]?.date === e.date ? '閣議で決め、国会に提出' : `${house ?? '国会'}に提出`;
     return [{ when: eventDateLabel(e.date, today), text }];
   });
 }
 
-/** 案件（matters.json）から、国会の議案だけを、線1本ずつの形にする */
-export function billLines(items: readonly BillMatter[], today: string): BillLine[] {
+/** 案件（matters.json）から、国会の議案だけを、線1本ずつの形にする。twinNo は、同じ題の法案がほかにもあるときの、議案の番号（lib/matters.ts） */
+export function billLines(items: readonly BillMatter[], today: string, twinNo: (id: string) => string = () => ''): BillLine[] {
   return items
     .filter(m => m.origin === 'bill' && isBill({ id: m.id, sourceId: '' }))
     .map(m => {
@@ -106,11 +109,18 @@ export function billLines(items: readonly BillMatter[], today: string): BillLine
       let when = event ? `${day}${what}` : `${what}（${PROMULGATION_UNDATED_SHORT}）`;
       let brief = event ? day : when;
       if (gate === 0) when = brief = `${house ?? '国会'}に提出${day && `、${day}`}`;
-      if (stopped) when = brief = stopEvent ? `${eventDateLabel(stopEvent.date, today)}${stopEvent.text}` : `${when}　${word}`;
+      // 国会の記録のことば（「未了」）は、ふだんのことばに（lib/updates.ts の endWord）
+      const end = endWord(m);
+      if (stopEvent) when = brief = `${eventDateLabel(stopEvent.date, today)}${end}`;
+      else if (stopped) {
+        when = `${when}。${end}`;
+        brief = end;
+      }
       const l = m.links[0];
       const passed = m.events.find(e => PASSED.test(e.text))?.text;
       const first = !passed ? null : passed.startsWith('参議院') ? '参議院' : '衆議院';
-      return { id: m.id, title: m.title, name: billShort(m.title), gate, stop: stopped ? word : null, house, first, when, brief, at: (stopEvent ?? event)?.date ?? '', movedAt: m.updatedAt, events: billEvents(m, today), link: l ? { name: l.name, url: l.url } : null };
+      const no = twinNo(m.id) && `（${twinNo(m.id)}）`;
+      return { id: m.id, title: m.title + no, name: billShort(m.title) + no, no, gate, stop: stopped ? word : null, house, first, when, brief, at: (stopEvent ?? event)?.date ?? '', movedAt: m.updatedAt, events: billEvents(m, today), link: l ? { name: l.name, url: l.url } : null };
     });
 }
 

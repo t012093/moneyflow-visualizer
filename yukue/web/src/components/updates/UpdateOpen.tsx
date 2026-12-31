@@ -1,18 +1,20 @@
 /**
- * 動きを開いた中。上から、AIの札の説明、3つの答え（何が変わる・だれに関係・いつから）、まだ決まっていないこと、段階、
- * できること（ウォッチ・お金の流れ・AIに聞く）、資料、正式な名前、同じ件の知らせ、公式ページ。どれも、記録があるものだけを出す
+ * 動きを開いた中。上から、AIの札の説明、3つの答え（何が変わる・だれに関係・いつから）、変わることの並び（2つ以上ある動き）、まだ決まっていないこと、
+ * 段階、できること（ウォッチ・お金の流れ・AIに聞く）、資料、正式な名前、同じ件の知らせ、公式ページ。どれも、記録があるものだけを出す
  */
-import { callProgram } from '../../lib/callProgram.ts';
-import { aiWritten, deadlineAhead, safeLinks, type RowStage, type Twin } from '../../lib/updates.ts';
-import { updateKey } from '../../lib/watch.ts';
+import { changeSay, keyFor, rowKey, startWords } from '../../lib/changes.ts';
+import { aiWritten, isStopped, safeLinks, type RowStage, type Twin } from '../../lib/updates.ts';
 import { useApp } from '../../state/context.ts';
+import { routeHref, textArg } from '../../state/route.ts';
+import { changesOf } from '../../state/updatesPage.ts';
 import type { UpdateItem } from '../../types.ts';
 import { SrcLinks } from '../Bits.tsx';
 import { FileNote } from '../FileNote.tsx';
 import { Ja, P } from '../Kit.tsx';
 import { StaleRecord } from '../StaleLine.tsx';
 import { AiHelp, StageLine, TwinLine } from '../UpdateBits.tsx';
-import { DeadlineButton, OpenPoints, WatchActs, WatchButton } from '../WatchBits.tsx';
+import { OpenPoints } from '../WatchBits.tsx';
+import { Acts } from './Acts.tsx';
 import { OpenPart } from './OpenPart.tsx';
 import { DocList, DocPoints } from './UpdateDocs.tsx';
 
@@ -39,42 +41,67 @@ function Answers({ qa }: { qa: NonNullable<UpdateItem['qa']> }) {
   );
 }
 
-/** できること。締切を追うボタンは、締切を自分で記録している動きだけ（同じ件の知らせから借りた締切は、相手の動きで追う） */
-function Acts({ u, matterId, today }: { u: UpdateItem; matterId: string; today: string }) {
-  const { store, chat, model } = useApp();
-  const dkey = deadlineAhead(u, today, callProgram(u, model)) ? updateKey(u.id) : undefined;
-  // AIが書いた題は、聞いた文（自分の吹き出し）に引かない（札を付けられない）。開いているこの動きを「この件」で聞く
-  // （かんたん応答は、開いている動きとして答える。AIのサーバーには、画面の1行で、この動きの題が届く）
-  const ask = aiWritten(u) ? 'この件をわかりやすく説明して' : `「${u.title}」をわかりやすく説明して`;
+/**
+ * 法律や案の中身：変わることが2つ以上あれば、1つずつ（名前・いくらから、いくらに・いつから）。くわしいことは「政策の動き」のページの行にあるので、
+ * その行へのリンクにする（行が無ければ、名前だけ）。1つだけなら、上の3つの答えが言っているので、ページの行へのリンクだけ
+ */
+function Changes({ u, today }: { u: UpdateItem; today: string }) {
+  const { model } = useApp();
+  const list = u.changes ?? [];
+  if (!list.length) return null;
+  const page = changesOf(model, today);
+  const at = (i: number): string | null => (keyFor(page, model, rowKey(u, i)) === rowKey(u, i) ? routeHref('updates', textArg(rowKey(u, i))) : null);
+  const go = at(0);
+  if (list.length === 1)
+    return go ? (
+      <p className="src">
+        <a className="lnk" href={go}>
+          「政策の動き」のページで、くわしく見る
+        </a>
+      </p>
+    ) : null;
   return (
-    <WatchActs className="up-acts" matter={matterId} deadline={dkey}>
-      <WatchButton id={matterId} />
-      {dkey && <DeadlineButton dkey={dkey} />}
-      {u.qa && model.useById.has(u.theme) && (
-        <button className="lnk" type="button" onClick={() => store.selectFlow(u.theme)}>
-          お金の流れで見る
-        </button>
-      )}
-      {u.qa && (
-        <button className="lnk" type="button" onClick={() => void chat.ask(ask)}>
-          AIに聞く
-        </button>
-      )}
-    </WatchActs>
+    <OpenPart label={isStopped(u, model.matterOf(u.id)) ? '案の中身' : '変わること'}>
+      <ul className="up-chg">
+        {list.map((c, i) => {
+          const href = at(i);
+          const when = startWords(c, today);
+          return (
+            <li key={c.name}>
+              {href ? (
+                <a className="lnk" href={href}>
+                  <Ja text={c.name} title />
+                </a>
+              ) : (
+                <b>
+                  <Ja text={c.name} title />
+                </b>
+              )}
+              <span>
+                <Ja text={`${changeSay(c)}${when && `（${when}）`}`} />
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </OpenPart>
   );
 }
 
 interface Props {
-  id: string;
+  /** 行のボタンが指す id。変わることのページの行では、外の入れ物に付ける */
+  id?: string;
   u: UpdateItem;
   st: RowStage | null;
   twin: Twin | null;
   /** 締切が、同じ件の知らせの記録か */
   borrowed: boolean;
   today: string;
+  /** 行の名前（いくつもの行を同時に開けるページでだけ渡す。Acts へ） */
+  of?: string;
 }
 
-export function UpdateOpen({ id, u, st, twin, borrowed, today }: Props) {
+export function UpdateOpen({ id, u, st, twin, borrowed, today, of }: Props) {
   const { model } = useApp();
   const matterId = model.matterIdOf(u.id);
   const matter = model.matterOf(matterId);
@@ -86,6 +113,7 @@ export function UpdateOpen({ id, u, st, twin, borrowed, today }: Props) {
     <div className="up-body" id={id}>
       {aiWritten(u) && <AiHelp />}
       {u.qa && <Answers qa={u.qa} />}
+      {!of && <Changes u={u} today={today} />}
       {matter?.open && matter.open.length > 0 && (
         <OpenPart label="まだ決まっていないこと">
           <OpenPoints m={matter} />
@@ -94,12 +122,12 @@ export function UpdateOpen({ id, u, st, twin, borrowed, today }: Props) {
       {u.stage && st && (
         <OpenPart label="段階" className="up-lifew">
           <StageLine steps={u.stage.steps} st={st} />
-          <StaleRecord className="life-asof" />
+          <StaleRecord of={u} className="life-asof" />
           {/* 前の段階の日付と、まだ決まっていないことは、案件のファイルから。遅いとき・読めなかったときは、ここで言う */}
           <FileNote keys={['matters']} />
         </OpenPart>
       )}
-      <Acts u={u} matterId={matterId} today={today} />
+      <Acts u={u} matterId={matterId} today={today} of={of} />
       <DocList docs={docs} />
       <DocPoints docs={docs} points={u.points ?? []} />
       {formal && (

@@ -3,6 +3,7 @@
  * 形の決まり（済み・記録なし・いま・進めている・止まった先・まだ）は、政策の動きの段階の線と同じ：components/UpdateBits.tsx の stepForm
  */
 import { Fragment } from 'react';
+import { plainRecord } from '../../../../shared/dietWords.ts';
 import { AI_ARRANGED_TEXT, AI_MARK_TEXT, aiMarked } from '../../lib/aiMark.ts';
 import { eventDateLabel, trackDate } from '../../lib/dates.ts';
 import { NEXT_PAST, NEXT_UNDATED_SHORT, nextPassed } from '../../lib/matters.ts';
@@ -56,7 +57,7 @@ export function StageTrack(props: { m: Matter; fresh: ReadonlySet<number>; today
   const late = nextPassed(m, today);
   const open = m.open ?? [];
   // ボタンの名前の終わりに、どの案件かを言う（ボタンからボタンへ移って聞く人には、一覧の名前は読まれない。同じ日に動いた案件が2つあると、同じ名前になる）
-  const title = aiMarked(m.title, matterAiTitle(m, model.upById));
+  const title = aiMarked(model.nameOf(m), matterAiTitle(m, model.upById));
   /** 出来事の日付のボタン（押す前に出る文は出来事の文。AIが書いた動きから作った文なら、これまでの経過の行の札と同じく、前に［AI要約］） */
   const dateButton = (idx: number, name: string, latest: boolean) => {
     const e = m.events[idx];
@@ -65,7 +66,7 @@ export function StageTrack(props: { m: Matter; fresh: ReadonlySet<number>; today
       <button
         className={latest ? 'tk-d tk-b tk-new' : 'tk-d tk-b'}
         type="button"
-        title={`${eventAi(e, model.upById) ? AI_MARK_TEXT : ''}${e.text}`}
+        title={`${eventAi(e, model.upById) ? AI_MARK_TEXT : ''}${plainRecord(e.text)}`}
         onClick={() => props.onEvent(idx)}
       >
         {latest && <span className="tk-lt">最新 </span>}

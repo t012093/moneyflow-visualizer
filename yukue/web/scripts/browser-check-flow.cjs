@@ -38,7 +38,8 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const faces = require('./lib/faces.cjs');
-const { BASE, SHOTS, SCHEMES, STOPPED, check, skip, inPart, tally, failures, skipped, useFaces, getJson, stopOf, todayJst } = require('./lib/kit.cjs');
+const { BASE, SHOTS, SCHEMES, STOPPED, check, skip, inPart, tally, failures, skipped, useFaces, getJson, stopOf, plainWord, todayJst, upAt } = require('./lib/kit.cjs');
+const cases = require('./lib/cases.cjs');
 const { COL, MORE_WIDTHS, PHONES, STEP, widths } = require('./lib/steps.cjs');
 const { factsOf, strip } = require('./checks/shared/flow.cjs');
 
@@ -789,34 +790,39 @@ async function run() {
 
   // 関連する動きの行の段階の印：政策の動きの行と同じ印とことば（lib/updates.ts の updateStage。動きが属する案件を渡す）。
   // 審議が止まった法案（否決・審議未了・本院議了・参議院議了・議決不要など：docs/derive.md）の動きを、この確かめの中だけ、ある使いみちの分野の、きょうの日付・重要度100の動きにして、
-  // 関連する動きに出す。行のことば（.sg-w）は、政策の動きの行のことばと同じで、止まったことを記録した出来事の文（「衆議院で否決」）。
+  // 関連する動きに出す。行のことば（.sg-w）は、政策の動きの行のことばと同じで、止まったことを記録した出来事の文（「衆議院で否決」。国会だけのことばは、ふだんのことばで）。
   // 見る法案は、決まった番号ではなく、そのときのデータから選ぶ（止まった印 stop のあるものを先に）
   {
-    const latest = await getJson('updates/latest.json');
+    const collected = await getJson('updates/latest.json');
     const matters = await getJson('matters.json').catch(() => null);
-    const upOf = id => latest.items.find(x => x.id === id && !x.noise && x.stage && x.stage.steps && x.stage.steps.length);
     const items = matters ? matters.items : [];
-    const candidates = items.filter(x => /^gian:/.test(x.id) && stopOf(x) && stopOf(x).idx != null && upOf(x.id));
-    const m = candidates.find(x => (x.stop || '').trim()) || candidates[0];
+    /** その動きの一覧で見る、止まった法案と、その動き */
+    const pick = latest => {
+      const upOf = id => latest.items.find(x => x.id === id && !x.noise && x.stage && x.stage.steps && x.stage.steps.length);
+      const candidates = items.filter(x => /^gian:/.test(x.id) && stopOf(x) && stopOf(x).idx != null && upOf(x.id));
+      const m = candidates.find(x => (x.stop || '').trim()) || candidates[0];
+      return m && { latest, m, u: upOf(m.id) };
+    };
+    // 人が中身を書いた法案は、集めた動きが一覧に無い。止まった法案がどれもそうなら、集めたままの動きを一覧にもどした形で見る（cases.cjs の collectedBills）
+    const asIs = pick(collected);
+    const backC = asIs ? null : cases.collectedBills({ updates: collected, matters });
+    if (backC) console.log(`関連する動きの段階の印：集めたままの法案の動きを、一覧にもどして見る（${backC.from}）`);
+    const { latest, m, u } = asIs || (backC && pick(backC.updates)) || {};
     const use = budget.use.find(x => x.theme);
     if (!m || !use) skip('関連する動きの段階の印', '関連する動きの行の、審議が止まった法案のことば', !m ? '実データ（matters.json）に、動きのある、審議が止まった法案が無い' : '予算のデータに、分野の付いた使いみちが無い');
     else {
-      const u = upOf(m.id);
       const s = stopOf(m);
       const e = s.idx != null ? m.events[s.idx] : null;
       const i = Math.min(u.stage.steps.length - 1, Math.max(0, Math.round(u.stage.index)));
       // 止まったことを記録した出来事が、動きのいまの段階と同じ名前の段階にあれば、ことばはその出来事の文
-      const wantWord = e && STOPPED.test(u.stage.label || '') && m.steps[e.at] === u.stage.steps[i] ? e.text : null;
+      const wantWord = e && STOPPED.test(u.stage.label || '') && m.steps[e.at] === u.stage.steps[i] ? plainWord(e.text) : null;
       const day = todayJst();
       for (const [width, scheme] of [[390, 'light'], [1440, 'dark']]) {
         const where = `関連する動きの段階の印/${width}/${scheme}`;
         console.log(`== ${where} ==`);
         const { context, page, errors } = await newPage(browser, { viewport: { width, height: heightOf(width) }, colorScheme: scheme }, async (route, url) => {
           if (!url.endsWith('/data/updates/latest.json')) return route.continue();
-          const res = await route.fetch();
-          const j = await res.json();
-          j.items = j.items.map(x => (x.id === m.id ? { ...x, theme: use.theme, date: day, importance: 100 } : x));
-          return route.fulfill({ response: res, json: j });
+          return route.fulfill({ json: { ...latest, items: latest.items.map(x => (x.id === m.id ? { ...x, theme: use.theme, date: day, importance: 100 } : x)) } });
         });
         await arrive(page, ...at(use));
         const readMark = li => {
@@ -826,13 +832,13 @@ async function run() {
         const row = await page.locator(`#fl-links .is-moves li:has(a[href="#updates/${encodeURIComponent(m.id)}"])`).first().evaluate(readMark).catch(() => null);
         const p = await layoutProblems(page);
         check(where, '文字がはみ出さず、切れず、重ならない：関連する動きの行の段階の印', p.length === 0, p);
-        // 同じ動きの、政策の動きの行の印
-        await page.goto(BASE + '#updates/' + encodeURIComponent(m.id));
+        // 同じ動きの、動きの一覧の行の印
+        await page.goto(BASE + '#' + upAt(m.id));
         await page.waitForSelector(`[id="up-${m.id}"] .sg`, { timeout: 15000 }).catch(() => undefined);
         const up = await page.locator(`[id="up-${m.id}"]`).evaluate(readMark).catch(() => ({ word: '', dots: 0 }));
         check(
           where,
-          `関連する動きの行（${m.id}）の段階のことばと点は、政策の動きの行と同じ（審議が止まった法案は「${wantWord || '止まったことを記録した出来事'}」）`,
+          `関連する動きの行（${m.id}）の段階のことばと点は、動きの一覧の行と同じ（審議が止まった法案は「${wantWord || '止まったことを記録した出来事'}」）`,
           !!row && !!up.word && row.word === up.word && row.dots === u.stage.steps.length && (!wantWord || row.word === strip(wantWord)),
           { row, up, wantWord }
         );

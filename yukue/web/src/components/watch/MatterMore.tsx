@@ -3,6 +3,7 @@
  * どれも「見出しと中身」の1つの表に並べる
  */
 import type { ReactNode } from 'react';
+import { plainRecord } from '../../../../shared/dietWords.ts';
 import { typeInfo } from '../../content.ts';
 import { aiMarked } from '../../lib/aiMark.ts';
 import { dayText, eventDateLabel } from '../../lib/dates.ts';
@@ -31,13 +32,13 @@ const Item = ({ title, id, children }: { title: ReactNode; id?: string; children
 function Ways({ m, ai }: { m: Matter; ai: boolean }) {
   const { store, chat, model } = useApp();
   /** 案件をいくつも開いているとき、どの案件のボタンかを、読み上げの名前で言う */
-  const of = `：${aiMarked(m.title, matterAiTitle(m, model.upById))}`;
+  const of = `：${aiMarked(model.nameOf(m), matterAiTitle(m, model.upById))}`;
   const u = m.updateIds.map(id => model.upById.get(id)).find(x => x != null);
   const ask = (): void => {
     // AIが書いた題は、聞いた文（自分の吹き出し）に引かない（札を付けられない）。人が書いた題の答えが動かすのと同じく、
     // この案件を指してウォッチの画面を開き（#watch/案件 を履歴に積むので、「戻る」で押す前の場所に戻る）、「この件」で聞く。
-    // 答えを待っているあいだは、人の題と同じく何もしない
-    if (!ai) return void chat.ask(`「${m.title}」は、その後どうなった？`);
+    // 答えを待っているあいだは、人の題と同じく何もしない。同じ題の法案がほかにもあるときも、題ではどれのことか分からないので、「この件」で聞く
+    if (!ai && !model.twinNo(m.id)) return void chat.ask(`「${m.title}」は、その後どうなった？`);
     if (chat.getState().busy) return;
     store.showMatter(m.id);
     void chat.ask('この件は、その後どうなった？');
@@ -62,7 +63,7 @@ function Ways({ m, ai }: { m: Matter; ai: boolean }) {
 }
 
 /**
- * 次の節目。審議が止まった案件は、代わりに記録にある審議の状況：止まったことを記録した日、一覧の審議状況のことば（「参議院議了」）、
+ * 次の節目。審議が止まった案件は、代わりに記録にある審議の状況：止まったことを記録した日、いまの状況（「成立せず」）、
  * その出来事（「参議院で否決」）。この先のことは言わず、先の段階の記録が無いことだけを言う
  */
 function NextItem({ m, stopped }: { m: Matter; stopped: ReturnType<typeof stoppedState> }) {
@@ -121,10 +122,10 @@ function Events({ m, fresh }: { m: Matter; fresh: ReadonlySet<number> }) {
                 {isNew && <NewMark />}
                 {isNew ? (
                   <b>
-                    <KeepDates text={e.text} />
+                    <KeepDates text={plainRecord(e.text)} />
                   </b>
                 ) : (
-                  <KeepDates text={e.text} />
+                  <KeepDates text={plainRecord(e.text)} />
                 )}
                 {/* 出来事の文は、もとになった動きの題。その題をAIが書いたなら、文のすぐあとに札（札の説明へのリンク） */}
                 {eventAi(e, model.upById) && <AiTag link />}
@@ -153,10 +154,10 @@ export function MatterMore({ m, fresh }: { m: Matter; fresh: ReadonlySet<number>
   const links = safeLinks(m.links);
   return (
     <>
-      {hasStages(m) && <StaleRecord className="life-asof" />}
+      {hasStages(m) && <StaleRecord of={m} className="life-asof" />}
       <Ways m={m} ai={ai} />
       <dl className="k-dl">
-        {(m.summary || !qa.length) && <Item title={<>内容{ai && <AiTag link />}</>}><KeepDates text={m.summary ? asRecorded(m.summary, model.data.updates.generatedAt, today) : 'この案件の要約は、まだありません。'} /></Item>}
+        {(m.summary || !qa.length) && <Item title={<>内容{ai && <AiTag link />}</>}><KeepDates text={m.summary ? asRecorded(m.summary, model.recordedAt(m), today) : 'この案件の要約は、まだありません。'} /></Item>}
         {qa.map(([k, v], i) => (
           <Item key={k} title={k}>
             <KeepDates text={v} />

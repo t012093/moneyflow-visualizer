@@ -22,7 +22,8 @@ export function useApp(): AppServices {
 /** 画面の状態。変わるたびに描き直す */
 export function useUi(): UiState {
   const { store } = useApp();
-  return useSyncExternalStore(store.subscribe, store.getState);
+  // 3つめは、テストで部品だけを描くとき（react-dom/server）の値
+  return useSyncExternalStore(store.subscribe, store.getState, store.getState);
 }
 
 /** 会話の状態（「AIに聞く」の中だけで使う） */

@@ -834,7 +834,16 @@ async function lists(R) {
     await page.evaluate(() => window.scrollTo({ top: 900, behavior: 'instant' }));
     const left = await now();
     check(where, '確かめの前：合う制度の一覧の途中にいる', left.mode.includes(FIT_MODE) && left.y > 500 && !!left.top, left);
-    await page.waitForTimeout(400);
+    // 位置の目印（上に見えている行を指す、リンクの行き先か id）は、止まってから0.4秒で履歴の項目に書かれる
+    await page.waitForFunction(() => history.state && history.state.ykAt && Math.abs(history.state.ykAt.y - scrollY) <= 1, null, { timeout: 4000 }).catch(() => undefined);
+    /** 目印と、それがいま指している所の字。渡さなければ、いまの履歴の項目に書いてある目印 */
+    const pointed = mark =>
+      page.evaluate(m => {
+        const at = m || (history.state && history.state.ykAt && history.state.ykAt.mark) || '';
+        const el = at && document.querySelector('#main').querySelector(at);
+        return { mark: at, text: el ? el.textContent.replace(/\s+/g, '').slice(0, 40) : '' };
+      }, mark);
+    const sign = await pointed();
     await go('home');
     await go('find/' + encodeURIComponent(prog.id));
     const item = await now();
@@ -850,6 +859,9 @@ async function lists(R) {
     await page.waitForLoadState('networkidle');
     const again = await now();
     check(where, '読み込み直しても、同じ一覧の同じ所', same(again, left), { left, again });
+    // 部品が自分で付けた通し番号の id（React の useId）を目印にすると、読み込み直したあとは、ほかの行を指すか、無くなる
+    const kept = sign.mark ? await pointed(sign.mark) : null;
+    check(where, '離れるときに覚えた位置の目印は、読み込み直したあとも、同じ行を指す', !!sign.text && kept.text === sign.text, { sign, kept });
 
     // 制度を指したまま、メニューの「制度をさがす」
     await go('find/' + encodeURIComponent(prog.id));

@@ -14,7 +14,7 @@ const forms = require('../../date-forms.cjs');
 const cases = require('../../lib/cases.cjs');
 const { STEP } = require('../../lib/steps.cjs');
 const { lookedAt } = require('../../lib/visit.cjs');
-const { BASE, HOUR_MS, DAY_MS, check, upFill } = require('../../lib/kit.cjs');
+const { BASE, HOUR_MS, DAY_MS, UP_LIST, viewSel, check, upFill } = require('../../lib/kit.cjs');
 /** 受付中と読めることば */
 const NOW_WORDS = /受付中|公募中|意見募集中/;
 
@@ -74,7 +74,7 @@ function callFacts(R) {
   return { dayAt, dl, AI_T, CLOSED_T, COMMENT_T, OPEN_M, OPEN_AI, OPEN_HUMAN, syn, brief, synMatters, humanQa, humanQaC };
 }
 
-/** 作った動きと案件を足したデータで、その大きさの「政策の動き」を開く。終わりは done()（コンソールの確かめをして、文脈を閉じる） */
+/** 作った動きと案件を足したデータで、その大きさの「動きの一覧」を開く。終わりは done()（コンソールの確かめをして、文脈を閉じる） */
 async function openCalls(R, size) {
   const { browser, today } = R;
   const facts = callFacts(R);
@@ -118,7 +118,7 @@ async function openCalls(R, size) {
     await page.evaluate(h => {
       window.location.hash = h;
     }, hash);
-    await page.waitForSelector(`section.view[data-view="${hash.split('/')[0]}"]`);
+    await page.waitForSelector(viewSel(hash));
     await page.waitForTimeout(150);
   };
   const inner = async sel => (await page.locator(sel).first().innerText()).replace(/\s+/g, ' ').trim();
@@ -213,11 +213,11 @@ async function openCalls(R, size) {
     await page.evaluate(h => {
       window.location.hash = h;
     }, hash);
-    await page.waitForSelector(`section.view[data-view="${hash.split('/')[0]}"]`);
+    await page.waitForSelector(viewSel(hash));
     await page.waitForSelector(sel, { timeout: 8000 }).catch(() => undefined);
   };
-  await page.goto(BASE + '#updates');
-  await page.waitForSelector('section.view[data-view="updates"]');
+  await page.goto(BASE + '#' + UP_LIST);
+  await page.waitForSelector(viewSel(UP_LIST));
   if (await page.locator('#shell.dock-open').count()) await page.click('.dock .icon-btn');
   const card = id => `[id="up-${id}"]`;
   /** 「いま見ている画面」の1行（札の数と、札の前までの文）と、質問の例 */
@@ -272,9 +272,9 @@ async function openCalls(R, size) {
     check(where, `読み上げの名前（Chromium）：#${decodeURIComponent(hash)} の、AIが書いた文を引く名前と説明に、AIの印`, (hash === 'find' || a.n > 0) && a.bad.length === 0, a);
   };
 
-  /** 作った動きをウォッチに足す（政策の動きの行のボタンで。控えの題の印も、ボタンを押したときに残る）。AIが書いた動きは、締切もウォッチする（締切の行を見る） */
+  /** 作った動きをウォッチに足す（動きの一覧の行のボタンで。控えの題の印も、ボタンを押したときに残る）。AIが書いた動きは、締切もウォッチする（締切の行を見る） */
   const watchCall = async id => {
-    await go('updates');
+    await go(UP_LIST);
     await upFill(page, 'テスト');
     await page.locator(`${card(id)} .up-h`).click();
     await page.locator(`${card(id)} .up-acts button:has-text("ウォッチする")`).click();

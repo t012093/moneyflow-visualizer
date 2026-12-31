@@ -73,14 +73,22 @@ const order = (a: BillLine, b: BillLine): number =>
 /** はじめにえらぶ法案：いちばん新しく動いたもの（同じ日なら、先まで進んだもの） */
 export const latestBill = (bills: readonly BillLine[]): BillLine | null => [...bills].sort((a, b) => (a.movedAt < b.movedAt ? 1 : a.movedAt > b.movedAt ? -1 : order(a, b)))[0] ?? null;
 
+/** 名前を、行ごとの字の数に収める。同じ題の法案を見分ける番号（BillLine.no）は、名前のほうを「…」にしてでも、終わりに残す */
+function foldBill({ name, no }: Pick<BillLine, 'name' | 'no'>, caps: readonly number[]): string[] {
+  if (!no) return foldName(name, caps);
+  const last = caps.length - 1;
+  const lines = foldName(name.slice(0, -no.length), caps.map((c, i) => (i === last ? c - uprightLength(no) : c)));
+  return lines.map((l, i) => (i === last ? l + no : l)).concat(lines.length <= last ? no : []);
+}
+
 /** 小さい字で2行にした名前。2行の長さ（日付を入れて）が、できるだけそろう所で折る */
-function twoLines(name: string, room: number, date: number): string[] {
+function twoLines(bill: BillLine, room: number, date: number): string[] {
   const caps = [Math.floor(room / EM_S), Math.floor((room - date) / EM_S)] as const;
-  for (let c = Math.ceil((uprightLength(name) + date / EM_S) / 2); c < caps[0]; c++) {
-    const lines = foldName(name, [c, caps[1]]);
-    if (!lines.at(-1)?.endsWith('…')) return lines;
+  for (let c = Math.ceil((uprightLength(bill.name) + date / EM_S) / 2); c < caps[0]; c++) {
+    const lines = foldBill(bill, [c, caps[1]]);
+    if (!lines.at(-1)?.slice(0, -bill.no.length || undefined).endsWith('…')) return lines;
   }
-  return foldName(name, caps);
+  return foldBill(bill, caps);
 }
 
 /** 図の説明：載せている法案の数と、線にした数（描ききれないときは、2つの数を分けて言う） */
@@ -120,8 +128,8 @@ export function gatesLayout(all: readonly BillLine[], lead: string | null = null
     const date = uprightLength(bill.brief) * 15 + 12;
     const len = uprightLength(bill.name);
     const small = len * EM + date > room && len * EM_S + date <= room;
-    const one = small ? bill.name : (foldName(bill.name, [Math.floor((room - date) / EM)])[0] ?? '');
-    const two = one !== bill.name && twoFrom ? twoLines(bill.name, room, date) : null;
+    const one = small ? bill.name : (foldBill(bill, [Math.floor((room - date) / EM)])[0] ?? '');
+    const two = one !== bill.name && twoFrom ? twoLines(bill, room, date) : null;
     const size = Math.max(uprightLength(one) * (small ? EM_S : EM) + date, ...(two ?? []).map((l, i) => uprightLength(l) * EM_S + (i ? date : 0)));
     h = Math.max(h, end + 10 + size + 6);
     return { bill, k: sh[j] ?? 0, x: r1((xb(j) / W) * 1000) / 10, end, one, small, two, trunk: 0 };

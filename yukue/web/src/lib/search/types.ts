@@ -137,6 +137,8 @@ export interface Doc {
   rank: number;
   /** 直接当てる番号（法人番号・事業ID） */
   code?: string;
+  /** 法案の議案のID（gian:shu-221-14）。ことばの中の議案の番号（「衆議院14号」）を、直接当てる */
+  bill?: string;
   /** 人事・入札・会見などの定例の発表（ことわりがあるときだけ出す） */
   noise?: boolean;
 }

@@ -528,7 +528,7 @@ async function related(R) {
     for (const row of [...moves, ...aids]) {
       const href = await page.locator('#fl-links h4 a').evaluateAll((as, id) => as.map(a => a.getAttribute('href')).find(h => decodeURIComponent(h.split('/')[1]) === id), row.id);
       await page.locator(`#fl-links h4 a[href="${href}"]`).click();
-      const want = row.view === '#updates' ? `[id="up-${row.id}"] .up-h[aria-expanded="true"]` : `[id="prog-${row.id}"]`;
+      const want = row.view === '#updates' ? `[id="up-${row.id}"] :is(.up-h, .chg-t)[aria-expanded="true"]` : `[id="prog-${row.id}"]`;
       if (!(await page.waitForSelector(want, { timeout: 8000 }).then(() => true, () => false))) wrong.push([row.id, 'その1件が開かない']);
       await page.goBack();
       await shown(page, `#flow/${u.id}`, u.name);

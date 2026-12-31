@@ -10,6 +10,7 @@ import { screenLabel } from '../chat/screen.ts';
 import type { ChatContext, ChatReply, ReplyAction } from '../chat/types.ts';
 import files from '../data/files.json';
 import { cleanRsDetail, cleanRsIndex, cleanRsPayees, shardName } from '../data/lazy.ts';
+import { fyLabel, jstDayOf } from '../lib/dates.ts';
 import { cleanCalendar, cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type AppData } from '../data/load.ts';
 import { buildModel } from '../data/model.ts';
 import { AppStore, type Env } from '../state/store.ts';
@@ -56,6 +57,8 @@ function rsPage(store: AppStore): RsPageData | undefined {
 /** 確かめの「いま」：集めた動きの日時の1分あと。「きょう」は、その日本時間の日 */
 export const now = new Date(Date.parse(data.updates.generatedAt) + 60 * 1000);
 export const today = new Date(now.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+/** いちばん新しい記録の日。法案の記録と、人が書いた動きは、動きを集めた日より、後のことがある（shared/recorded.ts） */
+export const lastDay = [...data.updates.items, ...data.matters.items].map(x => jstDayOf(model.recordedAt(x)) ?? today).reduce((a, b) => (a > b ? a : b), today);
 
 const envAt = (hash: string): Env => ({ readHash: () => hash, writeHash: () => undefined, isOverlay: () => false, now: () => now });
 /** hash の画面を開いた所。preset は、マイページの設定の例 */
@@ -70,5 +73,13 @@ export const open = (hash = 'home', preset?: 'person' | 'biz'): AppStore => {
 export const ctxOf = (store: AppStore, on = today): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today: on });
 export const ask = (q: string, store = open(), on = today): ChatReply => localAnswer(q, ctxOf(store, on), undefined, { index: () => rsIndex, page: () => rsPage(store) });
 export const prog = (id: string) => model.programs.find(p => p.id === id)!;
+/**
+ * まだ予算データに無い年度（name は「来年度（令和9年度）」、fy はその年度）の額を聞かれた答えの、はじめの行。
+ * その年度の予算の案が決まっていれば、その額（言い方は chat/draftBudget.test.ts）。記録が無ければ、まだ入っていないこと
+ */
+export function nextBudgetLine(name: string, fy: number): RegExp {
+  const drafted = data.matters.items.some(m => m.title.normalize('NFKC') === `${fyLabel(fy)}予算` && /^総額/.test(m.amount ?? ''));
+  return new RegExp(`^${name}の予算${drafted ? 'の政府案(?:は、総額|では、)[^\\n]*' : 'は、まだこのサイトに入っていません。'}下の額は、${model.fy.label}の当初予算です。$`);
+}
 /** 答えのボタン（1つめから） */
 export const acts = (a: ChatReply): ReplyAction[] => [...(a.action ? [a.action] : []), ...(a.actions ?? [])];

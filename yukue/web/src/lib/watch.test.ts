@@ -88,6 +88,17 @@ const progs = [...programs, program({ id: 'hojo', name: '省エネ設備の更�
 const index = buildWatchIndex({ updates, updatesAt: '2026-12-01T21:00:00.000Z', jgrants: grants, jgrantsAt: '2026-12-01T22:00:00.000Z', programs: progs });
 const keys = (c: Condition) => hitsOf(c, index, TODAY, themeName).map(h => h.c.key);
 
+describe('いちばん新しい情報の日時（前回より新しい情報があるかを、これで見る）', () => {
+  it('動きと補助金を集めた日時の新しいほう。そのあとの分（議案の記録・人が書いた動き）が入っていれば、それも', () => {
+    const at = (laterAt?: string): string => buildWatchIndex({ updates: [], updatesAt: '2026-12-16T19:30:00.000Z', jgrants: [], jgrantsAt: '2026-12-16T19:31:00.000Z', laterAt, programs: [] }).checkedAt;
+    expect(at()).toBe('2026-12-16T19:31:00.000Z');
+    expect(at('2026-12-31T03:30:00.000Z')).toBe('2026-12-31T03:30:00.000Z');
+    // 日で書いてあるもの（日本時間のはじめ）も、日時としてくらべる
+    expect(at('2026-12-17T00:00:00+09:00')).toBe('2026-12-16T19:31:00.000Z');
+    expect(at('2026-12-18T00:00:00+09:00')).toBe('2026-12-18T00:00:00+09:00');
+  });
+});
+
 describe('ことばを条件に読みかえる', () => {
   it('頼みごとの文から、待つものだけを取り出す', () => {
     expect(standPhrase('AIの補助金が出たら教えて')).toBe('AIの補助金');
@@ -1785,52 +1796,58 @@ describe('審議が止まった案件の説明（ウォッチの案件の「審�
   // ここの案件は、どれも国会の議案の案件（origin が bill）。止まった印の無い前のファイルで、いちばん新しい出来事の文から止まったと読むのは、
   // 議案の案件だけ（人が定義した案件の出来事の文には、集めた発表の題も入るので読まない：lib/updates.ts の matterStop）
   const bill = 'bill' as const;
-  it('否決・審議未了などは、記録だけを言う：止まったことを記録した出来事とその日、一覧の審議状況のことば。この先のことは言わない', () => {
+  it('否決・審議未了などは、記録だけを言う：止まったことを記録した出来事とその日、いまの状況（ふだんのことばで「成立せず」）。この先のことは言わない', () => {
     const m = { origin: bill, stop: '本院議了', events: [ev('2026-10-09', '提出'), ev('2026-11-06', '衆議院で否決')] };
-    expect(stoppedNote(m, '2026-12-09')).toBe('11月6日（金）に衆議院で否決されました。いまの状況は「本院議了」です');
-    expect(stoppedRecord(m, '2026-12-09')).toEqual({ told: '11月6日（金）に衆議院で否決されました', label: '本院議了' });
-    // 「されました」を付けられないことばには「となりました」。年がちがえば年も
-    expect(stoppedNote({ origin: bill, stop: '未了', events: [ev('2026-06-20', '参議院で審議未了')] }, '2027-01-10')).toBe('2026年6月20日（土）に参議院で審議未了となりました。いまの状況は「未了」です');
+    expect(stoppedNote(m, '2026-12-09')).toBe('11月6日（金）に衆議院で否決されました。いまの状況は「成立せず」です');
+    expect(stoppedRecord(m, '2026-12-09')).toEqual({ told: '11月6日（金）に衆議院で否決されました', label: '成立せず' });
+    // 「されました」を付けられないことばは、ことばの意味で。年がちがえば年も
+    expect(stoppedNote({ origin: bill, stop: '未了', events: [ev('2026-06-20', '参議院で審議未了')] }, '2027-01-10')).toBe('2026年6月20日（土）に参議院で、話し合いが終わらないままになりました。いまの状況は「成立せず」です');
+    // 「未了」は、国会だけのことばなので、その意味も言う（止まった日の記録は無い）
+    expect(stoppedNote({ origin: bill, stop: '未了', events: [ev('2026-12-04', '提出')] }, '2026-12-31')).toBe('国会が閉じるまでに、話し合いが終わりませんでした。いまの状況は「成立せず」です');
     // 止まったことを記録した出来事が無い・文が審議状況のことばと同じなら、審議状況だけ
-    expect(stoppedNote({ origin: bill, stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('いまの状況は「本院議了」です');
+    expect(stoppedNote({ origin: bill, stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-09')).toBe('いまの状況は「成立せず」です');
     expect(stoppedNote({ origin: bill, stop: '否決', events: [ev('2026-11-06', '否決')] }, '2026-12-09')).toBe('いまの状況は「否決」です');
     // 印の無い前のファイルの議案でも、いちばん新しい出来事の文で読む
     expect(stoppedNote({ origin: bill, events: m.events }, '2026-12-09')).toBe('11月6日（金）に衆議院で否決されました。いまの状況は「否決」です');
     for (const note of [stoppedNote(m, '2026-12-09'), stoppedNote({ origin: bill, events: m.events }, '2026-12-09')]) expect(note).not.toMatch(/この先|次の|見込み|進みません/);
   });
 
-  it('参議院で否決して「参議院議了」・「議決不要」も、記録だけを言う。どのことばも日本語の文になる（「議決不要されました」とは言わない）。閉会中審査は止まっていない', () => {
+  it('参議院で否決して「参議院議了」・「議決不要」も、記録だけを、ふだんのことばで言う（shared/dietWords.ts）。閉会中審査は止まっていない', () => {
     const rejected = { origin: bill, stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
-    expect(stoppedNote(rejected, '2026-12-17')).toBe('12月14日（月）に参議院で否決されました。いまの状況は「参議院議了」です');
+    expect(stoppedNote(rejected, '2026-12-17')).toBe('12月14日（月）に参議院で否決されました。いまの状況は「成立せず」です');
     const needless = { origin: bill, stop: '議決不要', events: [ev('2026-10-30', '提出'), ev('2026-12-14', '参議院で議決不要')] };
-    expect(stoppedNote(needless, '2026-12-17')).toBe('12月14日（月）に参議院で議決不要となりました。いまの状況は「議決不要」です');
+    expect(stoppedNote(needless, '2026-12-17')).toBe('12月14日（月）に参議院で、採決しないことになりました。いまの状況は「成立せず」です');
     // 印の無い前のファイルの議案でも、出来事の文の同じことばで読む
-    expect(stoppedNote({ origin: bill, events: needless.events }, '2026-12-17')).toBe('12月14日（月）に参議院で議決不要となりました。いまの状況は「議決不要」です');
+    expect(stoppedNote({ origin: bill, events: needless.events }, '2026-12-17')).toBe('12月14日（月）に参議院で、採決しないことになりました。いまの状況は「成立せず」です');
     expect(stoppedNote({ origin: bill, events: rejected.events }, '2026-12-17')).toBe('12月14日（月）に参議院で否決されました。いまの状況は「否決」です');
     // ことばごとに：「されました」は、されたことを言うことば（否決）だけ
     for (const [stop, text, told] of [
       ['本院議了', '衆議院で否決', '衆議院で否決されました'],
       ['参議院議了', '参議院で否決', '参議院で否決されました'],
-      ['議決不要', '参議院で議決不要', '参議院で議決不要となりました'],
-      ['未了', '衆議院で審議未了', '衆議院で審議未了となりました']
+      ['議決不要', '参議院で議決不要', '参議院で、採決しないことになりました'],
+      ['未了', '衆議院で審議未了', '衆議院で、話し合いが終わらないままになりました']
     ] as const) {
       const note = stoppedNote({ origin: bill, stop, events: [ev('2026-12-14', text)] }, '2026-12-17');
-      expect(note, stop).toBe(`12月14日（月）に${told}。いまの状況は「${stop}」です`);
-      expect(note).not.toMatch(/不要されました|未了されました|この先|次の|見込み/);
+      expect(note, stop).toBe(`12月14日（月）に${told}。いまの状況は「成立せず」です`);
+      expect(note).not.toMatch(/不要|未了|議了|この先|次の|見込み/);
     }
     for (const closed of ['衆議院で閉会中審査', '参議院で閉会中審査']) expect(stoppedNote({ origin: bill, events: [ev('2026-12-14', closed)] }, '2026-12-17'), closed).toBeNull();
   });
 
-  it('ウォッチの案件の「審議の状況」の欄は、文にせず形で：止まったことを記録した日、一覧の審議状況のことば、その出来事（要約の文はくり返さない）', () => {
+  it('ウォッチの案件の「審議の状況」の欄は、文にせず形で：止まったことを記録した日、いまの状況、その出来事（要約の文はくり返さない）', () => {
     const rejected = { origin: bill, stop: '参議院議了', events: [ev('2026-11-11', '提出'), ev('2026-12-03', '参議院の特別委員会に付託'), ev('2026-12-14', '参議院で否決')] };
-    expect(stoppedState(rejected, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日（月）', label: '参議院議了', event: '参議院で否決' });
+    expect(stoppedState(rejected, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日（月）', label: '成立せず', event: '参議院で否決' });
     // 年がちがえば年も
     expect(stoppedState(rejected, '2027-01-10')?.day).toBe('2026年12月14日（月）');
     // 印の無い前のファイルの議案：出来事の文の中のことば
     expect(stoppedState({ origin: bill, events: rejected.events }, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日（月）', label: '否決', event: '参議院で否決' });
     // 出来事の文が審議状況のことばと同じなら、出来事は出さない。止まったことを記録した出来事が無ければ、日も出さない
     expect(stoppedState({ origin: bill, stop: '撤回', events: [ev('2026-06-01', '提出'), ev('2026-06-10', '撤回')] }, '2026-12-17')).toEqual({ date: '2026-06-10', day: '6月10日（水）', label: '撤回', event: null });
-    expect(stoppedState({ origin: bill, stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-17')).toEqual({ date: null, day: null, label: '本院議了', event: null });
+    expect(stoppedState({ origin: bill, stop: '本院議了', events: [ev('2026-10-09', '提出')] }, '2026-12-17')).toEqual({ date: null, day: null, label: '成立せず', event: null });
+    // 「議決不要」は、その意味
+    expect(stoppedState({ origin: bill, stop: '議決不要', events: [ev('2026-12-14', '参議院で議決不要')] }, '2026-12-17')).toEqual({ date: '2026-12-14', day: '12月14日（月）', label: '成立せず', event: '参議院で、採決しないことに' });
+    // 「未了」は、出来事の代わりに、その意味
+    expect(stoppedState({ origin: bill, stop: '未了', events: [ev('2026-12-04', '提出')] }, '2026-12-31')).toEqual({ date: null, day: null, label: '成立せず', event: '国会が閉じるまでに、話し合いが終わりませんでした' });
     // 動いている案件・閉会中審査は null
     expect(stoppedState({ origin: bill, events: [ev('2026-12-14', '参議院で可決')] }, '2026-12-17')).toBeNull();
     expect(stoppedState({ origin: bill, events: [ev('2026-12-14', '衆議院で閉会中審査')] }, '2026-12-17')).toBeNull();

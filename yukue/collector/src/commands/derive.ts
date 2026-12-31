@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { UpdateItem, UpdatesFile } from '../../../shared/types.ts';
+import type { MattersFile, UpdateItem, UpdatesFile } from '../../../shared/types.ts';
 import { ATTACH_LIMIT, DATA_DIR, ENRICH_MODEL, POINTS_LIMIT, env } from '../config.ts';
 import { attachDocs } from '../derive/attachments.ts';
 import { PageCache } from '../derive/pages.ts';
@@ -86,7 +86,9 @@ async function mattersCommand(flags: CommandFlags): Promise<number> {
   const latest = readLatest();
   if (!latest) return 1;
   const gian = readJson<Record<string, BillState>>(join(DATA_DIR, 'state/gian.json'), {});
-  const r = await makeMatters({ dataDir: DATA_DIR, items: latest.items, gian, now: new Date() });
+  // 組み立て直すだけで、国会のページは読まない。いつまでの記録か（generatedAt。画面と「AIに聞く」が、法律と法案の記録の日として言う）は、前のまま
+  const readAt = Date.parse(readJson<MattersFile | null>(join(DATA_DIR, 'matters.json'), null)?.generatedAt || latest.generatedAt);
+  const r = await makeMatters({ dataDir: DATA_DIR, items: latest.items, gian, now: Number.isNaN(readAt) ? new Date() : new Date(readAt) });
   for (const e of r.errors) console.error(`  × 人が定義した案件を読めませんでした: ${e}`);
   for (const m of r.file.items.slice(0, 40)) {
     console.log(`  ${m.updatedAt}  ${m.origin === 'bill' ? '議案' : '定義'}${m.top ? '★' : '　'} ${m.title.slice(0, 44)}（${m.steps[m.cur]}、出来事${m.events.length}件）`);

@@ -6,7 +6,7 @@ const path = require('path');
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { STEP, under } = require('../lib/steps.cjs');
-const { BASE, SHOTS, SIZES, SCHEMES, JARGON, check, skip, daysUntil, fontsSettled, progRules } = require('../lib/kit.cjs');
+const { BASE, SHOTS, SIZES, SCHEMES, JARGON, check, skip, daysUntil, fontsSettled, progRules, upAt } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { NOW_WORDS, openCalls } = require('./shared/calls.cjs');
 const { cutoffCase, openCutoff } = require('./shared/cutoffs.cjs');
@@ -80,7 +80,8 @@ async function walk(v) {
     // まとめの答えは、いつ集めたものかを書く（まとめの日がきょうでなくても「けさ」とは言わない）
     const lead = (await page.locator('.dock .msg.ai .bub').last().innerText()).split('\n')[0];
     const bday = data.briefing && /^\d{4}-\d{2}-\d{2}$/.test(data.briefing.date) ? data.briefing.date : null;
-    const dated = lead.includes('集めた中で') ? !!bday && lead.includes(forms.dayText(bday, today)) : /1週間に発表された|最近の動き|いちばん新しいまとめ/.test(lead);
+    // 動きを集めた日より後の大きな動き（法律・予算など）が入っていれば、そちらを答える：いつまでの情報かを、はじめに言う
+    const dated = lead.includes('集めた中で') ? !!bday && lead.includes(forms.dayText(bday, today)) : /1週間に発表された|最近の動き|いちばん新しいまとめ|^載せている情報は、.+までのものです|までの動きのうち/.test(lead);
     check(where, 'チャット：まとめの答えは、集めた日を書く（「けさ」とは言わない）', !lead.includes('けさ') && dated, lead);
   }
   check(where, 'チャット：入力欄は空に戻る', (await page.locator('#q').inputValue()) === '', undefined);
@@ -301,7 +302,8 @@ async function calls(R) {
 
     // 読み上げの名前（Chromium）の見回りの前に、画面のボタン（カードの「AIに聞く」・案件の「その後は？」）からの答えも、並べておく
     for (const id of ['syn:ai-call', ...(humanQa ? [humanQa.id] : [])]) {
-      await go('updates/' + encodeURIComponent(id));
+      // 動きの一覧の中で開く（人が書いた動きは、ふだんのアドレスだと、ふだんのページの行が開く。その行のボタンは、部分 changes で見る）
+      await go(upAt(id));
       await page.waitForSelector(`${card(id)} .up-body`, { timeout: 8000 }).catch(() => undefined);
       await pressAsk(`${card(id)} .up-body button:has-text("AIに聞く")`);
     }
@@ -461,8 +463,10 @@ if (lateMatter) {
     const brief = await askChat(page, briefQ);
     check(
       where,
-      `チャット：まとめを聞かれたら、まとめのファイルが${mode === 'waiting' ? 'まだ届いていない' : '読めなかった'}と先に言う（${mode}）`,
-      brief.text.startsWith(mode === 'waiting' ? '新しい動きは、まだ読み込んでいるところです' : '新しい動きを読み込めませんでした') && (mode === 'waiting' || brief.buttons.includes('新しい動きをもう一度読み込む')),
+      `チャット：まとめを聞かれたら、まとめのファイルが${mode === 'waiting' ? 'まだ届いていない' : '読めなかった'}と先に言う。まとめを使わない答え（集めた日より後の大きな動き）なら、言わない（${mode}）`,
+      brief.text.includes('とくに大きなものは次の') && /^載せている情報は、|までの動きのうち/.test(brief.text)
+        ? !/まだ読み込んでいる|読み込めませんでした/.test(brief.text) && /\n・/.test(brief.text)
+        : brief.text.startsWith(mode === 'waiting' ? '新しい動きは、まだ読み込んでいるところです' : '新しい動きを読み込めませんでした') && (mode === 'waiting' || brief.buttons.includes('新しい動きをもう一度読み込む')),
       brief
     );
     const dl = await askChat(page, '締切が近いものは？');
@@ -1572,7 +1576,7 @@ async function low(R) {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(300);
     const l = await line();
-    check(where, `答えを読んでいる途中で電話を${to}：読んでいた行のまま`, l0.i > 3 && Math.abs(l.i - l0.i) <= 1, { l0, l });
+    check(where, `答えを読んでいる途中で電話を${to}：読んでいた行のまま`, l0.i > 3 && l.i === l0.i, { l0, l });
   }
   await context.close();
 }

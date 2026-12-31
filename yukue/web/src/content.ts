@@ -49,6 +49,9 @@ export const VIEW_NAMES: Record<ViewId, string> = {
   search: 'さがす'
 };
 
+/** 「政策の動き」の中の、全部の動きをさがすページの名前（#updates/list。見出し・題・読み上げ・リンク） */
+export const MOVES_LIST = '動きの一覧';
+
 /** サイトの名前（ページの題の最後に付ける） */
 export const SITE_TITLE = 'ゆくえ（仮称）';
 

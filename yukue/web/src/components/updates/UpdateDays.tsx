@@ -13,6 +13,8 @@ interface Props {
   /** 上の「この動き」の節に出している動き（id は、あちらに付ける） */
   pointedId: string | null;
   isWatched: (id: string) => boolean;
+  /** 絞り込みのことば */
+  query: string;
   onToggle: (u: UpdateItem, el: HTMLElement | null) => void;
 }
 
@@ -24,7 +26,7 @@ function sameTitles(days: Props['days']): ReadonlySet<string> {
   return out;
 }
 
-export function UpdateDays({ days, today, openId, pointedId, isWatched, onToggle }: Props) {
+export function UpdateDays({ days, today, openId, pointedId, isWatched, query, onToggle }: Props) {
   /** 段階の点の読み方は、点のある最初の日に1回だけ */
   const first = days.findIndex(g => g.items.some(u => u.stage?.steps.length));
   const same = sameTitles(days);
@@ -43,7 +45,7 @@ export function UpdateDays({ days, today, openId, pointedId, isWatched, onToggle
         </div>
         <div className="k-b">
           {g.items.map(u => (
-            <UpdateRow key={u.id} u={u} open={openId === u.id} anchor={u.id !== pointedId} today={today} watched={isWatched(u.id)} same={same.has(u.title)} onToggle={el => onToggle(u, el)} />
+            <UpdateRow key={u.id} u={u} open={openId === u.id} anchor={u.id !== pointedId} today={today} watched={isWatched(u.id)} query={query} same={same.has(u.title)} onToggle={el => onToggle(u, el)} />
           ))}
         </div>
       </div>

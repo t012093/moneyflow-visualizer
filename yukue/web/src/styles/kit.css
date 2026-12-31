@@ -381,6 +381,7 @@
   .k-top{margin-bottom:6px;font-size:20px}
   .k-sup{font-size:17px;line-height:1.65}
   .k-sup.is-s,.k-sup.k-stale{font-size:16px}
+  .k-stale.is-short>span{display:inline-block}
   .k-band-b{padding-top:14px}
   .k-rim{height:60px}
   .k-sec{padding-top:48px;scroll-margin-top:calc(var(--header-h) + env(safe-area-inset-top,0px) - 16px)}
@@ -524,7 +525,7 @@
 /* ---------- 印刷：帯は塗らずに、文字だけ。行は紙の境目で切らない ---------- */
 @media print{
   .k-band{background:none;color:var(--ink);padding:0 0 10px}
-  .k-ans,.k-sup,.k-sup b,.k-local a,.k-local button,.k-local .n{color:var(--ink)}
+  .k-ans,.k-sup,.k-sup b,.k-sup.k-stale,.k-local a,.k-local button,.k-local .n{color:var(--ink)}
   .k-rim,.k-local,.k-band-b,.k-ask{display:none}
   .k-ans{font-size:26px}
   .k-ans .n{font-size:1.6em}

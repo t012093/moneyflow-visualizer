@@ -13,6 +13,8 @@
  *   ・どちらで見たかを、確かめごとに1行で言い（ran）、終わりにまとめる（report）
  * Playwright は、呼ぶスクリプトが require したものを、そのまま使う（ここでは require しない。依存は増やさない）。
  */
+const fs = require('fs');
+const path = require('path');
 
 /**
  * YUKUE_CASES=built：データにあっても、どの確かめも作った場合で見る（作った場合が、実物と同じ確かめを通るか・
@@ -565,21 +567,75 @@ function goingCase(data, today) {
 /**
  * 衆議院で議決したあと、参議院の出来事がある、審議中の法案。国会の議案の実際の案件で、いまの段階の出来事に
  * 衆議院での議決があり、そのあとに参議院の出来事が無いものを写し、データの日の前の日（その案件のいちばん新しい出来事より前なら、その日）に、
- * 参議院の委員会への付託を1つ足す。ok(作った案件) が true になる最初のもの（呼ぶ側の、その確かめの決まり）。無ければ null
+ * 参議院の委員会への付託を1つ足す。国会が閉じていて、審議中のものが1つも無ければ、成立した法案を、参議院へ送られたところまでもどして作る
+ * （衆議院の可決までの出来事だけにし、段階をその出来事の段階に。「参議院で審議中」と言う動きも、その案件の動きを写して1つ作る）。
+ * ok(作った案件, 作った動き) が true になる最初のもの（呼ぶ側の、その確かめの決まり）。無ければ null
  */
 function houseToCouncillors(data, today, ok = () => true) {
   const items = (data.matters && data.matters.items) || [];
+  const make = (base, cur, events) => {
+    const last = events[events.length - 1].date;
+    const day = addDays(today, -1) > last ? addDays(today, -1) : last;
+    return { ...copy(base), id: SYN + base.id, title: MARK + base.title, cur, updatedAt: day, events: [...copy(events), { date: day, at: cur, text: '参議院の委員会に付託' }] };
+  };
+  const withItem = item => ({ 'matters.json': { ...data.matters, items: [item, ...items] } });
   for (const base of items) {
     if (base.origin !== 'bill') continue;
     const evs = base.events.filter(e => e.at === base.cur);
     const shu = evs.findIndex(e => /^衆議院で/.test(e.text));
     if (shu < 0 || evs.slice(shu + 1).some(e => /参議院/.test(e.text)) || base.events.some(e => /撤回|廃案|否決|未了|成立/.test(e.text || ''))) continue;
-    const item = copy(base);
-    const last = item.events[item.events.length - 1].date;
-    const day = addDays(today, -1) > last ? addDays(today, -1) : last;
-    Object.assign(item, { id: SYN + base.id, title: MARK + base.title, updatedAt: day });
-    item.events.push({ date: day, at: base.cur, text: '参議院の委員会に付託' });
-    if (ok(item)) return { item, from: base.id, files: { 'matters.json': { ...data.matters, items: [item, ...items] } } };
+    const item = make(base, base.cur, base.events);
+    if (ok(item)) return { item, from: base.id, files: withItem(item) };
+  }
+  for (const base of items) {
+    const shu = base.events.findIndex(e => e.at < base.cur && /^衆議院で(?:修正のうえ)?可決/.test(e.text));
+    const src = (base.updateIds || []).map(id => data.updates.items.find(u => u.id === id)).find(u => u && u.stage);
+    if (base.origin !== 'bill' || base.stop || shu < 0 || !src) continue;
+    const cur = base.events[shu].at;
+    const item = make(base, cur, base.events.slice(0, shu + 1));
+    const update = { ...copy(src), id: SYN + 'sangiin:' + src.id, title: item.title, date: item.updatedAt, stage: { steps: [...base.steps], index: cur, label: '参議院で審議中' } };
+    for (const key of ['noise', 'changes', 'qa']) delete update[key];
+    item.updateIds = [update.id];
+    if (ok(item, update)) return { item, update, from: `${base.id}・${src.id}`, files: { ...withItem(item), ...withUpdates(data, update) } };
+  }
+  return null;
+}
+
+/**
+ * 国会の法案の、集めたままの動き。人が「何が変わるか」を書いた法案は、収集のときに、集めた動きを一覧から外し、人が書いた動きだけを載せる
+ * （yukue/docs/derive.md）。どの法案も人が書いてある日でも、まだ書いていない法案（次の国会が始まったときなど）の行を確かめるために、
+ * 外した動きを、収集の覚え書き（yukue/data/state/gian.json の item）から一覧にもどし、代わりに、その法案の人が書いた動きを外す。
+ * updates はその一覧のファイルの中身、files は答えるファイル。動きを外した法案が1つも無ければ null
+ */
+function collectedBills(data) {
+  const kept = path.join(__dirname, '../../../data/state/gian.json');
+  if (!fs.existsSync(kept)) return null;
+  const gian = JSON.parse(fs.readFileSync(kept, 'utf8'));
+  const have = new Set(data.updates.items.map(u => u.id));
+  const bills = ((data.matters && data.matters.items) || []).filter(m => m.origin === 'bill' && !have.has(m.id) && gian[m.id] && gian[m.id].item);
+  if (!bills.length) return null;
+  const written = new Set(bills.flatMap(m => m.updateIds));
+  const items = [...data.updates.items.filter(u => !written.has(u.id)), ...bills.map(m => copy(gian[m.id].item))].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  const updates = { ...data.updates, items };
+  return { updates, files: { 'updates/latest.json': updates }, from: `yukue/data/state/gian.json の${bills.length}件` };
+}
+
+/**
+ * いまの段階の日付が記録に無い法案：成立しているのに、成立させた議決の日が、まだ記録に無いもの。成立の日のある実際の法律と、その動き
+ * （同じ id の動き。人が中身を書いた法律では、collectedBills で一覧にもどしたもの）を写し、成立させた議決の出来事だけを外す
+ * （日付は、残ったうちのいちばん新しい出来事の日）。閣議で公布を決めたことは、成立した日の記録ではないので、残す
+ */
+function undatedLaw(data) {
+  const items = (data.matters && data.matters.items) || [];
+  for (const base of items) {
+    const passed = e => e.at === base.cur && e.text !== '閣議で公布を決定';
+    const src = data.updates.items.find(u => u.id === base.id && u.stage && !u.noise);
+    const events = copy(base.events.filter(e => !passed(e)));
+    if (base.origin !== 'bill' || base.steps[base.cur] !== '成立' || events.length === base.events.length || !events.length || !src) continue;
+    const updatedAt = events.reduce((top, e) => (e.date > top ? e.date : top), '');
+    const item = { ...copy(base), id: SYN + base.id, title: MARK + base.title, events, updatedAt, updateIds: [SYN + base.id] };
+    const update = { ...copy(src), id: item.id, title: item.title, date: updatedAt };
+    return { item, update, from: base.id, files: { 'matters.json': { ...data.matters, items: [item, ...items] }, ...withUpdates(data, update) } };
   }
   return null;
 }
@@ -692,4 +748,4 @@ function report() {
   }
 }
 
-module.exports = { FORCE, real, reals, SYN, MARK, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, timedProgram, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, fileOf, serve, open, ran, report };
+module.exports = { FORCE, real, reals, SYN, MARK, addDays, md, isSyn, freeDay, openDraftProgram, cabinetHandout, routineSource, openGrant, tiedGrant, heldGrant, cutoffProgram, openProgramFor, applyProgram, timedProgram, bareSystem, decidedKakugi, quotedKakugi, callWithCutoff, deadlineUpdate, manyUpdates, procedureGrant, grantBetween, grantForProgram, titledMatter, humanQaUpdate, aiUpdate, noiseUpdate, openMatter, candidateMatter, goingMatter, goingCase, houseToCouncillors, collectedBills, undatedLaw, fileOf, serve, open, ran, report };

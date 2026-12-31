@@ -120,6 +120,18 @@ export function dayText(ymd: string, today: string): string {
   return p ? `${thisYear(p.y, today) ? '' : `${p.y}年`}${p.m}月${p.d}日（${dowOf(p)}）` : ymd;
 }
 
+/** 段階の線の、日付（曜日は書かない）：「12月14日」。きょうと年がちがえば「2027年4月1日」。読めなければ、そのまま */
+export function dayPlain(ymd: string, today: string): string {
+  const p = parseYmd(ymd);
+  return p ? `${thisYear(p.y, today) ? '' : `${p.y}年`}${p.m}月${p.d}日` : ymd;
+}
+
+/** 日付を分けて置くとき（「政策の動き」の、いつからの列：年、月日、曜日を、行を変えて出す）。読めなければ null */
+export function dayParts(ymd: string | null | undefined): (Ymd & { md: string; dow: string }) | null {
+  const p = parseYmd(ymd);
+  return p && { ...p, md: `${p.m}月${p.d}日`, dow: dowOf(p) };
+}
+
 /** 短い形（線・印・表のます目で、長い形が入らないところだけ）：「12.05」。きょうと年がちがえば「2026.12.05」。読めなければ、そのまま */
 export function dayCompact(ymd: string, today: string): string {
   const p = parseYmd(ymd);

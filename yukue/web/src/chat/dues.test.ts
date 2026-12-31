@@ -12,7 +12,7 @@ import { addDays } from '../test/days.ts';
 import { appData, jgrant, matter, program, update } from '../test/fixtures.ts';
 import { ask, data as realData, readData, today as realDay } from '../test/realData.ts';
 import type { AppData } from '../data/load.ts';
-import type { CalendarEntry } from '../types.ts';
+import type { CalendarEntry, UpdateItem } from '../types.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAsk, nearAsk, planAsk } from './dues.ts';
 import { localAnswer } from './local.ts';
 import { screenLabel } from './screen.ts';
@@ -246,6 +246,17 @@ describe('締切の答え', () => {
     expect(a.text).toBe('いま意見を募集しているものは、1件です。\n・省令案への意見募集：12月28日（月）まで（あと4日）');
     expect(a.actions).toEqual([{ label: '「意見募集」でさがす', run: { kind: 'search', query: '意見募集' } }]);
     expect(ask('今週締切の意見募集は？').text).toBe('きょうから12月27日（日）までに締切が来る意見募集は、一覧にはありません。\nいちばん近いのは、12月28日（月）までの「省令案への意見募集」です。');
+  });
+
+  it('意見募集：ふだんのことばで名前を書いたもの（暮らしに近いもの）を先に。締切を聞いたら、締切の近い順', () => {
+    const call = (id: string, sourceId: string, title: string, deadline: string): UpdateItem => update({ id, sourceId, type: 'system', title, deadline, stage: { steps: ['意見募集', '決定'], index: 0, label: '意見募集' } });
+    const items = [call('pubcomment:1', 'pubcomment', '施行規則の一部を改正する省令案', '2026-12-26'), call('curated:iken', 'curated', '介護保険の決まりへの意見募集', '2027-01-07'), call('curated:hyoji', 'curated', '食品の表示への意見募集', '2027-01-05')];
+    const ask = asker(appData({ updates: { generatedAt: '2026-12-23T19:30:00.000Z', items } }), '2026-12-24T10:00');
+    const [rule, care, food] = ['・施行規則の一部を改正する省令案：12月26日（土）まで（あと2日）', '・介護保険の決まりへの意見募集：2027年1月7日（木）まで（あと14日）', '・食品の表示への意見募集：2027年1月5日（火）まで（あと12日）'];
+    for (const q of ['意見募集は？', 'いま意見を募集しているものは？', '意見を出せることは？']) expect(ask(q).text, q).toBe(['いま意見を募集しているものは、3件です。暮らしに近いものから並べます。', food, care, rule].join('\n'));
+    for (const q of ['締切が近い意見募集は？', '意見募集の締切は？']) expect(ask(q).text, q).toBe(['いま意見を募集しているものは、3件です。締切の近いものから並べます。', rule, food, care].join('\n'));
+    // 送り方を聞いたら、意見募集とは何かと、いま募集しているもの
+    expect(ask('意見はどこに送ればいい？').text).toMatch(/^意見募集（パブリックコメント）は、[^\n]+\nいま意見を募集しているものは、3件です。暮らしに近いものから並べます。\n/);
   });
 
   it('集めた日から1週間より前のデータなら、はじめにそう言う。補助金のファイルが読めていなければ、無いとは言い切らない', () => {

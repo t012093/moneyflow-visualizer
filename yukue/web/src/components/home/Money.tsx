@@ -159,7 +159,10 @@ const Line = ({ text }: { text: string }) => (
 /** 「財務省「令和8年度予算」」から、出したところの名前だけ */
 const ministry = (chip: string): string => /^[^「」（(]+/.exec(chip)?.[0].trim() ?? chip;
 
-/** いつ集めた内容か（最初の画面で分かるように）。動きと補助金の日時がちがえば、動きだけを言う（補助金は、その節で言う） */
+/**
+ * いつ集めた内容か（最初の画面で分かるように、1文で）。動きと補助金の日時がちがえば、動きだけを言う（補助金は、その節で言う）。
+ * そのあとの分として何が入っているかは、「新しい動き」の節で言う
+ */
 function Collected() {
   const { model } = useApp();
   const { today } = useUi();
@@ -170,7 +173,7 @@ function Collected() {
   const both = grants === dateTimeText(updates.generatedAt, today);
   return (
     <p className="hm-got">
-      <KeepDates text={`動き${both ? 'と補助金' : ''}は、${at}に集め${staleOf(updates.generatedAt, today) ? 'たものです。そのあとの分は、入っていません。' : 'ました。'}`} />
+      <KeepDates text={`動き${both ? 'と補助金' : ''}は、${at}${staleOf(updates.generatedAt, today) ? 'のものです' : 'に集めました'}。`} />
     </p>
   );
 }

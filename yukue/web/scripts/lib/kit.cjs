@@ -115,14 +115,29 @@ const liveLog = page => page.evaluate(() => window.__live.map(x => ({ at: x.host
 const settleSay = page => page.clock.runFor(2000);
 
 /**
- * 政策の動きの絞り込みの欄（種類・分野の札、ことばの欄、「定例の発表も出す」）は、絞り込みのボタン #upF で開く（views/UpdatesView.tsx）。
+ * 「政策の動き」には、2つのページがある（state/updatesPage.ts）。
+ *   ふだんのページ … #updates と、行のある1件のアドレス（#updates/動き）。何が、いつから、いくらに変わるか（部分 changes が見る）
+ *   動きの一覧 … UP_LIST（#updates/list）と、条件つきのアドレス（type=…&open=…）、ふだんのページに行の無い1件のアドレス（部分 updates が見る）
+ * upAt は、一覧の中でその1件を開いたアドレス（どの動きも、いつも一覧に出る。all は、ふだん外す発表も並べるとき）。
+ * listOnly は、1件だけのアドレスが、一覧の「この動き」に出る動きか：ふだんのページの行になりうるもの（中身を人が確かめて書いた動き・国会の法案・
+ * 重要度60からの発表。lib/changes.ts）を除いた、残りの動き
+ */
+const UP_LIST = 'updates/list';
+const upAt = (id, all = false) => 'updates/' + new URLSearchParams({ ...(all ? { all: '1' } : {}), open: id }).toString();
+const listOnly = (data, u) =>
+  !(u.changes && u.changes.length) && (u.importance || 0) < 60 && !/^gian:/.test(u.id) && !((data.matters && data.matters.items) || []).some(m => /^gian:/.test(m.id) && (m.updateIds || []).includes(u.id));
+/** そのアドレス（# は付けない）の画面が出るのを待つための、要素のえらび方。「政策の動き」の2つのページは、画面の名前が同じなので、一覧は並びまで待つ */
+const viewSel = hash => `section.view[data-view="${hash.split('/')[0]}"]${hash === UP_LIST ? ' .feed' : ''}`;
+
+/**
+ * 動きの一覧の絞り込みの欄（種類・分野の札、ことばの欄、「定例の発表も出す」）は、絞り込みのボタン #upF で開く（components/updates/ListPage.tsx）。
  * 閉じていれば開く（開いたかどうかは、その画面にいるあいだ覚えている。読み直す・ほかの画面から来ると、閉じた形から）
  */
 async function upOpen(page) {
   const b = page.locator('#upF');
   if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click();
 }
-/** 政策の動きの、ことばの欄に入れる（絞り込みの欄を開いてから） */
+/** 動きの一覧の、ことばの欄に入れる（絞り込みの欄を開いてから） */
 async function upFill(page, text) {
   await upOpen(page);
   await page.fill('#upQ', text);
@@ -134,14 +149,15 @@ async function upFill(page, text) {
  */
 const listedGrants = (data, today) => data.jgrants.items.filter(g => !g.procedure && (!g.end || g.end >= today));
 
-/** 画面と同じ決まり：その分野の、直近14日で重要度の高い動き（同じなら新しい順）。足りなければ前のものを足す */
+/** 画面と同じ決まり：その分野の、直近14日で重要度の高い動き（同じなら新しい順）。足りなければ前のものと、成立しなかった法案を足す */
 function pickByTheme(items, theme, count, today, days = 14) {
   const pool = items.filter(u => !u.noise && u.theme === theme);
   const byWeight = (a, b) => b.importance - a.importance || (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
   const age = u => Math.round((Date.parse(today + 'T00:00:00Z') - Date.parse(u.date + 'T00:00:00Z')) / 86400000);
-  const recent = pool.filter(u => age(u) <= days).sort(byWeight);
+  const fresh = u => age(u) <= days && !STOPPED.test((u.stage && u.stage.label) || '');
+  const recent = pool.filter(fresh).sort(byWeight);
   if (recent.length >= count) return recent.slice(0, count);
-  return [...recent, ...pool.filter(u => age(u) > days).sort(byWeight)].slice(0, count);
+  return [...recent, ...pool.filter(u => !fresh(u)).sort(byWeight)].slice(0, count);
 }
 
 /**
@@ -166,6 +182,31 @@ const stopOf = m => {
   const hit = top ? STOPPED.exec(top.e.text || '') : null;
   return hit ? { label: hit[0], idx: top.idx } : null;
 };
+/**
+ * 国会の記録だけのことばを、画面で言うふだんのことばに（shared/dietWords.ts と同じ決まりを、こちらで別に書いたもの：ことばごとの表）。
+ * plainWord は段階のことば・いまの状況（「未了」→「成立せず」）、plainSaid は出来事（「参議院で議決不要」→「参議院で、採決しないことに」）、
+ * saidDone は出来事を文にしたもの（「参議院で否決されました」「参議院で、採決しないことになりました」）
+ */
+const PLAIN_WORD = new Map([
+  ...['未了', '審議未了', '衆議院で審議未了', '参議院で審議未了', '本院議了', '衆議院議了', '参議院議了', '議決不要'].map(w => [w, '成立せず']),
+  ['閉会中審査', '継続審議'],
+  ['衆議院で閉会中審査', '衆議院で継続審議'],
+  ['参議院で閉会中審査', '参議院で継続審議'],
+  ['衆議院で議決不要', '衆議院で採決せず'],
+  ['参議院で議決不要', '参議院で採決せず']
+]);
+const PLAIN_SAID = new Map(
+  ['衆議院', '参議院'].flatMap(h => [
+    [`${h}で議決不要`, `${h}で、採決しないことに`],
+    [`${h}で審議未了`, `${h}で、話し合いが終わらないままに`],
+    [`${h}で閉会中審査`, `${h}で、継続審議に`]
+  ])
+);
+const plainWord = w => PLAIN_WORD.get(w) || w;
+const plainSaid = t => PLAIN_SAID.get(t) || t;
+const saidDone = t => (PLAIN_SAID.has(t) ? `${PLAIN_SAID.get(t)}なりました` : `${t}${/(?:提出|付託|可決|否決|修正|議決|公布)$/.test(t) ? 'されました' : 'となりました'}`);
+/** 画面に出さない、国会の記録だけのことば（人が書いた説明の「採決しないこと（議決不要）」は、ことばの説明なのでよい） */
+const DIET_WORDS = /(?:未了|本院議了|衆議院議了|参議院議了|(?<!採決しないこと（)議決不要|閉会中審査)/;
 /** 画面と同じ決まり：動いている（最後の段階の前で、審議が止まっていない）案件か */
 const isMovingMatter = m => m.cur < m.steps.length - 1 && !stopOf(m);
 
@@ -203,6 +244,65 @@ const groupAt = (sources, today) => {
 };
 /** 集めた日時の書き方（lib/dates.ts の collectedText と同じ決まり。docs/dates.md）。「12月3日（木）5:33（きょう）」 */
 const agoAt = (iso, today) => forms.collectedText(iso, today);
+/**
+ * 集めた日が、画面の日より1週間より前なら、その日の書き方と、何日前か（lib/stale.ts の staleOf と同じ決まり）。新しければ null。
+ * 人が法律と法案だけを書き足した日は、案件の記録が動きの一覧より新しいので、「きょう」（いちばん新しい記録の日）から見ると一覧が古いことがある
+ */
+const staleAt = (iso, today) => {
+  const { ymd } = jst(iso);
+  const age = daysUntil(ymd, today);
+  return age > 7 ? { day: forms.dayText(ymd, today), age } : null;
+};
+/**
+ * いちばん新しい情報を集めた日時（lib/watch.ts の checkedAt と同じ決まり）：動き・補助金と、それよりあとの日に入った分（法律と法案の記録）。
+ * 案件の記録（matters.json）が、動きと同じ日のものなら数えない（同じ回の収集の、少しあとの時刻なので）
+ */
+const newestAt = data => {
+  const at = [data.updates.generatedAt, data.jgrants && data.jgrants.generatedAt].filter(Boolean).sort().pop();
+  const m = data.matters && data.matters.generatedAt;
+  return m && m > at && jst(m).ymd > jst(data.updates.generatedAt).ymd ? m : at;
+};
+/**
+ * 動きを集めた日よりあとの分として入っているもの（yukue/shared/recorded.ts の laterRecords と同じ決まりを、こちらで別に書いたもの）：
+ * 国会の法律と法案（案件の記録を読んだ日）と、人が書いた動き（動きの日付と、変わることを確かめた日）。いつまでの分かと、何が入っているか。無ければ null
+ */
+const laterOf = data => {
+  const from = jst(data.updates.generatedAt).ymd;
+  const bills = ((data.matters && data.matters.items) || []).filter(m => m.origin === 'bill');
+  const billIds = new Set(bills.flatMap(m => [m.id, ...m.updateIds]));
+  const billDay = bills.length ? jst(data.matters.generatedAt).ymd : '';
+  const newer = data.updates.items
+    .filter(u => u.sourceId === 'curated' || u.sourceId === 'shugiin')
+    .map(u => {
+      const bill = billIds.has(u.id);
+      const own = u.sourceId === 'curated' ? [u.date, ...(u.changes || []).map(c => c.checked)] : [];
+      return { bill, type: u.type, day: [...own, bill ? billDay : ''].sort().pop() };
+    })
+    .filter(x => x.day > from);
+  if (!newer.length) return null;
+  const rest = new Set(newer.filter(x => !x.bill).map(x => x.type));
+  const known = [['law', '法律'], ['budget', '予算'], ['tax', '税'], ['system', '制度'], ['grant', '補助金']];
+  const words = [...known.filter(([t]) => rest.has(t)).map(([, w]) => w), ...([...rest].some(t => !known.some(([k]) => k === t)) ? ['発表'] : [])];
+  const law = newer.some(x => x.bill) ? '法律・法案' : '';
+  return { ymd: newer.map(x => x.day).sort().pop(), what: words.length ? [law, `${words.join('・')}のおもな動き`].filter(Boolean).join('と、') : `${law}の動き` };
+};
+/**
+ * 載せている情報が古いときに、帯が言う文（components/StaleLine.tsx と同じ決まり）。電話の幅（narrow）では短い形。古くなければ null。
+ * page は画面の名前（checks/shared/pages.cjs の pagesOf）：「政策の動き」（ふだんのページ）は、法律と法案の記録がいつまでのものか。
+ * 制度をさがす（どの表示でも）は、電話の幅では、はじめの文だけ
+ */
+const staleLineOf = (data, today, narrow, page = '') => {
+  const bills = page === '政策の動き' && data.matters && staleAt(data.matters.generatedAt, today);
+  if (bills && narrow) return `${bills.day}までの記録です。`;
+  if (bills && jst(data.matters.generatedAt).ymd !== jst(data.updates.generatedAt).ymd) return `法律と法案の記録は、${bills.day}までのものです（${bills.age}日前）。そのあとの動きは、入っていません。`;
+  const old = staleAt(data.updates.generatedAt, today);
+  if (!old) return null;
+  const later = laterOf(data);
+  if (narrow && /^(?:制度をさがす|すべての制度|受付中の補助金)/.test(page)) return `${old.day}までの情報です。`;
+  if (narrow) return `${old.day}までの情報です。そのあとの分は、${later ? 'おもな動きだけです' : '入っていません'}。`;
+  const rest = later ? `そのあとの分は、${later.what}だけが入っています（${forms.dayText(later.ymd, today)}まで）。` : 'そのあとの動きや補助金は、入っていません。';
+  return `載せている情報は、${old.day}までのものです（${old.age}日前）。${rest}`;
+};
 /**
  * 書体がそろうのを待つ。共通の準備（scripts/lib/faces.cjs）の settle を呼ぶ：サイトの書体の文脈では、書体は文書のはじめから入り、
  * 測る呼び出しも自分でそろえる。ここでは、それを先に済ませる。書体を配らないビルドや、ほかの状態の文脈では、すぐ戻る
@@ -250,7 +350,7 @@ const yenText = yen => {
 module.exports = {
   BASE, SHOTS, VIEWS, SITE, VIEW_TITLES, SIZES, SCHEMES, HOUR_MS, DAY_MS, JARGON,
   check, skip, inPart, tally, failures, skipped,
-  LIVE, spyLive, liveLog, settleSay, upOpen, upFill,
-  listedGrants, pickByTheme, STOPPED, stopOf, isMovingMatter, daysUntil, jst, todayJst, heldOf, groupAt, agoAt, norm, progRules,
+  LIVE, spyLive, liveLog, settleSay, UP_LIST, upAt, listOnly, viewSel, upOpen, upFill,
+  listedGrants, pickByTheme, STOPPED, stopOf, plainWord, plainSaid, saidDone, DIET_WORDS, isMovingMatter, daysUntil, jst, todayJst, heldOf, groupAt, agoAt, staleAt, newestAt, laterOf, staleLineOf, norm, progRules,
   fontsSettled, useFaces, getJson, yenText
 };

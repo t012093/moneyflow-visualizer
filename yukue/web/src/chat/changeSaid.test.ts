@@ -1,0 +1,299 @@
+import { describe, expect, it } from 'vitest';
+import type { AppData } from '../data/load.ts';
+import { buildModel } from '../data/model.ts';
+import { rowKey } from '../lib/changes.ts';
+import { AppStore, type Env } from '../state/store.ts';
+import { appData, matter, program, update } from '../test/fixtures.ts';
+import type { Change, Matter, UpdateItem } from '../types.ts';
+import { changeNamed, changeSaid, changesFor, changesWith, partsOf, spokenWords } from './changeSaid.ts';
+import { localAnswer } from './local.ts';
+import { screenLabel } from './screen.ts';
+import type { ChatContext, ChatReply } from './types.ts';
+
+/** 質問が、人が書いた「変わること」のどれを言っているか（changeSaid.ts）と、その答え方（local.ts の changeFirst・changeLate・ansOpenedMove）。作ったデータで */
+const TODAY = '2026-12-31';
+const change = (name: string, over: Partial<Change> = {}): Change => ({ name, to: '新しくする', start: { none: '記載なし' }, checked: TODAY, ...over });
+const STEPS = ['国会審議', '成立', '公布', '施行'];
+type Fate = 'law' | 'lost' | 'open' | 'plan';
+/** 動き1件と、その案件。law は公布された法律、lost は未了の法案、open は審議中の法案、plan は政府の案 */
+function move(id: string, title: string, fate: Fate, changes: Change[], over: Partial<UpdateItem> = {}): { u: UpdateItem; m: Matter | null } {
+  const stage = fate === 'plan' ? { steps: ['要望', '閣議決定', '国会審議', '成立', '施行'], index: 1, label: '閣議決定' } : { steps: STEPS, index: fate === 'law' ? 2 : 0, label: { law: '公布', lost: '未了', open: '参議院で審議中' }[fate] };
+  const u = update({
+    id: `curated:${id}`,
+    sourceId: 'curated',
+    title,
+    type: fate === 'plan' ? 'tax' : 'law',
+    date: '2026-12-18',
+    ministry: fate === 'plan' ? '財務省' : '衆議院議員提出の法案',
+    summary: `${title}の説明です。`,
+    qa: { what: `${title}で変わることの説明です。`, who: 'みんなです。', when: 'まだ決まっていません。' },
+    stage,
+    links: [{ name: '公式ページ', url: `https://example.go.jp/${id}` }],
+    changes,
+    ...over
+  });
+  const m = fate === 'plan' ? null : matter({ id: `gian:shu-222-${id}`, title: over.originalTitle ?? title, type: 'law', origin: 'bill', steps: STEPS, cur: stage.index, updateIds: [u.id], updatedAt: u.date, ...(fate === 'lost' ? { stop: '未了' } : {}) });
+  return { u, m };
+}
+const MOVES = [
+  move('vat', '飲食料品の消費税率を下げる法律が公布', 'law', [
+    change('飲食料品の消費税', { aka: ['食料品の消費税'], from: '8%', to: '1%', start: { on: '2027-04-01' } }),
+    change('働く人への支援金', { to: '最大2.7万円', start: { fy: 2027 }, qa: { what: '働く人に、支援金が出ます。', when: '2027年度からです。' } })
+  ]),
+  move('taiko', '税制改正の大綱を閣議決定', 'plan', [
+    change('ベビーシッターの利用料', { aka: ['ベビーシッター代'], to: '20%を税金から引く', start: { on: '2028-01-01' }, qa: { what: '利用料の20%を、所得税から引きます。減税になります。', who: '子どもを預ける人です。', when: '2028年1月1日（土）からです。' } }),
+    change('電気自動車の重量税', { aka: ['EVの重量税', '電気自動車の増税'], to: '年3,000円から9,400円', label: '上乗せ', start: { on: '2028-05-01' }, qa: { what: '重量税に、車の重さで決まる額を上乗せします。', who: '電気自動車を持つ人です。', when: '2028年5月1日（月）からです。' } })
+  ]),
+  move('seats', '衆議院の議員を減らす法律が成立', 'law', [change('衆議院の議員の数', { aka: ['議員定数の削減'], from: '465人', to: '434人' })]),
+  move('ship', '貿易保険の法律が成立', 'law', [change('貨物と船の保険', { aka: ['船の保険'], to: '国が引き受ける範囲を広げる' })]),
+  move('land', '外国人の土地の法律案、成立せず', 'lost', [change('外国の人や会社が持つ土地', { aka: ['外国人土地法'], to: '土地を持つ権利を制限する' })], { originalTitle: '外国人土地法の改正に関する法律案' }),
+  move('jido1', '障害のある子どもの手当の法律案（12月4日提出）、成立せず', 'lost', [change('障害のある子どもの手当', { aka: ['障害児の手当'], to: '所得の制限をなくし、保護者の負担を減らす' })]),
+  move('jido2', '障害のある子どもの手当の法律案（11月18日提出）、成立せず', 'lost', [change('障害のある子どもの手当', { aka: ['障害児の手当'], to: '所得の制限をなくし、保護者の負担を減らす' })], { date: '2026-11-18', ministry: '参議院議員提出の法案' }),
+  move('pay', '検察官の給料を変える法律が公布', 'law', [change('検察官', { aka: ['検察官の給料'], group: '公務員の給料', to: '給料の額を変える' })]),
+  move('kokuseki', '日本の国籍を取る条件の法律案', 'open', [change('日本の国籍を取る条件', { aka: ['帰化の条件'], to: '永住者として5年以上住むこと' })], { originalTitle: '国籍法の一部を改正する法律案' }),
+  move('undo', '選挙運動の年齢を下げる法律案', 'open', [change('選挙運動をしてよい年齢', { aka: ['選挙運動の年齢'], from: '18歳から', to: '15歳になった後の、最初の4月から' })]),
+  move('yosan', '令和9年度予算の政府案を閣議決定', 'plan', [change('2027年度の国の予算', { from: '122.3兆円', to: '151.7兆円' })], { type: 'budget' })
+];
+const DATA = appData({
+  updates: { generatedAt: `${TODAY}T01:00:00.000Z`, items: [...MOVES.map(x => x.u), update({ id: 'press:1', title: 'ガソリンの価格を調べた結果', date: '2026-12-16', summary: 'ガソリンと電気自動車の数を調べました。' })] },
+  matters: { generatedAt: `${TODAY}T01:00:00.000Z`, items: MOVES.flatMap(x => (x.m ? [x.m] : [])) },
+  programs: [program({ id: 'jidou', name: '児童手当', scene: '子どもを育てているとき' })]
+});
+const UPDATES = DATA.updates.items;
+const said = (q: string) => {
+  const hit = changeSaid(q, UPDATES);
+  return hit && { key: rowKey(hit.u, hit.i).replace('curated:', ''), only: hit.only, turn: hit.turn };
+};
+
+/** 作ったデータの画面（会話に渡すもの）。at は、先に開いておくもの */
+function ctxOf(at?: (s: AppStore) => void, data: AppData = DATA): ChatContext {
+  const now = new Date(`${TODAY}T10:00:00+09:00`);
+  const model = buildModel(data, undefined, now.getTime());
+  const env: Env = { readHash: () => 'updates', writeHash: () => undefined, isOverlay: () => false, now: () => now };
+  const store = new AppStore(model, env);
+  at?.(store);
+  return { model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY };
+}
+/** 作ったデータで聞く */
+const ask = (q: string, at?: (s: AppStore) => void, data: AppData = DATA): ChatReply => localAnswer(q, ctxOf(at, data));
+const runs = (a: ChatReply) => [a.action, ...(a.actions ?? [])].flatMap(x => (x ? [x.run] : []));
+
+describe('質問が言っている「変わること」', () => {
+  it('呼び方は「の」「・」「、」で区切って、ことばに。つなぎのことばと（ ）の中は除く', () => {
+    expect(partsOf('衆議院の議員の数')).toEqual(['衆議院', '議員', '数']);
+    expect(partsOf('結婚などの前の名字（旧姓）の使用')).toEqual(['結婚など', '前', '名字', '使用']);
+    expect(partsOf('重要な施設のまわりの土地')).toEqual(['重要な施設', '土地']);
+    expect(partsOf('ベビーシッターと、家事サービス')).toEqual(['ベビーシッターと', '家事サービス']);
+  });
+
+  it('名前か、ほかの呼び方のことばが、順番にかかわらず、ぜんぶあれば当たる。いくつも当たれば、長いほう', () => {
+    expect(said('EVの重量税は上がる？')).toEqual({ key: 'taiko~2', only: true, turn: true });
+    expect(said('重量税はEVだと上がる？')?.key).toBe('taiko~2');
+    expect(said('食料品の消費税はいつから？')?.key).toBe('vat');
+    expect(said('重量税は？')).toBeNull();
+    expect(said('ベビーシッター代は税金から引ける？')).toEqual({ key: 'taiko', only: true, turn: false });
+    // 予算の総額は、専用の規則がある（chat/draftBudget.ts）
+    expect(said('2027年度の国の予算は？')).toBeNull();
+  });
+
+  it('「削減」「増税」のような、変わることのことばは、「減る？」「増やす？」のような言い方にも', () => {
+    for (const q of ['議員定数の削減は？', '議員定数は減る？', '議員定数は削る？']) expect(said(q)?.key, q).toBe('seats');
+    expect(said('議員定数は？')).toBeNull();
+  });
+
+  it('「年齢」は、「何歳から？」「17歳でもできる？」のような聞き方にも。言っている年齢は、ほかの話とみなさない', () => {
+    for (const q of ['選挙運動の年齢は？', '選挙運動は何歳から？', '何歳から選挙運動していい？', '15歳で選挙運動できるの？', '17歳は選挙運動できる？']) expect(said(q), q).toMatchObject({ key: 'undo', only: true });
+    expect(said('選挙運動は？')).toBeNull();
+    expect(said('東京都で、17歳は選挙運動できる？')).toMatchObject({ key: 'undo', only: false });
+    // 「2歳児」は、年齢ではなく、子どものこと
+    expect(said('2歳児と選挙運動に行ける？')).toBeNull();
+  });
+
+  it('ほかの話が混ざっているか（only）と、変わることを聞いているか（turn）', () => {
+    expect(said('検察官の給料はどうなった？')).toEqual({ key: 'pay', only: true, turn: true });
+    expect(said('東京都の検察官の給料はどうなった？')).toMatchObject({ only: false });
+    expect(said('食料品の消費税')).toEqual({ key: 'vat', only: true, turn: false });
+  });
+
+  it('1行で並べるもの（group）の短い名前だけでは、当てない。1字のことばは、ほかのことばの一部なら、当てない', () => {
+    expect(said('検察官は何人？')).toBeNull();
+    expect(said('船の保険は変わる？')?.key).toBe('ship');
+    expect(said('船保険は変わる？')?.key).toBe('ship');
+    expect(said('船員保険は変わる？')).toBeNull();
+  });
+
+  it('法律の名前は、呼び方に書いてあるものだけ（ほかは、法案のさがし方で）', () => {
+    expect(said('外国人土地法は改正される？')?.key).toBe('land');
+    expect(said('食料品の消費税法の改正は？')).toBeNull();
+    expect(said('食料品の消費税が下がる方法は？')?.key).toBe('vat');
+  });
+
+  it('同じ名前の案が2つ（衆議院と参議院）なら、新しいほうと、もう1つ。中身のちがうものが同じ長さで当たれば、決めない', () => {
+    const hit = changeSaid('障害児の手当はどうなった？', UPDATES)!;
+    expect([hit.u.id, hit.twins.map(t => t.u.id)]).toEqual(['curated:jido1', ['curated:jido2']]);
+    const two = [move('a', 'A', 'law', [change('港の利用料')]).u, move('b', 'B', 'law', [change('利用料の港')]).u];
+    expect(changeSaid('港の利用料は？', two)).toBeNull();
+  });
+
+  it('書いてあることからさがす：ことばが、ぜんぶある変更を、新しい順に。1字のことばでは、さがさない', () => {
+    expect(changesWith(['所得', '制限'], UPDATES).map(r => r.u.id)).toEqual(['curated:jido1', 'curated:jido2']);
+    expect(changesWith(['重さ'], UPDATES).map(r => rowKey(r.u, r.i))).toEqual(['curated:taiko~2']);
+    expect(changesWith(['重さ', '港'], UPDATES)).toEqual([]);
+    expect(changesWith(['船'], UPDATES)).toEqual([]);
+    expect(changesWith([], UPDATES)).toEqual([]);
+  });
+
+  it('ほかの規則で答えられない質問：変わることを聞いていて、何のことかが決まるときだけ', () => {
+    const at = (q: string, words: string[]) => {
+      const { words: w, refs, main } = changesFor(q, words, UPDATES);
+      return [w.join('+'), refs.map(r => rowKey(r.u, r.i).replace('curated:', '')).join(), main];
+    };
+    // 2つのことばが、どちらもある。変わることのことば（「制限」「規制」）は、当たれば数え、当たらなければ除いてさがし直す。「法律」は、数えない
+    expect(at('子どもの手当の制限はなくなる？', ['子ども', '手当', '制限'])).toEqual(['子ども+手当+制限', 'jido1,jido2', false]);
+    expect(at('子どもの手当の規制はなくなる？', ['子ども', '手当', '規制'])).toEqual(['子ども+手当', 'jido1,jido2', false]);
+    expect(at('重量税の車の重さの法律は？', ['重量税', '重さ', '法律'])).toEqual(['重量税+重さ', 'taiko~2', false]);
+    // 1つだけなら、呼び方のはじめのことば（main）か、その変更にしか書いていないことば
+    expect(at('電気自動車はどうなる？', ['電気自動車'])).toEqual(['電気自動車', 'taiko~2', true]);
+    expect(at('国籍法の動きは？', ['国籍法'])).toEqual(['国籍法', 'kokuseki', false]);
+    // ほかの動きにも出てくることばは、何のことか決まらない
+    expect(at('ガソリンの法律は？', ['ガソリン'])).toEqual(['ガソリン', '', false]);
+    // 変わることを聞いていない
+    expect(at('電気自動車がほしい', ['電気自動車'])).toEqual(['', '', false]);
+    expect(at('法律の改正は？', ['法律', '改正'])).toEqual(['', '', false]);
+  });
+
+  it('当たったことばの言い方：「の」でつながっていれば、質問で打ったまま、ひとつづきに', () => {
+    expect(spokenWords('所得の低い世帯への給付金は？', ['所得', '低い世帯へ', '給付金'])).toEqual(['所得の低い世帯への給付金']);
+    expect(spokenWords('ＥＶの重量税は上がる？', ['重量税', 'ev'])).toEqual(['EVの重量税']);
+    expect(spokenWords('議員の定数は？', ['議員', '定数'])).toEqual(['議員の定数']);
+    expect(spokenWords('重量税はEVだと上がる？', ['ev', '重量税'])).toEqual(['ev', '重量税']);
+  });
+
+  it('名前そのもの（画面のボタンが、かぎかっこで引く）', () => {
+    expect(changeNamed('電気自動車の重量税', UPDATES)).toMatchObject({ u: { id: 'curated:taiko' }, i: 1 });
+    expect(changeNamed('障害のある子どもの手当', UPDATES)?.u.id).toBe('curated:jido1');
+    expect(changeNamed('重量税', UPDATES)).toBeNull();
+  });
+});
+
+describe('変わることの答え', () => {
+  it('変わることが1つの動きなら、その動きの説明。いくつもある動きなら、聞かれた1つだけ', () => {
+    const seats = ask('議員定数は減る？');
+    expect(seats.text).toContain('衆議院の議員を減らす法律が成立で変わることの説明です。');
+    expect(seats.action?.run).toEqual({ kind: 'update', id: 'curated:seats' });
+    const ev = ask('EVの重量税は上がる？');
+    expect(ev.text.split('\n')).toEqual([
+      '「電気自動車の重量税」は、政府の案（税制改正の大綱を閣議決定）に入っています。',
+      '・いくら：年3,000円から9,400円を上乗せ',
+      '・何が変わる：重量税に、車の重さで決まる額を上乗せします。',
+      '・だれに関係：電気自動車を持つ人です。',
+      '・いつから：2028年5月1日（月）からです。',
+      'いまの段階は「閣議決定」です。国会で可決されると、決まります。'
+    ]);
+    expect(ev.action?.run).toEqual({ kind: 'update', id: 'curated:taiko~2' });
+    expect(ev.text).not.toContain('ベビーシッター');
+  });
+
+  it('同じ名前の案が2つあれば、もう1つのことも、ボタンも', () => {
+    const a = ask('障害児の手当の所得制限はなくなる？');
+    expect(a.text).toContain('同じ名前の案が、ほかにもあります。\n・障害のある子どもの手当の法律案（11月18日提出）、成立せず（参議院議員提出の法案）');
+    expect(runs(a)).toEqual([{ kind: 'update', id: 'curated:jido1' }, { kind: 'update', id: 'curated:jido2' }]);
+  });
+
+  it('画面のボタンが引く名前（「電気自動車の重量税」をわかりやすく説明して）', () => {
+    expect(ask('「電気自動車の重量税」をわかりやすく説明して').action?.run).toEqual({ kind: 'update', id: 'curated:taiko~2' });
+    expect(ask('「ベビーシッターの利用料」をわかりやすく説明して').text).toContain('利用料の20%を、所得税から引きます。');
+  });
+
+  it('答えられない質問に、ことばが書いてある変わることを、短く足す：同じ名前の案は1行に。どちらのことばで当たったかを言う', () => {
+    const a = ask('保護者の負担は変わる？');
+    expect(a.text.split('\n')).toEqual([
+      'この質問には、決まった規則では答えられません。「保護者」「負担」の両方が出てくるのは、次の動きの説明です。',
+      '・障害のある子どもの手当：所得の制限をなくし、保護者の負担を減らす（法律にならなかった案が2つ）'
+    ]);
+    expect(runs(a)[0]).toEqual({ kind: 'update', id: 'curated:jido1' });
+    // ことばが1つ：その変更にしか書いていないことばと、呼び方のはじめのことば
+    expect(ask('永住者の条件は変わる？').text).toBe('この質問には、決まった規則では答えられません。「永住者」ということばは、次の動きの説明に出てきます。\n・日本の国籍を取る条件：永住者として5年以上住むこと（国会に出ている案）');
+    expect(ask('食料品はいつから安くなる？').text).toBe('この質問には、決まった規則では答えられません。「食料品」のことは、次の動きの説明にあります。\n・飲食料品の消費税：8%から1%に（成立した法律。2027年4月1日（木）から）');
+    // 変わることを聞いていなければ、足さない
+    expect(ask('永住者に会いたい').text).not.toContain('次の動きの説明');
+  });
+
+  it('短く足すとき、だれが使えるか・対象かを聞かれていて、当たるものが1つなら、だれに関係するかも。成立しなかった案には、出さない', () => {
+    const lines = (q: string): string[] => ask(q).text.split('\n').filter(l => l.startsWith('・'));
+    const plan = '・ベビーシッターの利用料：20%を税金から引く（政府の案。2028年1月1日（土）から）';
+    expect(lines('ベビーシッターの減税はだれが使える？')).toEqual([plan, '・だれに関係：子どもを預ける人です。']);
+    expect(lines('ベビーシッターの減税は始まる？')).toEqual([plan]);
+    expect(lines('保護者の負担はだれが減る？')).toEqual(['・障害のある子どもの手当：所得の制限をなくし、保護者の負担を減らす（法律にならなかった案が2つ）']);
+  });
+
+  it('政府の案が、そのあとどうなったか：成立した予算を案と言わず、記録が古くて分からなければ、分からないと言う', () => {
+    const steps = ['概算要求', '政府案', '国会審議', '成立', '執行', '決算'];
+    const { u } = move('nendo', '2027年度の国の予算の政府案を閣議決定', 'plan', [
+      change('2027年度の国の予算の額', { from: '122.3兆円', to: '151.7兆円', start: { month: '2027-04' }, qa: { what: '予算が増えます。', who: 'みんなです。', when: '2027年4月からです。' } }),
+      change('学校給食の補助', { to: '月5,200円', start: { fy: 2027 } })
+    ], { type: 'budget', stage: { steps, index: 1, label: '政府案を閣議決定' } });
+    const at = (day: string, cur: number, seen = day): ((q: string) => ChatReply) => {
+      const m = matter({ id: 'm:budget', title: '2027年度予算', type: 'budget', steps, cur, updateIds: [u.id], events: [{ date: '2026-12-18', at: 1, text: '政府案を閣議決定' }, ...(cur > 1 ? [{ date: '2027-03-26', at: cur, text: steps[cur]! }] : [])], updatedAt: seen });
+      const data = { ...DATA, updates: { generatedAt: `${seen}T01:00:00.000Z`, items: [u] }, matters: { generatedAt: `${seen}T01:00:00.000Z`, items: [m] } };
+      return q => localAnswer(q, { ...ctxOf(undefined, data), today: day });
+    };
+    const said = (ask: (q: string) => ChatReply): string[] => ask('「学校給食の補助」をわかりやすく説明して').text.split('\n');
+    const now = said(at(TODAY, 1));
+    expect([now[0], now.at(-1)]).toEqual(['「学校給食の補助」は、政府の案（2027年度の国の予算の政府案を閣議決定）に入っています。', 'いまの段階は「政府案を閣議決定」です。国会で可決されると、決まります。']);
+    // 国会に出したあとは、いまの段階のことばだけ
+    expect(said(at('2027-03-26', 2)).at(-1)).toBe('いまの段階は「国会審議」です。');
+    const done = said(at('2027-03-31', 3));
+    expect([done[0], done.at(-1)]).toEqual(['「学校給食の補助」は、成立した予算（2027年度の国の予算の政府案を閣議決定）に入っています。', 'いまの段階は「成立」です。']);
+    // 年度が始まったのに、記録は12月のまま
+    const old = said(at('2027-04-10', 1, TODAY));
+    expect(old[0]).toBe('「学校給食の補助」は、政府の案（2027年度の国の予算の政府案を閣議決定）に入っていました。決まったかどうかは、この記録では分かりません。');
+    expect(old.at(-1)).toBe('2026年12月31日（木）までの記録では、「政府案を閣議決定」の段階です。そのあとの動きは、入っていません。');
+    // 短い行でも。いつからかは、決まったかどうかが分からないので、言わない
+    const row = (ask: (q: string) => ChatReply): string => ask('給食の値段は下がる？').text.split('\n').find(l => l.startsWith('・')) ?? '';
+    expect(row(at(TODAY, 1))).toBe('・学校給食の補助：月5,200円（政府の案。2027年度から）');
+    expect(row(at('2027-03-31', 3))).toBe('・学校給食の補助：月5,200円（成立した予算。2027年度から）');
+    expect(row(at('2027-04-10', 1, TODAY))).toBe('・学校給食の補助：月5,200円（政府の案だったもの。決まったかどうかは、この記録では分かりません）');
+  });
+
+  it('当たる変わることが多すぎれば（4つ以上）、足さない', () => {
+    const many = ['港', '橋', '道', '川'].map((w, i) => move(`m${i}`, `${w}の法律`, 'law', [change(`${w}の利用料`, { to: '通行料をなくす' })]));
+    const some = (n: number): AppData => ({ ...DATA, updates: { ...DATA.updates, items: many.slice(0, n).map(x => x.u) }, matters: { ...DATA.matters, items: many.slice(0, n).map(x => x.m!) } });
+    expect(ask('利用料の通行料は変わる？', undefined, some(3)).text.split('\n').slice(1)).toEqual(['・港の利用料：通行料をなくす（成立した法律）', '・橋の利用料：通行料をなくす（成立した法律）', '・道の利用料：通行料をなくす（成立した法律）']);
+    expect(ask('利用料の通行料は変わる？', undefined, some(4)).text).not.toContain('次の動きの説明');
+  });
+});
+
+describe('いくつもの中身がある動きの、1つの行を読んでいるとき', () => {
+  const row = (key: string) => (s: AppStore) => s.readChange(key, true);
+  it('名前を言わない質問は、その行のこと', () => {
+    for (const q of ['いつから？', '何が変わるの？', 'だれに関係する？', 'くわしく教えて']) {
+      const a = ask(q, row('curated:taiko~2'));
+      expect(a.text, q).toContain('・いつから：2028年5月1日（月）からです。');
+      expect(a.text, q).not.toContain('ベビーシッター');
+    }
+    expect(ask('いつから？', row('curated:taiko')).text).toContain('・いつから：2028年1月1日（土）からです。');
+    // 「この件」も
+    expect(ask('この件をわかりやすく説明して', row('curated:taiko~2')).text).toContain('重量税に、車の重さで決まる額を上乗せします。');
+    // 答えが載っていないこと
+    expect(ask('財源は？', row('curated:taiko~2')).text.split('\n')[0]).toBe('いま開いている「電気自動車の重量税」のことで、載せているのは次のとおりです。ここにないことは、公式ページで確かめてください。');
+  });
+
+  it('動きの名前だけで開いたときと、一覧の行は、その動きの全体のこと', () => {
+    const whole = ask('何が変わるの？', s => s.openUpdate('curated:taiko')).text;
+    expect(whole).toContain('税制改正の大綱を閣議決定で変わることの説明です。');
+    expect(ask('何が変わるの？', s => (s.showUpdates('tax', 'all'), s.toggleUp('curated:taiko'))).text).toBe(whole);
+  });
+
+  it('「いま見ている画面」は、行の名前を先に言う（長い1行の終わりが切れても、残る）。動きの題は、かっこの中', () => {
+    expect(ctxOf(row('curated:taiko~2')).screen).toBe('政策の動き › 電気自動車の重量税（税制改正の大綱を閣議決定）');
+    expect(ctxOf(row('curated:taiko')).screen).toBe('政策の動き › ベビーシッターの利用料（税制改正の大綱を閣議決定）');
+    // 変わることが1つの動きと、動きの名前だけで開いたときは、題
+    expect(ctxOf(row('curated:seats')).screen).toBe('政策の動き › 衆議院の議員を減らす法律が成立');
+    expect(ctxOf(s => s.openUpdate('curated:taiko')).screen).toBe('政策の動き › 税制改正の大綱を閣議決定');
+  });
+
+  it('ほかの行のことを名前で聞かれたら、そちらのこと', () => {
+    expect(ask('ベビーシッター代はいつから引ける？', row('curated:taiko~2')).text).toContain('・いつから：2028年1月1日（土）からです。');
+  });
+});

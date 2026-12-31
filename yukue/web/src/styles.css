@@ -305,6 +305,8 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--fill)}
 /* AIが書いた文の印（components/UpdateBits.tsx の AiTag）：ほかの印とちがう、細いふちの小さな札。題や文のすぐあとに置く */
 .up-ai{display:inline-block;margin-left:8px;padding:0 10px;border:1px solid var(--dot-line);border-radius:13px;color:var(--quiet);font-size:15px;font-weight:500;line-height:1.55;letter-spacing:.02em;white-space:nowrap;text-decoration:none;vertical-align:.12em}
 a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
+/* 下線のある題と札のあいだの空白：下線は、中の箱へは伝わらないので、空白には引かれない */
+.ai-gap{display:inline-block;white-space:pre}
 .ai-help{font-size:16px;line-height:1.7;color:var(--quiet)}
 .ai-help .lnk{margin-left:.6em}
 /* 出典・公式のページへのリンク（components/Bits.tsx の SrcLink・OfficialLink） */
@@ -349,6 +351,9 @@ a.up-ai:hover{border-color:var(--ink);color:var(--ink)}
   .nav-n{border:1px solid CanvasText}
   .brand-mark path{stroke:CanvasText}
   .skip,.tip{border:1px solid CanvasText}
+  /* この表示では、ブラウザーが、字の行ごとに、下へ地の色を塗ってから字を描く。大きな数字の行は地も高く、上の行の字をかくすので、
+     数字には塗らせず、同じ色を自分で指定する（リンクとボタンの中の数字は、その色のまま） */
+  .n:not(:is(a,button) .n){forced-color-adjust:none;color:CanvasText}
 }
 
 /* ---------- 印刷 ----------
