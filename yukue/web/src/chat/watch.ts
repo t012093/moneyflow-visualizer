@@ -352,7 +352,9 @@ function pickMatter(body: string, quoted: string | undefined, min: number, ctx: 
   const { model } = ctx;
   const all = matterPool(ctx);
   if (quoted) {
-    const exact = all.find(m => titlesOf(m, ctx).includes(quoted));
+    // 字がそのままのものを先に。無ければ、年の数の書き方などだけがちがうもの（国会の題は「令和八年度」）
+    const key = nameKey(quoted);
+    const exact = all.find(m => titlesOf(m, ctx).includes(quoted)) ?? all.find(m => titlesOf(m, ctx).some(t => nameKey(t) === key));
     if (exact) return exact;
     const u = model.updates.find(x => x.title === quoted);
     if (u) return model.matterOf(model.matterIdOf(u.id));
@@ -373,10 +375,10 @@ function pickMatter(body: string, quoted: string | undefined, min: number, ctx: 
 /** 話題のことばをさがす題：「…を受けられる環境の整備を図るための…」の「環境」は、環境問題のことではないので除く */
 export const topicTitle = (title: string): string => title.replace(/(?<=[るたい])環境(?=の整備|を整)/g, '');
 
-/** 名前（body）が、案件の題（か、その動きの題）にどれだけ似ているか（nameScorer） */
+/** 名前（body）が、案件の題（か、その動きの題）にどれだけ似ているか（nameScorer）。年の数は、どちらも算用数字にそろえる（国会の題は「令和八年度」） */
 function likenessTo(body: string, ctx: ChatContext): (m: Matter) => number {
-  const scoreOf = nameScorer(body);
-  return m => Math.max(...titlesOf(m, ctx).map(t => scoreOf(topicTitle(t))));
+  const scoreOf = nameScorer(yearDigits(body));
+  return m => Math.max(...titlesOf(m, ctx).map(t => scoreOf(topicTitle(yearDigits(t)))));
 }
 
 /** 法案として聞かれたときに答えてよい案件：国会の議案（whoOf・origin）、予算、題が「…法律案」の動き。省令の意見募集・会議の発表などは、ちがう */

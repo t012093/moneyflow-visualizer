@@ -104,9 +104,11 @@ function Line({ l, today }: { l: ChangeLine; today: string }) {
   // AIが書いた題は、題のあとの札と、ボタンの読み上げの名前の印で分かるように
   const ai = !l.c && !!l.u && aiTitle(l.u);
   const of = aiMarked(l.name, ai);
+  // 何が変わるか・終わり方の書かれていない行は、題を横いっぱいに
+  const bare = !l.to && !l.end;
   return (
     <li className="chg-l" id={rowId(l.key)}>
-      <div className="chg-lr">
+      <div className={bare ? 'chg-lr is-bare' : 'chg-lr'}>
         <p className="chg-ln">
           <Ja text={l.name} title />
           {ai && (
@@ -116,17 +118,19 @@ function Line({ l, today }: { l: ChangeLine; today: string }) {
             </>
           )}
         </p>
-        <p className="chg-w">
-          <Ja text={l.to} />
-          {l.end && (
-            <>
-              {' '}
-              <b>
-                <Ja text={l.end} />
-              </b>
-            </>
-          )}
-        </p>
+        {!bare && (
+          <p className="chg-w">
+            <Ja text={l.to} />
+            {l.end && (
+              <>
+                {' '}
+                <b>
+                  <Ja text={l.end} />
+                </b>
+              </>
+            )}
+          </p>
+        )}
         <RowToggle open={open} controls={bodyId(l.key)} of={of} onClick={toggle} />
       </div>
       <div className="chg-d" id={bodyId(l.key)} hidden={!open}>

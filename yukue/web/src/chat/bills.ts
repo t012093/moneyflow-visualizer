@@ -575,13 +575,16 @@ function ansContent(typed: string, ctx: ChatContext, hits: SiteHits, inside: (m:
   const quoted = /「(.+)」/.exec(typed)?.[1];
   const same = quoted && asksContent(typed) ? all.filter(b => b.l.title === quoted) : [];
   const twins = same.length > 1 ? same : [];
+  const whole = wholeName(plain(typed).replace(/[「」]/g, ''), all, CONTENT);
   // かぎかっこの題の動きがあれば、local.ts（quotedTitle）が答える。無ければ、案件の題（「「防衛省の職員の給与等に関する法律の一部を改正する法律」の内容は？」）
-  const name = twins.length ? (ctxMatter(ctx)?.title === quoted ? null : quoted!) : (billContent(typed) ?? (quoted && ctx.model.updates.some(u => u.title === quoted) ? null : wholeName(plain(typed).replace(/[「」]/g, ''), all, CONTENT)));
+  const name = twins.length ? (ctxMatter(ctx)?.title === quoted ? null : quoted!) : (billContent(typed) ?? (quoted && ctx.model.updates.some(u => u.title === quoted) ? null : whole));
   if (!name || !all.length) return null;
   const topic = lawAlone(typed, name, all);
   const full = /法$/.test(topic) && !holding(all, topic).length ? fullName(topic, all, ctx, false) : null;
   const near = !!full && !isShort(topic, full);
-  const found = twins.length ? twins : holding(all, full ?? topic);
+  // 題をそのまま言われたら、その題のものだけ（「…に関する法律」に、「…に関する法律の施行に伴う関係法律の整備…」は入れない）
+  const titled = all.filter(b => titleKey(b.l.title) === whole);
+  const found = twins.length ? twins : titled.length ? titled : holding(all, full ?? topic);
   const by = saidSponsor(typed);
   const his = by ? found.filter(b => by.test(b.m.id)) : found;
   const some = his.length ? his : found;

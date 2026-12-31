@@ -542,6 +542,21 @@ describe('名前や話題を言って、中身・出し手・審議を聞かれ�
     expect(two('内閣が出したスポーツの法案は何が変わるの？').text).toMatch(/^内閣が出した法案で、名前に「スポーツ」が入ったものは、記録にありません。\n.*名前に「スポーツ」が入った法案は、2件です。/s);
   });
 
+  it('題をそのまま言われたら、その1本。題のはじめが同じ、ほかの法律（「…の施行に伴う…」）は並べない', () => {
+    const [own, side] = ['海の記録の保存に関する法律', '海の記録の保存に関する法律の施行に伴う関係法律の整備に関する法律'];
+    const laws = [bill('kaku-222-31', own, '公布', { cur: 2 }), bill('kaku-222-32', side, '公布', { cur: 2 })];
+    const sea = asker(appData({ matters: { ...DATA.matters, items: laws.map(b => b.m) }, updates: { ...DATA.updates, items: laws.map(b => b.u) } }), DAY);
+    for (const title of [own, side]) {
+      for (const q of [`「${title}」をわかりやすく説明して`, `${title}の内容は？`, `「${title}」で何が変わる？`]) {
+        const a = sea(q);
+        expect(a.text.split('\n')[0], q).toContain(title);
+        expect(a.action?.run, q).toEqual({ kind: 'update', id: `gian:kaku-222-${title === own ? 31 : 32}` });
+      }
+    }
+    // 名前の一部だけなら、並べる
+    expect(sea('海の記録の法律の内容は？').text).toMatch(/2件です。/);
+  });
+
   it('言われた出し手のものが無ければ、そう言ってから、名前の合うもの。党の名前は、記録に無いので、そのとおりだとは言わない', () => {
     const other = (who: string): string => `${who}が出した法案で、名前に「スポーツ」が入ったものは、記録にありません。`;
     for (const [said, who] of [['内閣', '内閣'], ['政府', '内閣'], ['参議院議員', '参議院議員'], ['参院議員', '参議院議員']] as const) {
@@ -937,6 +952,17 @@ describe('題だけを載せている法案（何が変わるかを、まだ書�
   it('題の年の数が漢数字でも、そのまま聞ける', () => {
     const want = '「令和八年度における公債の発行の特例に関する法律案」は、いま「衆議院で継続審議」の段階です。';
     for (const q of ['令和八年度における公債の発行の特例に関する法律案は？', '令和8年度における公債の発行の特例に関する法律案は？', '「令和八年度における公債の発行の特例に関する法律案」は、その後どうなった？']) expect(lines(q)[0], q).toBe(want);
+    // ウォッチの頼みでも。似た年の、ほかの案件を足さない
+    const other = update({ id: 'jgrants:x', sourceId: 'jgrants', type: 'grant', title: '令和8年度における公募の特例事業', stage: { steps: ['公募中', '締切'], index: 0, label: '公募中' } });
+    const more = buildModel({ ...data, updates: { ...data.updates, items: [other, ...data.updates.items] } }, undefined, now.getTime());
+    const watch = (q: string): unknown => {
+      const s = new AppStore(more, { readHash: () => 'home', writeHash: () => undefined, isOverlay: () => false, now: () => now }).getState();
+      return localAnswer(q, { model: more, state: s, screen: screenLabel(more, s), today: DAY31 }).effects;
+    };
+    for (const n of ['八', '8']) {
+      const title = `令和${n}年度における公債の発行の特例に関する法律案`;
+      for (const q of [`「${title}」をウォッチして`, `${title}をウォッチして`, `${title}が決まったら教えて`]) expect(watch(q), q).toEqual([{ kind: 'watch-matter', id: 'gian:shu-221-2' }]);
+    }
   });
 
   it('同じ題の法案がいくつもあれば、どれも、番号を添えて。中身を聞かれたら、中身を書いたものを先に', () => {

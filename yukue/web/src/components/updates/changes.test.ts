@@ -149,6 +149,9 @@ describe('題だけの案と、次の国会が始まったあと', () => {
     const one = sect(pageOf('2026-12-31', { items: [...MATTERS, age, more[0]!] }, items), 'chg-yet');
     expect(heads(one, 'h[1-6]')).toEqual(['h2 決まっていないこと', 'h3 選挙運動の年齢', 'h3 題だけを載せている案']);
     expect(textOf(one)).toContain('題だけを載せている案何をする案かは、開いた中の、公式のページで読めます。shu-222-20の正式な名前');
+    // 題だけの行は、題を横いっぱいに（「何が変わるか」の空の欄を作らない）。終わり方のある行には、その欄がある
+    expect(one.match(/class="chg-lr[^"]*"/g)).toEqual(['class="chg-lr is-bare"']);
+    expect(one).not.toMatch(/<p class="chg-w"><\/p>/);
     expect(buttons(one)).toEqual(['決まらなかった1本を見る']);
     // 行が1つも無ければ、はじめの何本かは出しておく（電話の幅では6本、広い幅では10本）
     const many = Array.from({ length: 14 }, (_, i) => open(`shu-222-${20 + i}`, '2026-12-09'));
@@ -169,6 +172,7 @@ describe('題だけの案と、次の国会が始まったあと', () => {
     const only = yetOf([...MATTERS.filter(m => !m.stop), gone], 'updates/gian:shu-221-28', UPDATES.filter(u => u.id !== 'curated:teate'));
     expect(heads(only, 'h[1-6]')).toEqual(['h2 決まっていないこと', 'h3 この国会では、決まらなかった案']);
     expect(textOf(only)).toContain('shu-221-28の正式な名前');
+    expect(only).not.toContain('is-bare');
   });
 
   it('政府の案：国会に出した法律案があれば、決めた日をまとめて言わない。題だけの案も、数に入れてたたむ', () => {
