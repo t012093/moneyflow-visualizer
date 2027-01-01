@@ -91,7 +91,8 @@ async function visit(R, who, at, options, route) {
 const START_COL = '#v-updates .chg-rows:not(.is-call):not(.is-days) .chg-day, #v-updates .chg-lr .chg-day';
 const START_DAY = '^\\d{4}年\\d{1,2}月\\d{1,2}日（';
 const TRACK = '#v-updates .chg-track li';
-const FACE = '#v-updates .chg-ft, #v-updates .chg-lr .chg-w';
+// 「おもな発表」の短い行の下の字（「2026年11月13日（金）・経済産業省」）は、画面が組み立てた日付なので、ほかの文と同じ決まりで見る
+const FACE = '#v-updates .chg-ft, #v-updates :is(#chg-done, #chg-gov, #chg-yet) .chg-lr .chg-w';
 
 /**
  * 画面の文字：本文と「AIに聞く」の欄の文字（見えない読み上げの文字も）と、読み上げの名前・title・alt・placeholder。
