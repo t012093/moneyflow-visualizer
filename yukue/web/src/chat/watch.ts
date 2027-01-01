@@ -13,7 +13,7 @@ import { billNo } from '../../../shared/billNo.ts';
 import { hasPassed, sessionOf } from '../../../shared/session.ts';
 import { fileNames, fileUnsure, fileWaits, watchNeeds } from '../data/fileState.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { changeSay, placeOf, startOrder, startWords } from '../lib/changes.ts';
+import { changeSay, placeOf, startWords } from '../lib/changes.ts';
 import { eventDateLabel, fyLabel, fyOf } from '../lib/dates.ts';
 import { shortName } from '../lib/due.ts';
 import { isOver, statusLine } from '../lib/find.ts';
@@ -1510,7 +1510,7 @@ function nowLines(m: Matter, ctx: ChatContext): string[] {
 
 /**
  * 人が書いた「変わること」の、短い行（「・高額療養費の決め方：…を考えることを、国に求める」）：正式な題だけでは、何の案かが分からない。成立しなかったものは
- * 「案の中身」。変わることがいくつもある法律は、これから始まるものを先に、CHANGE_LINES まで。税制改正の大綱・予算案は、ここには並べない（その動きの説明で：
+ * 「案の中身」。変わることがいくつもある法律は、書いた順（広く関わるものが先で、題とも合う）に、CHANGE_LINES まで。いつからかは、どの行にも付く。税制改正の大綱・予算案は、ここには並べない（その動きの説明で：
  * chat/local.ts の ansUpdate）
  */
 function changeLines(m: Matter, { model, today }: ChatContext): string[] {
@@ -1518,8 +1518,7 @@ function changeLines(m: Matter, { model, today }: ChatContext): string[] {
   if (!u || (u.changes!.length > 1 && m.origin !== 'bill')) return [];
   const place = placeOf(model, u, today);
   const from = (c: Change): string => (place === 'stopped' || place === 'unsure' ? '' : startWords(c, today));
-  const key = (c: Change): string => startOrder(c.start, today);
-  const cs = [...u.changes!].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+  const cs = u.changes!;
   const rest = cs.length - CHANGE_LINES;
   return [isStopped(u, m) ? '案の中身' : '何が変わる', ...cs.slice(0, CHANGE_LINES).map(c => `・${c.name}：${changeSay(c)}${from(c) && `（${from(c)}）`}`), ...(rest > 0 ? [`ほかに${rest}件あります。`] : [])];
 }

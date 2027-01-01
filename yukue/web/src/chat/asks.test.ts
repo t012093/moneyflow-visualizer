@@ -7,7 +7,7 @@ import { modelCorpora } from '../lib/search/corpora.ts';
 import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, lastDay, model, nextBudgetLine, open, prog, today } from '../test/realData.ts';
 import { worked } from '../test/worked.ts';
-import { aboutMe, bareThing, cityIn, doItForMeAsk, firmKindAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, howAsk, localMoney, needAsk, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, resultAsk, saysThing, sentAsk, stateAsk, thingIn, thingToBuy, townIn, wasteAsk, watchHelpAsk, whoAsk, yearDigits } from './asks.ts';
+import { aboutMe, bareThing, cityIn, coverAsk, dataAsk, doItForMeAsk, firmKindAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, howAsk, localMoney, needAsk, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, paperAsk, resultAsk, saysThing, sentAsk, sourceAsk, stateAsk, thingIn, thingToBuy, townIn, wasteAsk, watchHelpAsk, whoAsk, yearDigits } from './asks.ts';
 import { prefShort } from './grants.ts';
 import { ansSelf, nounWords } from './local.ts';
 import { BRIEF_QUESTION } from './screen.ts';
@@ -96,7 +96,35 @@ describe('打ったことばの行き先・ウォッチの使い方・知らせ'
     expect(add.text).toContain('メールやアプリへのお知らせはありません。');
   });
   it('さがすボタンのことばは名前だけ（語の途中で切らない・質問の文を出さない）', () => {
-    for (const [q, w] of [['何がいる？', ''], ['きのう決まったことは？', ''], ['何が必要？', ''], ['レジを買いたい', 'レジ'], ['出生率が下がったのは？', '出生率'], ['ふるさと納税は？', 'ふるさと納税'], ['働き方改革とは？', '働き方改革']] as const) expect(nounWords(q), q).toBe(w);
+    for (const [q, w] of [['何がいる？', ''], ['きのう決まったことは？', ''], ['何が必要？', ''], ['レジを買いたい', 'レジ'], ['出生率が下がったのは？', '出生率'], ['ふるさと納税は？', 'ふるさと納税'], ['働き方改革とは？', '働き方改革'], ['個人情報の扱いは変わる？', '個人情報'], ['カードローンの扱いは？', 'カードローン']] as const) expect(nounWords(q), q).toBe(w);
+  });
+  it('どこから集めた情報か・それで全部かを聞かれたら、そのことを答える。「補助金は全部でいくつ？」は、数のこと', () => {
+    for (const q of ['情報源は？', 'どこから情報を集めているの？', 'この情報はどこから？', 'データの出典は？']) {
+      expect(sourceAsk(q), q).toBe(true);
+      expect(ask(q).text, q).toBe('集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。');
+    }
+    for (const q of ['法律は全部載っている？', '載っていない法律はある？', 'データは全部入ってる？']) {
+      expect(coverAsk(q), q).toBe(true);
+      const a = ask(q);
+      expect(a.text.split('\n')[0], q).toBe('全部ではありません。');
+      // いつからの法律が入っているか・制度は何件かを、いまのデータから
+      expect(a.text, q).toMatch(/・法律：(?:\d{4}年)?\d{1,2}月\d{1,2}日（.）に始まった国会から、あとにできたものです。/);
+      expect(a.text, q).toContain(`・制度：中身を確かめた${data.programs.length}件です。`);
+      expect((a.actions ?? []).map(x => x.run), q).toEqual([{ kind: 'view', view: 'about' }]);
+    }
+    for (const q of ['補助金は全部でいくつ？', '国の予算は全部でいくら？', '電源の情報は？', '水源の動きは？', '最新の情報は？', '更新はいつ？']) expect([sourceAsk(q), coverAsk(q)], q).toEqual([false, false]);
+    for (const q of ['情報源は？', '法律は全部載っている？']) expect(dataAsk(q), q).toBeNull();
+  });
+  it('手続きのしかたは載せていないものの、変わることの記録があれば、それも（「パスポートの申請は？」）。額を聞かれたら、変わることだけ', () => {
+    const u = data.updates.items.find(x => x.id === 'curated:ryoken');
+    if (!u?.changes) return;
+    for (const q of ['パスポートの申請は？', 'パスポートの申請はどこでする？']) {
+      const a = ask(q);
+      expect(a.text.split('\n')[0], q).toBe('申請や手続きのしかたは、載せていません。公式ページで確かめてください。');
+      expect(a.text, q).toContain(u.changes[0]!.name);
+      expect(a.sources ?? [], q).not.toEqual([]);
+    }
+    expect(ask('パスポートの手数料は？').text).not.toContain('申請や手続きのしかたは、載せていません。');
   });
 });
 
@@ -238,6 +266,12 @@ describe('市区町村の名前と、自分の希望の見分け', () => {
       expect((r.actions ?? []).map(x => x.run), q).toContainEqual({ kind: 'programs', aud: 'all' });
     }
     for (const q of ['審査に通りやすい補助金は？', '国民審査の結果は？', '入国審査の結果は？', '予算の審査はどうなった？', '法案の審査の結果は？', '難民申請の結果は？', '申請の方法は？', '申請者数は？', '選挙の結果は？', '児童手当は申請が必要？']) expect(resultAsk(q), q).toBe(false);
+    // 出した書類のその後も、届かない。送り先の名前（役所・市役所）を、話題とみなさない
+    for (const q of ['役所に送った書類はどうなった？', '市役所に出した届けはどうなった？', '出した申請書は届いていますか', '提出した申込書はもう受け付けられた？']) {
+      expect(paperAsk(q), q).toBe(true);
+      expect(ask(q).text, q).toBe('出した書類や申込みが、そのあとどうなったかは、このサイトには届きません。出した窓口で確かめてください。');
+    }
+    for (const q of ['送った書類の書き方は？', '提出する書類は何？', '国会に出した法案の書類はどうなった？', '申請書はどこに出す？']) expect(paperAsk(q), q).toBe(false);
     // お金がいつ入るか・いくらかなら、補助金のしくみの答え
     for (const q of ['採択されたらいつお金が入る？', '審査に通ったら、いつもらえるか教えて', '採択されたらいくらもらえる？', '申請が通ったら、いつ振り込まれる？']) expect(ask(q).text, q).toMatch(/^返す必要があるか、いつ振り込まれるか、/);
     // 通る割合や基準なら、審査の答え（載せていないこと）

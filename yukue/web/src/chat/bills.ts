@@ -335,13 +335,15 @@ function stopRow(b: Bill, ctx: ChatContext, topic?: string): string {
 /**
  * 略した名前（「警職法」「個人情報保護法」）にあたる、題の中の法律の名前：同じ字で始まり、字が同じ順にあるもの。1つに決まるときだけ。
  * 制度の名前の法律（「児童手当法」）は、略した名前ではない（「児童扶養手当法」とみない）。amended なら、いまある法律を改正する法案の題だけから
+ * （税の法律は、いつもそう：「消費税法」は、「消費税の税率を…引き下げる等のために講ずべき措置に関する法律案」のことではない）
  */
 function fullName(short: string, bills: readonly Bill[], { model }: ChatContext, amended: boolean): string | null {
   if (short.length < 3 || FIELD_LAW.test(short) || model.programs.some(p => plain(p.name) === short.replace(/法$/, ''))) return null;
+  const changed = amended || /税法$/.test(short);
   const names = new Set(
     bills
       .map(b => plain(b.l.title).split('の一部を改正する'))
-      .filter(([name = '', change]) => (!amended || change) && shortFor(short, name))
+      .filter(([name = '', change]) => (!changed || change) && shortFor(short, name))
       .map(([name = '']) => name)
   );
   return names.size === 1 ? [...names][0]! : null;
@@ -811,14 +813,22 @@ function eachBill(words: readonly string[], bs: readonly Bill[], typed: string, 
   return { text: [...old, `${said}のことで国会に出ている法案は、${till}${bs.length}件です。`, ...billRows(bs, words.join(''), tellOf(typed) ?? 'what', ctx)].join('\n'), actions: [searchFor(words.join(' ')), LAWS] };
 }
 /**
+ * 法律の名前を言って、どうなったか・成立したかだけを聞く質問（「個人情報保護法はどうなった？」「医療法は成立した？」）の答え：その法律。略した名前でも（題にそのままあれば、chat/watch.ts が
+ * 答えている）。記録に無ければ、無いと言う。flow は、いまの答えが予算の額のとき：「年金法は？」のように名前だけでも、予算の「年金」のことではない
+ */
+export function lawFate(typed: string, ctx: ChatContext, hits: SiteHits, flow: boolean): ChatReply | null {
+  if (lateBills(ctx) || typed.includes('「')) return null;
+  const [, law = '', rest = ''] = /^([^のをがはで]+法)(?:(?:は|って|が)(.*))?$/.exec(plain(typed)) ?? [];
+  if (!LAW_NAME.test(law) || anyLaw(law)) return null;
+  return (rest ? /どうな|その後|成立|可決|公布|施行|決ま|通[っる]|否決|廃案/.test(rest) && only(rest, OUTCOME, ...PROGRESS) : flow) ? ansNamed(`${law}の改正は？`, ctx, hits) : null;
+}
+
+/**
  * ほかの規則では答えられないか、新しい動きを並べるだけになる、話題のことばを言った法案の答え（「選挙の法案はいつ成立する？」「献金の法案は？」「空き家の法案で何が
  * 変わる？」）。themed は、その分野の動きを並べた答えがあるとき：分野の名前そのもの（「教育の法案は？」）なら、その並びのまま。無ければ null
  */
-export function billLate(typed: string, ctx: ChatContext, inside: (m: Matter) => ChatReply, hits: SiteHits, themed = false): ChatReply | null {
+export function billLate(typed: string, ctx: ChatContext, inside: (m: Matter) => ChatReply, themed = false): ChatReply | null {
   if (lateBills(ctx) || typed.includes('「') || billAsk(typed)) return null;
-  // 「個人情報保護法はどうなった？」：題にそのままは無い法律の名前（題にあれば、chat/watch.ts が答えている）。略した名前なら、その法律。記録に無ければ、無いと言う
-  const [, law = '', rest = ''] = /^([^のをがはで]+法)(?:は|って|が)(.+)$/.exec(plain(typed)) ?? [];
-  if (LAW_NAME.test(law) && !anyLaw(law) && new RegExp(OUTCOME).test(rest) && only(rest, OUTCOME, ...PROGRESS)) return ansNamed(`${law}の改正は？`, ctx, hits);
   const topic = outcomeTopic(typed) ?? billTopic(typed.replace(DEBATE, '')) ?? billContent(typed);
   return !topic || LAW_NAME.test(topic) || (themed && isTheme(topic, ctx)) ? null : ansTopic(typed, topic, ctx, inside);
 }

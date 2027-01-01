@@ -44,11 +44,11 @@ import { argText, textArg } from '../state/route.ts';
 import { applyProgramOf, currentFlow } from '../state/store.ts';
 import type { Briefing, BudgetFile, Change as Turn, DietSession, DrillItem, FlowSource, FlowUse, JGrant, Matter, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
-import { aboutMe, ANY_TOWN, bareThing, boughtFirst, briefAsk, CHANNEL_RE, cityIn, coverAsk, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, dueAsk, firmKindAsk, followAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, homeThing, howAsk, isNounLike, judgeAsk, latestAsk, listAsk, localMoney, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, paidAsk, plainNews, resultAsk, saysPlace, saysThing, sentAsk, sourceAsk, spanSaid, stateAsk, taxedAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, WAGE_FLOOR_RE, type Follow, type VatAsk, type YearSaid, USE_RE, vatAsk, wasteAsk, watchHelpAsk, whoAsk, yearDigits, yearName, yearsSaid, type SpanSaid } from './asks.ts';
+import { aboutMe, ANY_TOWN, bareThing, boughtFirst, briefAsk, CHANNEL_RE, cityIn, coverAsk, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, dueAsk, firmKindAsk, followAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, homeThing, howAsk, isNounLike, judgeAsk, latestAsk, listAsk, localMoney, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, paidAsk, paperAsk, plainNews, resultAsk, saysPlace, saysThing, sentAsk, sourceAsk, spanSaid, stateAsk, taxedAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, WAGE_FLOOR_RE, type Follow, type VatAsk, type YearSaid, USE_RE, vatAsk, wasteAsk, watchHelpAsk, whoAsk, yearDigits, yearName, yearsSaid, type SpanSaid } from './asks.ts';
 import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
 import { basicAsk, saysNation, turnsAsk, type BasicAsk } from './basics.ts';
 import { billByNumber } from './billNumber.ts';
-import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billLate, billMentioned, billsAbout, enactedLine, firstDiet, lateBills, lawAside, lawsPassedIn, oldBills, onOpened, saidSponsor, sponsorName, type BillHelp } from './bills.ts';
+import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billLate, billMentioned, billsAbout, lawFate, enactedLine, firstDiet, lateBills, lawAside, lawsPassedIn, oldBills, onOpened, saidSponsor, sponsorName, type BillHelp } from './bills.ts';
 import { askingOnly, changeNamed, changeSaid, changesFor, changesMain, changesWith, lawNamesIn, saysWhich, spokenWords, taxChangesOf, turnIn, type ChangeHit, type ChangeRef } from './changeSaid.ts';
 import { DRAFT_NAMES, draftBudget } from './draftBudget.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
@@ -431,20 +431,25 @@ function answerTo(typed: string, ctx: ChatContext, hits: SiteHits, rs: RsReader)
           (_, year: string | undefined) => `${(year ?? '来年度').replace(/の$/, '')}の予算`
         );
   const a = answerOf(question, ctx, hits, rs);
-  if ((isFlow(a.action) || isFlow(a.actions?.[0])) && !vatOf(question, ctx)) return flowReply(question, a, ctx);
-  if (a.text.includes(ASIDE_SOS) || a.text.includes(TALK_SOS)) return a;
   const unknown = a.text.startsWith(UNKNOWN_LINE);
-  // ほかの規則では答えられないか、新しい動きを並べるだけになる質問に、改正の記録がある法律の名前があれば、その法案のこと（「国籍法は、国会でどうなってる？」「ニュースで見たけど、国籍法って変わるの？」）
   const run = a.action?.run;
-  const listed = (run?.kind === 'updates' && run.theme === 'all') || a.text.includes('見つかりませんでした。かわりに');
+  const news = run?.kind === 'updates' && run.type !== 'tax' ? run : null;
+  const none = a.text.endsWith(NOT_IN_DATA) || a.text.includes('見つかりませんでした。');
+  const flow = isFlow(a.action) || isFlow(a.actions?.[0]);
+  // 「年金法はどうなった？」「医療法は成立した？」：法律の名前の中のことばの予算や、分野の動きで答えない。税の名前（「消費税法は？」）は、その税のこと
+  const fate = (flow && !(run?.kind === 'flow' && question.includes('税法'))) || unknown || news || none ? lawFate(question, ctx, hits, flow) : null;
+  if (fate) return fate;
+  if (flow && !vatOf(question, ctx)) return flowReply(question, a, ctx);
+  if (a.text.includes(ASIDE_SOS) || a.text.includes(TALK_SOS)) return a;
+  // ほかの規則では答えられないか、新しい動きを並べるだけになる質問に、改正の記録がある法律の名前があれば、その法案のこと（「国籍法は、国会でどうなってる？」「ニュースで見たけど、国籍法って変わるの？」）
+  const instead = a.text.includes('見つかりませんでした。かわりに');
+  const listed = (run?.kind === 'updates' && run.theme === 'all') || instead;
   // かぎかっこの中が、法律の名前だけなら（「ニュースで「国籍法改正」って見たけど何？」）、題を引いたのではない
   const bare = question.replace(/「([\p{Script=Han}\p{Script=Katakana}ー]{2,20}法(?:の?(?:一部)?改正(?:法?案)?)?)」/gu, '$1');
   const bill = (unknown || listed) && !bare.includes('「') ? billMentioned(bare, ctx, true) : null;
   if (bill && bill !== question) return withAgo(withLack(answerOf(bill, ctx, hits, rs), question, ctx), question, ctx);
   // 話題のことばを言った法案（「選挙の法案はいつ成立する？」「献金の法案は？」）。税の動きの並びは、そのまま（呼び方で当たる法案だけより、もれが無い）
-  const news = run?.kind === 'updates' && run.type !== 'tax' ? run : null;
-  const none = a.text.endsWith(NOT_IN_DATA) || a.text.includes('見つかりませんでした。かわりに');
-  const late = unknown || news || none ? billLate(question, ctx, m => billInside(m, ctx, hits, rs), hits, !!news && news.theme !== 'all') : null;
+  const late = unknown || news || instead || a.text.endsWith(NOT_IN_DATA) ? billLate(question, ctx, m => billInside(m, ctx, hits, rs), !!news && news.theme !== 'all') : null;
   if (late) return late;
   // ほかの規則では答えられない質問のことばが、法律や案の中身に書いてあれば、それを
   const change = changeLate(question, a, ctx);
@@ -1587,6 +1592,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
     return (name || words.split(' ').every(w => runs.includes(w) && topicRun(w))) && words && hits(words) ? ansSearch(words, one.action ?? FIND_ALL) : one;
   }
   // 「申請が通ったら教えて」「審査の結果はいつわかる？」：制度の一覧を答えにしない。「申請が通る確率は？」「補助金の採択結果は？」は、審査や採択の答え。「採択されたらいつお金が入る？」は、しくみの答え
+  if (!quoted && paperAsk(q)) return { text: '出した書類や申込みが、そのあとどうなったかは、このサイトには届きません。出した窓口で確かめてください。', actions: [FIND_ALL] };
   const judged = judgeAsk(q);
   if (!quoted && (judged || resultAsk(q)) && !topicWords(q.replace(JUDGED_WORDS_RE, ''), model.programs)) return paidAsk(q) ? GRANT_RULE : judged || grantRuleAsk(q) || /確率|割合|倍率|基準/.test(q) ? ansPicked(q, ctx) : ansResult(q, ctx);
   // 制度の名前に似たことばはあったが、その制度のことではなかったとき（「年金給付金は私ももらえますか。年金は月6万です」）
