@@ -203,6 +203,24 @@ const dataJson = p => {
     return null;
   }
 };
+/** 画面に出すデータ（public/data）のファイルの字。無ければ '' */
+const dataText = p => {
+  try {
+    return fs.readFileSync(path.join(WEB, 'public/data', p), 'utf8');
+  } catch {
+    return '';
+  }
+};
+/**
+ * 手元の4種類（政策の動き・案件・制度と補助金・予算の項目）のどのファイルにも無く、国の事業の一覧（rs/index.json）にはある話題：かんたん応答が、事業の一覧が
+ * 届くのを待ってから答えることば。記録は増えていくので、1つに決めておかず、いまのデータから選ぶ（「半導体」は、法律の「何が変わるか」に出てきて、待たずに
+ * 答えるようになった）。選べなければ undefined（使う所で、確かめの失敗にする）
+ */
+const laterTopic = () => {
+  const near = ['updates/latest.json', 'matters.json', 'programs/curated.json', 'programs/jgrants.json', 'budget/fy2026.json', 'calendar.json', 'briefing.json'].map(dataText).join('\n');
+  const projects = dataText('rs/index.json');
+  return ['文化財', '航空機', '国立公園', '養殖', '地熱', '再生医療', '造船', 'ロボット'].find(w => !near.includes(w) && projects.includes(w));
+};
 /** 確かめの「いま」（ミリ秒。lib/pin.cjs）。どのブラウザーの文脈の時計もここから始める。run のはじめに決める。データに日時が無ければ、実際の時計 */
 let NOW = Date.now();
 
@@ -1256,12 +1274,15 @@ async function runOne(browser, c, size, scheme, where) {
       await page.reload();
       await page.waitForSelector('section.view');
 
-      // 大きなデータ（事業の一覧 rs/index.json）を待つあいだ：手元のデータに当たらない話題（半導体）は、事業の一覧が届くのを待ってから答える。
+      // 大きなデータ（事業の一覧 rs/index.json）を待つあいだ：手元のデータに当たらない話題（laterTopic）は、事業の一覧が届くのを待ってから答える。
       // 届かないあいだに「止める」：待つのをやめて、短い知らせ「止めました。」だけ（文は出ていない）。送信のボタンにもどる（ファイルは届いていないまま）。
       // 画面は動かさず、フォーカスは「AIに聞く」の中のまま。
       // 届かないまま聞くと、決まった長さ（local.ts の LATER_WAIT_MS）で待つのをやめ、前の回と同じ答え。ただし画面は動かさず、一覧は答えの下のボタンで開く。
       // 届いたあとは、さがすボタンを先に（止めた答えも、待ったあとの答えも、あとから変わらない）
       {
+        const LATER_WORD = laterTopic();
+        check(where, '手元のデータに無く、事業の一覧にはある話題が、いまのデータから選べる（次の確かめに使う）', !!LATER_WORD, LATER_WORD);
+        const Q_LATER = `${LATER_WORD}に関する最近の動きは？`;
         const BIG = /\/data\/rs\/index\.json(\?|$)/;
         const held = [];
         await page.route(BIG, r => void held.push(r));
@@ -1271,7 +1292,7 @@ async function runOne(browser, c, size, scheme, where) {
         await visit('home', 'ホーム');
         const n = await count('.dock .msg.ai');
         const sent = page.waitForRequest(r => BIG.test(r.url()), { timeout: 10000 }).then(() => true, () => false);
-        await ask('半導体に関する最近の動きは？');
+        await ask(Q_LATER);
         const waiting = await sent;
         // 待っているあいだは、何を待っているかを1行で言う（「考えています…」のままにしない。読み上げの欄にも同じ1行）
         const waitLine = page.locator('.dock .msg.ai').nth(n).locator('.ch-act');
@@ -1281,7 +1302,7 @@ async function runOne(browser, c, size, scheme, where) {
         );
         check(
           where,
-          'かんたん応答「半導体に関する最近の動きは？」：事業の一覧を待っているあいだは、「事業・支出先・国のデータを調べています」と1行で言う（「考えています…」は出さない。読み上げの欄にも同じ1行）',
+          `かんたん応答「${Q_LATER}」：事業の一覧を待っているあいだは、「事業・支出先・国のデータを調べています」と1行で言う（「考えています…」は出さない。読み上げの欄にも同じ1行）`,
           waitNote.line === '事業・支出先・国のデータを調べています' && waitNote.thinking === 0 && waitNote.status === waitNote.line,
           waitNote
         );
@@ -1296,24 +1317,24 @@ async function runOne(browser, c, size, scheme, where) {
         const stopped = { waiting, back, held: held.length, note: await stopMsg.locator('.ch-note[data-kind="stopped"]').innerText().catch(() => ''), text: await stopMsg.locator('.bub').count(), line: await stopMsg.locator('.ch-act').count(), acts: await stopMsg.locator('.ch-acts .act').allInnerTexts(), hash: await hash(), focus: await focusInDock() };
         check(
           where,
-          'かんたん応答「半導体に関する最近の動きは？」：事業の一覧が届かないあいだに「止める」を押すと、待つのをやめて、短い知らせ「止めました。」だけ（「ここまでの答えです」と言わず、調べている1行も消える）。送信のボタンにもどり（ファイルは届いていないまま）、画面は動かさず、フォーカスは「AIに聞く」の中',
+          `かんたん応答「${Q_LATER}」：事業の一覧が届かないあいだに「止める」を押すと、待つのをやめて、短い知らせ「止めました。」だけ（「ここまでの答えです」と言わず、調べている1行も消える）。送信のボタンにもどり（ファイルは届いていないまま）、画面は動かさず、フォーカスは「AIに聞く」の中`,
           waiting && back && held.length === 1 && stopped.note === '止めました。' && stopped.text === 0 && stopped.line === 0 && stopped.acts.length === 0 && stopped.hash === '#home' && stopped.focus,
           stopped
         );
         await shot('chat-stopped');
         // 届かないまま、もう一度聞く
-        const late = await asked('半導体に関する最近の動きは？');
+        const late = await asked(Q_LATER);
         const lateMsg = page.locator('.dock .msg.ai').nth(n + 1);
         const lateFocus = await focusInDock();
         const dockOpen = (await count('#shell.dock-open')) === 1;
         check(
           where,
-          'かんたん応答「半導体に関する最近の動きは？」：事業の一覧が届かないままなら、決まった長さで待つのをやめ、「いま調べきれませんでした」と先に言ってから、最近の動き（ボタンは、さがすを先に、一覧を2つめに）。画面は動かさず（「AIに聞く」も開いたまま、フォーカスもその中）、答えの下に一覧を開くボタン',
+          `かんたん応答「${Q_LATER}」：事業の一覧が届かないままなら、決まった長さで待つのをやめ、「いま調べきれませんでした」と先に言ってから、最近の動き（ボタンは、さがすを先に、一覧を2つめに）。画面は動かさず（「AIに聞く」も開いたまま、フォーカスもその中）、答えの下に一覧を開くボタン`,
           held.length === 1 &&
-            late.t.startsWith(`${lead}「半導体」ということばは、いま調べきれませんでした。かわりに、${lead ? 'その時点で新しい動き' : '最近の動き'}を並べます。`) &&
+            late.t.startsWith(`${lead}「${LATER_WORD}」ということばは、いま調べきれませんでした。かわりに、${lead ? 'その時点で新しい動き' : '最近の動き'}を並べます。`) &&
             /\n・(?:\d{4}年)?\d+月\d+日（.）/.test(late.t) &&
             !late.t.includes('決まった規則では答えられません') &&
-            late.acts[0] === '「半導体」でさがす' &&
+            late.acts[0] === `「${LATER_WORD}」でさがす` &&
             late.acts[1] === '政策の動きを表示' &&
             late.hash === '#home' &&
             dockOpen &&
@@ -1325,7 +1346,7 @@ async function runOne(browser, c, size, scheme, where) {
         // 一覧のボタンを押すと、「政策の動き」のすべての動き
         await lateMsg.locator('.ch-acts .act', { hasText: '政策の動きを表示' }).first().click().catch(() => undefined);
         await page.waitForSelector('section.view[data-view="updates"]', { timeout: 5000 }).catch(() => undefined);
-        check(where, 'かんたん応答「半導体に関する最近の動きは？」（待つ長さを過ぎた答え）：「政策の動きを表示」を押すと、「政策の動き」', (await hash()) === '#updates', await hash());
+        check(where, `かんたん応答「${Q_LATER}」（待つ長さを過ぎた答え）：「政策の動きを表示」を押すと、「政策の動き」`, (await hash()) === '#updates', await hash());
         await visit('home', 'ホーム');
         // 止めていた事業の一覧を届けてから、止める決まりをはずす（先にはずすと、止めていた通信は、もう届けられない：Route is already handled）
         const arrived = page.waitForResponse(r => BIG.test(r.url()), { timeout: 15000 }).then(
@@ -1335,13 +1356,13 @@ async function runOne(browser, c, size, scheme, where) {
         for (const r of held.splice(0)) await r.continue();
         await page.unroute(BIG);
         // 事業の一覧を使う答えが出たときには、届いたファイルは読み終わっている（そのあとで、前の答えが画面を動かしていないかを見る）
-        const now = await asked('半導体に関する最近の動きは？');
+        const now = await asked(Q_LATER);
         const lateAfter = { acts: await lateMsg.locator('.ch-acts .act').allInnerTexts(), t: (await lateMsg.locator('.bub').last().textContent()) || '' };
         check(
           where,
-          'かんたん応答「半導体に関する最近の動きは？」：事業の一覧が届いたあとは、さがすボタンを先に。止めた答えは止めたまま、待つ長さを過ぎた答えもそのまま（あとから画面を動かさない）',
+          `かんたん応答「${Q_LATER}」：事業の一覧が届いたあとは、さがすボタンを先に。止めた答えは止めたまま、待つ長さを過ぎた答えもそのまま（あとから画面を動かさない）`,
           (await arrived) &&
-            now.acts[0] === '「半導体」でさがす' &&
+            now.acts[0] === `「${LATER_WORD}」でさがす` &&
             now.hash === '#home' &&
             (await stopMsg.locator('.ch-note[data-kind="stopped"]').count()) === 1 &&
             (await stopMsg.locator('.ch-acts .act').count()) === 0 &&
@@ -2089,7 +2110,7 @@ async function runOne(browser, c, size, scheme, where) {
       await page.waitForSelector('.dock .ch-state', { timeout: 10000 }).catch(() => undefined);
       const n = await count('.dock .msg.ai');
       const sent = page.waitForRequest(r => BIG.test(r.url()), { timeout: 15000 }).then(() => true, () => false);
-      await ask('半導体に関する最近の動きは？');
+      await ask(`${laterTopic()}に関する最近の動きは？`);
       const waiting = await sent;
       const waitLine = page.locator('.dock .msg.ai').nth(n).locator('.ch-act');
       const waitNote = await waitLine.waitFor({ timeout: 3000 }).then(

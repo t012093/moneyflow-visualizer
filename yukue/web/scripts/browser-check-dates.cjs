@@ -84,14 +84,14 @@ async function visit(R, who, at, options, route) {
 }
 
 /**
- * 「政策の動き」のふだんのページの、日付の書き方がちがう3つの所（docs/dates.md の表）：変わる日の列（いつも年から。年から始まるものだけ）、
- * 開いた行の段階の線（曜日なし）、前といまの中身（人が書いた値：「2027年3月31日」→「2032年3月31日」）。
- * まとまりの文字からは除き、形は changeDateProblems で見る
+ * 「政策の動き」のふだんのページの、日付の書き方がちがう3つの所（docs/dates.md の表）：変わる日の列（大きな行と、たたんだ中の短い行。いつも年から。年から始まる
+ * ものだけ）、開いた行の段階の線（曜日なし）、前といまの中身（人が書いた値：「2027年3月31日」→「2032年3月31日」。短い行では、文にして「2027年3月31日から、
+ * 2032年3月31日に」）。まとまりの文字からは除き、形は changeDateProblems で見る
  */
-const START_COL = '#v-updates .chg-rows:not(.is-call):not(.is-days) .chg-day';
+const START_COL = '#v-updates .chg-rows:not(.is-call):not(.is-days) .chg-day, #v-updates .chg-lr .chg-day';
 const START_DAY = '^\\d{4}年\\d{1,2}月\\d{1,2}日（';
 const TRACK = '#v-updates .chg-track li';
-const FACE = '#v-updates .chg-ft';
+const FACE = '#v-updates .chg-ft, #v-updates .chg-lr .chg-w';
 
 /**
  * 画面の文字：本文と「AIに聞く」の欄の文字（見えない読み上げの文字も）と、読み上げの名前・title・alt・placeholder。

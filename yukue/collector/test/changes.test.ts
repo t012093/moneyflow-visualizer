@@ -54,6 +54,8 @@ test('変わること：名前と、変わる前・あとは短い句（「。�
   for (const { c, at } of all) {
     for (const k of ['name', 'from', 'to', 'label', 'note', 'group'] as const) phrase(at, k, c[k]);
     if (!c.to) bad.push(`${at}: to が無い`);
+    // 短い行と答えでは、前と後を1つの文につなぐ（「25年から35年に」）。「25年。果物の木などは30年」のように文が2つあると、読めない
+    if (/。/.test(`${c.from ?? ''}${c.to}`)) bad.push(`${at}: 前か後が、2つの文（${c.from} → ${c.to}）`);
     if (c.label !== undefined && [...c.label].length > 5) bad.push(`${at} label: ${c.label}`);
     if (c.from !== undefined && c.label !== undefined) bad.push(`${at}: from があるときは、札（label）を付けない`);
     if (c.who !== undefined && !c.who.endsWith('。')) bad.push(`${at} who: ${c.who}`);
