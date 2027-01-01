@@ -17500,6 +17500,69 @@
       "enriched": "curated"
     },
     {
+      "id": "curated:tokurei-kosai",
+      "date": "2026-10-05",
+      "type": "law",
+      "theme": "debt",
+      "title": "2026年度に、国が赤字国債を出せるようにする法律案",
+      "originalTitle": "令和八年度における公債の発行の特例に関する法律案",
+      "summary": "収入の足りない分を補うために国が出す「赤字国債」を、2026年度に出せるようにする法律案です。2026年3月10日に衆議院に出ました。12月23日に国会が閉じたあとも、衆議院の委員会で審議を続けることになりました。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 0,
+        "label": "衆議院で閉会中審査"
+      },
+      "qa": {
+        "what": "国会で決めた額の範囲で、政府が、2026年度の赤字国債を出せるようにする案です。赤字国債は、公共事業などにあてる国債とは別に、収入の足りない分を補うために出す国債です。返す計画を国会に出すことと、早く減らすよう努めることも、入っています。",
+        "who": "すべての人です。国のお金の集め方のことです。",
+        "when": "可決されると、公布の日に始まります。国債を出せるのは、2027年6月30日までです。"
+      },
+      "changes": [
+        {
+          "name": "赤字国債を出すための決まり",
+          "aka": [
+            "特例公債法",
+            "特例公債の法律",
+            "赤字国債の法律",
+            "赤字国債の法律案"
+          ],
+          "who": "すべての人。国のお金の集め方のことです。",
+          "start": {
+            "none": "未定",
+            "note": "公布の日"
+          },
+          "to": "国会で決めた額の範囲で、2026年度の分を出せるようにする",
+          "more": [
+            {
+              "k": "いまの法律",
+              "v": "この案が出たあとの2026年3月31日に、別の法律（令和8年法律第13号）が公布され、2026年度から2030年度までの赤字国債を出せるようになっています。"
+            }
+          ],
+          "checked": "2027-01-01"
+        }
+      ],
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D52.htm"
+        },
+        {
+          "name": "衆議院 法律案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/houan/g22105002.htm"
+        }
+      ],
+      "sourceId": "curated",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 55,
+      "enriched": "curated"
+    },
+    {
       "id": "curated:tonan-taisaku",
       "date": "2026-10-05",
       "type": "law",
@@ -17629,39 +17692,6 @@
       "firstSeen": "2026-12-31T19:24:00.000Z",
       "importance": 55,
       "enriched": "curated"
-    },
-    {
-      "id": "gian:shu-221-2",
-      "date": "2026-10-05",
-      "type": "law",
-      "theme": "debt",
-      "title": "令和八年度における公債の発行の特例に関する法律案",
-      "summary": "衆議院議員提出の法案です。3月10日に提出されました。いまの状況は「衆議院で閉会中審査」です。",
-      "ministry": "衆議院議員提出の法案",
-      "stage": {
-        "steps": [
-          "国会審議",
-          "成立",
-          "公布",
-          "施行"
-        ],
-        "index": 0,
-        "label": "衆議院で閉会中審査"
-      },
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D52.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105002.htm"
-        }
-      ],
-      "sourceId": "shugiin",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 55,
-      "enriched": "rules"
     },
     {
       "id": "gian:shu-221-28",
@@ -24979,7 +25009,7 @@
       "enriched": "curated"
     },
     {
-      "id": "curated:tokurei-kosai",
+      "id": "curated:kosai-5nen",
       "date": "2026-03-31",
       "type": "law",
       "theme": "debt",
@@ -25034,7 +25064,7 @@
         }
       ],
       "sourceId": "curated",
-      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "firstSeen": "2027-01-01T20:00:00.000Z",
       "importance": 56,
       "enriched": "curated"
     },

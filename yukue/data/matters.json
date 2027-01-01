@@ -3431,6 +3431,7 @@
         }
       ],
       "updateIds": [
+        "curated:tokurei-kosai",
         "gian:shu-221-2"
       ],
       "origin": "bill",
@@ -8257,7 +8258,7 @@
         }
       ],
       "updateIds": [
-        "curated:tokurei-kosai",
+        "curated:kosai-5nen",
         "gian:kaku-221-1"
       ],
       "origin": "bill",

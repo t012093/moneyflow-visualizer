@@ -2619,7 +2619,40 @@
         "at": 0,
         "text": "衆議院の財務金融委員会に付託"
       }
-    ]
+    ],
+    "item": {
+      "id": "gian:shu-221-2",
+      "date": "2026-10-05",
+      "type": "law",
+      "theme": "debt",
+      "title": "令和八年度における公債の発行の特例に関する法律案",
+      "summary": "衆議院議員提出の法案です。3月10日に提出されました。いまの状況は「衆議院で閉会中審査」です。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 0,
+        "label": "衆議院で閉会中審査"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D52.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105002.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-11-24T22:06:48.044Z",
+      "importance": 55,
+      "enriched": "rules"
+    }
   },
   "gian:shu-221-20": {
     "status": "衆議院で閉会中審査",
