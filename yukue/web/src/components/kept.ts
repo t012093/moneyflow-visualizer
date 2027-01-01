@@ -9,15 +9,9 @@ import type { UiState } from '../state/store.ts';
 
 const kept = new Map<string, boolean>();
 
-/**
- * first は、まだ開け閉めしていないときの形（はじめから開いておくもの）。開いておいたことも、覚える：読んでいるうちに日が変わって、
- * 行がほかの並びへ移っても（「これから始まること」から「もう始まったこと」へ）、開いたままにするため
- */
+/** first は、まだ開け閉めしていないときの形（はじめから開いておくもの） */
 export function useKept(name: string, first = false): [boolean, (v: boolean) => void] {
-  const [on, setOn] = useState(() => {
-    if (first && !kept.has(name)) kept.set(name, true);
-    return kept.get(name) ?? false;
-  });
+  const [on, setOn] = useState(() => kept.get(name) ?? first);
   const set = (v: boolean): void => {
     kept.set(name, v);
     setOn(v);
@@ -29,6 +23,14 @@ type Reveal = NonNullable<UiState['reveal']>;
 
 /** 指されて開いたものを、読む人が閉じたときの、何回めに指されたか（同じ「指した」のあいだは、閉じたまま） */
 const shut = new Map<string, number>();
+
+/**
+ * はじめから開いておいた行を、覚える。読んでいるうちに日が変わって、行がほかの並びへ移っても（政策の動きの「これから始まること」から
+ * 「もう始まったこと」へ）、開いたままにするため。もう開け閉めしていれば、何もしない
+ */
+export function keepOpen(name: string): void {
+  if (!kept.has(name)) kept.set(name, true);
+}
 
 /** 開いているかと、開け閉めする関数（開いたかどうかを返す）。hit は、指されたのが、これか（行そのものか、たたんだ中の行か） */
 export function useOpened(name: string, hit: (r: Reveal) => boolean, first = false): [boolean, () => boolean] {
