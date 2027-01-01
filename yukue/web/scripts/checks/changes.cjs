@@ -173,7 +173,12 @@ function wantOf(data, today) {
     const byDay = days.every(Boolean) && new Set(days).size === days.length;
     r.name = !marked(r) || same.length < 2 ? plain(r) : `${plain(r)}（${byDay ? `${forms.dayText(r.m.events.find(e => e.text === '提出').date, today).replace(/（.）$/, '')}に出た案` : billNo(r.m.id)}）`;
   }
-  const lead = [...rows].filter(([, r]) => r.decided && !r.line && r.c && r.c.lead && aheadOf(r.c, today)).sort((a, b) => (aheadOf(a[1].c, today) < aheadOf(b[1].c, today) ? -1 : 1))[0];
+  // いちばん近い日に始まるもの。同じ日なら、広くかかわるもの
+  const soon = ([, a], [, b]) => {
+    const [x, y] = [aheadOf(a.c, today), aheadOf(b.c, today)];
+    return x < y ? -1 : x > y ? 1 : b.u.importance - a.u.importance;
+  };
+  const lead = [...rows].filter(([, r]) => r.decided && !r.line && r.c && r.c.lead && aheadOf(r.c, today)).sort(soon)[0];
   return { rows, all, last, late, first: lead ? { key: lead[0], ...lead[1], at: aheadOf(lead[1].c, today) } : null };
 }
 
@@ -234,6 +239,24 @@ const openRows = async page => {
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   });
 };
+
+/** 決まったことの節の、どの法律を・どう並べているかの文：見出しの下（head）と、節の終わり（tail） */
+const lawNotes = page =>
+  page.evaluate(() => {
+    const say = sel => [...document.querySelectorAll(`#chg-done ${sel}`)].map(e => e.textContent.replace(/[\s\u200b]+/g, '')).join('');
+    const tail = document.querySelector('#chg-done .chg-tail');
+    return { head: say('.k-side .k-note'), tail: say('.chg-tail'), last: !tail || !tail.nextElementSibling };
+  });
+/** その文で、言うはずのこと：1本の法律に行が2つ以上あれば、変わることごとに分けていること。いくつもの国会の法律が並べば、それより前の法律は載せていないこと */
+function lawNoteWant(data, want) {
+  const rows = [...want.rows.values()].filter(w => w.decided && w.m);
+  const sessions = (data.matters || {}).sessions || [];
+  return [
+    rows.length > new Set(rows.map(w => w.m.id)).size && '1本の法律でも、変わることごとに分けています。',
+    sessions.length > 0 && new Set(rows.map(w => sessionOf(w.m, sessions))).size > 1 && /前の(?:法律|国会でできた法律)は、載せていません。/
+  ].filter(Boolean);
+}
+const saysAll = (text, list) => list.every(x => (typeof x === 'string' ? text.includes(x) : x.test(text)));
 
 /** 画面のいま：帯の答え、上のメニュー、節ごとの見出し・数・行（開いた中の文も）。読み上げだけの字は、分けて返す */
 const readPage = page =>
@@ -397,6 +420,9 @@ async function facts(R) {
   const want = wantOf(data, today);
   const { page, done } = await openPage(R, where, [1440, 900, 'light']);
   const before = await readPage(page);
+  const lawSay = lawNoteWant(data, want);
+  const notes = await lawNotes(page);
+  check(where, '決まったことの、どの法律を・どう分けているかは、広い画面では見出しの下で言う', saysAll(notes.head, lawSay) && !notes.tail, { notes, want: lawSay.map(String) });
   // のこりを見るボタンの数は、中にある数。名前は、どれもちがう
   await openRests(page);
   const { rows, sections } = await readPage(page);
@@ -619,6 +645,11 @@ async function firstScreen(R) {
       });
       if (days) check(where, '帯に、いつまでの記録かの文が、1つある', !!at.stale && /までの/.test(at.stale), at.stale);
       check(where, `${h > 800 ? '最初の行の名前の全部' : 'いちばん上の節の見出し（ことばと数）'}が、下のメニューより上に見える。横にはみ出さない`, (h > 800 ? at.name : Math.max(at.head, at.n)) <= win.bottom && at.wide <= 0, { at, win });
+      if (!days) {
+        const told = lawNoteWant(R.data, wantOf(R.data, R.today));
+        const notes = await lawNotes(page);
+        check(where, '決まったことの、どの法律を・どう分けているかは、電話では節の終わりで言う（見出しの下は、1文まで）', (notes.head.match(/。/g) || []).length <= 1 && saysAll(notes.tail, told) && notes.last, { notes, told: told.map(String) });
+      }
       if (SHOTS) {
         fs.mkdirSync(SHOTS, { recursive: true });
         await page.screenshot({ path: path.join(SHOTS, `changes-first-${w}x${h}-${days}.png`) });

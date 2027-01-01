@@ -3,6 +3,7 @@ import { copyFileSync, cpSync, existsSync, readFileSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import type { Matter } from '../../shared/types.ts';
 import { ACTION_LABEL_RULE, CABINET_PROMULGATION, CALL_UNKNOWN, inputJsonSchema, MCP_TOOLS, NEXT_PAST, NOT_LOADED, RATE_UNRECONCILED, RS_CAVEATS, SCREEN_KINDS, SCREEN_VIEWS, searchLabel, STOPPED, TOOL_BY_NAME, TOOL_FAILED, TOOLS } from '../src/tools.ts';
 import { ctx, store, tempData } from './helpers.ts';
 
@@ -623,6 +624,37 @@ describe('公募・意見募集の、きょうの状態', () => {
         assert.deepEqual(nextOf('2027-01-01'), [{ what: next.what, when: next.when, note }, { what: next.what, when: next.when, note, stage: '政府案' }]);
       }
     );
+  });
+
+  test('案件：公布された法律は、人が書いた「いつから」を「変わる時期」として言う（先の日があるときだけ。始まったことは、段階の記録に入らない）', () => {
+    const when = '2027年4月1日（木）からです。';
+    const law = (o: Partial<Matter> = {}): Matter => ({
+      id: 'gian:kaku-221-9', title: 'テスト用の法律', type: 'law', theme: 'social', steps: ['国会審議', '成立', '公布', '施行'], cur: 2, events: [{ date: '2026-06-10', at: 2, text: '公布（令和8年法律第50号）' }],
+      links: [], updateIds: ['curated:tameshi'], origin: 'bill', updatedAt: '2026-06-10', ...o
+    });
+    const up = { id: 'curated:tameshi', date: '2026-06-10', type: 'bill', theme: 'social', title: 'テスト用の法律が公布', summary: 'ためしの法律です。', ministry: '国会', importance: 60, links: [], enriched: 'curated', firstSeen: '2026-06-10T00:00:00Z', lastChecked: '2026-06-10T00:00:00Z', qa: { what: '変わります。', who: 'みんなです。', when } };
+    const nextOf = (m: Matter, today: string) =>
+      withData(
+        file => {
+          file('matters.json', o => void o.items.push({ ...m }));
+          file('updates/latest.json', o => void o.items.push(up));
+        },
+        d => {
+          const row = (call('list_matters', { limit: 50 }, d, today).items as (Row & { next?: { what: string; when: string; note?: string } })[]).find(x => x.id === m.id)!.next;
+          const one = call('get_matter', { id: m.id }, d, today).next as { what: string; when: string; note?: string; stage?: string } | undefined;
+          assert.deepEqual(one && { what: one.what, when: one.when, note: one.note }, row && { ...row }, '一覧と1件で同じ');
+          return one;
+        }
+      );
+    const ahead = nextOf(law(), '2026-12-31')!;
+    assert.deepEqual([ahead.what, ahead.when, ahead.stage], ['変わる時期', when, '施行']);
+    assert.match(ahead.note!, /段階の記録には入りません/);
+    assert.equal(nextOf(law(), '2027-04-02'), undefined, 'その日が来たら、次のこととしては言わない');
+    // 税の法案の段階には「公布」が無く、公布の記録は、成立の段階に置く
+    const tax = law({ steps: ['国会審議', '成立', '施行'], cur: 1, events: [{ date: '2026-03-31', at: 1, text: '公布（令和8年法律第12号）' }] });
+    assert.equal(nextOf(tax, '2026-12-31')!.what, '変わる時期');
+    // 公布の前（成立したところ）は、次の段階の名前で
+    assert.equal(nextOf({ ...tax, events: [{ date: '2026-03-31', at: 1, text: '参議院本会議で可決され、成立' }] }, '2026-12-31')!.what, '施行');
   });
 
   test('案件：いまの段階が公募なら、ひも付いた動きの締切で状態を決める', () => {

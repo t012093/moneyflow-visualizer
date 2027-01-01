@@ -778,15 +778,23 @@ function handWritten(data: DataStore, m: Matter): UpdateItem | null {
     .reduce<UpdateItem | null>((a, u) => (a && a.date >= u.date ? a : u), null);
 }
 
+/** 公布されて、始まるのを待っている（か、もう始まっている）法律か。画面の web/src/lib/matters.ts の promulgated と同じ決まり */
+const promulgated = (m: Matter, reached: number): boolean =>
+  m.steps[reached + 1] === '施行' && (m.steps[reached] === '公布' || (m.steps[reached] === '成立' && m.events.some(e => e.text.startsWith('公布'))));
+
+/** 公布された法律の「いつから」に添える一文：始まったこと（施行）は記録に入らないので、段階だけを見て「まだ始まっていない」と言わないように */
+const START_NOTE = 'when は、人が確かめて書いた「いつから」の文です。法律が始まったこと（施行）は、段階の記録には入りません。始まったかどうかは、when の日と、きょう（today）をくらべて言ってください。';
+
 /**
  * 案件の次に起きること。次の節目（Matter.next）が無くても、時期の記録の無い次の段階について、人が書いた動きの「いつから」が、きょうより先の日か月を
- * 言っていれば、次の段階の名前とその文（段階の日だとは言わない）。画面の web/src/lib/matters.ts の nextWord と同じ決まり
+ * 言っていれば、次の段階の名前とその文（段階の日だとは言わない）。公布された法律なら、「変わる時期」とその文。画面の web/src/lib/matters.ts の nextWord と同じ決まり
  */
 function nextOf(data: DataStore, m: Matter, reached: number, today: string): { what: string; when: string; note?: string; stage?: string | null } | null {
   if (m.next) return { ...nextOut(m.next, today), stage: stepName(m.steps[m.next.at]) };
   const step = m.steps[reached + 1];
   const when = handWritten(data, m)?.qa?.when.trim() ?? '';
   if (!step || step === '公布' || !when || !namesLaterDay(when, today)) return null;
+  if (promulgated(m, reached)) return { what: '変わる時期', when, note: START_NOTE, stage: stepName(step) };
   const name = stepName(step) ?? step;
   return { what: name, when, note: `when は、「${name}」の日ではなく、人が確かめて書いた動きの「いつから」の文です。`, stage: name };
 }

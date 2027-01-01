@@ -9,9 +9,15 @@ import type { UiState } from '../state/store.ts';
 
 const kept = new Map<string, boolean>();
 
-/** first は、まだ開け閉めしていないときの形（はじめから開いておくもの） */
+/**
+ * first は、まだ開け閉めしていないときの形（はじめから開いておくもの）。開いておいたことも、覚える：読んでいるうちに日が変わって、
+ * 行がほかの並びへ移っても（「これから始まること」から「もう始まったこと」へ）、開いたままにするため
+ */
 export function useKept(name: string, first = false): [boolean, (v: boolean) => void] {
-  const [on, setOn] = useState(() => kept.get(name) ?? first);
+  const [on, setOn] = useState(() => {
+    if (first && !kept.has(name)) kept.set(name, true);
+    return kept.get(name) ?? false;
+  });
   const set = (v: boolean): void => {
     kept.set(name, v);
     setOn(v);

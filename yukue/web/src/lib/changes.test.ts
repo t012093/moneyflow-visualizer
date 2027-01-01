@@ -303,9 +303,9 @@ describe('決まったこと', () => {
   it('帯の文：文の形のことば（「…を払う」）を、「…です」「…になります」につながない。いつからと、添えることばを言う', () => {
     const say = (over: Partial<Change>): string[] => {
       const items = UPDATES.map(u => (u.id === 'curated:vat' ? { ...u, changes: [change({ name: '薬代', start: { on: '2027-03-01' }, from: '薬代の1〜3割を払う', to: '薬代の4分の1を、別に払う', lead: '2027年3月から、薬代の4分の1を別に払います。', ...over })] } : u));
-      return at(DAY, buildModel(data({ updates: { generatedAt: '2026-12-16T19:30:00Z', items } }))).lead!.support.map(s => (s.strong ? `【${s.t}】` : s.t));
+      return at(DAY, buildModel(data({ updates: { generatedAt: '2026-12-16T19:30:00Z', items } }))).lead!.support.map(s => (s.strong ? `【${s.t}】` : s.below ? `（${s.t}）` : s.t));
     };
-    expect(say({ note: '残りの薬代に、いままでどおり1〜3割がかかります' })).toEqual(['【2027年3月1日（月）から】', 'です。残りの薬代に、いままでどおり1〜3割がかかります。', '【あと60日です。】']);
+    expect(say({ note: '残りの薬代に、いままでどおり1〜3割がかかります' })).toEqual(['【2027年3月1日（月）から】', 'です。', '（残りの薬代に、いままでどおり1〜3割がかかります。）', '【あと60日です。】']);
     expect(say({ from: '無料', to: '薬代の4分の1を払う' })).toEqual(['【2027年3月1日（月）から】', 'です。', '【あと60日です。】']);
     expect(say({ from: '3割', to: '4割' })).toEqual(['いまは3割です。', '【2027年3月1日（月）から】', '、4割になります。', '【あと60日です。】']);
   });

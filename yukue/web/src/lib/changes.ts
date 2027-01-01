@@ -400,8 +400,8 @@ export interface Lead {
   row: ChangeRow;
   /** 大きな1文。big の所を、数として大きく見せる */
   parts: { t: string; big: boolean }[];
-  /** その下の文。strong は、いつから・あと何日（太字） */
-  support: { t: string; strong: boolean }[];
+  /** その下の文。strong は、いつから・あと何日（太字）。below は、すぐ下の行にもある添え書き（電話では出さない。最初の画面に、1行目の名前まで入れるため） */
+  support: { t: string; strong: boolean; below?: true }[];
 }
 
 /** 期間：ちょうど何年かなら「2年間」。そうでなければ「2029年3月30日（金）まで」 */
@@ -434,7 +434,8 @@ function leadOf(rows: readonly ChangeRow[], today: string): Lead | null {
   if (dated && words.isClause(c)) {
     // 文の形のもの（「薬代の4分の1を、別に払う」）は、「…です」「…になります」につながらない。大きな1文で言っているので、いつからと、添えることばだけ
     say(`${dayText(on, today)}から`, true);
-    say(`${c.start?.until ? spanText(on, c.start.until, today) : ''}です。${c.note ? `${c.note}。` : ''}`);
+    say(`${c.start?.until ? spanText(on, c.start.until, today) : ''}です。`);
+    if (c.note) support.push({ t: `${c.note}。`, strong: false, below: true });
   } else if (dated) {
     say(`いまは${c.from}です。`);
     say(`${dayText(on, today)}から`, true);

@@ -92,8 +92,8 @@ const LAW_PARTS = {
   begun: { name: 'begun', head: 'もう始まったこと', order: '新しく始まった順', what: 'もう始まった', paper: 'もう始まったこと' }
 } as const;
 
-/** 1つの分け。under は、小見出しを付けるか（付けないときは、並びを節の説明で言う） */
-function LawRows({ part, kind, max, under, first, today }: { part: LawPart; kind: keyof typeof LAW_PARTS; max: number; under: boolean; first?: string | undefined; today: string }) {
+/** 1つの分け。under は、小見出しを付けるか（付けないときは、並びを節の説明で言う）。say は、小見出しの下で、並びを言うか（電話では、節の終わりで言う） */
+function LawRows({ part, kind, max, under, say, first, today }: { part: LawPart; kind: keyof typeof LAW_PARTS; max: number; under: boolean; say: boolean; first?: string | undefined; today: string }) {
   const { name, head, what, paper } = LAW_PARTS[kind];
   const { groups } = part;
   const { shown, rest, left } = cutPart(part, max);
@@ -122,7 +122,7 @@ function LawRows({ part, kind, max, under, first, today }: { part: LawPart; kind
   return (
     <div className="chg-pt">
       <h3 className="k-h3">{head}</h3>
-      {shown.length > 1 && <P className="k-note">{orderOf(kind, rest.length > 0)}</P>}
+      {say && shown.length > 1 && <P className="k-note">{orderOf(kind, rest.length > 0)}</P>}
       {list}
     </div>
   );
@@ -161,24 +161,18 @@ function Laws({ page, wide, today }: { page: Page; wide: 0 | 1; today: string })
         ? `${dayText(only.to, today)}に閉じた国会で、できた法律です。`
         : 'いまの国会で、できた法律です。';
   const [sole] = kinds;
-  const many = rows.length + groups.reduce((k, g) => k + g.lines.length, 0) > n;
+  const picks = (k: keyof typeof LAW_PARTS): boolean => cutPart(parts[k], max[k]).rest.length > 0;
+  const many = rows.length + groups.reduce((k, g) => k + g.lines.length, 0) > n && '1本の法律でも、変わることごとに分けています。';
+  const order = !under && !!sole && parts[sole].rows.length > 1 && orderOf(sole, picks(sole));
+  // 電話では、見出しの下は、何の法律かの1文だけ。ほかは、節の終わりに（最初の画面に、1行目の名前まで入れるため。docs/design.md）
+  const after = !wide && [under && kinds.some(picks) && '暮らしに広くかかわるものを、先に載せています。', order, !only && !!from && `${monthOf(from)}より前の国会でできた法律は、載せていません。`, many];
   return (
-    <Section
-      id={SEC.done}
-      title="決まったこと"
-      n={n}
-      unit="本"
-      note={says(
-        where,
-        !only && !!from && 'それより前の法律は、載せていません。',
-        many && '1本の法律でも、変わることごとに分けています。',
-        !under && !!sole && parts[sole].rows.length > 1 && orderOf(sole, cutPart(parts[sole], max[sole]).rest.length > 0)
-      )}
-    >
+    <Section id={SEC.done} title="決まったこと" n={n} unit="本" note={wide ? says(where, !only && !!from && 'それより前の法律は、載せていません。', many, order) : where && says(where)}>
       {kinds.map(k => (
-        <LawRows key={k} part={parts[k]} kind={k} max={max[k]} under={under} first={page.lead?.row.key} today={today} />
+        <LawRows key={k} part={parts[k]} kind={k} max={max[k]} under={under} say={!!wide} first={page.lead?.row.key} today={today} />
       ))}
       <BareLaws lines={parts.bare} max={kinds.length ? 0 : FIRST.done[wide]} today={today} />
+      {after && after.some(Boolean) && <P className="k-note chg-tail">{says(...after)}</P>}
     </Section>
   );
 }

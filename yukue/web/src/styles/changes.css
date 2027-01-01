@@ -79,6 +79,8 @@
 .chg-pt>.k-h3{font-size:22px}
 .chg-pt>.k-note{margin-top:2px}
 .chg-pt>.chg-rows{margin-top:16px;border-top:1px solid var(--rule)}
+/* 電話では、どの法律を、どう並べているかを、節の終わりで言う */
+.k-note.chg-tail{margin-top:26px}
 
 /* のこり（ほかの◯本を見る）。紙では、ボタンの代わりに「ほかに、22本あります。」 */
 .chg-pr{display:none}
@@ -184,7 +186,9 @@
   .chg-mm.is-text li>span{display:block}
   .chg-pt+.chg-pt{margin-top:40px}
   .chg-pt>.k-h3{font-size:21px}
-  .chg-pt>.chg-rows{margin-top:12px}
+  .k-b>.chg-pt:first-child{margin-top:-6px}
+  .chg-pt>.chg-rows{margin-top:8px}
+  .chg-pt>.chg-rows>.chg:first-child>.chg-r{padding-top:14px}
   .chg-lr{grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:14px 0}
   .chg-lr .chg-t{grid-area:1/2}
   .is-bare>.chg-ln{grid-column:1}

@@ -4,6 +4,7 @@
  */
 import { MOVES_LIST } from '../../content.ts';
 import type { ChangesPage, Lead } from '../../lib/changes.ts';
+import { useStackedOnScreen } from '../../lib/hooks.ts';
 import { staleOf } from '../../lib/stale.ts';
 import { useApp } from '../../state/context.ts';
 import { routeHref, updatesArg } from '../../state/route.ts';
@@ -36,6 +37,7 @@ function Answer({ parts }: { parts: Lead['parts'] }) {
 export function ChangesBand({ page, today }: { page: ChangesPage; today: string }) {
   const { store, model } = useApp();
   const { lead, session } = page;
+  const stacked = useStackedOnScreen();
   const local: LocalItem[] = [
     ...(page.laws.n ? [{ label: '決まったこと', short: '決定', n: page.laws.n, unit: '本', to: SEC.done }] : []),
     ...(page.drafts.n ? [{ label: '政府の案', n: page.drafts.n, to: SEC.gov }] : []),
@@ -77,7 +79,7 @@ export function ChangesBand({ page, today }: { page: ChangesPage; today: string 
         <>
           {lead && (
             <p className="k-sup">
-              {lead.support.map((s, i) => (s.strong ? <b key={i}><Ja text={s.t} /></b> : <Ja key={i} text={s.t} />))}
+              {lead.support.map((s, i) => (s.below && stacked ? null : s.strong ? <b key={i}><Ja text={s.t} /></b> : <Ja key={i} text={s.t} />))}
             </p>
           )}
           {session && <P className="k-sup">{session}</P>}

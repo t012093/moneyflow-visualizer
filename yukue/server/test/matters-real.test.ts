@@ -13,7 +13,11 @@ import { ctx, store } from './helpers.ts';
 type Up = ReadonlyMap<string, UpdateItem>;
 interface Web {
   matterQa(m: Matter, upById?: Up): { qa: { what: string; who: string; when: string }; from: UpdateItem | null } | null;
-  nextWord(m: Matter, today: string, upById?: Up): { kind: 'next'; what: string; when: string } | { kind: 'step'; what: string; note: string; dated?: true } | null;
+  nextWord(
+    m: Matter,
+    today: string,
+    upById?: Up
+  ): { kind: 'next'; what: string; when: string } | { kind: 'step'; what: string; note: string; dated?: true } | { kind: 'start'; when: string; ahead: boolean } | null;
 }
 // 型は、画面の設定（JSX など）で確かめるもの。ここでは、動かすだけ
 const { matterQa, nextWord } = (await import(new URL('../../web/src/lib/matters.ts', import.meta.url).href)) as Web;
@@ -39,8 +43,17 @@ describe('案件の3つの答えと次の段階は、画面と同じ（実際の
         assert.deepEqual([one.whatChanges, one.whoIsAffected, one.when], [got?.qa.what, got?.qa.who, got?.qa.when], m.id);
         assert.equal((one.answersFrom as { id: string } | undefined)?.id, got?.from?.id, m.id);
         const w = nextWord(m, today, upById);
-        // 時期の記録が無い次の段階は、サーバーは返さない（人が書いた動きに先の日があるときだけ）
-        const want = w?.kind === 'next' ? { what: w.what, when: w.when } : w?.dated ? { what: w.what, when: w.note } : null;
+        // 時期の記録が無い次の段階は、サーバーは返さない（人が書いた動きに先の日があるときだけ）。公布された法律の「いつから」も、先の日があるときだけ
+        const want =
+          w?.kind === 'next'
+            ? { what: w.what, when: w.when }
+            : w?.kind === 'start'
+              ? w.ahead
+                ? { what: '変わる時期', when: w.when }
+                : null
+              : w?.dated
+                ? { what: w.what, when: w.note }
+                : null;
         const next = one.next as { what: string; when: string } | undefined;
         assert.deepEqual(next ? { what: next.what, when: next.when } : null, want, m.id);
         const row = rows.find(x => x.id === m.id);
