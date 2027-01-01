@@ -8,7 +8,7 @@ import { rememberBills } from '../src/derive/run.ts';
 import { PoliteClient } from '../src/http.ts';
 import { billEventsAgain, billEventsFromSummary, billEventsOn, billProgress, billStageAgain, billSteps, billStepsAgain, billSummaryAgain, billToItem, dueBills, FOLLOW_UP_DAYS, followUpBills, markPassed, parseKeika, passingVote, PROMULGATION_RECHECK_HOURS, shugiinSource, UNDATED, upperHouseFirst, type BillRow } from '../src/sources/shugiin.ts';
 import type { BillState, CollectorState, Ctx } from '../src/sources/types.ts';
-import { handBehind, handGap, handsBehind, liveHand, mergeUpdates, stagePosition, syncCurated, votedHouses } from '../src/store.ts';
+import { billNoOf, handBehind, handGap, handsBehind, liveHand, mergeUpdates, stagePosition, syncCurated, votedHouses } from '../src/store.ts';
 
 const NOW = new Date('2026-11-24T16:00:00Z');
 const bytes = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url));
@@ -610,6 +610,61 @@ test('重ね合わせと当て直し：法案は、人が書いた動きごと�
   const both = mergeUpdates([], [first], [older, bill], NOW);
   assert.equal(both.items.find(i => i.id === 'curated:vat')!.stage?.label, '成立');
   assert.deepEqual(syncCurated(both.items, [first], both.shadowed.map(s => s.bill)).changed, []);
+});
+
+test('重ね合わせと当て直し：国会が替わって、経過のページのアドレスが変わった法案は、人が書いた動きの本文のリンクの番号で結ぶ。写しのリンクは、新しいページにする', () => {
+  // 引き継がれた法案（第221回国会の衆法第7号）の経過のページは、前の国会の一覧と、次の国会の一覧で、アドレスがちがう。本文のページの番号（g22105007）は同じ。
+  // 前は、アドレスだけで探していたので、人が書いた中身が法案の記録と離れ、同じ法案が、題だけの行としてもう1つ並んだ
+  const GIAN = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/';
+  const [OLD, NEW] = [`${GIAN}keika/1DE2DBE.htm`, `${GIAN}keika/1DE9999.htm`];
+  const hand = handOn({
+    id: 'curated:kogaku', type: 'law', title: '高額療養費の決め方の法律案', stage: memberStage('law', 0, '衆議院で閉会中審査'), qa: { what: '何が', who: 'だれに', when: 'いつから' },
+    links: [{ name: '審議の経過', url: OLD }, { name: '法案の本文', url: `${GIAN}honbun/houan/g22105007.htm` }]
+  });
+  const billAt = (page: string, no: string, stage: Stage, over: Partial<UpdateItem> = {}) => billOn(stage, {
+    id: `gian:shu-221-${no}`, type: 'law', ministry: '衆議院議員提出の法案', title: `第${no}号の法律案`, date: '2027-01-25', summary: '衆議院議員提出の法案です。1月25日に厚生労働委員会に付託されました。いまは衆議院で審議中です。',
+    links: [{ name: '衆議院 議案経過', url: page }, { name: '法案の本文', url: `${GIAN}honbun/g22105${no.padStart(3, '0')}.htm` }], ...over
+  });
+  const debating = memberStage('law', 0, '衆議院で審議中');
+  const [seven, seventy] = [billAt(NEW, '7', debating), billAt(`${GIAN}keika/1DE9998.htm`, '70', debating)];
+
+  // 番号の読み方：回次（3桁）・種類（05 衆法・06 参法・09 閣法）・番号（3桁）。本文のリンクが無い動きと、最初のリンクが経過のページでない動きには、番号は無い
+  const textAt = (text: string) => billNoOf(handOn({ links: [{ name: '審議の経過', url: OLD }, { name: '要綱', url: 'https://www.mhlw.go.jp/youkou.pdf' }, { name: '法案の本文', url: `${GIAN}honbun/${text}.htm` }] }));
+  assert.deepEqual(['houan/g22105007', 'g22206009', 'houan/g22209005', 'houan/g22107001', 'youkou/g22105007'].map(textAt), ['gian:shu-221-7', 'gian:san-222-9', 'gian:kaku-222-5', undefined, undefined]);
+  assert.deepEqual([handOn(), { ...hand, links: hand.links.slice(1) }].map(billNoOf), [undefined, undefined]);
+
+  // 集めた回：法案は一覧に出さず、人が書いた文のまま、段階と、最初のリンクのアドレスを、いまのものにする（リンクの名前と、ほかのリンクは、書いたまま）
+  const merged = mergeUpdates([], [hand], [seven, seventy], NOW);
+  assert.deepEqual(merged.items.map(i => i.id).sort(), ['curated:kogaku', 'gian:shu-221-70'], '番号の似た法案（第70号）には結ばない');
+  assert.deepEqual(merged.shadowed.map(s => [s.bill.id, s.curatedId]), [['gian:shu-221-7', 'curated:kogaku']]);
+  const copy = merged.items.find(i => i.id === 'curated:kogaku')!;
+  assert.deepEqual(copy, { ...hand, stage: debating, links: [{ name: '審議の経過', url: NEW }, hand.links[1]] });
+  // 当て直し（reclassify）も、知らせ（handsBehind）も、案件も、同じ法案に結ぶ
+  const hidden = merged.shadowed.map(s => s.bill);
+  assert.deepEqual(syncCurated(merged.items, [hand], hidden).changed, []);
+  assert.deepEqual(handsBehind([hand], hidden), []);
+  const events = [{ date: '2026-04-20', at: 0, text: '提出' }, { date: '2027-01-25', at: 0, text: '衆議院の厚生労働委員会に付託' }];
+  const gian: Record<string, BillState> = { 'gian:shu-221-7': { status: '衆議院で審議中', url: NEW, events, item: seven } };
+  const matter = buildMatters({ items: merged.items, hidden: hiddenBills(gian), defs: [], gian, prev: [] }).matters.find(m => m.id === 'gian:shu-221-7')!;
+  assert.deepEqual([matter.updateIds, matter.events.map(e => e.text)], [['gian:shu-221-7', 'curated:kogaku'], ['提出', '衆議院の厚生労働委員会に付託']]);
+
+  // 成立したら、いままでどおり、集めた文にする（リンクは新しいページ）
+  const passed = billAt(NEW, '7', memberStage('law', 1), { title: '第7号の法律', originalTitle: '第7号の法律案', date: '2027-04-09' });
+  const done = mergeUpdates(merged.items, [hand], [passed], NOW).items.find(i => i.id === 'curated:kogaku')!;
+  assert.deepEqual([done.title, done.stage?.label, done.qa, done.links[0]], ['第7号の法律', '成立', undefined, { name: '審議の経過', url: NEW }]);
+  assert.deepEqual(handsBehind([hand], [passed]).map(h => [h.id, h.bill]), [['curated:kogaku', 'gian:shu-221-7']]);
+  // 人が書いた段階が先に進んでいるときは、段階は書いたまま。リンクだけ、新しいページにする
+  assert.deepEqual(liveHand({ ...hand, stage: memberStage('law', 3) }, seven), { ...hand, stage: memberStage('law', 3), links: copy.links });
+  // 同じページのままなら、書いたまま（リンクも、もとのもの）
+  assert.equal(liveHand({ ...hand, stage: memberStage('law', 3) }, billAt(OLD, '7', debating)).links, hand.links);
+
+  // 本文のリンクが無い動きは、アドレスだけで探す（前と同じ：アドレスが変われば、法案は一覧に並ぶ）
+  const bare = { ...hand, links: hand.links.slice(0, 1) };
+  const apart = mergeUpdates([], [bare], [seven], NOW);
+  assert.deepEqual([apart.items.map(i => i.id).sort(), apart.shadowed], [['curated:kogaku', 'gian:shu-221-7'], []]);
+  // アドレスが合う法案があれば、番号より先に、それに結ぶ
+  const both = mergeUpdates([], [hand], [seven, billAt(OLD, '70', debating)], NOW);
+  assert.deepEqual(both.shadowed.map(s => s.bill.id), ['gian:shu-221-70']);
 });
 
 test('重ね合わせと案件：人が書いた動きが2つ目以降のリンクで法案の経過のページに触れているだけなら、法案はほかの法案と同じに扱い（残す期間のうちは一覧に出す）、議案の記録に項目を残さず、法案の案件は一覧の法案の行からたどれる', () => {

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { UpdateItem } from '../../shared/types.ts';
 import { buildMatters, rewordMatters } from '../src/derive/matters.ts';
-import { billUrlsOf } from '../src/derive/run.ts';
+import { billNosOf, billUrlsOf } from '../src/derive/run.ts';
 import { PoliteClient } from '../src/http.ts';
 import { jgrantsSource } from '../src/sources/jgrants.ts';
 import { kakugiSource } from '../src/sources/kakugi.ts';
@@ -531,6 +531,38 @@ test('議案：陰にしていない法案でも、人が書いた動きのリ�
   await shugiinSource().run({ ...ctx, wantBills: billUrlsOf([hand]) });
   assert.deepEqual(logs, [`議案 gian:kaku-222-7 の経過のページが ${KEIKA}AAA1.htm から ${KEIKA}BBB2.htm に移りました。この法案を指す人が書いた動き（updates/curated.json）のリンクを書き直してください`], '前は、陰の法案のときだけ書いた');
   assert.deepEqual([state.gian['gian:kaku-222-7'].url, state.gian['gian:kaku-222-8'].url], [`${KEIKA}BBB2.htm`, `${KEIKA}DDD4.htm`]);
+});
+
+test('議案：国会が替わって、引き継がれた法案の経過のページが変わったときは、前に記録した提出の日を残す。議案の番号でも指している動きには、リンクを書き直す合図を書かない', async () => {
+  const LIST = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/menu.htm';
+  const GIAN = 'https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/';
+  const html = { 'content-type': 'text/html; charset=utf-8' };
+  const title = '高額療養費等の制度の在り方に係る措置に関する法律案';
+  // 引き継がれた法案の経過のページには、受理の日（提出の日）が無く、その国会での付託の日だけが入る。前の国会での議決も載らない
+  const answer = (url: string) => {
+    if (url === LIST) return new Response(listPage('衆法', [['221', '7', title, '衆議院で審議中', 'BBB2']]), { headers: html });
+    return url === `${GIAN}keika/BBB2.htm` ? new Response(keikaPage({ 議案件名: title, 衆議院議案受理年月日: '', '衆議院付託年月日／衆議院付託委員会': '令和 9年 1月25日 ／ 厚生労働', '衆議院審議終了年月日／衆議院審議結果': ' ／' }), { headers: html }) : undefined;
+  };
+  const hand = { id: 'curated:kogaku', sourceId: 'curated', title: '高額療養費の決め方', links: [{ name: '審議の経過', url: `${GIAN}keika/AAA1.htm` }, { name: '法案の本文', url: `${GIAN}honbun/houan/g22105007.htm` }] } as unknown as UpdateItem;
+  const cites = { id: 'curated:iryo', sourceId: 'curated', title: '医療の予算', links: [{ name: '厚生労働省', url: 'https://www.mhlw.go.jp/yosan.html' }, { name: '関連の法案', url: `${GIAN}keika/AAA1.htm` }] } as unknown as UpdateItem;
+  const run = async (curated: UpdateItem[]) => {
+    const { ctx, state, logs } = site(answer);
+    state.gian['gian:shu-221-7'] = {
+      status: '衆議院で閉会中審査', url: `${GIAN}keika/AAA1.htm`, item: { id: 'gian:shu-221-7', links: [{ name: '衆議院 議案経過', url: `${GIAN}keika/AAA1.htm` }] } as unknown as UpdateItem,
+      events: [{ date: '2026-04-20', at: 0, text: '提出' }, { date: '2026-10-05', at: 0, text: '衆議院の厚生労働委員会に付託' }, { date: '2026-11-20', at: 0, text: '衆議院で否決' }]
+    };
+    const r = await shugiinSource().run({ ...ctx, wantBills: billUrlsOf(curated), numberedBills: billNosOf(curated) });
+    return { r, g: state.gian['gian:shu-221-7']!, logs };
+  };
+  const { r, g, logs } = await run([hand]);
+  assert.deepEqual([g.url, g.status, g.events], [`${GIAN}keika/BBB2.htm`, '衆議院で審議中', [
+    { date: '2026-04-20', at: 0, text: '提出' }, { date: '2027-01-25', at: 0, text: '衆議院の厚生労働委員会に付託' }
+  ]], '残すのは、提出の日だけ（前の国会での付託と議決は残さない）');
+  assert.deepEqual([r.items[0]?.date, r.items[0]?.summary], ['2027-01-25', '衆議院議員提出の法案です。1月25日に厚生労働委員会に付託されました。いまは衆議院で審議中です。'], '説明の文は、ページにある日付だけで書く（年の無い日付を、前の年の日と並べない）');
+  assert.deepEqual(logs, [], '番号で結びつくので、書き直さなくてよい');
+  // 同じページを、番号の無い動きや、2つ目以降のリンクも指していれば、そのリンクは前のページのまま残るので、合図を書く
+  assert.deepEqual([[hand], [hand, cites], [cites], [{ ...hand, links: hand.links.slice(0, 1) }]].map(c => [...billNosOf(c)]), [['gian:shu-221-7'], [], [], []]);
+  assert.deepEqual((await run([hand, cites])).logs, [`議案 gian:shu-221-7 の経過のページが ${GIAN}keika/AAA1.htm から ${GIAN}keika/BBB2.htm に移りました。この法案を指す人が書いた動き（updates/curated.json）のリンクを書き直してください`]);
 });
 
 test('議案：陰の法案の経過のページが、日付の無いページに移ったまま7日たったときも、新しいURLを記録するときに、リンクを書き直す合図を書く', async () => {

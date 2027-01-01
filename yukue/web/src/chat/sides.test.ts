@@ -237,7 +237,7 @@ describe('ならべて聞かれた制度の答え', () => {
     for (const q of ['いつもの補助金はどうなった？', '子どもの補助金はどこ？', 'くだものの補助金は？']) expect(ask(q).text, q).not.toMatch(/「もの|に名前が近いのは/);
     for (const q of ['もの補助金の締切は？', 'うちはもの補助金を使える？']) expect(ask(q).text, q).toContain('「もの補助金」に名前が近いのは');
     // 略した名前に予算のことば（「医療」）が入っていても、その制度（困りごとの答え。chat/needs.ts）のまま
-    for (const q of ['高額医療費制度はいくら？', '高額医療費制度の対象は？']) expect(ask(q).action?.run, q).toEqual({ kind: 'program', id: 'kougaku' });
+    for (const q of ['高額医療費制度はいくら？', '高額医療費制度の対象は？', '医療費の上限は？', '医療費の限度額はいくら？']) expect(ask(q).action?.run, q).toEqual({ kind: 'program', id: 'kougaku' });
   });
   it('年だけ・「補助金の」のあとのことばだけでは、名前に同じ字のある制度のことにしない', () => {
     for (const q of ['2026年の補助金は？', '2025年の補助金は？', '2026年の動きは？', '2025年の法律は？', '2026', '2026-12-05', '補助金の補助率は？', '補助金の規模は？']) {

@@ -240,6 +240,13 @@ describe('行を開いた中', () => {
     expect(body.match(/aria-current="step"/g)).toHaveLength(1);
   });
 
+  it('年が明けて、段階の日付に年が付いたら、「2026年」のあとでだけ折る（月日の途中では折らない）', () => {
+    const track = (now: string): string => between(opened(html(model, storeOf(model, 'updates/curated:vat', now)), 'curated:vat'), '<ol', '</ol>');
+    expect(track('2027-01-04T03:00:00Z')).toContain('<span class="tk-nb">2026年</span><wbr/><span class="tk-nb">12月18日</span>');
+    expect(textOf(track('2027-01-04T03:00:00Z'))).toContain('公布2026年12月18日');
+    expect(textOf(track(NOW))).toContain('公布12月18日');
+  });
+
   it('「だれに関係」は、行に出ている文と同じなら、くり返さない。くわしければ、出す', () => {
     expect(at('curated:vat')).not.toContain('だれに関係');
     expect(textOf(at('curated:vat~2'))).toContain('だれに関係給与の収入が、年480万円までの人です。');
@@ -381,5 +388,18 @@ describe('動きの一覧の、変わることの出し方', () => {
     expect(textOf(between(list('updates/q=子どもの手当'), '<p class="up-in">', '</p>'))).toBe('案の中身：「子どもの手当」');
     // 題や発表元に当たったときは、言わない
     expect(list('updates/q=財務省')).not.toContain('up-in');
+  });
+
+  it('絞り込みのことばが、開くと出る正式な名前にだけあるときは、その名前を、題の下に。どちらにもあれば、どちらも', () => {
+    const NAME = '公職選挙法の一部を改正する法律案';
+    const items = [
+      hand('nenrei', '2026-12-10', [change({ name: '選挙運動をしてよい年齢', to: '15歳から' })], { title: '選挙運動をしてよい年齢を下げる法律案', originalTitle: NAME }),
+      hand('nissu', '2026-12-09', [change({ name: '投票日までの日数', to: '26日以後にする' })], { title: '投票日までの日数を決める法律案', originalTitle: NAME })
+    ];
+    const m = buildModel(appData({ updates: { generatedAt: '2026-12-31T01:00:00Z', items: [...items, ...UPDATES] } }));
+    const lines = (q: string): string[] => [...list(`updates/q=${q}`, m).matchAll(/<p class="up-in">([\s\S]*?)<\/p>/g)].map(x => textOf(x[1]!));
+    expect(lines('公職選挙法')).toEqual([`正式な名前：${NAME}`, `正式な名前：${NAME}`]);
+    expect(lines('15歳 公職選挙法')).toEqual(['変わること：「選挙運動をしてよい年齢」', `正式な名前：${NAME}`]);
+    expect(lines('投票日 法律案')).toEqual([]);
   });
 });

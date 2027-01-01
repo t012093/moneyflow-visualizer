@@ -357,6 +357,10 @@ describe('人が書いた動きから引くもの：3つの答え・次の段階
     const { m, by } = withHand(hand('curated:b', '2026-12-14', FUTURE));
     expect(nextWord(m, TODAY, by)).toEqual({ kind: 'step', dated: true, what: '施行', note: FUTURE, short: FUTURE.slice(0, -1) });
     expect(nextWord(m, '2027-04-01', by)).toEqual({ kind: 'step', what: '施行', note: `${NEXT_DUE}。`, short: NEXT_DUE_SHORT });
+    // 文が2つ以上あれば、短い言い方は、はじめの1つ
+    const LONG = '可決されると、公布の日に始まります。結論は、2027年9月30日までに出します。';
+    const two = withHand(hand('curated:b', '2026-12-14', LONG));
+    expect(nextWord(two.m, TODAY, two.by)).toMatchObject({ note: LONG, short: '可決されると、公布の日に始まります' });
     // 次の節目があれば、それを先に。公布を待つ法律は、いままでどおり、公布の日の記録のこと
     expect(nextWord({ ...m, next: { at: 2, when: '未定', what: '施行' } }, TODAY, by)).toMatchObject({ kind: 'next', when: '未定' });
     expect(nextWord({ ...m, steps: ['国会審議', '成立', '公布', '施行'] }, TODAY, by)).toMatchObject({ what: '公布', note: `${PROMULGATION_UNDATED}。` });

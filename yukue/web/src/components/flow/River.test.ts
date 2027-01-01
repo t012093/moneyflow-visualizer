@@ -25,6 +25,16 @@ describe('River（川の絵）', () => {
 describe('River（電話の幅）', () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it('見出しと文は、広い形と同じ場所にある（形が変わっても作り直されず、ホームの欄に打ちかけた文字とフォーカスが残る）', () => {
+    vi.stubGlobal('window', { innerWidth: 390 });
+    const narrow = html(h(River, { sources: m.sources, uses: m.uses, total: m.total }, h('h1', null, '見出し')));
+    /** 見出しまでの、入れ物の並び */
+    const place = (s: string): string => s.slice(0, s.indexOf('<h1')).replace(/<(\w+)[^>]*>/g, '<$1>');
+    expect(narrow).toContain('class="fl-narrow"');
+    expect(river).toContain('class="fl-wide"');
+    expect(place(narrow)).toBe(place(river));
+  });
+
   it('えらんだ使いみちの内訳：名前（h3）の前に、読み上げだけの見出し（h2）がある', () => {
     vi.stubGlobal('window', { innerWidth: 390 });
     const parts = [{ id: 'p1', name: '年金', oku: 139_000 }, { id: 'p2', name: '医療', oku: 127_000 }];

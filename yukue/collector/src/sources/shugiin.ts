@@ -435,8 +435,11 @@ const STEP_ORDER = { submit: 0, refer: 1, house: 2, promulgate: 3 } as const;
  * - 「提出」の出来事は、先に審議した院の受理の日があるときだけ（もう一方の院の受理の日は、送られてきた日なので使わない）。
  *   無ければ、いちばん古い委員会への付託から始める（前の国会から持ち越した法案）
  * - 記録する出来事には、説明の文に入れない、各院の委員会への付託も加える
+ * - 前の国会から持ち越した法案のページには、提出の日が無い。前に記録した出来事（recorded）に「提出」があれば、記録する出来事に、その日を残す。
+ *   説明の文は、このページの日付だけで書く（説明の文の日付には年が無く、前の年の日と並べると、読みまちがえる）。前の国会での付託と議決は残さない
+ *   （次の国会では、付託も議決も、はじめからやり直すので、成立させた議決を取りちがえる）
  */
-function billParts(kind: string, keika: Record<string, string>): BillParts {
+function billParts(kind: string, keika: Record<string, string>, recorded: readonly BillEvent[] = []): BillParts {
   const shuRecv = cell(keika, '衆議院議案受理年月日');
   const shuRef = cell(keika, '衆議院付託年月日／衆議院付託委員会');
   const shuEnd = cell(keika, '衆議院審議終了年月日／衆議院審議結果');
@@ -452,6 +455,7 @@ function billParts(kind: string, keika: Record<string, string>): BillParts {
   // 前の国会から持ち越した法案は、先に審議した院の受理の日が空（もう一方の院から送られてきた日が入っていることもある：sent）。
   // そのときは「提出」の出来事を作らない
   const submitted = firstRecv.date && !sent(firstRecv, second) ? firstRecv.date : null;
+  const submittedBefore = submitted ? null : recorded.find(e => e.text === '提出')?.date ?? null;
   // 委員会への付託（古い順）。持ち越した法案は、受理の日が空で、付託の日だけが入っている
   const referrals = [shuRef, sanRef].filter(c => c.date).sort((a, b) => (a.date ?? '').localeCompare(b.date ?? ''));
 
@@ -463,17 +467,19 @@ function billParts(kind: string, keika: Record<string, string>): BillParts {
   if (first.date) steps.push({ date: first.date, kind: 'house', text: `${firstHouse}で${first.note || '議決'}` });
   if (second.date) steps.push({ date: second.date, kind: 'house', text: `${secondHouse}で${second.note || '議決'}` });
   if (pub.date) steps.push({ date: pub.date, kind: 'promulgate', text: `公布${pub.note ? `（法律第${pub.note}号）` : ''}` });
-  // 出来事には、要約の文に入れていない委員会への付託も加える（各院の審議がどこまで進んだかが分かるように）
-  const timeline = [...steps];
+  // 出来事には、要約の文に入れていない委員会への付託も加える（各院の審議がどこまで進んだかが分かるように）。提出の日を記録から残すときは、
+  // 付託から始めた説明の文の出来事を除き、付託は、提出の日があるページと同じに、院の名前を付けて加える
+  const base: Step[] = submittedBefore ? [{ date: submittedBefore, kind: 'submit', text: '提出' }, ...steps.filter(s => s.kind !== 'refer')] : steps;
+  const timeline = [...base];
   for (const [house, ref] of [['衆議院', shuRef], ['参議院', sanRef]] as const) {
-    if (!ref.date || steps.some(s => s.kind === 'refer' && s.date === ref.date)) continue;
+    if (!ref.date || base.some(s => s.kind === 'refer' && s.date === ref.date)) continue;
     timeline.push({ date: ref.date, kind: 'refer', text: `${house}の${ref.note ? `${ref.note}委員会` : '委員会'}に付託` });
   }
   timeline.sort((a, b) => a.date.localeCompare(b.date) || STEP_ORDER[a.kind] - STEP_ORDER[b.kind]);
   return {
     steps,
     timeline,
-    submitted,
+    submitted: submitted ?? submittedBefore,
     // いちばん新しい付託（項目の日付に使う）
     referred: referrals[referrals.length - 1]?.date ?? null,
     firstVote: first.date,
@@ -509,10 +515,11 @@ function recordedParts(events: readonly BillEvent[]): BillParts {
 
 /**
  * 一覧の1行と経過のページから、いまの段階と、直近の出来事の日付、経過の出来事を決める。
- * ページの欄の読み方は billParts、段階・項目の日付・説明の決まりは billOf（記録した経過の出来事から作るときも同じ決まり：billProgressFromEvents）
+ * ページの欄の読み方は billParts、段階・項目の日付・説明の決まりは billOf（記録した経過の出来事から作るときも同じ決まり：billProgressFromEvents）。
+ * recorded は、この法案の、前に記録した経過の出来事（提出の日だけを引き継ぐ：billParts）
  */
-export function billProgress(row: BillRow, keika: Record<string, string>, now: Date): { item: UpdateItem; events: BillEvent[] } {
-  return billOf(row, billParts(row.kind, keika), now);
+export function billProgress(row: BillRow, keika: Record<string, string>, now: Date, recorded?: readonly BillEvent[]): { item: UpdateItem; events: BillEvent[] } {
+  return billOf(row, billParts(row.kind, keika, recorded), now);
 }
 
 /**
@@ -869,9 +876,10 @@ export function shugiinSource(maxPages = 90): Source {
           // 別のURLに移った：人が書いた動きのリンクは前のURLのままなので、法案そのものを書いた動き（最初のリンク）なら、法案はもう陰にならず、
           // 一覧に並ぶ。2つ目以降のリンクで触れているだけの動きも、前のページを指したままになる。curated.json のリンクを書き直す合図に、
           // 記録へ書く（新しいURLを記録するとき。記録したあとは、もう書かない）。同じ議案の行が一覧に2つあって、残す行（oneRowPerBill）が
-          // 入れかわっただけのときも書く（人が書いた動きは、リンクのURLそのもので法案を探すので）
+          // 入れかわっただけのときも書く（人が書いた動きは、リンクのURLそのもので法案を探すので）。議案の番号でも指している法案（ctx.numberedBills）には
+          // 書かない（番号で結びつき、一覧の写しのリンクも新しいURLになる：store.ts の billOfHand・liveHand）
           const noteMove = () => {
-            if ((known?.item || (known?.url && want.has(known.url))) && known.url && known.url !== row.keikaUrl) {
+            if ((known?.item || (known?.url && want.has(known.url))) && known.url && known.url !== row.keikaUrl && !ctx.numberedBills?.has(key)) {
               ctx.log(`議案 ${key} の経過のページが ${known.url} から ${row.keikaUrl} に移りました。この法案を指す人が書いた動き（updates/curated.json）のリンクを書き直してください`);
             }
           };
@@ -894,7 +902,7 @@ export function shugiinSource(maxPages = 90): Source {
           // 日付の無いページを読み直していた審議状況なら、一覧がその審議状況になったのを初めて見たのは、そのページを初めて見た日
           const since = ctx.state.seen[datelessMark(key, row.status)];
           if (dated) clearDateless(ctx.state.seen, key);
-          const progress = dated ? billProgress(row, keika, ctx.now) : null;
+          const progress = dated ? billProgress(row, keika, ctx.now, known?.events) : null;
           if (progress) out.push(progress.item);
           noteMove();
           ctx.state.gian[key] = recordOf(known, row, progress?.events ?? [], since ? jstDate(new Date(since)) : today);

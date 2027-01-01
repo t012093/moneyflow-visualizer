@@ -344,7 +344,8 @@ describe('ことばの意味', () => {
     '法人番号とは？': '法人番号',
     '行政事業レビューって何？': '行政事業レビュー',
     '法律って何？': '法律',
-    '法案とは？': '法(?:律)?案'
+    '法案とは？': '法(?:律)?案',
+    '議員立法って何？': '議員立法'
   };
   it('質問の全体が、ことばの意味を聞く形のときだけ読む', () => {
     for (const [q, word] of Object.entries(READ)) expect(termAsk(q)?.word.startsWith(word) || termAsk(q)?.word.includes(word), q).toBe(true);

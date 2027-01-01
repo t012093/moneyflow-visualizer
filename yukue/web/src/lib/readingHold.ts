@@ -6,7 +6,9 @@
  *     （題や件数など、ページの頭を見ている。ブラウザーのスクロールの固定も、いちばん上では働かない。
  *     指が少し触れた程度のスクロールも、いちばん上のうち：どこまでかは App.tsx の TOP_PX）
  *   ・段組みで、目印ごとに動いた分がちがうとき（左の段だけが伸びたなど）は、読む人が最後にポインターやホイールを使った所の段に合わせる。
- *     その所が分からないとき・どの段にも当たらないときは、動かさない（どちらの段を読んでいるか分からないのに、片方を動かさない）
+ *     その所が分からないとき・どの段にも当たらないときは、動かさない（どちらの段を読んでいるか分からないのに、片方を動かさない）。
+ *     本文のはば全体が変わるとき（「AIに聞く」をとなりに開く・閉じる。lead）は、ポインターはメニューのボタンの上にあって手がかりにならず、
+ *     動かさないと、読んでいる所が大きくずれるので、本文の段（いちばん左の目印）に合わせる
  */
 
 /** 目印1つぶんの測った結果 */
@@ -25,6 +27,8 @@ export interface HoldWhere {
   atTop: boolean;
   /** 読む人が最後にポインターやホイールを使った所の横の位置（分からなければ null） */
   pointerX: number | null;
+  /** 動いた分が段ごとにちがうとき、ポインターの所ではなく、本文の段（はじめの目印。いちばん左）に合わせるか */
+  lead?: boolean;
 }
 
 /** 目印どうしの動いた分が、これ以下の差なら「同じだけ動いた」とする（小数の丸めのちがい） */
@@ -34,7 +38,7 @@ const SAME_PX = 1;
 export function holdScroll(marks: readonly HoldMark[], where: HoldWhere): number {
   if (where.atTop && !where.focused) return 0;
   const known = marks.filter((m): m is HoldMark & { moved: number } => m.moved !== null && Number.isFinite(m.moved));
-  const moved = sameMove(known) ?? columnMove(known, where.pointerX);
+  const moved = sameMove(known) ?? (where.lead ? (known[0]?.moved ?? 0) : columnMove(known, where.pointerX));
   return Math.abs(moved) >= 1 ? moved : 0;
 }
 

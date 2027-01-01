@@ -89,7 +89,7 @@ function stillOn(c, today) {
 const billNo = id => id.replace(/^gian:([a-z]+)-(\d+)-(\d+)$/, (_, house, no, n) => `第${no}回国会・${{ kaku: '内閣', shu: '衆議院', san: '参議院' }[house]}${n}号`);
 
 /**
- * 画面に出るはずのもの：行の名前（画面の id「up-…」の … のところ）ごとに、節（sec）と、データの中身と、名前（name。1行だけの行は、同じ名前のものが
+ * 画面に出るはずのもの：行の名前（画面の id「up-…」の … のところ）ごとに、節（sec）と、データの中身と、名前（name。同じ名前のものが
  * あれば、見分けることばまで）。all は、いちばん新しい国会の法案の案件（1本ずつ）。first は、いちばん上の答えになる行
  */
 function wantOf(data, today) {
@@ -140,14 +140,16 @@ function wantOf(data, today) {
     if ((first && first <= today && seen < first) || (!listed && fy(u.date) < fy(today))) late.push(u.id);
     else u.changes.forEach((c, i) => !(c.start && c.start.until && c.start.until < today) && add('chg-gov', u, null, c, i));
   }
-  // 1行だけの行の名前：同じ名前のものが2つ以上あれば、国会に出た日を添える。日が同じか、記録に無ければ、議案の番号を
+  // 1行だけの行の名前：同じ名前のものが2つ以上あれば、国会に出た日を添える。日が同じか、記録に無ければ、議案の番号を。1件ずつの行（line でないもの）は
+  // 名前だけのまま。ただし、話し合い中の案どうしか、決まったこと・政府の案の行と同じ名前の、話し合い中の案には、同じように添える
   const plain = r => (r.c ? r.c.name : r.u ? r.u.title : r.m.title);
   const list = [...rows.values()];
   for (const r of list) {
     const same = list.filter(x => plain(x) === plain(r));
-    const days = same.filter(x => x.line).map(x => ((x.m && x.m.events.find(e => e.text === '提出')) || {}).date || '');
+    const marked = x => x.line || (x.sec === 'chg-yet' && same.some(y => y !== x && !y.line));
+    const days = same.filter(marked).map(x => ((x.m && x.m.events.find(e => e.text === '提出')) || {}).date || '');
     const byDay = days.every(Boolean) && new Set(days).size === days.length;
-    r.name = !r.line || same.length < 2 ? plain(r) : `${plain(r)}（${byDay ? `${forms.dayText(r.m.events.find(e => e.text === '提出').date, today).replace(/（.）$/, '')}に出た案` : billNo(r.m.id)}）`;
+    r.name = !marked(r) || same.length < 2 ? plain(r) : `${plain(r)}（${byDay ? `${forms.dayText(r.m.events.find(e => e.text === '提出').date, today).replace(/（.）$/, '')}に出た案` : billNo(r.m.id)}）`;
   }
   const lead = [...rows].filter(([, r]) => r.decided && !r.line && r.c && r.c.lead && aheadOf(r.c, today)).sort((a, b) => (aheadOf(a[1].c, today) < aheadOf(b[1].c, today) ? -1 : 1))[0];
   return { rows, all, last, late, first: lead ? { key: lead[0], ...lead[1], at: aheadOf(lead[1].c, today) } : null };
@@ -412,7 +414,7 @@ async function facts(R) {
       if (w.stop && !r.end) bad.push(`${r.key} どうなったかが無い`);
       continue;
     }
-    say('名前', r.name, c.name);
+    say('名前', r.name, w.name);
     say('だれに', r.who, c.who);
     if (w.sec === 'chg-yet') {
       if (!/話し合/.test(r.day || '')) bad.push(`${r.key} いま：「${r.day}」`);

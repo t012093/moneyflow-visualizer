@@ -2,7 +2,7 @@
  * 変わることの行を開いた中。上から、段階の線（どこまで進んだか）、何が変わる・だれに関係・いつから、行ごとの項目（たとえば・守らないと など）、
  * まだ決まっていないこと、法律の名前と番号、できること、公式のページ。どれも、記録があるものだけを出す
  */
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { hasPassed, sessionOf } from '../../../../shared/session.ts';
 import { fileUnsure } from '../../data/fileState.ts';
 import { billTrack, draftTrack, isLawMove, lawName, linkName, type StartView, type TrackStop } from '../../lib/changes.ts';
@@ -21,6 +21,25 @@ import { Acts } from './Acts.tsx';
 /** 段階の線の、それぞれの止まりの形（止まった所は、いま立っている所と同じ形） */
 const FORM: Readonly<Record<TrackStop['state'], StepForm>> = { done: 'done', unrec: 'nr', now: 'now', stopped: 'now', next: '' };
 
+/**
+ * 止まりの日付。年の付いた日付（「2026年10月16日」。年が明けると、前の年の日付に付く）は、せまい列の1行に入らないので、
+ * 「2026年」のあとで折る。月日の途中（「10月16｜日」）では折らない。ほかのことば（「話し合いの途中」）は、文節で
+ */
+function StopDay({ text }: { text: string }) {
+  const [, year, rest] = /^(\d{4}年)(\d{1,2}月.*)$/.exec(text) ?? [];
+  if (!year || !rest) return <Ja text={text} />;
+  return (
+    <>
+      {[year, ...rest.split(/(?<=日に|・)/)].map((x, i) => (
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          <span className="tk-nb">{x}</span>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 /** 段階の線：止まりの名前と、その日付。電話の幅では、いつも縦に並べる */
 function Track({ stops }: { stops: readonly TrackStop[] }) {
   return (
@@ -32,7 +51,7 @@ function Track({ stops }: { stops: readonly TrackStop[] }) {
           </span>
           {s.sub && (
             <span className={s.state === 'unrec' ? 'tk-d tk-unrec' : 'tk-d'}>
-              <Ja text={s.sub} />
+              <StopDay text={s.sub} />
             </span>
           )}
         </li>

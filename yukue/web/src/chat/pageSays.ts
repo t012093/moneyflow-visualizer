@@ -12,7 +12,6 @@ import { changeSay, lawsOf, startSay, startWords, type ChangeLine, type ChangeRo
 import { dayText } from '../lib/dates.ts';
 import { aiTitle } from '../lib/updates.ts';
 import { changesOf } from '../state/updatesPage.ts';
-import type { Change } from '../types.ts';
 import { oldRecord } from './asOf.ts';
 import type { DietSaid } from './basics.ts';
 import { oldBills } from './bills.ts';
@@ -30,13 +29,13 @@ const cut = <T>(xs: readonly T[], n: number): readonly T[] => (xs.length <= n + 
 const inParen = (text: string): string => (text ? `（${text}）` : '');
 
 /** 変わること1つの行：「飲食料品の消費税：8%から1%に（2027年4月1日（木）から…）」 */
-const rowSay = (c: Change, start: string): string => `・${c.name}：${changeSay(c)}${inParen(start)}`;
-const planSay = ({ c }: ChangeRow, today: string): string => rowSay(c, startWords(c, today));
+const rowSay = ({ name, c }: ChangeRow, start: string): string => `・${name}：${changeSay(c)}${inParen(start)}`;
+const planSay = (r: ChangeRow, today: string): string => rowSay(r, startWords(r.c, today));
 /** 1行だけのものの行。中身をまだ書いていない法律案は、題だけ（AIが書いた題には、印） */
 const lineSay = (l: ChangeLine): string => `・${aiMarked(l.name, !l.c && !!l.u && aiTitle(l.u))}${l.to && `：${l.to}`}${inParen(l.end)}`;
 
 /** はじめの2つの行を開くボタンと、ページ */
-const acts = (rows: readonly ChangeRow[]): ReplyAction[] => [...rows.slice(0, 2).map((r): ReplyAction => ({ label: `「${r.c.name}」を開く`, run: { kind: 'update', id: r.key } })), ALL_MOVES];
+const acts = (rows: readonly ChangeRow[]): ReplyAction[] => [...rows.slice(0, 2).map((r): ReplyAction => ({ label: `「${r.name}」を開く`, run: { kind: 'update', id: r.key } })), ALL_MOVES];
 
 /** 決まったことの答えの、法律のところ */
 export interface LawsSay {
@@ -77,10 +76,10 @@ export function lawsSay(ctx: ChatContext, max: number, said?: DietSaid): LawsSay
   const rows: ChangeRow[] = [];
   // 1つの法律で2つ以上のことが変わるなら、2つめからは、そう言う（並べた行を数えても、法律の数と合うように）
   const told = new Map<string, string>();
-  const lawSay = ({ u, c }: ChangeRow): string => {
-    const first = told.get(u.id);
-    if (!first) told.set(u.id, c.name);
-    return rowSay(c, [startSay(c, today), first ? `「${first}」と同じ法律` : ''].filter(Boolean).join('。'));
+  const lawSay = (r: ChangeRow): string => {
+    const first = told.get(r.u.id);
+    if (!first) told.set(r.u.id, r.name);
+    return rowSay(r, [startSay(r.c, today), first ? `「${first}」と同じ法律` : ''].filter(Boolean).join('。'));
   };
   let left = { n: 0, page: false };
   // 中身をまだ書いていない国会だけなら、その題と、書いてある国会のものも

@@ -3770,7 +3770,7 @@ async function laws(R) {
   const withHand = bills.filter(handOf);
   if (!withHand.length) return skip('ウォッチ：人が書いた動きのある法案', '行と開いた中', '当てはまる案件が無い');
   const picks = [...withHand, ...bills.filter(m => !handOf(m)).slice(0, 1)];
-  const later = t => [...t.matchAll(/(\d{4})年(\d{1,2})月(?:(\d{1,2})日)?/g)].some(([, y, m, d]) => { const s = [y, m.padStart(2, '0'), ...(d ? [d.padStart(2, '0')] : [])].join('-'); return s > today.slice(0, s.length); });
+  const later = (t, day) => [...t.matchAll(/(\d{4})年(\d{1,2})月(?:(\d{1,2})日)?/g)].some(([, y, m, d]) => { const s = [y, m.padStart(2, '0'), ...(d ? [d.padStart(2, '0')] : [])].join('-'); return s > day.slice(0, s.length); });
   const seen = new Date(R.NOW_MS).toISOString();
   for (const frame of PROMISE_FRAMES) {
     const flat = async l => ((await l.count()) ? (await l.first().textContent()).replace(/\s+/g, '') : null);
@@ -3783,7 +3783,8 @@ async function laws(R) {
       const says = u && u.title !== m.title ? squash(u.title) : null;
       check(where, `${m.id}：名前は正式な名前のまま（同じ題の法案があれば、議案の番号も）、下に人が書いた題`, (await flat(row.locator('h3'))) === squash(namer(data)(m)) && (await flat(row.locator('.w-plain'))) === says, await flat(row.locator('.k-sub')));
       const nx = m.steps[m.cur + 1];
-      const dated = u && later(u.qa.when) ? squash(u.qa.when) : null;
+      // 書いた日には先だった日が、もう来ていれば、「時期の記録は、まだありません」とは言わない（記録に、その日がある）
+      const dated = !u ? null : later(u.qa.when, today) ? squash(u.qa.when) : later(u.qa.when, u.date) ? 'この段階の記録は、まだありません。' : null;
       const sub = await flat(row.locator('.k-sub'));
       if (nx && nx !== '公布' && !m.next) check(where, `${m.id}：次の段階の時期`, sub.endsWith(`次の段階は「${nx}」です。${dated || '時期の記録は、まだありません。'}`), sub);
       await row.locator('.k-act .btn').click();

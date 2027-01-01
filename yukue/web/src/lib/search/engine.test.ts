@@ -657,12 +657,17 @@ describe('同じことばの、ほかの書き方（yukue/shared/spellings.ts）
     expect(otherSpellings('もの補助')).toEqual(['ものづくり補助金', 'ものづくりの補助金']);
     expect(otherSpellings('公選法')).toEqual(['公職選挙法']);
     expect(otherSpellings('警職法')).toEqual(['警察官職務執行法']);
+    expect(['政治とカネの問題', '政治とお金', '政治と金融'].map(fullNames)).toEqual(['政治資金の問題', '政治資金', '政治と金融']);
     expect(['もの補助と公選法の改正', 'もの補助金', '道交法'].map(fullNames)).toEqual(['ものづくり補助金と公職選挙法の改正', 'もの補助金', '道路交通法']);
     expect(otherSpellings('高校の無償化')).toEqual(['高校無償化']);
     expect(otherSpellings('子どもの手当て')).toEqual(expect.arrayContaining(['子どもの手当', '子ども手当', 'こども手当', '子供手当']));
     for (const w of ['it導入の補助金', '大学の授業料の減免']) expect(otherSpellings(w), w).toContain(w.replaceAll('の', ''));
     // 制度の種類のことばで終わらなければ、「の」は除かない（「東京の大学」は「東京大学」ではない）。1字のあとの「の」も
     for (const w of ['東京の大学', '日本の銀行', '国の補助金', 'ものづくり', '手当', '補助金']) expect(otherSpellings(w), w).toEqual([]);
+  });
+  it('カタカナの入った呼び名も、そろえた形（ひらがな）で、読みかえる', () => {
+    const news = plain([{ t: '政治資金規正法の一部を改正する法律案' }, { t: '政治と金融' }]);
+    for (const q of ['政治とカネ', '政治とかね', '政治とお金', '政治資金']) expect(titles(news, q), q).toEqual(['政治資金規正法の一部を改正する法律案']);
   });
   it('ふだんの呼び名でさがしても、発表の題の書き方のものが当たる。質問の文は書きかえない', () => {
     const news = plain([{ t: '令和9年度税制改正の大綱について' }, { t: '令和9年度予算政府案' }, { t: '令和9年度税制改正要望' }]);

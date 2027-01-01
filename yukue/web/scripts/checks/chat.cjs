@@ -6,7 +6,7 @@ const path = require('path');
 const forms = require('../date-forms.cjs');
 const cases = require('../lib/cases.cjs');
 const { STEP, under } = require('../lib/steps.cjs');
-const { BASE, SHOTS, SIZES, SCHEMES, JARGON, check, skip, daysUntil, fontsSettled, progRules, upAt } = require('../lib/kit.cjs');
+const { BASE, SHOTS, SIZES, SCHEMES, JARGON, check, skip, daysUntil, fontsSettled, rested, progRules, upAt } = require('../lib/kit.cjs');
 const { SAVED } = require('../lib/visit.cjs');
 const { NOW_WORDS, openCalls } = require('./shared/calls.cjs');
 const { cutoffCase, openCutoff } = require('./shared/cutoffs.cjs');
@@ -1127,8 +1127,10 @@ async function inPlace(R) {
   const use = data.budget.use.find(u => u.drill && u.id !== 'debt');
   /** 答えが画面を動かさない質問（さがしても何も無いことば） */
   const IDLE = 'ぬぬぬぬぬぬ';
+  // 1280px は、となりに開くと、使いみちの図が細い画面の形に変わる幅（図は数こま遅れて描き直し、ページの高さがもう一度変わる）
   for (const [width, height] of [
     [1440, 900],
+    [1280, 800],
     [1000, 800],
     [390, 844]
   ]) {
@@ -1186,6 +1188,7 @@ async function inPlace(R) {
       if (!cover && name === 'Esc') check(where, `${width}px：となりに開いているあいだ、本文もメニューも、そのまま使える`, (await page.locator('[inert]').count()) === 0 && (await page.locator('#main a[href]:visible').first().evaluate(a => (a.focus({ preventScroll: true }), document.activeElement === a))), undefined);
       await close();
       await settled(false);
+      await rested(page);
       const to = await place(top);
       check(where, `${width}px：メニューの「AIに聞く」から開いて、${name}で閉じると、フォーカスはそのボタンへ。ページは動いていない`, from.y > 400 && same({ ...from, on: true }, to), { from, to });
     }
@@ -1202,8 +1205,12 @@ async function inPlace(R) {
       await settled(true);
       await answered(n);
       const said = await page.locator('.dock .msg.ai .bub').last().innerText();
+      await rested(page);
+      const open = await place('[data-ck="ask"]');
+      if (!cover) check(where, `${width}px：画面の中の「AIに聞く」からとなりに開いても、押したボタンは、画面の同じ高さに残る`, Math.abs(open.at - from.at) <= 1, { from, open });
       await close();
       await settled(false);
+      await rested(page);
       const to = await place('[data-ck="ask"]');
       check(where, `${width}px：画面の中の「AIに聞く」から開いて、${name}で閉じても、同じ`, said.includes(use.long || use.name) && same(from, to), { from, to, said: said.slice(0, 80) });
     }
@@ -1220,8 +1227,10 @@ async function inPlace(R) {
       await page.keyboard.press('Enter');
       await settled(true);
       await answered(n);
+      await rested(page);
       await close();
       await settled(false);
+      await rested(page);
       const to = await place('#homeAsk');
       check(where, `${width}px：ホームの欄から聞いて、${name}で閉じると、フォーカスはその欄へ。ページは動いていない`, same(from, to), { from, to });
     }

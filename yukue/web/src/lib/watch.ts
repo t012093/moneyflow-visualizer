@@ -462,6 +462,8 @@ export function standPhrase(q: string): string {
     // 「まとめて法案をウォッチして」「法案をまとめてウォッチして」の「まとめて」は、題でさがすことばではない
     .replace(/^まとめて、?(?=.{2,}(?:ウォッチ|待ち受け|たら))|を?、?まとめて(?=(?:ウォッチ|待ち受け))/, m => (m.startsWith('を') ? 'を' : ''))
     .replace(/^もし(?!も)、?/, '')
+    // 「年金の法案が気になるので、ウォッチして」：頼むわけは、待つことばではない
+    .replace(/[がはも、]*気にな(?:って(?:い?る|い?ます)|る|ります)(?:ので|から|けど|のですが|んですが|んだけど|が)、?(?=(?:ウォッチ|待ち受け))/, 'を')
     .replace(/^(?:次回?|今度)の(?=[^。、]{0,20}(?:(?:補助|助成|給付|支援|奨励|交付)金|手当))/, '')
     .replace(/^(?!この|その|こちら)(.*(?:金|手当|制度))の(?:次回?|今度)の?(?=(?:公募|募集|受付|受け付け)(?:が|を|は|の|に|も|、)*(?:新しく|また|もう一度|いつか)?(?:出|で|始ま|はじま|再開|決ま|開始|あっ))/, '$1の')
     .replace(/[。.！!？?\s]+$/, '');
@@ -1066,6 +1068,11 @@ export interface Candidate {
   /** もとのID */
   id: string;
   title: string;
+  /**
+   * 動きの正式な名前（法律案の名前など。題を、人かAIが、ふだんのことばで書いた動きだけ）。条件のことばは、題か、これにあれば合う
+   * （「医療の法案をウォッチして」に、題を「高額療養費を決めるときの…」と書いた、「…医療を受けられる環境の整備…法律案」）
+   */
+  formal?: string;
   /** 補助金・助成金／給付／法律／税／制度、または制度の種類そのもの（交付金など） */
   kind: string;
   theme: ThemeId | null;
@@ -1294,6 +1301,7 @@ export function buildWatchIndex(src: {
       src: 'update',
       id: u.id,
       title: u.title,
+      ...(u.originalTitle && u.originalTitle !== u.title ? { formal: u.originalTitle } : {}),
       kind: UPDATE_KIND[u.type],
       theme: u.theme,
       area: null,
@@ -1328,6 +1336,9 @@ export function buildWatchIndex(src: {
   const checkedAt = newestAt(src.updatesAt, src.jgrantsAt, src.laterAt);
   return { candidates, byKey, shut, updateSeen, aiTitles, upById, checkedAt };
 }
+
+/** 条件のことばを当てる字：題と、正式な名前 */
+const namesOf = (c: Pick<Candidate, 'title' | 'formal'>): string => fold(c.formal ? `${c.title}\n${c.formal}` : c.title);
 
 /** 条件の「対象」を、制度の対象（Audience）に読みかえる */
 function audOf(label: string): Audience[] {
@@ -1376,7 +1387,7 @@ const isRecord = (c: Pick<Candidate, 'src' | 'kind'>): boolean => c.src === 'upd
 /**
  * 条件に合うもの。種類を言っていなければ、補助金・制度・Jグランツ・人が整えた制度から（法律・税・予算・発表は、種類を言ったときと、
  * ことばが法律・計画・予算の名前のときだけ：OFFICIAL_NAME）。
- * ことばは題で（ことばの組のどれも。組の中はどれか1つ）、地域はJグランツの対象地域で（「全国」か、名前を出した都道府県）、
+ * ことばは題と正式な名前で（ことばの組のどれも。組の中はどれか1つ）、地域はJグランツの対象地域で（「全国」か、名前を出した都道府県）、
  * 対象は制度の対象で見る（対象を書いていないもの、たとえばJグランツや動きは、対象では外さず、noAud にする）。
  * 並びは、対象が合うもの（対象を条件にしていなければ、すべて）が先、だれ向けかが書かれていないものが後。それぞれ新しい順（制度は最後）。
  * 締切を過ぎたもの・受付が終わった制度は除く（isOpenNow）。
@@ -1392,15 +1403,15 @@ export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeN
   for (const c of index.candidates) {
     if (!isOpenNow(c, today)) continue;
     if (kinds.size && !kinds.has(c.kind)) continue;
-    const title = fold(c.title);
-    const hitWords = words.filter(([, w]) => titled(title, w)).map(([w]) => w);
+    const names = namesOf(c);
+    const hitWords = words.filter(([, w]) => titled(names, w)).map(([w]) => w);
     if (!kinds.size && isRecord(c) && !hitWords.some(w => OFFICIAL_NAME.test(w))) continue;
     const audOk = !!c.aud && c.aud.some(a => auds.includes(a));
     if (auds.length && c.aud && !audOk) continue;
     // 「子育て」のように対象としても読んだことばは、制度の対象がその人たちだけなら、題に無くてもよい（児童手当など）。
     // だれでも使える制度（高額療養費など）は、題にことばが無ければ合わせない
     const onlyAud = !!c.aud?.length && c.aud.every(a => auds.includes(a));
-    const setOk = (g: readonly (readonly [string, string])[]): boolean => g.some(([w, f]) => titled(title, f) || (onlyAud && cond.aud.some(a => a.includes(w))));
+    const setOk = (g: readonly (readonly [string, string])[]): boolean => g.some(([w, f]) => titled(names, f) || (onlyAud && cond.aud.some(a => a.includes(w))));
     if (!sets.every(setOk)) continue;
     if (cond.theme.length && (!c.theme || !cond.theme.includes(c.theme))) continue;
     let areaWhy = '';
@@ -1413,8 +1424,12 @@ export function hitsOf(cond: Condition, index: WatchIndex, today: string, themeN
       if (wantPref.length) areaWhy = nation ? '地域が「全国」' : `地域に「${local}」`;
     }
     const noAud = auds.length > 0 && !c.aud;
+    const title = fold(c.title);
+    const inTitle = hitWords.filter(w => titled(title, fold(w)));
+    const said = (place: string, ws: readonly string[]): string => (ws.length ? place + ws.map(w => `「${w}」`).join('') : '');
     const why = [
-      hitWords.length ? '題に' + hitWords.map(w => `「${w}」`).join('') : '',
+      said('題に', inTitle),
+      said('正式な名前に', hitWords.filter(w => !inTitle.includes(w))),
       auds.length && c.aud ? `対象が「${c.who || c.aud.map(a => AUD[a]).join('・')}」` : '',
       cond.theme.length && c.theme ? `分野が「${themeName(c.theme)}」` : '',
       areaWhy
@@ -1479,7 +1494,7 @@ export interface WordGroupFact {
  * seen の題は、待ち受けが照合するものすべて（締切を過ぎたもの・受付が終わった制度と、名前を言ったときだけ見る予算・発表は除く）で見る。種類・対象・地域では外さない（「いまは、どの題にも無い」と言えるように）
  */
 export function wordGroupFacts(c: Condition, index: WatchIndex, today: string, themeName: (t: ThemeId) => string): WordGroupFact[] {
-  const titles = index.candidates.filter(x => isOpenNow(x, today) && x.kind !== '予算' && x.kind !== '発表').map(x => fold(x.title));
+  const titles = index.candidates.filter(x => isOpenNow(x, today) && x.kind !== '予算' && x.kind !== '発表').map(namesOf);
   return wordSets(c).map(words => {
     const seen = words.some(w => titles.some(t => titled(t, fold(w))));
     const rest = dropWords(c, words);

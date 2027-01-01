@@ -272,8 +272,10 @@ export function basicAsk(q: string, today: string): BasicAsk | null {
   if (house && !past) return { kind: 'house', house: house === '衆' ? '衆議院' : '参議院' };
   if (through || did) return { kind: 'decided', by: through || did?.[1] ? 'diet' : 'cabinet', past, of: '', ...which };
   const about = ABOUT_RE.exec(s);
+  const open = about ? null : OPEN_RE.exec(s);
+  // 話題が「法案」だけなら（「内閣が出した法案で、成立したものは？」）、段階で聞かれた法案の並び（chat/bills.ts）
+  if (/法案$/.test((about ?? open)?.[1] ?? '')) return null;
   if (about) return { kind: 'decided', by: /国会|議院|[衆参]院/.test(s) ? 'diet' : 'cabinet', past, of: about[1]! };
-  const open = OPEN_RE.exec(s);
   // 「成立したのは？」「可決されたことは？」は、法律のこと
   return open ? { kind: 'decided', by: /成立|可決/.test(s) ? 'diet' : 'all', past, of: open[1] ?? '' } : null;
 }

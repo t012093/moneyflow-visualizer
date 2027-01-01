@@ -64,7 +64,9 @@ function HitWhen({ hit, due, today }: { hit: SearchHit; due: DueView | null; tod
   return (
     <div className="k-when sx-when">
       {word ? (
-        <p className="k-days is-word">{word}</p>
+        <p className="k-days is-word">
+          <Ja text={word} />
+        </p>
       ) : due?.day ? (
         <p className="k-days is-word is-day">
           <DayInColumn text={due.day} />

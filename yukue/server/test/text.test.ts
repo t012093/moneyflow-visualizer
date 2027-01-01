@@ -32,6 +32,8 @@ test('同じことばの、ほかの書き方（「子供」「こども」「�
   const at = (text: string, query: string) => score([field(text, 2)], terms(query));
   for (const q of ['子供', 'こども', '子ども']) for (const t of ['子供の医療', 'こども家庭庁', '子ども・子育て']) assert.ok(at(t, q) > 0, `${q}：${t}`);
   assert.equal(at('子ども手当、こども手当', '子供手当て'), at('子ども手当、こども手当', '子ども手当'));
+  // カタカナの入った呼び名も（くらべるときは、ひらがなにそろえてある）
+  for (const q of ['政治とカネ', '政治とお金']) assert.ok(at('政治資金規正法の一部を改正する法律案', q) > 0, q);
   assert.ok(at('高校無償化', '高校の無償化') > 0);
   assert.equal(at('東京大学', '東京の大学'), 0);
   // ひらがなで打った、制度と予算のことば

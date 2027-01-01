@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Change, ChangeStart, UpdateItem, UpdatesFile } from '../../shared/types.ts';
+import type { BillState } from '../src/sources/types.ts';
 import { jaDate, plainSentence } from '../src/sources/wording.ts';
-import { billPageOf } from '../src/store.ts';
+import { billNoOf, billPageOf } from '../src/store.ts';
+import { lawName } from '../src/text.ts';
 
 /**
  * 人が書いた「変わること」（data/updates/curated.json の changes）の書き方。欄の意味は shared/types.ts の Change、書き方は docs/derive.md。
@@ -131,6 +133,20 @@ test('国会の法案・法律の「変わること」は、最初のリンク�
   const laws = items.filter(u => u.changes && u.links[0]?.url.includes('shugiin.go.jp'));
   assert.ok(laws.length >= 40, `${laws.length}`);
   assert.deepEqual(laws.filter(u => !billPageOf(u) || !u.links[1]?.url.includes('/honbun/') || !u.originalTitle).map(u => u.id), []);
+});
+
+test('国会の法案・法律の本文のリンクからは、議案の番号が読めて、記録にあるその番号の法案と、正式な題が同じ', () => {
+  // 国会が替わって経過のページのアドレスが変わると、人が書いた中身は、この番号で法案の記録と結びつく（src/store.ts の billOfHand）。番号がちがうと、ほかの法案に結ばれる
+  const gian = JSON.parse(readFileSync(fileURLToPath(new URL('../../data/state/gian.json', import.meta.url)), 'utf8')) as Record<string, BillState>;
+  const laws = items.filter(billPageOf);
+  assert.deepEqual(laws.filter(u => !billNoOf(u)).map(u => u.id), []);
+  const nameOf = (u: UpdateItem): string => lawName(u.originalTitle ?? u.title).normalize('NFKC');
+  const known = laws.flatMap(u => {
+    const bill = gian[billNoOf(u)!]?.item;
+    return bill ? [{ id: u.id, own: nameOf(u), recorded: nameOf(bill) }] : [];
+  });
+  assert.ok(known.length >= 40, `${known.length}`);
+  assert.deepEqual(known.filter(k => k.own !== k.recorded), []);
 });
 
 test('人が書いた動き：曜日のある日付（2027年4月1日（木））の曜日が、合っている', () => {

@@ -13,13 +13,16 @@ export const idOfKey = (key: string): string => key.replace(/~\d+$/, '');
 const ONCE = '決まった日';
 export const isOnce = (c: Pick<Change, 'label' | 'start'>): boolean => c.label === ONCE || !!c.start?.and;
 
-/** 札の意味を、文でも言わないと読みちがえるもの：「年3,000円から9,400円」（上乗せする額）、「14.1兆円」（追加する額）、「無料」（これから） */
-const LABEL_SAY: Readonly<Record<string, string>> = { 上乗せ: 'を上乗せ', 追加: 'を追加', これから: 'に' };
+/**
+ * 札の意味を、文でも言わないと読みちがえるもの：「年3,000円から9,400円」（上乗せする額）、「14.1兆円」（追加する額）、「無料」（これから）、
+ * 「上乗せを、なくす」（法律案がなくすのではなく、なくすことを国に求める）
+ */
+const LABEL_SAY: Readonly<Record<string, string>> = { 上乗せ: 'を上乗せ', 追加: 'を追加', これから: 'に', 国に求める: 'ことを、国に求める' };
 /** 1行の文で言う、いくらから、いくらに：「8%から1%に」「年3,000円から9,400円を上乗せ」「無料に」「国の許可が要る区域をつくる」 */
 export function changeSay(c: Pick<Change, 'from' | 'to' | 'label'>): string {
   if (!c.from) return c.to + (LABEL_SAY[c.label ?? ''] ?? '');
-  // 「18歳から」が「…最初の4月から」に変わるもの
-  if (/から$/.test(c.from)) return `「${c.from}」を「${c.to}」に`;
+  // 「18歳から」が「…最初の4月から」に、「40日以内」が「26日以後、40日以内」に変わるもの（どこからどこまでが、前と後のことばか、分かるように）
+  if (/から$|、/.test(c.from) || c.to.includes('、')) return `「${c.from}」を「${c.to}」に`;
   return `${c.from}から${/日$/.test(c.from) ? '、' : ''}${c.to}に`;
 }
 

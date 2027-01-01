@@ -316,6 +316,23 @@ const useFaces = settle => {
 async function fontsSettled(page) {
   await settleFaces(page);
 }
+/** ページの高さと位置が落ち着くまで待つ（列の幅で形を決める図は、幅が変わってから数こま遅れて描き直す） */
+const rested = page =>
+  page.evaluate(
+    () =>
+      new Promise(done => {
+        let last = '';
+        let n = 0;
+        const tick = () => {
+          const now = `${scrollY}/${document.documentElement.scrollHeight}`;
+          n = now === last ? n + 1 : 0;
+          last = now;
+          if (n >= 10) done();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      })
+  );
 /** 「このサイトについて」とホームで、見せる文に出さないことば（ふつうのことばがあるもの）と、ファイルの名前・応答の番号 */
 const JARGON = /RSS|ＲＳＳ|API|CSV|IPアドレス|HTTP|\.json|応答が \d{3}/;
 
@@ -352,5 +369,5 @@ module.exports = {
   check, skip, inPart, tally, failures, skipped,
   LIVE, spyLive, liveLog, settleSay, UP_LIST, upAt, listOnly, viewSel, upOpen, upFill,
   listedGrants, pickByTheme, STOPPED, stopOf, plainWord, plainSaid, saidDone, DIET_WORDS, isMovingMatter, daysUntil, jst, todayJst, heldOf, groupAt, agoAt, staleAt, newestAt, laterOf, staleLineOf, norm, progRules,
-  fontsSettled, useFaces, getJson, yenText
+  fontsSettled, rested, useFaces, getJson, yenText
 };

@@ -37,16 +37,18 @@ const rowText = (u: UpdateItem): string => normalizeText(`${u.title}\n${u.summar
 
 /** 行に出ていない、開いた中の字：「何が変わる・だれに関係・いつから」と、変わること（法律や案の中身） */
 const insideText = (u: UpdateItem): string => normalizeText([...ownDetails(u), ...(u.changes ?? []).flatMap(changeTexts)].join('\n'));
+/** 開いた中に出す、正式な名前（法律案の名前など。題と同じなら無い） */
+export const formalName = (u: Pick<UpdateItem, 'title' | 'originalTitle'>): string => (u.originalTitle && u.originalTitle !== u.title ? u.originalTitle : '');
 
-/** キーワード（空白で区切ると、すべてを含むもの）。題・要約・発表元と、開いた中の説明を見る */
+/** キーワード（空白で区切ると、すべてを含むもの）。題・要約・発表元と、開いた中の正式な名前・説明を見る */
 export function matchesQuery(u: UpdateItem, query: string): boolean {
   const terms = termsOf(query);
   if (!terms.length) return true;
   const own = rowText(u);
   const left = terms.filter(t => !holdsWord(own, t));
   if (!left.length) return true;
-  const more = insideText(u);
-  return !!more && left.every(t => holdsWord(more, t));
+  const more = `${normalizeText(formalName(u))}\n${insideText(u)}`;
+  return left.every(t => holdsWord(more, t));
 }
 
 /** キーワードのうち、行に出ている字（題・要約・発表元）に無いものが書いてある、変わること。行に、どこに当たったかを出すため。無ければ空 */
@@ -54,6 +56,15 @@ export function changesHit(u: UpdateItem, query: string): Change[] {
   if (!u.changes?.length) return [];
   const left = leftOver(u, query);
   return left.length ? u.changes.filter(c => left.some(t => holdsWord(normalizeText([...changeTexts(c), ...ownDetails(u)].join('\n')), t))) : [];
+}
+
+/** キーワードのうち、行に出ている字にも、変わることにも無いものが、正式な名前にあれば、その名前（「公職選挙法」でしぼったときの、ふだんのことばで題を書いた法律案）。無ければ空 */
+export function formalHit(u: UpdateItem, query: string): string {
+  const name = formalName(u);
+  if (!name) return '';
+  const own = normalizeText(name);
+  const inside = insideText(u);
+  return leftOver(u, query).some(t => holdsWord(own, t) && !holdsWord(inside, t)) ? name : '';
 }
 
 /** 変わることの無い動きで、キーワードが、開いた中の説明（「何が変わる・だれに関係・いつから」）にだけあるか */

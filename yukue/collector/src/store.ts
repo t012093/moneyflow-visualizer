@@ -137,6 +137,7 @@ function carryMergedLinks(old: UpdateItem, next: UpdateItem): UpdateItem {
  *   （その動きは、法案の写しにも、法案の案件の動きにもならないので、隠すと、法案の行が無く、さがすの動きの項目にも出ず、一覧のどの行からも
  *   法案の案件を開けなくなる。前の回に、そうして隠した法案（議案の記録に残した項目を、前回の分として渡される）も同じで、shadowed には
  *   入らないので、議案の記録の項目は消える：derive/run.ts の rememberBills）。
+ *   経過のページのアドレスが変わった法案（国会が替わると変わる）は、議案の番号で結ぶ（billOfHand）。
  *   人が書いた動きの最初のリンクが議案の経過のページなら、人が書いた文はそのままに、段階だけをその議案の実際の経過に合わせる。
  *   人が書いた段階が実際の経過より前のままなら、文も法案の集めたものにし、先に進んでいれば、段階も人が書いたままにする（liveHand）
  * - 同じIDは上書きするが、最初に見つけた日時と、付けた資料・ポイントは保つ。題と段階が変わらなければ、日付は前のものを保ち、AIが整えた項目は
@@ -207,12 +208,17 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
   // 人が整えた項目が指しているリンク（同じリンクを指す収集分は、一覧に出さない。国会の議案は、下の handOfBillPage で決める）
   const curatedUrls = new Set(curated.flatMap(c => c.links.map(l => l.url)));
   // 国会の議案の経過のページ → そのページを最初のリンクにした、人が書いた動き（curated.json で最初のもの）。議案を一覧に出さないのは、
-  // これに当たるときだけ（写しを合わせる法案：billOfHand、法案の案件に加える動き：derive/matters.ts の buildMatters と同じ選び方：billPageOf。
-  // 選び方がちがうと、隠した法案が、どの写しにも案件の動きにも結ばれず、一覧のどの行からもたどれなくなる）
+  // これか、下の handOfBill に当たるときだけ（写しを合わせる法案：billOfHand、法案の案件に加える動き：derive/matters.ts の buildMatters と同じ選び方：
+  // billPageOf。選び方がちがうと、隠した法案が、どの写しにも案件の動きにも結ばれず、一覧のどの行からもたどれなくなる）
   const handOfBillPage = new Map<string, UpdateItem>();
+  // 議案の番号 → その法案を書いた、人が書いた動き。経過のページのアドレスが変わった法案は、番号で結ぶ（billOfHand）
+  const handOfBill = new Map<string, UpdateItem>();
+  const collected = billIndex([...byId.values()]);
   for (const c of curated) {
     const page = billPageOf(c);
     if (page && !handOfBillPage.has(page)) handOfBillPage.set(page, c);
+    const bill = billOfHand(c, collected);
+    if (bill && !handOfBill.has(bill.id)) handOfBill.set(bill.id, c);
   }
   const shadowed: MergeResult['shadowed'] = [];
   const today = jstDate(now);
@@ -228,7 +234,7 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
     if (isBill(it)) {
       // 陰にした法案は、残す期間を過ぎていても渡す（人が書いた動きの写しは、これに合わせる）。2つ目以降のリンクで触れているだけの動きは、
       // 写しを法案に合わせないので、法案を残す理由にならない（その法案は、下で、ほかの法案と同じに残す期間で決める）
-      const hand = handOfBillPage.get(url);
+      const hand = handOfBillPage.get(url) ?? handOfBill.get(it.id);
       if (hand) {
         shadowed.push({ bill: it, curatedId: hand.id });
         continue;
@@ -243,12 +249,12 @@ export function mergeUpdates(prev: UpdateItem[], curated: UpdateItem[], incoming
   rest.sort((a, b) => Number(!!a.noise) - Number(!!b.noise) || byNewest(a, b));
   const listed = [...rest.filter(isBill), ...rest.filter(i => !isBill(i)).slice(0, LATEST_LIMIT)];
   // 人が書いた動きが法案そのもの（最初のリンクが、その法案の経過のページ）なら、段階は実際の経過に合わせる。法案は、人が書いた動きごとに、
-  // 最初のリンクで選ぶ（billOfHand。syncCurated・handsBehind と同じ選び方なので、reclassify で当て直しても同じ写しになる）。
+  // 最初のリンクと議案の番号で選ぶ（billOfHand。syncCurated・handsBehind と同じ選び方なので、reclassify で当て直しても同じ写しになる）。
   // 同じページを最初のリンクにした動きが2つあれば、どちらも合わせる（shadowed の curatedId は、curated.json で先に並ぶほうだけ）。
   // 2つ目以降のリンクで触れているだけの動きは、合わせない（その動きのためには、法案を陰にしない。同じページを最初のリンクにした動きが無ければ、
   // 法案は、ほかの法案と同じに一覧に並ぶ）
-  const hiddenByUrl = billsByUrl(shadowed.map(s => s.bill));
-  const hands = curated.map(c => liveHand(c, billOfHand(c, hiddenByUrl)));
+  const hiddenBills = billIndex(shadowed.map(s => s.bill));
+  const hands = curated.map(c => liveHand(c, billOfHand(c, hiddenBills)));
   // 同じ件の知らせ（別々の情報源が出した、同じ件の項目）には、たがいの一次情報のリンクを加える（linkTwins。どちらも一覧に残す）
   const items = [...hands, ...linkTwins(listed).items].sort(byNewest);
   const kept = new Set(items.map(i => i.id));
@@ -659,6 +665,14 @@ function again(item: UpdateItem, defs: Map<string, ClassifyDef>): UpdateItem | n
 const BILL_PAGE_RE = /shugiin\.go\.jp\/.*\/keika\//;
 
 /**
+ * 国会の議案の本文のページ（法案の項目は …/honbun/g22105007.htm、人が書いた動きは …/honbun/houan/g22105007.htm）。アドレスの数字が、議案の番号に
+ * なっている：国会の回次（3桁）・種類（2桁：BILL_TEXT_KIND）・番号（3桁）。経過のページのアドレスは、国会が替わると変わるが、この数字は変わらない
+ */
+const BILL_TEXT_RE = /shugiin\.go\.jp\/.*\/honbun\/(?:houan\/)?g(\d{3})(\d{2})(\d{3})\.htm$/;
+/** 本文のページのアドレスの、議案の種類の数字 → 議案の番号（sources/shugiin.ts の billKey）での種類（衆法・参法・閣法） */
+const BILL_TEXT_KIND: Readonly<Record<string, string>> = { '05': 'shu', '06': 'san', '09': 'kaku' };
+
+/**
  * 段階の位置を、どの並びでも同じ番号で言うための、段階の名前の位置：国会に出る前 0・国会審議 1・成立 2・公布 3・施行 4（stagePosition）
  */
 const STEP_AT: ReadonlyMap<string, number> = new Map([['国会審議', 1], ['成立', 2], ['公布', 3], ['施行', 4]]);
@@ -829,9 +843,12 @@ const EARLIER_STATE_FIELDS = ['qa', 'changes', 'amount', 'deadline', 'points', '
  *   「何が変わる／だれに／いつから」・変わること（changes）・金額・締切・資料・ポイント）は出さない。書き手の印が rules でも、この写しはAIで整えない（enrich.ts の enrichItems）。
  *   人が curated.json を書き直して追いつけば、人が書いた文に戻る
  * 法案の項目が無い・法案に段階が無いときは、人が書いたまま
+ *
+ * どの関係でも、最初のリンク（経過のページ）は、法案のいまのものにする（onBillPage。国会が替わると、同じ法案の経過のページが、新しいアドレスになる）
  */
-export function liveHand(hand: UpdateItem, bill: UpdateItem | undefined): UpdateItem {
-  if (!bill?.stage) return hand;
+export function liveHand(written: UpdateItem, bill: UpdateItem | undefined): UpdateItem {
+  if (!bill?.stage) return written;
+  const hand = onBillPage(written, bill);
   const gap = handGap(hand, bill.stage, votedHouses(bill));
   if (gap === 'ahead') return hand;
   if (gap === 'level') return { ...hand, stage: bill.stage };
@@ -840,6 +857,13 @@ export function liveHand(hand: UpdateItem, bill: UpdateItem | undefined): Update
   else delete out.originalTitle;
   for (const field of EARLIER_STATE_FIELDS) delete out[field];
   return out;
+}
+
+/** 人が書いた動きの最初のリンクを、法案のいまの経過のページにする（リンクの名前は、書いたまま）。同じページなら、もとの動きをそのまま返す */
+function onBillPage(hand: UpdateItem, bill: UpdateItem): UpdateItem {
+  const [first, ...rest] = hand.links;
+  const url = billPageOf(bill);
+  return !first || !url || first.url === url ? hand : { ...hand, links: [{ ...first, url }, ...rest] };
 }
 
 /** 人が書いた動きのうち、自分の段階が、指している法案の実際の経過より前のままのもの（reclassify --check と health が知らせる） */
@@ -862,9 +886,9 @@ export interface HandBehind {
  * （議案の記録 state/gian.json に残した、人が書いた動きの陰の法案と、一覧の法案）。画面は法案の文を出すので困らないが、人が書いた文を書き直す合図にする
  */
 export function handsBehind(curated: readonly UpdateItem[], bills: readonly UpdateItem[]): HandBehind[] {
-  const byUrl = billsByUrl(bills);
+  const index = billIndex(bills);
   return curated.flatMap(c => {
-    const bill = billOfHand(c, byUrl);
+    const bill = billOfHand(c, index);
     if (!bill?.stage) return [];
     const r = handRelation(c, bill.stage, votedHouses(bill));
     if (r.gap !== 'behind') return [];
@@ -873,26 +897,40 @@ export function handsBehind(curated: readonly UpdateItem[], bills: readonly Upda
   });
 }
 
-/** 法案の項目を、最初のリンク（経過のページ）で引けるようにする。同じページを指す項目が2つあれば、日付の新しいほう */
-function billsByUrl(bills: readonly UpdateItem[]): Map<string, UpdateItem> {
-  const out = new Map<string, UpdateItem>();
-  for (const b of bills) {
+/** 法案の項目を、最初のリンク（経過のページ）でも、議案の番号（id）でも引けるようにしたもの（billIndex） */
+interface BillIndex {
+  byPage: ReadonlyMap<string, UpdateItem>;
+  byNo: ReadonlyMap<string, UpdateItem>;
+}
+
+/** 項目の並びから、法案の項目（ほかの項目は見ない）を引けるようにする。同じページ・同じ番号の項目が2つあれば、日付の新しいほう */
+function billIndex(items: readonly UpdateItem[]): BillIndex {
+  const byPage = new Map<string, UpdateItem>();
+  const byNo = new Map<string, UpdateItem>();
+  const put = (to: Map<string, UpdateItem>, key: string, b: UpdateItem) => {
+    const before = to.get(key);
+    if (!before || b.date > before.date) to.set(key, b);
+  };
+  for (const b of items) {
     const url = b.links[0]?.url;
     if (!url || b.sourceId !== 'shugiin') continue;
-    const before = out.get(url);
-    if (!before || b.date > before.date) out.set(url, b);
+    put(byPage, url, b);
+    put(byNo, b.id, b);
   }
-  return out;
+  return { byPage, byNo };
 }
 
 /**
- * 人が書いた動きが指している法案：最初のリンクが議案の経過のページ（BILL_PAGE_RE）のときの、そのページの法案の項目（byUrl は billsByUrl）。
+ * 人が書いた動きが指している法案：最初のリンクが議案の経過のページ（BILL_PAGE_RE）のときの、そのページの法案の項目。そのページの法案が無ければ、
+ * 動きのリンクから読む議案の番号（billNoOf）の法案。国会が替わると、引き継がれた法案の経過のページは、新しいアドレスになる（第221回国会の衆法第1号は、
+ * 第221回の一覧では 1DE153E.htm、第222回の一覧では 1DE2D1E.htm）。アドレスだけで探すと、人が書いた中身が法案の記録と離れ、同じ法案が、題だけの行として
+ * もう1つ並ぶ。
  * 2つ目以降のリンクで経過のページに触れているだけの動きには、法案は無い。収集（mergeUpdates）も、当て直し（syncCurated）も、
  * 知らせ（handsBehind）も、これで選ぶ（選び方がちがうと、集めた一覧が reclassify --check を通らない）
  */
-function billOfHand(hand: UpdateItem, byUrl: ReadonlyMap<string, UpdateItem>): UpdateItem | undefined {
+function billOfHand(hand: UpdateItem, bills: BillIndex): UpdateItem | undefined {
   const url = billPageOf(hand);
-  return url ? byUrl.get(url) : undefined;
+  return url ? bills.byPage.get(url) ?? bills.byNo.get(billNoOf(hand) ?? '') : undefined;
 }
 
 /**
@@ -903,6 +941,19 @@ function billOfHand(hand: UpdateItem, byUrl: ReadonlyMap<string, UpdateItem>): U
 export function billPageOf(hand: UpdateItem): string | undefined {
   const url = hand.links[0]?.url;
   return url && BILL_PAGE_RE.test(url) ? url : undefined;
+}
+
+/**
+ * 法案そのものを書いた動き（billPageOf）の、議案の番号（gian:shu-221-7。sources/shugiin.ts の billKey と同じ形）。2つ目以降のリンクのうち、
+ * 法案の本文のページ（BILL_TEXT_RE）の最初のものから読む。本文のリンクが無ければ undefined（その動きの法案は、経過のページのアドレスだけで探す）
+ */
+export function billNoOf(hand: UpdateItem): string | undefined {
+  if (!billPageOf(hand)) return undefined;
+  for (const l of hand.links.slice(1)) {
+    const [, session, kind, no] = BILL_TEXT_RE.exec(l.url) ?? [];
+    if (kind && BILL_TEXT_KIND[kind]) return `gian:${BILL_TEXT_KIND[kind]}-${Number(session)}-${Number(no)}`;
+  }
+  return undefined;
 }
 
 /**
@@ -919,11 +970,11 @@ export function billPageOf(hand: UpdateItem): string | undefined {
  */
 export function syncCurated(items: UpdateItem[], curated: UpdateItem[], bills: readonly UpdateItem[] = []): { items: UpdateItem[]; changed: UpdateItem[]; removed: UpdateItem[] } {
   const stored = new Map(items.filter(i => i.sourceId === 'curated').map(i => [i.id, i] as const));
-  const byUrl = billsByUrl(bills);
+  const index = billIndex(bills);
   const changed: UpdateItem[] = [];
   const hands = curated.map(c => {
     const old = stored.get(c.id);
-    const bill = billOfHand(c, byUrl);
+    const bill = billOfHand(c, index);
     const next: UpdateItem = bill?.stage ? liveHand(c, bill) : old?.stage && billPageOf(c) ? { ...c, stage: old.stage } : c;
     if (old && JSON.stringify(old) === JSON.stringify(next)) return old;
     changed.push(next);

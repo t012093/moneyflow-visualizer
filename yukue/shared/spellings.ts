@@ -20,7 +20,7 @@ const KIND_END = new RegExp(KIND);
 const BEFORE_KIND = new RegExp(`(?<=.[^の])(?=${KIND})`, 'u');
 const AFTER_KIDS = /(?<=^(?:子ども|子供|こども))(?=\p{Script=Han})/u;
 
-/** 略した呼び名 → もとの名前。「独占禁止法」も略した名前だが、発表の題に書いてあるのは、この名前 */
+/** 略した呼び名 → もとの名前。「独占禁止法」も略した名前だが、発表の題に書いてあるのは、この名前。「政治とカネ」は、法律の名前では「政治資金」 */
 const SHORT: ReadonlyMap<string, string> = new Map([
   ['もの補助', 'ものづくり補助金'],
   ['公選法', '公職選挙法'],
@@ -28,7 +28,9 @@ const SHORT: ReadonlyMap<string, string> = new Map([
   ['労基法', '労働基準法'],
   ['道交法', '道路交通法'],
   ['入管法', '出入国管理及び難民認定法'],
-  ['独禁法', '独占禁止法']
+  ['独禁法', '独占禁止法'],
+  ['政治とカネ', '政治資金'],
+  ['政治とお金', '政治資金']
 ]);
 /**
  * ふだんの呼び名 → 発表の題に書いてある名前。さがすとき（otherSpellings）だけ読みかえる。
@@ -47,6 +49,10 @@ const SAME_END: readonly (readonly string[])[] = [
   ['採決せず', '採決しないこと', '議決不要']
 ];
 const SHORT_IN = new RegExp(`(?:${[...SHORT.keys()].join('|')})(?!金)`, 'g');
+/** SHORT を、さがすときにそろえた形（カタカナは、ひらがな）で引く表（「政治とかね」） */
+const SHORT_FOLDED: ReadonlyMap<string, string> = new Map(
+  [...SHORT].map(([short, name]) => [short.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)), name] as const)
+);
 
 /** 文の中の、略した呼び名を、もとの名前に（「公選法の改正案をウォッチして」。「AIに聞く」は、答える前にそろえる） */
 export const fullNames = (text: string): string => text.replace(SHORT_IN, short => SHORT.get(short) ?? short);
@@ -222,7 +228,7 @@ export const fromKana = (text: string): string => text.replace(KANA_IN, kana => 
 
 /** word（さがすときにそろえた形）の、ほかの書き方。無ければ空 */
 export function otherSpellings(word: string): string[] {
-  const base = SHORT.get(word) ?? TITLED.get(word) ?? fromKana(word).replace(/手当て/g, '手当');
+  const base = SHORT.get(word) ?? SHORT_FOLDED.get(word) ?? TITLED.get(word) ?? fromKana(word).replace(/手当て/g, '手当');
   const names = [base, ...(SAME_END.find(same => same.includes(base)) ?? [])];
   if (KIND_END.test(base)) {
     const joined = base.replace(/(?<=..)の(?=..)/gu, '');

@@ -38,6 +38,12 @@ describe('holdScroll（届いたファイルで中身が伸びたとき、スク
     it('ポインターの所が分からなければ、どちらの段も動かさない', () => {
       expect(holdScroll([left, right], mid)).toBe(0);
     });
+    it('本文の段に合わせるとき（「AIに聞く」をとなりに開く・閉じる）は、ポインターがどこにあっても、いちばん左の目印に。いちばん上では、動かさない', () => {
+      for (const pointerX of [null, 300, 900, 1400]) expect(holdScroll([left, right], { ...mid, pointerX, lead: true })).toBe(253);
+      expect(holdScroll([mark(null, 100, 700), right], { ...mid, lead: true })).toBe(2);
+      expect(holdScroll([], { ...mid, lead: true })).toBe(0);
+      expect(holdScroll([left, right], { ...mid, atTop: true, lead: true })).toBe(0);
+    });
     it('ポインターが右の段にあれば、右の段に合わせる（ここでは、ほぼ動かない）', () => {
       expect(holdScroll([left, right], { ...mid, pointerX: 900 })).toBe(2);
     });

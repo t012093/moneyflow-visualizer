@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { acts, ask, model } from '../test/realData.ts';
 import { changesWith } from './changeSaid.ts';
-import { besideTax, taxFirst, taxLawAsk } from './taxes.ts';
+import { besideTax, taxedThing, taxFirst, taxLawAsk } from './taxes.ts';
 
 // 税の名前を言った質問の、額のほかのこと（chat/taxes.ts）と、その答え。答えは実際のデータ（yukue/data）で確かめる
 const NOT_FOUND = 'このサイトのデータには見つかりませんでした。かわりに、国の予算に入る額を答えます。';
@@ -51,6 +51,38 @@ describe('国の予算の税の名前が中に入っている、別の税', () =
     for (const w of ['地方消費税', '復興特別所得税', '防衛特別法人税', '地方税']) expect(ask(`${w}は何に使われる？`).text, w).toBe(`「${w}」がどの使いみちに回ったかは、このサイトのデータでは分けられません。`);
     expect(besideTax('地方の税金は？')).toBeNull();
     expect(besideTax('地方税法の改正は？')).toBeNull();
+  });
+});
+
+describe('もののことで聞いた税（「車の税金」）', () => {
+  it('税のかかるものと、聞かれた言い方を読む。国の税の全体・税のほかのことは、読まない', () => {
+    for (const [q, thing, said] of [
+      ['車の税金はどうなる？', '車', '車の税金'],
+      ['マンションにかかる税金は上がる？', 'マンション', 'マンションにかかる税金'],
+      ['家にかかっている税は？', '家', '家にかかっている税'],
+      ['働く人の税金は変わる？', '働く人', '働く人の税金'],
+      ['空き家の税は？', '空き家', '空き家の税'],
+      ['車にはどんな税金がかかる？', '車', '車の税金'],
+      ['家に税金はいくらかかりますか？', '家', '家の税金'],
+      ['食べ物の税金は？', '食べ物', '食べ物の税金']
+    ] as const)
+      expect(taxedThing(q), q).toEqual({ thing, said });
+    for (const q of ['国民の税金は？', '国民にはどんな税金がかかる？', 'お金の税金は？', '集めたお金に税金はかかる？', '全体の税金はいくら？', '地方の税金は？', '自治体の税金は？', '税金はいくら？', '車の税率は？', '車の税制は？', '国の税収は？', '車の税務署は？']) expect(taxedThing(q), q).toBeNull();
+  });
+  it('国の税の全体の質問は、これまでどおり、国の予算に入る税の額で', () => {
+    const whole = ask('税金はいくら？').text;
+    for (const q of ['国の税金はいくら？', '日本の税金はいくら？', '今年の税金はいくら？']) expect(ask(q).text, q).toBe(whole);
+  });
+  it('決まった税のことなら、その税の名前で', () => {
+    for (const [q, tax] of [['会社の税金は？', '法人税'], ['企業の税金はいくら？', '法人税'], ['お酒の税金は？', '酒税'], ['たばこの税金は？', 'たばこ税'], ['ガソリンの税金は？', 'ガソリン税'], ['消費の税金は？', '消費税'], ['買い物にかかる税金は？', '消費税'], ['会社にかかる税金はいくら？', '法人税'], ['復興の税金はいつまで？', '復興特別所得税']] as const)
+      expect(ask(q).text, q).toBe(ask(q.replace(/^.+(?:の|にかかる)税金/, tax)).text);
+  });
+  it('税金の払い方や計算のことは、会社や店のことばがあっても、手続きのことだと言う。補助金を聞いていれば、補助金のこと', () => {
+    const steps = ask('税金の払い方は？').text;
+    expect(steps).toContain('税金の手続きは、国税庁のページで確かめてください。');
+    for (const q of ['集めたお金に税金はかかる？', '店の税金の払い方', '会社の税金の払い方は？', '会社の税金の計算は？', '法人の税金はいつ払う？', '団体の税金の手続きは？']) expect(ask(q).text, q).toBe(steps);
+    expect(ask('会社の確定申告はいつまで？').text).toContain('税金の手続きは、国税庁のページで確かめてください。');
+    for (const q of ['店のインボイス対応のレジの補助金は？', '企業のインボイスの支援は？']) expect(ask(q).text, q).not.toContain('税金の手続き');
   });
 });
 

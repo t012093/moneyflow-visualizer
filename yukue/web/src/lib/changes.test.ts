@@ -57,6 +57,11 @@ describe('文の中で言う「いくらから、いくらに」', () => {
     expect(changeSay({ to: '年3,000円から9,400円', label: '上乗せ' })).toBe('年3,000円から9,400円を上乗せ');
     expect(changeSay({ to: '14.1兆円', label: '追加' })).toBe('14.1兆円を追加');
     expect(changeSay({ to: '無料', label: 'これから' })).toBe('無料に');
+    // 法律案が決めるのではなく、国に求めるだけのもの
+    expect(changeSay({ to: '古い車の上乗せを、なくす', label: '国に求める' })).toBe('古い車の上乗せを、なくすことを、国に求める');
+    // 前か後のことばに読点があれば、どこまでが前で、どこからが後か、分かるように
+    expect(changeSay({ from: '40日以内', to: '26日以後、40日以内' })).toBe('「40日以内」を「26日以後、40日以内」に');
+    expect(changeSay({ from: '10年以下の拘禁刑か、50万円以下の罰金', to: '1年以上の拘禁刑' })).toBe('「10年以下の拘禁刑か、50万円以下の罰金」を「1年以上の拘禁刑」に');
     expect([changeSay({ to: '最大2.7万円' }), changeSay({ to: '国の許可が要る区域をつくる' }), changeSay({ to: '4月11日', label: '決まった日' })]).toEqual(['最大2.7万円', '国の許可が要る区域をつくる', '4月11日']);
   });
 });
@@ -342,9 +347,31 @@ describe('政府の案と、決まっていないこと', () => {
     // 1件ずつの行と同じ名前（行の名前は、そのまま）
     const p = at('2027-02-01', buildModel(data({ matters: { generatedAt: '2027-01-31T00:00:00Z', sessions: SESSIONS, items: [...MATTERS, one('shu-223-1', '2027-01-25 0 提出', '選挙運動の年齢')] } })));
     expect([names(p.undecided.rows), p.undecided.lines.map(l => l.name)]).toEqual([['選挙運動の年齢'], ['選挙運動の年齢（1月25日に出た案）']]);
+    // 中身を書いた案どうしが同じ名前（衆議院と参議院に出た、よく似た案）：1件ずつの行でも、同じように見分ける。ほかの行は、名前だけのまま
+    const talks = (...list: [id: string, events: string][]): string[] => {
+      const written = list.map(([id]) => hand(id, '2027-01-28', [change({ name: '政治への寄附' })], { stage: { steps: MEMBER, index: 0, label: '衆議院で審議中' } }));
+      const items = [...MATTERS, ...list.map(([id, events]) => bill(id, 0, events, { updateIds: [`curated:${id}`] })), one('shu-223-9', '2027-01-29 0 提出', '政治への寄附')];
+      const { undecided } = at('2027-02-01', buildModel(data({ updates: { generatedAt: '2027-01-31T00:00:00Z', items: [...UPDATES, ...written] }, matters: { generatedAt: '2027-01-31T00:00:00Z', sessions: SESSIONS, items } })));
+      return [...undecided.rows, ...undecided.lines].map(x => x.name);
+    };
+    expect(talks(['shu-223-1', '2027-01-25 0 提出'], ['san-223-2', '2027-01-28 0 提出']).sort()).toEqual(['政治への寄附（1月25日に出た案）', '政治への寄附（1月28日に出た案）', '政治への寄附（1月29日に出た案）', '選挙運動の年齢']);
+    expect(talks(['shu-223-1', '2027-01-25 0 提出'], ['san-223-2', '2027-01-25 0 提出']).sort()).toEqual(['政治への寄附（第223回国会・参議院2号）', '政治への寄附（第223回国会・衆議院1号）', '政治への寄附（第223回国会・衆議院9号）', '選挙運動の年齢']);
+    // 1つだけなら、名前だけのまま（題だけの案のほうに添える）
+    expect(talks(['shu-223-1', '2027-01-25 0 提出']).sort()).toEqual(['政治への寄附', '政治への寄附（1月29日に出た案）', '選挙運動の年齢']);
     // 議案の記録が無い、成立しなかった案は、動きの題で
     const bare = at(DAY, buildModel(data({ matters: { generatedAt: '', items: [] } })));
     expect(bare.undecided.stopped.map(l => l.name)).toEqual(['teate1の題', 'teate2の題', '消費税を、一律5%に']);
+  });
+
+  it('同じ名前の法律が2本成立したら、行でも、国会に出た日で見分ける。1本だけなら、名前だけのまま', () => {
+    const rows = (...ids: string[]): string[] => {
+      const written = ids.map(id => hand(id, '2026-12-16', [change({ name: '政治への寄附', start: { on: '2027-04-01' } })]));
+      const made = ids.map((id, i) => bill(id, 2, `2026-1${i}-26 0 提出|2026-12-01 0 衆議院で可決|2026-12-09 1 参議院で可決し、成立|2026-12-16 2 公布（法律第9${i}号）`, { updateIds: [`curated:${id}`] }));
+      const p = at(DAY, buildModel(data({ updates: { generatedAt: '2026-12-31T00:00:00Z', items: [...UPDATES, ...written] }, matters: { generatedAt: '2026-12-31T03:30:00Z', sessions: SESSIONS, items: [...MATTERS, ...made] } })));
+      return p.laws.rows.map(r => r.name).filter(n => n.startsWith('政治への寄附')).sort();
+    };
+    expect(rows('shu-222-21')).toEqual(['政治への寄附']);
+    expect(rows('shu-222-21', 'san-222-22')).toEqual(['政治への寄附（10月26日に出た案）', '政治への寄附（11月26日に出た案）']);
   });
 
   it('どこまで決まったものか：成立した法律・予算、国会に出ている案、政府の案。記録が古くて分からなくなったら、分からない', () => {
