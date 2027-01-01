@@ -129,9 +129,12 @@ export type NextWord =
   | { kind: 'step'; what: string; note: string; short: string; dated?: true }
   | { kind: 'start'; when: string; short: string; ahead: boolean };
 
+/** 公布されて、始まるのを待っている（か、もう始まっている）法律か。税の法案の段階には「公布」が無く、公布の記録は、成立の段階に置く（lib/updates.ts の matterStage） */
+const promulgated = (m: Matter): boolean => nextStepName(m) === '施行' && (m.steps[m.cur] === '公布' || (m.steps[m.cur] === '成立' && m.events.some(e => e.text.startsWith('公布'))));
+
 /** 公布された法律の「いつから」（NextWord の start）。公布の前・人が書いた動きが無ければ null */
 function startOf(m: Matter, upById: UpById | undefined, today: string): NextWord | null {
-  if (m.steps[m.cur] !== '公布' || nextStepName(m) !== '施行') return null;
+  if (!promulgated(m)) return null;
   const when = handWritten(m, upById, u => !!u.qa)?.qa?.when.trim();
   return when ? { kind: 'start', when: /。$/.test(when) ? when : `${when}。`, short: when.split('。')[0]!, ahead: namesLaterDay(when, today) } : null;
 }

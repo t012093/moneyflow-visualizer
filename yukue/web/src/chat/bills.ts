@@ -24,8 +24,8 @@
  * 段階のことばは、画面のどこでも同じ matterStageWord。記録のことだけを言い、この先のことは言わない
  */
 import { billNo } from '../../../shared/billNo.ts';
-import { sessionOf } from '../../../shared/session.ts';
-import { changeSay, everydayName, startSay } from '../lib/changes.ts';
+import { hasPassed, sessionOf } from '../../../shared/session.ts';
+import { changeSay, everydayName, startSay, startsIn } from '../lib/changes.ts';
 import { eventDateLabel, dayText, jstDayOf } from '../lib/dates.ts';
 import { billLines, billShort, type BillLine } from '../lib/flow2/bills.ts';
 import { staleBillText } from '../lib/stale.ts';
@@ -33,7 +33,7 @@ import { endWord, matterStageWord, matterStop } from '../lib/updates.ts';
 import { fileUnsure } from '../data/fileState.ts';
 import type { Matter, UpdateItem } from '../types.ts';
 import { retryAct, searchLabel } from './actions.ts';
-import { yearDigits } from './asks.ts';
+import { yearDigits, yearName, yearsSaid, type YearSaid } from './asks.ts';
 import type { SiteHits } from './local.ts';
 import { only, plain, shortFor } from './only.ts';
 import { notYet, PAST, pastSpan, type Past } from './past.ts';
@@ -741,6 +741,9 @@ function ansTopic(typed: string, topic: string, ctx: ChatContext, inside?: (m: M
   const hit = his.length ? his : found;
   const [one, more] = hit;
   if (!one) return null;
+  // 「2025年の税制改正は？」に、ほかの年の法律で答えない：言われた年に動いた記録も、その年から変わることも無いとき
+  const [year] = yearsSaid(typed, ctx.today);
+  if (year && !found.some(b => ofYear(b, year, topic, ctx))) return topic === '税制' ? noReform(year, found, ctx) : null;
   const tell = tellOf(typed);
   const { old, till } = asOf(ctx);
   const first = [...partyLine(typed), ...(by && !his.length ? [otherSponsor(topic, by)] : [])];
@@ -758,6 +761,20 @@ function ansTopic(typed: string, topic: string, ctx: ChatContext, inside?: (m: M
     actions: [searchFor(topic), LAWS]
   };
 }
+/** 言われた年（「去年」は、年と年度のどちらでも）に動いた記録のある法案か。税制改正のほかは、その年から変わることのあるものも */
+function ofYear(b: Bill, { fy, loose }: YearSaid, topic: string, ctx: ChatContext): boolean {
+  const ys = loose ? [fy, fy + 1] : [fy];
+  return ys.some(y => b.m.events.some(e => e.date.startsWith(`${y}-`)) || (topic !== '税制' && !!writtenOf(b, ctx)?.changes!.some(c => startsIn(c.start, `${y}-01-01`, `${y + 1}-03-31`))));
+}
+/** 記録に無い年の税制改正：無いことと、いつからの法律が入っているか、記録にあるもの */
+function noReform(year: YearSaid, found: readonly Bill[], ctx: ChatContext): ChatReply {
+  const first = firstDiet(ctx);
+  return {
+    text: [...oldBills(ctx), `${yearName(year)}の税制改正の法律は、このサイトの記録にはありません。`, ...(first ? [sinceDiet(first, ctx)] : []), '記録にあるのは、次のものです。', ...billRows(found, '', null, ctx)].join('\n'),
+    actions: [LAWS]
+  };
+}
+
 /**
  * 「自動車の法案はどうなった？」：当たる法案が2件以上あれば、1件を選ばずに、どれも。開いているか、ウォッチしている法案があれば、chat/watch.ts がそれを答える。
  * 正式な名前で当たるものだけで、止まっていないのが1つだけのときも（「消費税の法案は、その後どうなった？」に、成立した法律と、似た名前の止まった案）、
@@ -797,8 +814,11 @@ function eachBill(words: readonly string[], bs: readonly Bill[], typed: string, 
  * ほかの規則では答えられないか、新しい動きを並べるだけになる、話題のことばを言った法案の答え（「選挙の法案はいつ成立する？」「献金の法案は？」「空き家の法案で何が
  * 変わる？」）。themed は、その分野の動きを並べた答えがあるとき：分野の名前そのもの（「教育の法案は？」）なら、その並びのまま。無ければ null
  */
-export function billLate(typed: string, ctx: ChatContext, inside: (m: Matter) => ChatReply, themed = false): ChatReply | null {
+export function billLate(typed: string, ctx: ChatContext, inside: (m: Matter) => ChatReply, hits: SiteHits, themed = false): ChatReply | null {
   if (lateBills(ctx) || typed.includes('「') || billAsk(typed)) return null;
+  // 「個人情報保護法はどうなった？」：題にそのままは無い法律の名前（題にあれば、chat/watch.ts が答えている）。略した名前なら、その法律。記録に無ければ、無いと言う
+  const [, law = '', rest = ''] = /^([^のをがはで]+法)(?:は|って|が)(.+)$/.exec(plain(typed)) ?? [];
+  if (LAW_NAME.test(law) && !anyLaw(law) && new RegExp(OUTCOME).test(rest) && only(rest, OUTCOME, ...PROGRESS)) return ansNamed(`${law}の改正は？`, ctx, hits);
   const topic = outcomeTopic(typed) ?? billTopic(typed.replace(DEBATE, '')) ?? billContent(typed);
   return !topic || LAW_NAME.test(topic) || (themed && isTheme(topic, ctx)) ? null : ansTopic(typed, topic, ctx, inside);
 }
@@ -879,14 +899,21 @@ export function ansLawTime({ past, promulgated, passed }: { past: Past; promulga
   if (undated) lines.push(promulgated ? `成立していて、公布された日の記録がまだない法律が、ほかに${undated}件あります。` : `成立した日の記録がない法律が、ほかに${undated}件あります。`);
   // 記録より前の時期も入っていれば、数え落としがありうることを言う
   // 会期が分かれば、いちばん前の国会が始まった日（その国会からの法律は、ぜんぶ入れている）。分からなければ、いちばん前の動きの日
-  const { sessions } = model.data.matters;
-  const nos = new Set(known.map(b => sessionOf(b.m, sessions)));
-  const first = (sessions ?? []).filter(s => nos.has(s.no)).reduce<string | null>((a, s) => (a && a <= s.from ? a : s.from), null);
+  const first = firstDiet(ctx);
   const start = first ?? model.data.updates.items.reduce((a, u) => (u.date < a ? u.date : a), today);
   if (past.from < start)
-    lines.push(first ? `このサイトに載せている法律は、${dayText(first, today)}に始まった国会からのものです。それより前のものは、入っていません。` : `このサイトに載せているのは、${dayText(start, today)}からの動きです。それより前のものは、入っていないことがあります。`);
+    lines.push(first ? sinceDiet(first, ctx) : `このサイトに載せているのは、${dayText(start, today)}からの動きです。それより前のものは、入っていないことがあります。`);
   return { text: lines.join('\n'), actions: [LAWS] };
 }
+
+/** 成立した法律を、ぜんぶ入れている、いちばん前の国会が始まった日。会期の記録が無ければ null */
+export function firstDiet({ model }: Pick<ChatContext, 'model'>): string | null {
+  const { sessions } = model.data.matters;
+  const nos = new Set(model.matters.filter(m => m.origin === 'bill' && hasPassed(m)).map(m => sessionOf(m, sessions)));
+  return (sessions ?? []).filter(s => nos.has(s.no)).reduce<string | null>((a, s) => (a && a <= s.from ? a : s.from), null);
+}
+/** いつからの法律が入っているか（first は、firstDiet） */
+const sinceDiet = (first: string, { today }: ChatContext): string => `このサイトに載せている法律は、${dayText(first, today)}に始まった国会からのものです。それより前のものは、入っていません。`;
 
 const searchFor = (query: string): ReplyAction => ({ label: searchLabel(query), run: { kind: 'search', query } });
 const LAWS: ReplyAction = { label: '政策の動きを表示', run: { kind: 'updates', type: 'law', theme: 'all' } };

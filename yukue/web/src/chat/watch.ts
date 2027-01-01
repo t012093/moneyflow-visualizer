@@ -1128,11 +1128,14 @@ function namedMatter(q: string, ctx: ChatContext, sum: WatchSummary): Matter | M
   const said = billSaidBy(body, quoted, 4, ctx);
   if (said) return said;
   const kind = kindOnly(body, quoted, ctx);
-  // 前の国会までにできた法律は、字が似ているだけでは、えらばない（「医療の法案は、その後どうなった？」に、「経済施策を一体的に…」）。言ったことばが、題か、人が書いた題にあるものだけ
+  // 前の国会までにできた法律は、字が似ているだけでは、えらばない（「医療の法案は、その後どうなった？」に、「経済施策を一体的に…」）。言ったことばが、題か、人が書いた題にあるものだけ（題を引かれたら、その題のものだけ）
   const [first = ''] = nameKey(body).split(NAME_SEP);
-  const keep = kind && ((m: Matter): boolean => kind(m) && (!doneLaw(m, ctx) || !nameLike(m, body, ctx) || (first.length > 1 && titlesOf(m, ctx).some(t => nameKey(t).includes(first)))));
+  const keep = ((m: Matter): boolean => (kind?.(m) ?? true) && (!doneLaw(m, ctx) || !nameLike(m, body, ctx) || (!quoted && first.length > 1 && titlesOf(m, ctx).some(t => nameKey(t).includes(first)))));
+  // 法律の名前だけを言われて（「個人情報保護法はどうなった？」）、法案でもないのに字が似ているだけのもの（「特定個人情報保護評価書…」）は、ちがう（名前を略した法律は、chat/bills.ts が答える）
+  const lawOnly = !quoted && /^[^のをがはで]+法$/.test(body);
+  const named = lawOnly ? (m: Matter): boolean => keep(m) && (billLike(m, ctx) || atHand(m, ctx) || nameKey(m.title).includes(nameKey(body))) : keep;
   const found =
-    pickMatter(body, quoted, 4, ctx, keep) ??
+    pickMatter(body, quoted, 4, ctx, named) ??
     lawNamed(body, ctx) ??
     // 前置き（「参院の」「否決された」）が付いて、どの案件にも似ていなければ、それを除いた名前で
     pickBare(body, ctx);
@@ -1543,7 +1546,10 @@ const WHICH = 'どの案件のことか、分かりませんでした。';
 /** 何のことかを言わずに、変わったことを知らせてほしいという頼み（「何かあったら教えて」） */
 export const ANYTHING = /^(?:もし|また)?、?(?:何か|なにか)が?(?:あっ|起き|おき|変わっ|かわっ)たら、?(?:教えて|おしえて|知らせて|しらせて|通知して)/;
 /** どの案件のことか分からないと言い、頼み方を添える */
-const whichOne = (also: readonly string[] = []): ChatReply => ({ text: [`${WHICH}案件の名前を入れるか、「政策の動き」で項目を開いてから、もう一度聞いてください。`, ...also].join('\n') });
+const whichOne = (also: readonly string[] = [], open?: ReplyAction): ChatReply => ({
+  text: [`${WHICH}案件の名前を入れるか、「政策の動き」で項目を開いてから、もう一度聞いてください。`, ...also].join('\n'),
+  ...(open && { action: open })
+});
 /** 待ち受けの使い方の答え */
 const howToWait = (ctx: ChatContext): ChatReply => ({ text: standHelp(ctx), action: { label: 'ウォッチを開く', run: { kind: 'watch', target: 'w-stand' } } });
 
@@ -1635,7 +1641,7 @@ export function watchAnswer(typed: string, ctx: ChatContext): ChatReply | null {
     if (like.length) return isOver(like[0]!, today) ? watchAnswer(`${like[0]!.name}をウォッチして`, ctx) : programAnswer(like, ctx, q);
     // 制度の名前に何かを付けた頼み（「高額療養費の見直しが決まったら教えて」）は、案件の名前ではないので、そのことばで待ち受ける
     if (unread && !progStart(p, ctx)) {
-      return whichOne(also);
+      return whichOne(also, done?.open);
     }
     // 「何か出たら教えて」「新しい情報が出たら教えて」：何を待つかを言っていない
     if (!c || (!next && !topic && !proc && saysNothing(p))) return howToWait(ctx);

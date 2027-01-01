@@ -42,13 +42,13 @@ import { deadlinePhrase, deadlineTile, programKey } from '../lib/watch.ts';
 import { fmtYen } from '../lib/yen.ts';
 import { argText, textArg } from '../state/route.ts';
 import { applyProgramOf, currentFlow } from '../state/store.ts';
-import type { Briefing, BudgetFile, DietSession, DrillItem, FlowSource, FlowUse, JGrant, Matter, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
+import type { Briefing, BudgetFile, Change as Turn, DietSession, DrillItem, FlowSource, FlowUse, JGrant, Matter, Program, RsIndexFile, SourceLink, ThemeId, UpdateItem } from '../types.ts';
 import { ACTION_LABEL_RULE, retryAct, searchLabel } from './actions.ts';
-import { aboutMe, ANY_TOWN, bareThing, boughtFirst, briefAsk, CHANNEL_RE, cityIn, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, dueAsk, firmKindAsk, followAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, homeThing, howAsk, isNounLike, judgeAsk, latestAsk, listAsk, localMoney, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, paidAsk, plainNews, resultAsk, saysPlace, saysThing, sentAsk, spanSaid, stateAsk, taxedAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, WAGE_FLOOR_RE, type Follow, type VatAsk, type YearSaid, USE_RE, vatAsk, wasteAsk, watchHelpAsk, whoAsk, yearDigits, yearName, yearsSaid } from './asks.ts';
+import { aboutMe, ANY_TOWN, bareThing, boughtFirst, briefAsk, CHANNEL_RE, cityIn, coverAsk, dataAsk, DAY_WORD, dayAsk, doItForMeAsk, dueAsk, firmKindAsk, followAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, homeThing, howAsk, isNounLike, judgeAsk, latestAsk, listAsk, localMoney, needAsk, NOT_THE_PROGRAM_RE, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, paidAsk, plainNews, resultAsk, saysPlace, saysThing, sentAsk, sourceAsk, spanSaid, stateAsk, taxedAsk, thingIn, thingToBuy, toolLike, TOWN_AID_RE, townIn, WAGE_FLOOR_RE, type Follow, type VatAsk, type YearSaid, USE_RE, vatAsk, wasteAsk, watchHelpAsk, whoAsk, yearDigits, yearName, yearsSaid, type SpanSaid } from './asks.ts';
 import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, oldOf, oldRecord, pastNow, stageNow } from './asOf.ts';
 import { basicAsk, saysNation, turnsAsk, type BasicAsk } from './basics.ts';
 import { billByNumber } from './billNumber.ts';
-import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billLate, billMentioned, billsAbout, enactedLine, lateBills, lawAside, lawsPassedIn, onOpened, saidSponsor, sponsorName, type BillHelp } from './bills.ts';
+import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billLate, billMentioned, billsAbout, enactedLine, firstDiet, lateBills, lawAside, lawsPassedIn, oldBills, onOpened, saidSponsor, sponsorName, type BillHelp } from './bills.ts';
 import { askingOnly, changeNamed, changeSaid, changesFor, changesMain, changesWith, lawNamesIn, saysWhich, spokenWords, taxChangesOf, turnIn, type ChangeHit, type ChangeRef } from './changeSaid.ts';
 import { DRAFT_NAMES, draftBudget } from './draftBudget.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
@@ -60,7 +60,7 @@ import { only, plain, withoutLead } from './only.ts';
 import { firstLinks, updateLinks } from './links.ts';
 import { lacksIn, openedAsk, type OpenedAsk } from './opened.ts';
 import { ALL_MOVES, ansDrafts, ansGone, ansLaws, ansUndecided, lawsSay } from './pageSays.ts';
-import type { Past } from './past.ts';
+import { PAST, pastSpan, type Past } from './past.ts';
 import { ansRsPage, loadRsPage, openedRs, type OpenedRs, type RsPageData } from './rsPage.ts';
 import { onlySaid, saidIn, statementsOf, type Said } from './said.ts';
 import { kindsAsk, MORE, nameIn, sidesAsk, type Side } from './sides.ts';
@@ -444,7 +444,7 @@ function answerTo(typed: string, ctx: ChatContext, hits: SiteHits, rs: RsReader)
   // 話題のことばを言った法案（「選挙の法案はいつ成立する？」「献金の法案は？」）。税の動きの並びは、そのまま（呼び方で当たる法案だけより、もれが無い）
   const news = run?.kind === 'updates' && run.type !== 'tax' ? run : null;
   const none = a.text.endsWith(NOT_IN_DATA) || a.text.includes('見つかりませんでした。かわりに');
-  const late = unknown || news || none ? billLate(question, ctx, m => billInside(m, ctx, hits, rs), !!news && news.theme !== 'all') : null;
+  const late = unknown || news || none ? billLate(question, ctx, m => billInside(m, ctx, hits, rs), hits, !!news && news.theme !== 'all') : null;
   if (late) return late;
   // ほかの規則では答えられない質問のことばが、法律や案の中身に書いてあれば、それを
   const change = changeLate(question, a, ctx);
@@ -1207,9 +1207,30 @@ function ansSite(q: string, age: boolean): ChatReply | null {
     return ansNoSend();
   }
   if (age || /^(?:この)?(?:サイト|データ|情報|数字)(?:は|の|って|が|で)*(?:誰|だれ|何|なに|いつ|どこ|正し|本当|信用|出典|更新)|^出典|^(?:このサイトの)?使い方|^(?:何|なに)ができ|^どうやって使/.test(q)) {
-    return { text: '集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。', actions: [{ label: '「このサイトについて」を開く', run: { kind: 'view', view: 'about' } }] };
+    return ABOUT_SITE;
   }
   return null;
+}
+const ABOUT_SITE: ChatReply = {
+  text: '集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。',
+  actions: [{ label: '「このサイトについて」を開く', run: { kind: 'view', view: 'about' } }]
+};
+/** 載せているのは、どこまでか（「法律は全部載っている？」） */
+function ansCover(ctx: ChatContext): ChatReply {
+  const { model, today } = ctx;
+  const first = firstDiet(ctx);
+  const last = (model.data.matters.sessions ?? []).find(s => s.from <= today);
+  return {
+    text: [
+      '全部ではありません。',
+      ...(first ? [`・法律：${dayText(first, today)}に始まった国会から、あとにできたものです。それより前にできた法律は、入っていません。`] : []),
+      ...(last ? [`・法案：いちばん新しい${sessionName(last)}に出ていたものです。`] : []),
+      '・省庁の発表と、受付中の補助金：決まった情報源から集めたものだけです。',
+      `・制度：中身を確かめた${model.programs.length}件です。市区町村の制度は、ほとんど載せていません。`,
+      '情報源の一覧と、集めた日時は、「このサイトについて」にあります。'
+    ].join('\n'),
+    actions: ABOUT_SITE.actions!
+  };
 }
 
 /** お金のことを聞いていると分かることば */
@@ -1313,6 +1334,9 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
   // このサイトのこと（「ウォッチって何？」「アプリはある？」「だれが作っているの？」）と、あいさつ（chat/site.ts）
   const self = (saysOtherData(q, ctx) ? null : ansSelf(q)) ?? siteAnswer(q, opensOne(ctx), undefined, state.view === 'me');
   if (self) return self;
+  // 載せているのは、どこから集めたものか・それで全部か（「情報源は？」「法律は全部載っている？」）
+  if (sourceAsk(q)) return ABOUT_SITE;
+  if (coverAsk(q)) return ansCover(ctx);
   // 予算や国会のことばの意味（「政令って何？」「予算とは」：chat/terms.ts）。何かを開いていても
   const term = termAsk(q);
   if (term) return ansTerm(term, ctx);
@@ -3884,15 +3908,18 @@ function ansChanges(q: string, ctx: ChatContext): ChatReply | null {
   const { model, today } = ctx;
   const asked = turnsAsk(q);
   if (!asked) return null;
+  if (asked === 'next') return ansNext([], ctx);
+  if (asked === 'turned') return ansTurned(q, ctx);
   const ahead = asked === 'ahead';
   // 「来月」「今月」は、月の数字にして読む
   const month = (n: number): string => `${((Number(today.slice(5, 7)) + n - 1) % 12) + 1}月`;
-  const span = ahead ? { from: today, to: '9999-12-31', on: false, said: 'これから' } : spanSaid(q.replace(/再来月|来月|今月/g, w => month({ 再来月: 2, 来月: 1 }[w] ?? 0)), today);
+  const span = ahead ? { from: today, to: '9999-12-31', on: false, said: 'これから' } : asked === 'soon' ? soonSaid(q, today) : spanSaid(q.replace(/再来月|来月|今月/g, w => month({ 再来月: 2, 来月: 1 }[w] ?? 0)), today);
   if (!span) return null;
   // 「4月から」は、その月のうち（その月に入ってから聞かれても）
   const [from, to] = [span.on ? span.from.slice(0, 7) : span.from, span.on ? `${span.from.slice(0, 7)}-31` : span.to];
   if (to < today) return null;
-  const within = (d: string): boolean => (d.length === 7 ? from.slice(0, 7) <= d && d <= to.slice(0, 7) : (from.length === 7 ? `${from}-01` : from) <= d && d <= to);
+  // 日か週を言っていれば、日まで書いてある記録だけ
+  const within = (d: string): boolean => (d.length === 7 ? asked !== 'soon' && from.slice(0, 7) <= d && d <= to.slice(0, 7) : (from.length === 7 ? `${from}-01` : from) <= d && d <= to);
   /** 1件ずつ：plan は、まだ決まっていないもの（政府や議員の案、意見を集めている案） */
   const hit = model.visibleUpdates.flatMap((u): { u: UpdateItem; id: string; plan: boolean; name: string; line: string }[] => {
     const at = placeOf(model, u, today);
@@ -3913,7 +3940,7 @@ function ansChanges(q: string, ctx: ChatContext): ChatReply | null {
   });
   const only = `${ahead ? '中身を確かめた記録だけを見ています' : '日付まで書いてある記録だけを見ています'}。ほかにも変わることがあるかもしれません。`;
   const when = `${oldLead(ctx)}${span.said}${span.on || ahead ? '' : 'に'}変わること`;
-  if (!hit.length) return { text: `${when}は、記録にありません。${only}`, actions: [ALL_MOVES] };
+  if (!hit.length) return ansNext([`${when}は、記録にありません。${only}`], ctx, to) ?? { text: `${when}は、記録にありません。${only}`, actions: [ALL_MOVES] };
   // 暮らしに広くかかわるものから（同じ重さなら、一覧の順）
   hit.sort((a, b) => b.u.importance - a.u.importance);
   const [sure, plans] = [hit.filter(x => !x.plan), hit.filter(x => x.plan)];
@@ -3929,6 +3956,58 @@ function ansChanges(q: string, ctx: ChatContext): ChatReply | null {
     ].join('\n'),
     actions: [...top.slice(0, 2).map((x): ReplyAction => ({ label: `「${x.name}」を開く`, run: { kind: 'update', id: x.id } })), ALL_MOVES],
     sources: firstLinks(shown.map(x => x.u))
+  };
+}
+
+/** 「きょうから」「あしたから」「今週から」の時期（週は、月曜から日曜まで。今週は、きょうから） */
+function soonSaid(q: string, today: string): SpanSaid {
+  const at = (n: number): string => new Date(Date.parse(`${today}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+  const week = /([今来])週/.exec(q);
+  if (week) {
+    const left = 6 - ((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7);
+    const [from, to] = week[1] === '今' ? [today, at(left)] : [at(left + 1), at(left + 7)];
+    return { from, to, on: false, said: `${week[0]}（${dayText(from, today)}から${dayText(to, today)}まで）` };
+  }
+  const n = /あさって|明後日/.test(q) ? 2 : /あした|明日|あす/.test(q) ? 1 : 0;
+  return { from: at(n), to: at(n), on: false, said: `${['きょう', 'あした', 'あさって'][n]!}（${dayText(at(n), today)}）` };
+}
+
+/** 決まったもの（成立した法律・予算）の、変わること1つずつ。ok は、いつから始まるもの（start）か */
+const turnsOf = (ok: (c: Turn) => boolean, { model, today }: ChatContext): (ChangeRef & { c: Turn })[] =>
+  model.visibleUpdates.flatMap(u => (u.changes?.length && /^(?:law|done)$/.test(placeOf(model, u, today)) ? u.changes.flatMap((c, i) => (ok(c) ? [{ u, i, c }] : [])) : []));
+const turnRow = ({ c }: { c: Turn }, { today }: ChatContext): string => `・${c.name}：${changeSay(c)}（${startSay(c, today)}）`;
+const turnActs = (rows: readonly ChangeRef[]): ReplyAction[] => [...rows.slice(0, 2).map((r): ReplyAction => ({ ...openChange(r), label: `「${r.u.changes![r.i]!.name}」を開く` })), ALL_MOVES];
+
+/** 次に始まること（「次に始まるのは？」）：始まる日が決まっているものを、近い順に。同じ日なら、暮らしに広くかかわるものから。lead は、その前に言うことで、あれば、その時期の終わり（after）よりあとのもの。1つも無ければ null */
+function ansNext(lead: readonly string[], ctx: ChatContext, after = ctx.today): ChatReply | null {
+  const on = (c: Turn): string => (c.start && 'on' in c.start ? (c.start.on ?? '') : '');
+  const all = turnsOf(c => on(c) > after, ctx).sort((a, b) => (on(a.c) < on(b.c) ? -1 : on(a.c) > on(b.c) ? 1 : b.u.importance - a.u.importance));
+  if (!all.length) return null;
+  const rows = all.slice(0, NEXT_ROWS);
+  return {
+    text: [...(lead.length ? lead : oldBills(ctx)), `${lead.length ? 'そのあとに' : 'これから'}始まることは、日が決まっているものでは、次のものがいちばん早いです。`, ...rows.map(r => turnRow(r, ctx)), ...moreLine(all.length - rows.length)].join('\n'),
+    actions: turnActs(rows),
+    sources: firstLinks(rows.map(r => r.u))
+  };
+}
+const NEXT_ROWS = 5;
+
+/** 過ぎた時期に始まったこと（「4月から何が変わった？」「最近始まったことは？」）：暮らしに広くかかわるものから。時期を読めなければ null */
+function ansTurned(q: string, ctx: ChatContext): ChatReply | null {
+  const { today } = ctx;
+  const word = new RegExp(PAST).exec(plain(q))?.[0];
+  // 「最近」は、3か月のあいだ
+  const ago = new Date(Date.parse(`${today}T00:00:00Z`) - 92 * 864e5).toISOString().slice(0, 10);
+  const span = word ? pastSpan(word, today) : { from: ago, to: today, name: `この3か月（${dayText(ago, today)}からきょうまで）` };
+  if (!span) return null;
+  const all = turnsOf(c => !!c.start && 'on' in c.start && startsIn(c.start, span.from || '0000-01-01', span.to), ctx).sort((a, b) => b.u.importance - a.u.importance);
+  const first = firstDiet(ctx);
+  const since = first && span.from < first ? [`載せている法律は、${dayText(first, today)}に始まった国会からのものです。それより前に決まったことは、入っていません。`] : [];
+  const rows = all.slice(0, NEXT_ROWS);
+  return {
+    text: [...oldBills(ctx), `${span.name}に変わったことは、${all.length ? `記録に${all.length}件あります。` : '記録にありません。'}中身を確かめた記録だけを見ています。ほかにも変わったことがあるかもしれません。`, ...rows.map(r => turnRow(r, ctx)), ...moreLine(all.length - rows.length), ...since].join('\n'),
+    actions: turnActs(rows),
+    sources: firstLinks(rows.map(r => r.u))
   };
 }
 

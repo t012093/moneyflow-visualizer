@@ -50,7 +50,7 @@ export interface LawsSay {
 }
 
 /**
- * 決まったこと：いちばん新しい国会でできた法律を、暮らしに広くかかわるものから max 件。said は、言われた国会（「臨時国会で」「第221回国会で」）。
+ * 決まったこと：いちばん新しい国会でできた法律を、暮らしに広くかかわるものから max 件。said は、言われた国会（「臨時国会で」「第221回国会で」「前の国会で」）。
  * 新しい国会が始まっていて、まだ1本もできていなければ、そのことと、その前の国会のもの。中身を書いた法律が1つも無ければ null
  */
 export function lawsSay(ctx: ChatContext, max: number, said?: DietSaid): LawsSay | null {
@@ -65,14 +65,15 @@ export function lawsSay(ctx: ChatContext, max: number, said?: DietSaid): LawsSay
     const s = sessions.find(x => x.no === no);
     return s ? sessionName(s) : `第${no}回国会`;
   };
-  const asked = said && (said.no ?? sessions.find(s => s.kind === said.of)?.no);
+  const asked = said && (said.no ?? (said.prev ? sessions[1] : sessions.find(s => s.kind === said.of))?.no);
   const own = asked !== undefined && having.includes(asked) ? asked : null;
   const lines: string[] = [];
-  if (said && !own) lines.push(`${said.no ? `第${said.no}回国会` : sessionKindName(said.of!)}でできた法律は、記録にありません。載せているのは、${name(having[0]!)}のものです。`);
+  if (said && !own) lines.push(`${said.no ? `第${said.no}回国会` : said.prev ? 'その前の国会' : sessionKindName(said.of!)}でできた法律は、記録にありません。載せているのは、${name(having[0]!)}のものです。`);
   // いちばん新しい国会の1文（「…に閉じた国会で、27本の法律ができました。」）は、ページと同じもの
   const { session, sessionNo } = changesOf(model, today);
   const latest = sessionNo ?? 0;
-  if (!said && latest && latest !== having[0]) lines.push(session!);
+  // 「前の国会」は、閉じたばかりの国会のことかもしれないので、そちらの本数も
+  if (said?.prev ? own : !said && latest && latest !== having[0]) lines.push(session!);
   const rows: ChangeRow[] = [];
   // 1つの法律で2つ以上のことが変わるなら、2つめからは、そう言う（並べた行を数えても、法律の数と合うように）
   const told = new Map<string, string>();
@@ -89,7 +90,7 @@ export function lawsSay(ctx: ChatContext, max: number, said?: DietSaid): LawsSay
     const shown = cut(laws.rows, max);
     const plain = laws.plain.slice(0, Math.max(0, max - shown.length));
     // 新しい国会のことを、先に言っていれば「その前の」
-    const before = !said && lines.length ? 'その前の' : '';
+    const before = (!said || said.prev) && lines.length ? 'その前の' : '';
     lines.push(no === latest ? session! : `${before}${name(no)}でできた法律は、${laws.n}本です。`);
     left = { n: laws.n - new Set(shown.map(r => r.u.id)).size - plain.length, page: no === having[0] };
     if (left.n) lines.push('おもなものは、次のとおりです。');
