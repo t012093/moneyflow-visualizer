@@ -62,10 +62,12 @@ function Track({ stops }: { stops: readonly TrackStop[] }) {
 
 /** 文の長さのもの（「18歳になったあとの、最初の3月31日まで」）は、額のように1行で右に寄せず、名前の横か下に、折って出す */
 const LONG_FACT = 20;
-/** 名前と額の並び。額の「→」は、読み上げでは「から」 */
+/** 名前と額の並び。額の「→」は、読み上げでは「から」。額は折らない。文は、文節の切れ目で折る（かっこ書きの途中で、行を終えない） */
 function FactList({ list }: { list: NonNullable<ChangeFact['list']> }) {
+  const long = list.some(x => x.v.length > LONG_FACT);
+  const say = (v: string): ReactNode => (long ? <Ja text={v} /> : v);
   return (
-    <ul className={list.some(x => x.v.length > LONG_FACT) ? 'chg-mm is-text' : 'chg-mm'}>
+    <ul className={long ? 'chg-mm is-text' : 'chg-mm'}>
       {list.map(x => {
         const [a, b] = x.v.split(' → ');
         return (
@@ -74,12 +76,12 @@ function FactList({ list }: { list: NonNullable<ChangeFact['list']> }) {
               <Ja text={x.name} />
             </span>
             <b>
-              {a}
+              {say(a!)}
               {b !== undefined && (
                 <>
                   <span className="sr">から</span>
                   <span aria-hidden="true"> → </span>
-                  {b}
+                  {say(b)}
                 </>
               )}
             </b>

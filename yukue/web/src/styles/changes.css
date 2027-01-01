@@ -69,10 +69,15 @@
 .chg-mm li>span{min-width:0}
 .chg-mm b{margin-left:auto;white-space:nowrap}
 /* 右が文のもの（「入院しているときと、退院のときの薬」）：名前の列と、文の列。文は、列の中で折る */
-.chg-mm.is-text{max-width:none}
+.chg-mm.is-text{max-width:none;container-type:inline-size}
 .chg-mm.is-text li{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);padding:6px 0}
 .chg-mm.is-text li>span{font-weight:700}
 .chg-mm.is-text b{margin-left:0;font-weight:500;white-space:normal}
+/* 列がせまいとき（窓が1024〜1100ほどで、2段の右の列に入るとき）は、電話と同じに、名前の下に文。並べると、文が12字ほどで折れる */
+@container (max-width:439.98px){
+  .chg-mm.is-text li{display:block;padding:7px 0}
+  .chg-mm.is-text li>span{display:block}
+}
 
 /* 決まったことの2つの分け：これから始まること ／ もう始まったこと */
 .chg-pt+.chg-pt{margin-top:56px}
