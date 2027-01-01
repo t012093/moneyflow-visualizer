@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { rowKey } from '../lib/changes.ts';
 import { acts, ask, model } from '../test/realData.ts';
-import { changesWith } from './changeSaid.ts';
+import { changeSaid, changesMain, changesWith } from './changeSaid.ts';
 import { besideTax, taxedThing, taxFirst, taxLawAsk } from './taxes.ts';
 
 // 税の名前を言った質問の、額のほかのこと（chat/taxes.ts）と、その答え。答えは実際のデータ（yukue/data）で確かめる
@@ -16,7 +17,6 @@ describe('国の予算の税の名前が中に入っている、別の税', () =
       ['消費税のうち地方の分は？', '地方消費税', '消費税', 'consumption'],
       ['消費税の地方分はいくら？', '地方消費税', '消費税', 'consumption'],
       ['地方法人税は？', '地方法人税', '法人税', 'corp'],
-      ['復興特別所得税はいくら？', '復興特別所得税', '所得税', 'income'],
       ['復興特別法人税は？', '復興特別法人税', '法人税', 'corp']
     ] as const) {
       const a = ask(q);
@@ -32,15 +32,21 @@ describe('国の予算の税の名前が中に入っている、別の税', () =
     }
   });
   it('防衛特別法人税は、防衛の予算でも法人税の額でも答えない。地方税は、国の税の額だと先に言う', () => {
-    for (const w of ['防衛特別法人税', '防衛特別所得税']) {
-      const a = ask(`${w}は？`);
-      expect(a.text, w).toBe(`「${w}」だけの額は、お金の流れのデータにはありません。`);
-      expect(a.action, w).toBeUndefined();
-    }
+    const a = ask('防衛特別法人税は？');
+    expect(a.text).toBe('「防衛特別法人税」だけの額は、お金の流れのデータにはありません。');
+    expect(a.action).toBeUndefined();
     for (const q of ['地方税は？', '地方税はいくら？']) expect(ask(q).text, q).toMatch(/^地方税の額は、載せていません。国の予算に入る税の額を答えます。\n財源/);
   });
-  it('動き：「地方」や「防衛」に関係する動きを並べない', () => {
-    for (const w of ['地方消費税', '地方法人税', '復興特別所得税']) {
+  it('法律の「変わること」に書いてある税（防衛特別所得税・復興特別所得税）は、額ではなく、その変わること', () => {
+    for (const w of ['防衛特別所得税', '復興特別所得税']) {
+      const hit = changeSaid(`${w}は？`, model.visibleUpdates)!;
+      expect(hit.u.changes![hit.i]!.aka, w).toContain(w);
+      for (const q of ['は？', 'はいくら？', 'はいつから？', 'の動きは？']) expect(ask(w + q).action?.run, w + q).toEqual({ kind: 'update', id: rowKey(hit.u, hit.i) });
+      expect(ask(`${w}は？`).text, w).toContain('・何が変わる：');
+    }
+  });
+  it('動き：「地方」に関係する動きを並べない', () => {
+    for (const w of ['地方消費税', '地方法人税']) {
       const a = ask(`${w}の動きは？`);
       expect(a.text, w).not.toContain('に関係する動きです');
       expect(a.text.startsWith(`「${w}」ということばは、このサイトのデータには見つかりませんでした。かわりに、税の動きを並べます。\n・`), `${w}：${a.text}`).toBe(true);
@@ -87,13 +93,24 @@ describe('もののことで聞いた税（「車の税金」）', () => {
 });
 
 describe('額のほかのことを聞いた質問', () => {
-  /** 答えのはじめ：両方のことばが出てくる「変わること」（人が書いた、法律や案の中身：chat/changeSaid.ts）が3つまでなら、それを。無ければ、無いと言う */
+  /** 答えのはじめ：両方のことばが出てくる「変わること」（人が書いた、法律や案の中身：chat/changeSaid.ts）があれば、それを3つまで。無ければ、無いと言う */
   function headOf(words: readonly string[]): { head: string; rows: number } {
     const said = words.map(w => `「${w}」`).join('');
-    const names = [...new Set(changesWith(words, model.visibleUpdates).map(r => r.u.changes![r.i]!.name))];
-    if (words.length > 1 && names.length && names.length <= 3) return { head: `${said}の両方が出てくるのは、次の動きの説明です。\n・${names[0]}：`, rows: names.length };
+    const names = [...new Set(changesMain(words, changesWith(words, model.visibleUpdates), model.visibleUpdates).map(r => r.u.changes![r.i]!.name))];
+    if (words.length > 1 && names.length) return { head: `${said}の両方が出てくるのは、次の動きの説明です。\n・${names.length > 3 ? '' : `${names[0]}：`}`, rows: Math.min(3, names.length) };
     return { head: `${said}${words.length > 1 ? 'の両方が入ったもの' : 'ということば'}は、${NOT_FOUND}\n`, rows: 0 };
   }
+  /** そのことばが「変わること」の呼び方そのもの（「所得税の減税」：所得税がかからない年収）なら、その説明。そのときは true */
+  function opensChange(q: string): boolean {
+    const hit = changeSaid(q, model.visibleUpdates);
+    if (!hit?.only) return false;
+    const a = ask(q);
+    expect(a.action?.run, q).toEqual({ kind: 'update', id: rowKey(hit.u, hit.i) });
+    expect(a.text, q).toContain('・何が変わる：');
+    return true;
+  }
+  /** 並べた変わること（rows）のあとの行。並べきれなければ、残りの数の行のあと */
+  const after = (text: string, rows: number): string | undefined => text.split('\n').slice(1 + rows).find(l => !/^ほかに\d+件あります。$/.test(l));
   it('サイトのデータに無いことばは、無いと言ってから、額。法律や案の中身に両方のことばがあれば、それを言ってから、額。画面は動かさない', () => {
     for (const [q, words, id] of [
       ['所得税の減税は？', ['所得税', '減税'], 'income'],
@@ -104,6 +121,7 @@ describe('額のほかのことを聞いた質問', () => {
       ['消費税の廃止は？', ['消費税', '廃止'], 'consumption'],
       ['復興特別所得税の延長は？', ['復興特別所得税', '延長'], 'income']
     ] as const) {
+      if (opensChange(q)) continue;
       const a = ask(q);
       const { head, rows } = headOf(words);
       expect(a.text.startsWith(head), `${q}：${a.text}`).toBe(true);
@@ -117,10 +135,11 @@ describe('額のほかのことを聞いた質問', () => {
     const tails = ['は？', 'はいつから？', 'はいくら？', 'はある？', 'は決まった？', 'はどうなった？', 'はいつ決まる？', 'は実施される？', 'について教えて'];
     for (const [tax, name, id] of [['所得税', '減税', 'income'], ['法人税', '増税', 'corp']] as const) {
       for (const q of [...tails.map(t => `${tax}の${name}${t}`), `${tax}は${name}される？`, `${tax}が${name}されるのはいつ？`]) {
+        if (opensChange(q)) continue;
         const a = ask(q);
         const { head, rows } = headOf([tax, name]);
         expect(a.text.startsWith(head), `${q}：${a.text}`).toBe(true);
-        expect(a.text.split('\n')[1 + rows]?.startsWith(`${tax}は`), `${q}：${a.text}`).toBe(true);
+        expect(after(a.text, rows)?.startsWith(`${tax}は`), `${q}：${a.text}`).toBe(true);
         expect([a.action, acts(a)[rows]?.run], q).toEqual([undefined, flowTo(id)]);
       }
     }
@@ -134,8 +153,12 @@ describe('額のほかのことを聞いた質問', () => {
     for (const [q, name] of [['所得税の税率は？', '所得税'], ['所得税は何%？', '所得税'], ['法人税は何％？', '法人税']] as const) {
       expect(ask(q).text.startsWith(`${name}の税率は、載せていません。国の予算に入る${name}の額を答えます。\n${name}は`), `${q}：${ask(q).text}`).toBe(true);
     }
-    for (const [q, name] of [['所得税はいつ下がる？', '所得税'], ['法人税は上がる？', '法人税']] as const) {
-      expect(ask(q).text.startsWith(`${name}の税率を変える法律は、このサイトのデータには見つかりませんでした。国の予算に入る${name}の額を答えます。\n${name}は`), `${q}：${ask(q).text}`).toBe(true);
+    // その税の、ほかの変わること（「所得税がかからない年収」）が、成立した法律にあれば、額ではなく、それを
+    for (const [q, name] of [['所得税はいつ下がる？', '所得税'], ['所得税は上がる？', '所得税'], ['法人税は上がる？', '法人税']] as const) {
+      const a = ask(q);
+      expect(a.text.startsWith(`${name}の税率を変える法律は、このサイトのデータには見つかりませんでした。\n「${name}」のことは、次の動きの説明にあります。\n・`), `${q}：${a.text}`).toBe(true);
+      expect(acts(a)[0]?.run.kind, q).toBe('update');
+      expect(acts(a).at(-1)?.run.kind, q).toBe('flow');
     }
   });
   it('消費税は、税率を変える法律で答える（「消費税減税の動きは？」でも、無いとは言わない）', () => {
@@ -156,7 +179,13 @@ describe('額のほかのことを聞いた質問', () => {
     }
     // 法案を聞かれたら、進み具合（chat/bills.ts）
     expect(ask('消費税の法案は？').text).toContain('名前に「消費税」が入った');
-    for (const q of ['所得税の改正は？', '地方消費税の改正は？']) expect(ask(q).text, q).not.toContain('・いつから：');
+    // 税率を変える法律が無くても、その税の法律（所得税法）を変える法律の中身が書いてあれば、それ
+    const act = model.visibleUpdates.find(u => u.originalTitle?.startsWith('所得税法') && u.changes?.length)!;
+    for (const q of ['所得税の改正は？', '所得税法の改正は？', '所得税の法律は？']) {
+      expect(ask(q).action?.run, q).toEqual({ kind: 'update', id: act.id });
+      expect(ask(q).text, q).toContain('・いつから：');
+    }
+    expect(ask('地方消費税の改正は？').text).not.toContain('・いつから：');
     for (const q of ['消費税の法案は？', '消費税の法律案は？', '消費税の改正案は？', '消費税は？', '税の法律は？', '消費税の動きは？']) expect(taxLawAsk(q), q).toBeNull();
     expect(taxLawAsk('所得税法の改正は？')).toBe('所得税');
   });
@@ -184,7 +213,9 @@ describe('額のほかのことを聞いた質問', () => {
   it('「中小企業の法人税は？」は、税のこと（中小企業の予算ではない）。「借金の利子は？」は、国債費', () => {
     for (const [q, use, name] of [['中小企業の法人税は？', '中小企業', '法人税'], ['年金の所得税は？', '年金', '所得税']] as const) {
       const a = ask(q);
-      expect(a.text.startsWith(`「${name}」「${use}」の両方が入ったものは、${NOT_FOUND}\n${name}は`), `${q}：${a.text}`).toBe(true);
+      const { head, rows } = headOf([name, use]);
+      expect(a.text.startsWith(head), `${q}：${a.text}`).toBe(true);
+      expect(after(a.text, rows)?.startsWith(`${name}は`), `${q}：${a.text}`).toBe(true);
     }
     expect(ask('中小企業の予算は？').text).toMatch(/^中小企業は/);
     for (const q of ['借金の利子は？', '国債の利息は？', '国債の利払いは？']) {

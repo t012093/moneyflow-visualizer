@@ -235,10 +235,17 @@ const NEXT_RE = full(`(?:この)?(?:(?:次|つぎ)|(?:いちばん|一番|最も
 /** 「4月から何が変わった？」「今月から変わったことは？」「最近始まったことは？」：過ぎた時期と、変わった・始まっただけの質問 */
 const TURNED = '(?:変わ|かわ|始ま|はじま)(?:った|りました)';
 const TURNED_RE = full(`(?:${PAST}|最近|さいきん|このごろ|この頃|近ごろ|近頃)(?:に|で|は|の)*(?:${LIVES})?(?:(?:何|なに|どんな${THINGS}|どの(?:法律|制度)|どう)(?:が|か|は)?(?:新しく)?${TURNED}|(?:新しく)?${TURNED}${THINGS})`);
-/** 変わることを聞いているか：soon は、日か週を言って、next は、次に始まるものを、turned は、過ぎた時期を言って（「4月から何が変わった？」）、span は、時期を言って（「4月から何が変わる？」）、ahead は、言わずに（「何が変わる？」「私たちの生活はどう変わる？」）。ほかの話題のことばがあれば null */
+/** 時期を言わずに、過ぎたことを：「何が変わった？」「もう始まった法律は？」「暮らしはどう変わった？」。「始まった制度」は、補助金や給付金のこと */
+const DONE = '(?:もう|すでに|既に)?';
+const SINCE_RE = full(
+  `${DONE}(?:${LIVES}|${RULE}(?:で|の|は|が)*)?${DONE}(?:何|なに|どんな${THINGS}|どの${RULE})(?:が|か|は)?${DONE}(?:新しく)?${TURNED}`,
+  `${DONE}(?:${LIVES})?${DONE}(?:新しく)?(?:(?:変わ|かわ)(?:った|りました)(?:ばかりの)?${THINGS}|(?:始ま|はじま)(?:った|りました)(?:ばかりの)?(?:こと|もの|の|法律|ルール|きまり|決まり))`,
+  `(?:${LIVES}|${RULE}(?:は|が|って))(?:どう|どこが)${TURNED}`
+);
+/** 変わることを聞いているか：soon は、日か週を言って、next は、次に始まるものを、turned は、過ぎたことを（「4月から何が変わった？」「何が変わった？」）、span は、時期を言って（「4月から何が変わる？」）、ahead は、言わずに（「何が変わる？」「私たちの生活はどう変わる？」）。ほかの話題のことばがあれば null */
 export function turnsAsk(q: string): 'soon' | 'next' | 'turned' | 'span' | 'ahead' | null {
   const s = plain(q).replace(/[?!？！]/g, '');
-  return s.length > 45 ? null : SOON_RE.test(s) ? 'soon' : NEXT_RE.test(s) ? 'next' : TURNED_RE.test(s) ? 'turned' : SPAN_RE.test(s) ? 'span' : AHEAD_RE.test(s) ? 'ahead' : null;
+  return s.length > 45 ? null : SOON_RE.test(s) ? 'soon' : NEXT_RE.test(s) ? 'next' : TURNED_RE.test(s) || SINCE_RE.test(s) ? 'turned' : SPAN_RE.test(s) ? 'span' : AHEAD_RE.test(s) ? 'ahead' : null;
 }
 
 /** 言われた時期（「今週」「11月」）。過ぎた時期として読めなければ null */

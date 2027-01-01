@@ -64,13 +64,13 @@ function Rest({ name, what, paper, keys = [], first = false, children }: { name:
   );
 }
 
-/** 中身をまだ書いていない案：題だけを並べる。何をする案かは、どこで読めるかを、先に言う */
-function Titles({ lines, today, title = '題だけを載せている案' }: { lines: readonly ChangeLine[]; today: string; title?: string }) {
+/** 中身をまだ書いていない案・法律：題だけを並べる。何をする案か・何が変わるか（what）は、どこで読めるかを、先に言う */
+function Titles({ lines, today, title = '題だけを載せている案', what = '何をする案か' }: { lines: readonly ChangeLine[]; today: string; title?: string; what?: string }) {
   if (!lines.length) return null;
   return (
     <div className="chg-g">
       <h3 className="k-h3">{title}</h3>
-      <P className="k-note">何をする案かは、開いた中の、公式のページで読めます。</P>
+      <P className="k-note">{`${what}は、開いた中の、公式のページで読めます。`}</P>
       <ChangeLines lines={lines} today={today} />
     </div>
   );
@@ -127,6 +127,22 @@ function LawRows({ part, kind, max, under, first, today }: { part: LawPart; kind
     </div>
   );
 }
+/** 中身をまだ書いていない法律：題だけを、ほかの行のあとに。ほかに行が無ければ、はじめの max 本を出しておく */
+function BareLaws({ lines, max, today }: { lines: readonly ChangeLine[]; max: number; today: string }) {
+  const [top, more] = split(lines, max);
+  const told = (list: readonly ChangeLine[]): ReactNode => <Titles lines={list} title="題だけを載せている法律" what="何が変わるか" today={today} />;
+  const what = top.length ? `ほかの${more.length}本の法律` : `題だけを載せている法律、${more.length}本`;
+  return (
+    <>
+      {told(top)}
+      {more.length > 0 && (
+        <Rest name="bare" what={what} paper={top.length ? `ほかに、${more.length}本の法律があります。` : `題だけを載せている法律が、${more.length}本あります。`} keys={keysOf(more)}>
+          {top.length ? <ChangeLines lines={more} today={today} /> : told(more)}
+        </Rest>
+      )}
+    </>
+  );
+}
 /** 何を、どの順で出しているか。picked は、はじめから出す行を選んでいるか */
 const orderOf = (kind: keyof typeof LAW_PARTS, picked: boolean): string => `${picked ? '暮らしに広くかかわるものを、' : ''}${LAW_PARTS[kind].order}${picked ? 'に載せています' : 'です'}。`;
 
@@ -162,6 +178,7 @@ function Laws({ page, wide, today }: { page: Page; wide: 0 | 1; today: string })
       {kinds.map(k => (
         <LawRows key={k} part={parts[k]} kind={k} max={max[k]} under={under} first={page.lead?.row.key} today={today} />
       ))}
+      <BareLaws lines={parts.bare} max={kinds.length ? 0 : FIRST.done[wide]} today={today} />
     </Section>
   );
 }

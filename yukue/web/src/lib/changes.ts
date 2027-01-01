@@ -704,22 +704,25 @@ export function changesPage(model: Model, today: string): ChangesPage {
 
 /* ---------- 決まったことの、2つの分け ---------- */
 
-/** 決まったことを、これから始まることと、もう始まったことに分けたもの。groups は、1行だけのもの（まとまりの中は、行と同じ順） */
+/**
+ * 決まったことを、これから始まることと、もう始まったことに分けたもの。groups は、1行だけのもの（まとまりの中は、行と同じ順）。
+ * bare は、中身をまだ書いていない法律：もう始まったかどうかが分からないので、どちらにも入れない
+ */
 export interface LawPart {
   rows: ChangeRow[];
   groups: LineGroup[];
 }
-export function lawParts({ rows, groups }: Pick<ChangesPage['laws'], 'rows' | 'groups'>): { ahead: LawPart; begun: LawPart } {
+export function lawParts({ rows, groups }: Pick<ChangesPage['laws'], 'rows' | 'groups'>): { ahead: LawPart; begun: LawPart; bare: ChangeLine[] } {
   const part = (begun: boolean): LawPart => ({
     rows: rows.filter(r => hasBegun(r) === begun),
     groups: groups.flatMap(g => {
-      const lines = g.lines.filter(l => hasBegun(l) === begun);
+      const lines = g.lines.filter(l => l.c && hasBegun(l) === begun);
       // 同じ日のものは、もとの順（法案の番号の順）のまま
       const day = (l: ChangeLine): string => l.start?.sort ?? '9999';
       return lines.length ? [{ title: g.title, lines: lines.sort(begun ? newer : (a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : 0)) }] : [];
     })
   });
-  return { ahead: part(false), begun: part(true) };
+  return { ahead: part(false), begun: part(true), bare: groups.flatMap(g => g.lines.filter(l => !l.c)) };
 }
 /** 変わること1つを、短い行に：いくらから、いくらに も、1つの文で（「35万円から38万円に」） */
 export const shortLine = (r: ChangeRow): ChangeLine => ({ ...lineOf(r), name: r.name, to: changeSay(r.c) });

@@ -8,6 +8,7 @@ import { cleanJGrants, cleanMatters, cleanPrograms, cleanUpdates, isBudget, type
 import { buildModel, type Model } from '../data/model.ts';
 import { applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { dayText, fyLabel, fyOf, jstDayOf } from '../lib/dates.ts';
+import { rowKey } from '../lib/changes.ts';
 import { nextBudgetLine } from '../test/realData.ts';
 import { confirmNow, fitList, groupPrograms, isOver, orderMatches, programsFor, statusWord } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
@@ -22,6 +23,7 @@ import { runViewAction, searchLabel } from './actions.ts';
 import { yearDigits } from './asks.ts';
 import { basicAsk } from './basics.ts';
 import { billAsk, lawTimeAsk } from './bills.ts';
+import { changeNamed } from './changeSaid.ts';
 import { budgetWhenAsk, dueAsk } from './dues.ts';
 import { budgetNamesIn, localAnswer, wholeRuns } from './local.ts';
 import { localAnswer as round1Answer } from './local.round1.ts';
@@ -722,7 +724,7 @@ describe('かんたん応答：規則の知らない話題のことば（実際�
     // 事業のデータ（大きいので、聞かれたときに読む）を読む前の答え。読んだあとの答えは、下の「府省の名前」
     [/^こども家庭庁の予算は？$/, '府省ごとの事業と予算は、「事業と支出先」で見られます。'],
     [/^ガソリン税の暫定税率は？$/, 'この質問には、決まった規則では答えられません。下のボタンで、サイトの中を「ガソリン税 暫定税率」でさがせます。'],
-    [/^データはどこから？$/, '集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。'],
+    [/^(?:データはどこから|動きの出典は)？$/, '集めている情報源、集めた日時、答えの作り方は、「このサイトについて」に書いています。'],
     // サイトそのもののことは、本当のことを答える（chat/site.ts）
     [/^このサイトは誰が作っているの？$/, '国や府省の公式サイトではありません。'],
     [/^こんにちは$/, 'こんにちは。'],
@@ -1081,7 +1083,11 @@ describe('かんたん応答（実際のデータ）：聞かれたことに答�
   it('増税・減税・税制改正：税収や防衛の額で答えない（変わることの説明にあれば、それを。ことばが載っていなければ、そう言ってから税の動き）。財源の名前にない税は、額が無いと言う', () => {
     // 税制改正の動きは、いちばん新しい大綱の説明
     expect(ask('税制改正の動きは？')).toEqual(ask('税制改正の大綱は？'));
-    for (const q of ['減税の法律は？', '防衛増税はいつから', '減税される？']) {
+    // 「防衛増税」は、できた法律の「変わること」の呼び方
+    const name = '所得税に上乗せする、防衛のための税';
+    const turn = changeNamed(name, model.visibleUpdates)!;
+    check('防衛増税はいつから', `「${name}」は、成立した法律`, { kind: 'update', id: rowKey(turn.u, turn.i) });
+    for (const q of ['減税の法律は？', '減税される？']) {
       // 「減税」ということばが、変わることの説明にあれば（多くて並べられないとき）、税の法律の動き
       check(q, /^(?:この質問には、決まった規則では答えられません。下のボタンで|「[^」]+」のことは、次の動きの説明にあります。\n・|「[^」]+」ということばは、このサイトのデータには見つかりませんでした。かわりに、税の動きを並べます。\n|(?:最近、成立・公布された、)?税の(?:法律|動き)です。\n・)/, null);
     }

@@ -93,7 +93,7 @@ describe('かんたん応答：暮らしの中の聞き方（実際のデータ�
   });
 
   it('「支援金はいくら？」は、高校の就学支援金のことに決めない。説明に「支援金」とある動きが1件なら、その動き（中身がいくつもあれば、支援金の行）。就学支援金を開いていれば、その制度', () => {
-    const news = model.updates.filter(u => u.summary.includes('支援金'));
+    const news = model.updates.filter(u => /(?<!就学)支援金/.test(u.summary));
     const row = (u: (typeof news)[number]): string => rowKey(u, Math.max(0, u.changes?.findIndex(c => c.name.includes('支援金')) ?? 0));
     const QS = ['支援金はいくら？', '支援金はだれがもらえる？', '支援金の対象は？', '支援金はいつもらえる？'];
     for (const q of QS) {

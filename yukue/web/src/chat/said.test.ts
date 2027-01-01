@@ -128,7 +128,7 @@ describe('一覧の名前には無いが、制度の説明にあることば（�
   });
 
   it('どの制度の名前にも無いことばが、説明にはあるとき：見つからないとは言わず、その制度の名前と、開くボタン', () => {
-    for (const [q, w] of [['通知カードの制度は？', '通知カード'], ['パスポートの申請は？', 'パスポート']] as const) {
+    for (const [q, w] of [['通知カードの制度は？', '通知カード'], ['健康保険証の申請は？', '健康保険証']] as const) {
       const p = model.programs.find(x => saidIn(w, statementsOf(x)))!;
       const a = ask(q);
       expect(first(a.text), q).toBe(`「${w}」ということばは、このサイトでは、「${p.name}」の説明に出てきます。`);

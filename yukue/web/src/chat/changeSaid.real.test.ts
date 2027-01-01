@@ -40,6 +40,8 @@ describe('「変わること」の呼び方（実際のデータ）', () => {
         for (const tail of ['は変わる？', 'はどうなった？', 'はいつから？', 'の法律は？']) {
           const a = ask(said + tail, undefined, lastDay);
           if (manyBills(said + tail)) expect(a.text, said + tail).toMatch(new RegExp(`のことで国会に出ている法案は、[^]*\\n・${r.c.name}[^]*\\n　${tail === 'はいつから？' ? 'いつから' : '何が変わる'}：`));
+          // 制度の名前そのもの（「出産育児一時金」）の「いつから？」は、いまの制度のこと
+          else if (tail === 'はいつから？' && model.programs.some(p => p.name === said)) expect(a.action?.run.kind, said + tail).toBe('program');
           else expect(opens(a.action, r), `${said + tail}：${JSON.stringify(a.action?.run)} ${a.text}`).toBe(true);
         }
   });

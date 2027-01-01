@@ -373,8 +373,6 @@ describe('聞かれたことに答える：近いことばの、ほかのこと�
   it('「個人情報」「情報公開」は、話題のことば。関係のない法律や制度を並べず、そのことばでさがすボタン', () => {
     for (const [q, w] of [
       ['個人情報を扱う事業の予算は？', '個人情報'],
-      ['個人情報の法律は？', '個人情報'],
-      ['個人情報の扱いの法律は？', '個人情報'],
       ['個人情報が漏えいした事業は？', '個人情報'],
       ['情報公開の法律は？', '情報公開']
     ] as const) {
@@ -387,6 +385,14 @@ describe('聞かれたことに答える：近いことばの、ほかのこと�
       expect(a.text.startsWith(UNKNOWN), `${q}：${a.text}`).toBe(true);
       expect(a.actions?.[0], q).toEqual({ label: `「${w}」でさがす`, run: { kind: 'search', query: w } });
       expect(a.action, q).toBeUndefined();
+    }
+    // 題にそのことばのある法律があれば、「…の法律は？」は、その法律のこと。「…の扱いの法律は？」は、変わることの説明に、そのことばのある行
+    const laws = data.matters.items.filter(m => m.id.startsWith('gian:') && m.title.startsWith('個人情報'));
+    if (laws.length === 1) expect(ask('個人情報の法律は？').text).toMatch(new RegExp(`^「${laws[0]!.title}」は、いま「[^」]+」の段階です。\\n何が変わる\\n・`));
+    for (const q of ['個人情報の扱いの法律は？', '個人情報の取り扱いはどう変わる？', '個人情報についての法律は？']) {
+      const a = ask(q);
+      expect(a.text, q).toContain('「個人情報」のことは、次の動きの説明にあります。\n・');
+      expect(acts(a)[0]?.run.kind, q).toBe('update');
     }
     // 話題のない「情報」は、これまでどおり
     expect(ask('補助金の情報は？').text).toMatch(/^制度の一覧で/);

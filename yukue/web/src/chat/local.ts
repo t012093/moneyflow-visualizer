@@ -1843,11 +1843,14 @@ function ansSearch(words: string, also?: ReplyAction): ChatReply {
 /** さがすボタンも出せないとき（「今日は何の日？」）に、何なら答えられるかを言う */
 const CAN_ANSWER = '答えられるのは、国の予算と税金、政策の動き、制度と補助金のことです。';
 
+/** 「個人情報の扱い」「外国人の取り扱い」の「…の扱い」：何のことかを言うのは、その前のことば */
+const HANDLING_RE = /の(?:取り?)?扱い(?=[はがもをの、？?]|$)/g;
 /**
  * 答えられない質問の、さがすボタンのことば。searchWords のうち、名前として読めるものだけ（「入力したこ」「何がいる」「通知は来ますか」のような、
  * 切れ端や、たずねる文は出さない）。文になっていれば、文の中の、打ったままのまとまり（「レジを買いたい」の「レジ」）。なければ ''
  */
-export function nounWords(q: string): string {
+export function nounWords(asked: string): string {
+  const q = asked.replace(HANDLING_RE, '');
   // 「育休のことを教えて」は「育休」
   const parts = searchWords(q.replace(/(?:の|な)こと(?:を|も|について|に関して)?(?:もっと|くわしく|詳しく|ちょっと|少し|、)*(?:教え|おしえ|調べ|しらべ|知り|しり|説明|解説|聞き|見せ)[ぁ-ん]*[?？!！。\s]*$/, ''))
     .split(' ')
@@ -4211,7 +4214,7 @@ function changeFirst(q: string, ctx: ChatContext): ChatReply | null {
   // 法律の略した名前（「金融機能強化法の改正は？」）は、その法律の全体のこと
   const a = lawNamesIn(q).length && hit.u.changes!.length > 1 ? ansUpdate(hit.u, ctx) : saidChange(hit, q, ctx);
   // 「パスポートの申請は？」：受け取り方を書いてある行のほかは、しかたのことは載せていないと、先に言う
-  const how = !turn && HOW_TO_RE.test(q) && !hit.u.changes![hit.i]!.more?.some(f => /受け取|申請|手続/.test(f.k));
+  const how = !turn && HOW_TO_RE.test(q) && !hit.u.changes![hit.i]!.more?.some(f => /受け取る|申請|手続/.test(f.k));
   return how ? { ...a, text: `申請や手続きのしかたは、載せていません。公式ページで確かめてください。\n${a.text}` } : a;
 }
 

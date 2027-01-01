@@ -354,9 +354,9 @@ describe('変わることの答え', () => {
     expect(ask('土地の税金は？', undefined, data).text).toBe('「土地の税金」だけの額は、お金の流れのデータにはありません。');
   });
 
-  it('「減税は？」：呼び方や説明に「減税」とある変わることを、5つまで並べる。多ければ、成立しなかった案を除き、それでも多ければ、税の動きの並び。開くボタンは3つまで', () => {
+  it('「減税は？」：呼び方や説明に「減税」とある変わることを、5つまで並べる。多ければ、成立しなかった案を除く。それでも多ければ、呼び方に「減税」とあるものを先に5つと、残りの数。開くボタンは3つまで', () => {
     const cut = (id: string, name: string, fate: Fate): ReturnType<typeof move> => move(id, `${name}を下げる法律案`, fate, [change(name, { aka: [`${name}の減税`], to: '下げる' })], { type: 'tax' });
-    const extra = [cut('a', '船の税', 'open'), cut('b', '港の税', 'law'), cut('c', '橋の税', 'open'), cut('d', '道の税', 'lost'), cut('e', '川の税', 'open')];
+    const extra = [cut('a', '船の税', 'open'), cut('b', '港の税', 'law'), cut('c', '橋の税', 'open'), cut('d', '道の税', 'lost'), cut('e', '川の税', 'open'), cut('f', '森の税', 'open')];
     const say = (n: number): string[] => {
       const own = extra.slice(0, n);
       const data: AppData = { ...DATA, updates: { ...DATA.updates, items: [...DATA.updates.items, ...own.map(x => x.u)] }, matters: { ...DATA.matters, items: [...DATA.matters.items, ...own.map(x => x.m!)] } };
@@ -368,9 +368,7 @@ describe('変わることの答え', () => {
     // もとから「減税」のことばがあるのは、ベビーシッターの利用料だけ
     expect(say(4)).toEqual([HEAD, 'ベビーシッターの利用料', '船の税', '港の税', '橋の税', '道の税', '3']);
     expect(say(5)).toEqual([HEAD, 'ベビーシッターの利用料', '船の税', '港の税', '橋の税', '川の税', '3']);
-    const more = [...extra, cut('f', '森の税', 'open')];
-    const data: AppData = { ...DATA, updates: { ...DATA.updates, items: [...DATA.updates.items, ...more.map(x => x.u)] }, matters: { ...DATA.matters, items: [...DATA.matters.items, ...more.map(x => x.m!)] } };
-    expect(ask('減税は？', undefined, data).text).not.toContain(HEAD);
+    expect(say(6)).toEqual([HEAD, '船の税', '港の税', '橋の税', '川の税', '森の税', 'ほかに1件あります。', '3']);
   });
 
   it('短く足すとき、だれが使えるか・対象かを聞かれていて、当たるものが1つなら、だれに関係するかも。成立しなかった案には、出さない', () => {

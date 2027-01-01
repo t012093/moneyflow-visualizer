@@ -405,7 +405,7 @@ describe('話題や名前を言った法案', () => {
         else expect(a, name).toContain(day === realDay ? `「${m.title}」は、いま「` : `「${m.title}」は、${upTo(day)}までの記録では、「`);
         expect(a, name).toContain(same.length > 1 ? l : 'これまでの動き');
       }
-      const many = ['選挙', '給付金', '消費税', '手当', 'エネルギー'].filter(w => items.filter(m => m.title.includes(w)).length > 1);
+      const many = ['選挙', '給付金', '消費税', '手当'].filter(w => items.filter(m => m.title.includes(w)).length > 1);
       for (const w of many) {
         const mine = items.filter(m => m.title.includes(w));
         const a = real(`${w}の法案は？`);
@@ -423,6 +423,14 @@ describe('話題や名前を言った法案', () => {
         for (const x of rows) expect(x, w).toMatch(/：(?:[衆参]議院で(?:審議中|継続審議)|(?:\d{4}年)?\d+月\d+日（.）(?:成立|公布|に[衆参]議院で(?:否決|、採決しないことに))|撤回|話し合いが終わらず、成立せず)/);
         expect(a.action, w).toBeUndefined();
         expect(a.actions?.[0]?.run, w).toEqual({ kind: 'search', query: w });
+      }
+      // 分野の名前の中のことば（「産業・エネルギー」）なら、その分野の動きのあとに、名前にそのことばのある法案
+      const field = items.filter(m => m.title.includes('エネルギー')).length;
+      if (field > 1) {
+        const [own = '', also = ''] = real('エネルギーの法案は？').text.split('\nこのほか、');
+        expect(own).toMatch(/産業・エネルギーに関係する、法律と法案の動きです。\n・/);
+        expect(also).toMatch(new RegExp(`^(?:${upTo(day)}までの|この)記録で、名前に「エネルギー」が入った(?:法案|法律|法案と法律)が${field}件あります。\\n・`));
+        expect(also.split('\n').filter(x => x.startsWith('・'))).toHaveLength(Math.min(3, field));
       }
     }
   });
@@ -453,9 +461,16 @@ describe('話題や名前を言った法案', () => {
       // 人が書いた「変わること」の、ほかの呼び方にあることば（「水俣病」）なら、題で数えずに、その中身（chat/changeSaid.ts）
       const said = changeSaid(`${w}の法案は？`, realData.updates.items);
       if (said) expect(text, w).toContain((said.u.changes![said.i]!.qa ?? said.u.qa)!.what);
-      else expect(text, w).toBe(`${upTo(realDay)}までの記録で、名前に「${w}」が入った${/案$/.test(m.title) ? '法案' : '法律'}は、1件です。\n${now(m)}`);
+      // 呼び方だけにそのことばのある法案は、そのあとに分けて並べる
+      else expect(text.split(`\nこのほか、呼び方に「${w}」が入った`)[0], w).toBe(`${upTo(realDay)}までの記録で、名前に「${w}」が入った${/案$/.test(m.title) ? '法案' : '法律'}は、1件です。\n${now(m)}`);
     }
-    if (!items.some(m => m.title.includes('エネルギー法'))) expect(real('エネルギー法の改正は？')).toEqual(real('エネルギーの法案は？'));
+    // 「エネルギー法の改正は？」は、分野のことではなく、「エネルギー」が名前に入った法案
+    const field = items.filter(m => m.title.includes('エネルギー'));
+    if (field.length > 1 && !items.some(m => m.title.includes('エネルギー法'))) {
+      const [head, ...rows] = real('エネルギー法の改正は？').text.split('\n');
+      expect(head).toMatch(new RegExp(`^${upTo(realDay)}までの記録で、名前に「エネルギー」が入った(?:法案|法律|法案と法律)は、${field.length}件です。$`));
+      expect(real('エネルギーの法案は？').text.endsWith(rows.slice(0, 3).join('\n') + (field.length > 3 ? `\nほかに${field.length - 3}件あります。` : ''))).toBe(true);
+    }
   });
 
   it('実際のデータで：いつ成立するかは、1件なら次の段階といっしょに。法律の名前が、どの題にも無ければ、そう言う（予算や制度の説明で答えない）', () => {
@@ -537,11 +552,13 @@ describe('話題や名前を言った法案', () => {
     const called = (word: string): boolean =>
       realData.matters.items.some(m => m.id.startsWith('gian:') && realData.updates.items.some(u => m.updateIds.includes(u.id) && u.changes?.length && [u.title, ...u.changes.flatMap(c => [c.name, ...(c.aka ?? [])])].some(t => t.includes(word))));
     for (const [q, name] of [['教育の法案は？', '教育・科学'], ['子育ての法案は？', '社会保障'], ['年金の法案は？', '社会保障'], ['医療の法案はいつ成立する？', '社会保障']] as const) {
-      const [head, ...lines] = real(q).text.split('\n');
+      const all = real(q).text.split('\n');
+      // いつ成立するかを聞かれたら、先の見通しは載せていないことを、はじめに言う
+      const [head, ...lines] = q.includes('いつ') && all[0] === 'この先の見通しは、載せていません。' ? all.slice(1) : all;
       // 分野より狭いことば（「医療」）が題にある法案の中身が書いてあれば、分野の動きではなく、その法案のこと
       const word = q.split('の法案')[0]!;
       if (!name.split('・').includes(word) && realData.matters.items.some(m => m.id.startsWith('gian:') && m.title.includes(word) && m.updateIds.some(id => written.has(id)))) {
-        expect(head, q).toMatch(new RegExp(`までの記録で、名前に「${word}」が入った(?:法案|法律|法案と法律)は、\\d+件です。$`));
+        expect(head, q).toMatch(new RegExp(`までの記録で、名前(?:や呼び方)?に「${word}」が入った(?:法案|法律|法案と法律)は、\\d+件です。$`));
         continue;
       }
       // 題には無くても、呼び方にあれば（「年金」：遺族への年金の法律）、それを

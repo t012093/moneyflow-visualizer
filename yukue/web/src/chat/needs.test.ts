@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { rowKey } from '../lib/changes.ts';
 import { isOver } from '../lib/find.ts';
 import { filterJGrants } from '../lib/jgrants.ts';
 import { acts, ask, data, model, open, prog, today } from '../test/realData.ts';
 import { HELPLINES } from '../../../shared/helplines.ts';
+import { changeNamed } from './changeSaid.ts';
 import { ABSENT, absentIn, crisisIn, NEEDS, needsIn, whichAsk } from './needs.ts';
 
 /** 困りごと・したいことの見分け（chat/needs.ts）と、その答え（chat/local.ts の ansNeed）。答えは実際のデータ（yukue/data）で確かめ、名前・件数はデータから読む */
@@ -137,8 +139,7 @@ const LACK: Record<string, readonly [string, string]> = {
   '保険証はもう使えない？': ['マイナ保険証や資格確認書のこと', ''],
   '75歳の医療費は何割負担？': ['病院の窓口で払う割合', ''],
   '窓口負担の割合は？': ['病院の窓口で払う割合', '窓口負担'],
-  '出産費用 無料 いつから': ['出産の費用の、自己負担をなくす制度', '出産費用'],
-  '出産費用の無償化はいつから？': ['出産の費用の、自己負担をなくす制度', '出産費用'],
+  '出産費用は無料？': ['出産の費用の、自己負担をなくす制度', '出産費用'],
   '介護してる母がいて仕事を休みたいです。お金は出ますか。': ['家族の看病や介護で仕事を休むときに、個人が使う制度', '介護'],
   // 本人の病気やけがのときの制度（傷病手当金など）では答えない
   '労災は？': ['仕事や通勤が原因の、けがや病気のときの制度（労災保険）', '労災'],
@@ -501,6 +502,9 @@ describe('困りごとの答え（実際のデータ）', () => {
   it('出産の費用が無料になるかは、いま使える制度とは別のこと。出産祝い・出産の費用は、いま使える制度', () => {
     for (const q of ['出産祝いは無料でもらえる？', '出産でもらえるお金は？', '出産費用が高い']) expect(ids(q), q).toEqual(['birth']);
     for (const q of ['出産費用 無料 いつから', '無料で出産できるようになるの？']) expect(ids(q), q).toEqual([]);
+    // いつから・無料になるかを聞かれたら、できた法律の、その変わること
+    const turn = changeNamed('出産にかかる費用', model.visibleUpdates)!;
+    for (const q of ['出産費用 無料 いつから', '出産費用の無償化はいつから？', '出産費用は無料になる？', '出産の保険適用はいつから？']) expect(ask(q).action?.run, q).toEqual({ kind: 'update', id: rowKey(turn.u, turn.i) });
   });
 
   it('2つ以上のときは、1つずつの制度を、重ねずに並べる', () => {
@@ -534,7 +538,12 @@ describe('困りごとの答え（実際のデータ）', () => {
       expect(a.action, q).toBeUndefined();
       const opens = [...(row.open ?? []), ...(row.near ?? [])];
       const grants = a.text.match(/受付中の補助金（Jグランツ）には、名前に「([^」]+)」とあるものが(\d+)件あります。/);
+      // そのことばが、法律や案の「変わること」に書いてあれば、その行を開くボタンを先に（「年収の壁」）
+      const told = lines.indexOf(`「${word}」のことは、次の動きの説明にあります。`);
+      const turns = told < 0 ? [] : lines.slice(told + 1).flatMap(l => changeNamed(/^・(.+?)：/.exec(l)?.[1] ?? '', model.visibleUpdates) ?? []);
+      expect(turns.length > 0, q).toBe(told >= 0);
       expect(acts(a).map(x => x.run).filter(r => r.kind !== 'search'), q).toEqual([
+        ...turns.slice(0, 3).map(r => ({ kind: 'update', id: rowKey(r.u, r.i) })),
         ...(row.update ? [{ kind: 'update', id: row.update }] : []),
         ...opens.map(id => ({ kind: 'program', id })),
         ...(grants ? [{ kind: 'programs', aud: 'jgrants', query: grants[1] }] : [])

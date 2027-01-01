@@ -6,7 +6,8 @@
  * 見ている約束：
  *   ・国会の法案は、いちばん新しい国会の分が、1本も抜けず、1回ずつ、いまの段階に合う節に出る（成立した／政府の案／決まっていない）
  *   ・名前・だれに・いつから・いくらから・いくらに・開いた中の文は、データのとおり。案には「あと何日」「始まっています」を言わない
- *   ・どこでも同じ数：上のメニュー、節の見出し、「ほかの◯本の法律を見る」などを全部開いたときの行
+ *   ・どこでも同じ数：上のメニュー、節の見出し、「これから始まる、ほかの◯件を見る」などを全部開いたときの行
+ *   ・決まったことは、「これから始まること」と「もう始まったこと」に分かれ、どの行も、データの日のとおりの側にある。はじめから出ているのは、広くかかわるもの
  *   ・同じ名前の行が無い（名前が重なるものは、国会に出た日か、議案の番号で見分けられる）
  *   ・日が変わったら、読み直さなくても「きょうから」になり、いちばん上の答えは、次に始まるものに変わる
  *   ・題に無いことば（「EVの重量税」「二重国籍」）でも、「さがす」と「動きの一覧」の絞り込みから、その行へ行ける
@@ -35,11 +36,15 @@ const flat = s => (s || '').replace(/[\s\u200b]+/g, '');
 
 /**
  * 「いつから」の列の字（docs/dates.md。上から：年・大きな字・その下・きょうから見て）を、データの start から。空白は抜いた形。
- * decided は、決まったこと（成立した法律）か。案には、きょうから見たことばを言わない
+ * decided は、決まったこと（成立した法律）か。案には、きょうから見たことばを言わない。brief は、短い行か（きょうから見たことばは、2週間以内のものだけ）
  */
-function startWant(c, today, decided) {
+function startWant(c, today, decided, brief = false) {
   const s = c.start;
   if (!s) return '';
+  if (brief) {
+    const at = aheadOf(c, today) || (s.on === today ? today : null);
+    return startWant(c, today, decided && !!at && !s.month && s.fy === undefined && !s.by && daysUntil(today, at) <= 14);
+  }
   const dow = d => `（${forms.dowOf(d)}）`;
   const md = d => `${Number(d.slice(5, 7))}月${Number(d.slice(8, 10))}日`;
   const over = s.until && today > s.until;
@@ -75,15 +80,32 @@ const aheadOf = (c, today) => {
 };
 
 /** 前の国会の法律を、始まってからも載せておく日数（docs/derive.md） */
-const BEGUN_DAYS = 92;
-/** 前の国会の法律の、まだ載っているはずの中身：これから始まる・始まる日が決まっていない・始まって92日まで。その日だけのこと（投票日）は、済んだら載らない */
+const BEGUN_DAYS = 366;
+/** 始まった日（月・年度だけ決まっているものは、そのはじめの日。「◯月までに」は、その日）。日の無いものは '' */
+const beganAt = c => {
+  const s = c.start || {};
+  return s.on || (s.month ? `${s.month}-01` : s.fy !== undefined ? `${s.fy}-04-01` : s.by || '');
+};
+/** もう始まったか（終わったものも）。年度だけ決まっているものは、その年度のうちは、もう始まったかが分からない */
+function begunOf(c, today) {
+  const s = (c && c.start) || {};
+  if (s.until && s.until < today) return true;
+  if (s.fy !== undefined) return today >= `${s.fy + 1}-04-01`;
+  return !!beganAt(c || {}) && !aheadOf(c, today);
+}
+/** 前の国会の法律の、まだ載っているはずの中身：これから始まる・始まる日が決まっていない・始まって1年まで。その日だけのこと（投票日）は、済んだら載らない */
 function stillOn(c, today) {
   const s = c.start;
   if (!s || (s.until && s.until < today)) return false;
-  if (s.none || aheadOf(c, today)) return true;
-  // 年度だけ決まっているものは、その年度のうちは、もう始まったかが分からない
-  if (s.fy !== undefined) return today < `${s.fy + 1}-04-01`;
-  return !(c.label === '決まった日' || s.and) && daysUntil(s.on || (s.month ? `${s.month}-01` : s.by), today) <= BEGUN_DAYS;
+  if (!begunOf(c, today)) return true;
+  return !(c.label === '決まった日' || s.and) && daysUntil(beganAt(c), today) <= BEGUN_DAYS;
+}
+/** 短い行の、何が変わるか（1つの文）：「8%から1%に」「「…を払う」を「…を、別に払う」に」。まとまりの中の1行だけのものは、変わったあとだけ */
+function sayWant(c) {
+  if (c.group) return c.to;
+  if (!c.from) return c.to + ({ 上乗せ: 'を上乗せ', 追加: 'を追加', これから: 'に', 国に求める: 'ことを、国に求める' }[c.label] || '');
+  const words = x => /[うくぐすつぬぶむるいただ]$/.test(x);
+  return /(?:から|まで)$|、/.test(c.from) || /、/.test(c.to) || words(c.from) || words(c.to) ? `「${c.from}」を「${c.to}」に` : `${c.from}から${/日$/.test(c.from) ? '、' : ''}${c.to}に`;
 }
 /** 議案の番号：「第221回国会・衆議院1号」 */
 const billNo = id => id.replace(/^gian:([a-z]+)-(\d+)-(\d+)$/, (_, house, no, n) => `第${no}回国会・${{ kaku: '内閣', shu: '衆議院', san: '参議院' }[house]}${n}号`);
@@ -198,13 +220,13 @@ async function openPage(R, where, [width, height, scheme], { hash = '#updates', 
   return { context, page, release, done };
 }
 
-/** のこりを見るボタン（「ほかの◯本の法律を見る」「決まらなかった◯本を見る」など）を、全部開く */
+/** のこりを見るボタン（「これから始まる、ほかの◯件を見る」「決まらなかった◯本を見る」など）を、全部開く */
 const openRests = page =>
   page.evaluate(async () => {
     for (const b of document.querySelectorAll('#v-updates .k-rest button[aria-expanded="false"]')) b.click();
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   });
-/** 行を、全部開く（「ほかの◯本」も） */
+/** 行を、全部開く（「ほかの◯件」も） */
 const openRows = async page => {
   await openRests(page);
   await page.evaluate(async () => {
@@ -233,7 +255,11 @@ const readPage = page =>
         key: li.id.slice(3),
         line,
         sec: li.closest('section[id]').id,
-        name: seen(li.querySelector(line ? '.chg-ln' : 'h3')),
+        name: seen(li.querySelector(line ? '.chg-ln' : '.chg-n :is(h3, h4)')),
+        // 決まったことの、どちらの側の行か（小見出し。分かれていなければ ''）
+        part: li.closest('.chg-pt') ? seen(li.closest('.chg-pt').querySelector('h3')) : '',
+        // はじめから出ている行か（「ほかの◯件を見る」の中ではない）
+        top: !li.closest('.chg-more'),
         who: line ? null : seen(li.querySelector('.chg-n .chg-w')),
         day: seen(li.querySelector('.chg-day')),
         now: seen(li.querySelector('.chg-day .chg-z')),
@@ -309,10 +335,10 @@ async function walk(v) {
     check(where, '政策の動き：「とじる」で閉じる', (await state()) === 'false' && (await page.locator(`${row} > .chg-d`).isHidden()), await state());
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.click('#v-updates .k-band-b button');
-    await page.waitForFunction(sel => document.activeElement && document.activeElement.matches('h3') && !!document.activeElement.closest(sel), row, { timeout: 4000 }).catch(() => undefined);
+    await page.waitForFunction(sel => document.activeElement && document.activeElement.matches('h3, h4') && !!document.activeElement.closest(sel), row, { timeout: 4000 }).catch(() => undefined);
     await page.waitForTimeout(700);
     const win = await windowOf(page);
-    const at = await page.evaluate(sel => { const h = document.querySelector(`${sel} h3`); return { top: h.getBoundingClientRect().top, bottom: h.getBoundingClientRect().bottom, focus: document.activeElement === h }; }, row);
+    const at = await page.evaluate(sel => { const h = document.querySelector(`${sel} .chg-n :is(h3, h4)`); return { top: h.getBoundingClientRect().top, bottom: h.getBoundingClientRect().bottom, focus: document.activeElement === h }; }, row);
     check(where, '政策の動き：帯の「くわしく見る」で、答えの行が開き、その名前が見える所へ動いて、フォーカスもそこへ', (await state()) === 'true' && at.focus && at.top >= win.top - 1 && at.bottom <= win.bottom, { at, win, open: await state() });
   } else skip(where, '政策の動き：帯の「くわしく見る」', 'これから始まる、広くかかわる法律が、データに無い');
 
@@ -325,7 +351,7 @@ async function walk(v) {
     await page.click(`${row} .chg-day`, { force: true });
     const a = await open();
     const y0 = await page.evaluate(sel => document.querySelector(`${sel} > .chg-r`).getBoundingClientRect().top, row);
-    await page.click(`${row} .chg-n h3`, { force: true });
+    await page.click(`${row} .chg-n :is(h3, h4)`, { force: true });
     const b = await open();
     const y1 = await page.evaluate(sel => document.querySelector(`${sel} > .chg-r`).getBoundingClientRect().top, row);
     check(where, '政策の動き：行の、日付の所を押すと開き、名前の所を押すと閉じる。押した行は動かない', a === 'true' && b === 'false' && Math.abs(y1 - y0) < 2, { a, b, y0, y1 });
@@ -380,9 +406,7 @@ async function facts(R) {
   const inRest = await page.evaluate(() => [...document.querySelectorAll('#v-updates .chg-more')].map(d => ({ id: d.id, keys: [...d.querySelectorAll('li[id^="up-"]')].map(l => l.id.slice(3)), links: d.querySelectorAll('.chg-pl, .is-call > .chg').length })));
   const badRest = before.rests.map(b => {
     const d = inRest.find(x => x.id === b.id);
-    // 法律は本数で数える（1本の法律で2つ変わるものは、行が2つでも1本。外に出ている法律の、2つめの行は数えない）
-    const outside = new Set(before.rows.filter(r => r.sec === 'chg-done').map(r => billOf(r) && billOf(r).id));
-    const n = d.id === 'chg-rest-done' ? new Set(d.keys.map(k => billOf({ key: k }) && billOf({ key: k }).id).filter(id => !outside.has(id))).size : d.id === 'chg-rest-say' ? d.links : d.keys.length;
+    const n = d.id === 'chg-rest-say' ? d.links : d.keys.length;
     return { id: d.id, says: b.n, n };
   }).filter(x => x.says !== x.n);
   check(where, `のこりを見るボタンの数は、中の数と同じで、名前はどれもちがう（${before.rests.length}か所）`, badRest.length === 0 && new Set(before.rests.map(b => b.name)).size === before.rests.length, { badRest, names: before.rests.map(b => b.name) });
@@ -410,7 +434,9 @@ async function facts(R) {
     const say = (k, got, exp) => flat(got) !== flat(exp) && bad.push(`${r.key} ${k}：「${got}」 ← 「${flat(exp)}」`);
     if (r.line) {
       say('名前', r.name, w.name);
-      if (!r.what.startsWith(flat(c.to))) bad.push(`${r.key} 何が変わる：「${r.what}」 ← 「${c.to}」`);
+      const what = w.decided ? sayWant(c) : c.to;
+      if (w.stop ? !r.what.startsWith(flat(what)) : r.what !== flat(what)) bad.push(`${r.key} 何が変わる：「${r.what}」 ← 「${what}」`);
+      if (w.decided) say('いつから', r.day || '', startWant(c, today, true, true));
       if (w.stop && !r.end) bad.push(`${r.key} どうなったかが無い`);
       continue;
     }
@@ -446,14 +472,32 @@ async function facts(R) {
   const jargon = rows.filter(r => DIET_WORDS.test(`${r.what || ''}${r.day || ''}`)).map(r => `${r.key} ${r.what || r.day}`);
   check(where, '国会の用語（未了・議決不要・閉会中審査など）のままの行が無い', jargon.length === 0, jargon);
 
-  /* 並び：決まったことは、始まる日が近い順。日の分からないものはそのあと、もう始まったものは、いちばん下 */
-  const order = bySec['chg-done'].filter(r => !r.line).map(r => {
-    const { c } = want.rows.get(r.key);
-    const at = aheadOf(c, today);
-    return at ? [0, at] : /始まっています|終わりました|きょうから/.test(r.now || '') ? [2, ''] : [1, ''];
-  });
-  const wrong = order.filter((o, i) => i && (o[0] < order[i - 1][0] || (o[0] === 0 && order[i - 1][0] === 0 && o[1] < order[i - 1][1])));
-  check(where, '決まったことは、始まる日が近い順（日の分からないものはそのあと、もう始まったものはいちばん下）', order.length > 0 && wrong.length === 0, order.map((o, i) => `${bySec['chg-done'].filter(r => !r.line)[i].key} ${o.join(' ')}`));
+  /* 決まったことの2つの分け：どの行も、データの日のとおりの側にある。「これから」は近い順（日の分からないものは、そのあと）、「もう始まった」は新しい順 */
+  const laws = bySec['chg-done'].filter(r => want.rows.get(r.key) && want.rows.get(r.key).c).map(r => ({ ...r, c: want.rows.get(r.key).c, weight: want.rows.get(r.key).u.importance }));
+  const sides = [
+    ['これから始まること', laws.filter(r => !begunOf(r.c, today)), c => aheadOf(c, today) || '9999'],
+    ['もう始まったこと', laws.filter(r => begunOf(r.c, today)), beganAt]
+  ].filter(([, list]) => list.length > 0);
+  const both = sides.length > 1;
+  const astray = sides.flatMap(([head, list]) => list.filter(r => r.part !== (both ? head : '')).map(r => `${r.key}：「${r.part}」 ← 「${both ? head : ''}」`));
+  check(where, `決まったことは、どの行も、始まったかどうかのとおりに分かれる（${sides.map(([head, list]) => `${head} ${list.length}`).join('、')}）`, laws.length > 0 && astray.length === 0, astray.slice(0, 8));
+  for (const [head, list, at] of sides) {
+    const later = head.startsWith('もう');
+    const tier = w => [80, 70, 60, 0].findIndex(t => w >= t);
+    // はじめから出ている行と、たたんだ中の行は、それぞれで順に並ぶ。まとまり（公務員などの給与）の中も
+    const lines = list.filter(r => !r.top);
+    const runs = [list.filter(r => r.top && !r.c.group), lines.filter(r => !r.c.group), ...[...new Set(list.map(r => r.c.group).filter(Boolean))].map(g => list.filter(r => r.c.group === g))];
+    const wrong = runs.flatMap(run => run.filter((r, i) => i && (later ? at(r.c) > at(run[i - 1].c) : at(r.c) < at(run[i - 1].c))).map(r => `${r.key} ${at(r.c)}`));
+    check(where, `「${head}」は、${later ? '新しく始まった順' : '始まる日が近い順（日の分からないものは、そのあと）'}`, wrong.length === 0, wrong.slice(0, 8));
+    // はじめから出ている行より広くかかわる行が、たたんだ中にあるのは、同じ日の行が、もう半分出ているときだけ
+    const top = runs[0];
+    const worst = Math.max(...top.map(r => tier(r.weight)));
+    const hidden = lines.filter(r => !r.c.group && tier(r.weight) < worst && top.filter(x => at(x.c) === at(r.c)).length < Math.ceil(top.length / 2));
+    check(where, `「${head}」で、はじめから出ているのは、広くかかわるもの（${top.length}件。たたんだ中に、${lines.length}件）`, top.length > 0 && hidden.length === 0, { top: top.map(r => `${r.name} ${r.weight}`), hidden: hidden.slice(0, 6).map(r => `${r.name} ${r.weight}`) });
+  }
+  // 題だけの法律は、始まったかどうかが分からないので、どちらの側でもなく、別の見出しの下に
+  const untold = bySec['chg-done'].filter(r => want.rows.get(r.key) && !want.rows.get(r.key).c);
+  if (untold.length) check(where, `題だけの法律（${untold.length}本）は、始まる・始まったのどちらにも入れない`, untold.every(r => !r.part), untold.filter(r => r.part).map(r => `${r.key} ${r.part}`));
 
   /* 帯の答え */
   if (want.first) {
@@ -571,7 +615,7 @@ async function firstScreen(R) {
           return e && e.getClientRects().length ? Math.round(e.getBoundingClientRect().bottom) : null;
         };
         const stale = document.querySelector('#v-updates .k-stale');
-        return { name: box('#v-updates .chg h3'), head: box('#v-updates .k-sec h2'), n: box('#v-updates .k-sec .k-cnt'), stale: stale && stale.innerText, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+        return { name: box('#v-updates .chg .chg-n :is(h3, h4)'), head: box('#v-updates .k-sec h2'), n: box('#v-updates .k-sec .k-cnt'), stale: stale && stale.innerText, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth };
       });
       if (days) check(where, '帯に、いつまでの記録かの文が、1つある', !!at.stale && /までの/.test(at.stale), at.stale);
       check(where, `${h > 800 ? '最初の行の名前の全部' : 'いちばん上の節の見出し（ことばと数）'}が、下のメニューより上に見える。横にはみ出さない`, (h > 800 ? at.name : Math.max(at.head, at.n)) <= win.bottom && at.wide <= 0, { at, win });

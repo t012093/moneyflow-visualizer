@@ -25,8 +25,9 @@ export const isClause = (c: Pick<Change, 'from' | 'to'>): boolean => CLAUSE.test
 /** 1行の文で言う、いくらから、いくらに：「8%から1%に」「年3,000円から9,400円を上乗せ」「無料に」「国の許可が要る区域をつくる」 */
 export function changeSay(c: Pick<Change, 'from' | 'to' | 'label'>): string {
   if (!c.from) return c.to + (LABEL_SAY[c.label ?? ''] ?? '');
-  // 「18歳から」が「…最初の4月から」に、「40日以内」が「26日以後、40日以内」に変わるもの（どこからどこまでが、前と後のことばか、分かるように）
-  if (/から$|、/.test(c.from) || c.to.includes('、') || isClause(c)) return `「${c.from}」を「${c.to}」に`;
+  // 「18歳から」が「…最初の4月から」に、「年収160万円まで」が「年収178万円まで」に、「40日以内」が「26日以後、40日以内」に変わるもの
+  // （どこからどこまでが、前と後のことばか、分かるように）
+  if (/(?:から|まで)$|、/.test(c.from) || c.to.includes('、') || isClause(c)) return `「${c.from}」を「${c.to}」に`;
   return `${c.from}から${/日$/.test(c.from) ? '、' : ''}${c.to}に`;
 }
 
