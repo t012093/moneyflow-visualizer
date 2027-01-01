@@ -5,7 +5,8 @@
  *   ・名前か、ほかの呼び方（aka）の、「の」「・」で区切ったことばが、順番にかかわらず、ぜんぶ質問に入っている（「EVの重量税」は「重量税はEVだと上がる？」にも）
  *   ・呼び方の中の「見直し」「削減」「廃止」「無償化」「年齢」は、質問の「上がる？」「減る？」「なくなる？」「無料になる？」「何歳から？」にも当たる（TURNS）
  *   ・いくつも当たれば、長く当たったほう。同じ長さなら、変わることのことばも当たったほう
- * 予算の総額のように、専用の規則がほかにあるもの（名前に「予算」のあるもの）は、見ない。
+ *   ・1行で並べるもの（group）の名前は、画面に出ているまま言ったときだけ（「南極に行く船の確認はいつから？」）
+ * 予算の総額は、専用の規則が答えるので（chat/draftBudget.ts）、見ない。
  *
  * 当たっても、その変更のことを聞いているとは限らない（「働いたら生活保護は減る？」は、制度のこと）。そこで、ほかの話が混ざっていないか（only）と、
  * 変わることを聞いているか（turn）も返す。どう答えるかは、chat/local.ts の changeFirst（先に答える）と changeLate（ほかの規則で答えられないとき）で決める
@@ -25,6 +26,8 @@ export interface ChangeHit extends ChangeRef {
   words: string[];
   /** この変更のことだけを言っているか（ほかのことば「働いたら」「東京都」が無い） */
   only: boolean;
+  /** 1行で並べるもの（group）の名前を、画面に出ているまま言っているか。words は、その名前だけ */
+  whole: boolean;
   /** 変わること・決まったことを聞いているか（「上がる？」「どうなった？」「法律は？」） */
   turn: boolean;
   /** 同じ名前の、ほかの記録（衆議院と参議院に出た、同じことの案） */
@@ -48,7 +51,7 @@ const TURNS: readonly (readonly [RegExp, RegExp])[] = [
 
 /** 変わること・決まったことを聞いていることば */
 const TURN_RE =
-  /上が|上げ|上乗せ|下が|下げ|増え|増や|増額|加算|減[るらりっ]|減額|減少|削減|変わ|かわ[るりっ]|変え|変更|見直|改[正定]|引き?上|引き?下|高くな|安くな|無くな|なく(?:な|す)|廃止|無料|無償|くな[るり]|ようにな[るりっ]|始ま|はじま|いつから|いつまで|何歳|どうな[るりっ]|決ま[るりっ]|決め|成立|可決|否決|通[るりっ]|法律|法案|動き|ニュース|禁止|規制|義務|違法|導入|新しい|これから|増税|減税|延長|延び|拡[充大]|緩和|厳し/;
+  /上が|上げ|上乗せ|下が|下げ|増え|増や|増額|加算|減[るらりっ]|減額|減少|削減|変わ|かわ[るりっ]|変え|変更|見直|改[正定]|引き?上|引き?下|高くな|安くな|無くな|なく(?:な|す)|廃止|無料|無償|くな[るり]|ようにな[るりっ]|始ま|はじま|いつから|いつまで|続[かくけ]|何歳|どうな[るりっ]|決ま[るりっ]|決め|成立|可決|否決|通[るりっ]|法律|法案|動き|ニュース|禁止|規制|義務|違法|導入|新しい|これから|増税|減税|延長|延び|拡[充大]|緩和|厳し/;
 
 /** 呼び方・名前を、区切ったことばに（「衆議院の議員の数」→「衆議院」「議員」「数」。「（…）」と、まわり・ためのような、つなぎのことばは除く） */
 const LINK_PART = /^(?:まわり|周辺|近く|ため|とき|こと|もの|場合|中)$/;
@@ -65,7 +68,14 @@ interface Entry extends ChangeRef {
   turns: RegExp[];
   /** くらべるための長さ */
   len: number;
+  /** 1行で並べるもの（group）の名前の、画面に出ているままの形か */
+  whole?: boolean;
 }
+
+/** 予算の総額（「2027年度の国の予算」「2026年度の追加の予算（第2次補正）」）か。「足りない予算を補う国債」は、ちがう */
+export const isBudgetTotal = (c: Change): boolean => /予算(?:\([^()]*\))?$/.test(normalizeText(c.name));
+/** 1行で並べるもの（group）の名前を、そのまま言ったときに当てる長さ。これより短い名前（「検察官」「国の建物」）は、ほかの話にも出てくる */
+const WHOLE_NAME = 7;
 
 interface Index {
   entries: Entry[];
@@ -91,11 +101,14 @@ function indexOf(updates: readonly UpdateItem[]): Index {
   const entries: Entry[] = [];
   for (const u of updates) {
     (u.changes ?? []).forEach((c, i) => {
-      if (c.name.includes('予算')) return;
+      if (isBudgetTotal(c)) return;
       text.set(c, ownTexts(u, c));
       main.set(c, ownTexts(u, { ...c, more: undefined }));
       shown.set(c, ownTexts(u, { ...c, aka: undefined }));
-      // 1行で並べるもの（group）の名前は「検察官」「国の建物」のように短く、それだけでは何のことか決まらない。呼び方（aka）だけを使う
+      // 1行で並べるもの（group）の名前は「検察官」「国の建物」のように短く、それだけでは何のことか決まらないものがある。区切ったことばでは当てず、
+      // 呼び方（aka）と、画面に出ているままの名前（「、」は、あってもなくても）を使う
+      const name = normalizeText(c.name).replace(/\s+/g, '');
+      if (c.group && name.length >= WHOLE_NAME) for (const w of new Set([name, name.replaceAll('、', '')])) entries.push({ u, i, words: [w], turns: [], len: w.length, whole: true });
       for (const said of [...(c.group ? [] : [c.name]), ...(c.aka ?? [])]) {
         const parts = partsOf(said);
         const turns = parts.flatMap(p => TURNS.filter(([own]) => own.test(p)).map(([, re]) => re));
@@ -139,7 +152,7 @@ function inAsk(q: string, word: string, words: readonly string[]): string | null
 
 /** どの変更のことでも、聞くときに使うことば。変わること（TURN_WORDS）と、時・決まり方・たずねること・きまりのこと（HOW_WORDS） */
 const TURN_WORDS =
-  '上[がげ乗]|下[がげ]|増[えやす]|増額|加算|減[るらりっ]|減額|減少|削減|削[らりるっ]|変[わえ]|変更|見直し?|改[正定]|引き?上げ?|引き?下げ?|高[くい]|安[くい]|無く|廃止|無料化?|無償化?|厳し|難し|緩和|緩[むめくい]|強化|規制|禁止|義務(?:化|付け)?|違法|導入|創設|新設|新し|増税|減税|課税|延長|延び|拡[充大]|制限|見込み';
+  '上[がげ乗]|下[がげ]|増[えやす]|増額|加算|減[るらりっ]|減額|減少|削減|削[らりるっ]|変[わえ]|変更|見直し?|改[正定]|引き?上げ?|引き?下げ?|高[くい]|安[くい]|無く|廃止|無料化?|無償化?|厳し|難し|緩和|緩[むめくい]|強化|規制|禁止|義務(?:化|付け)?|違法|導入|創設|新設|新し|増税|減税|課税|延長|延び|続[かくけ]|拡[充大]|制限|見込み';
 const HOW_WORDS = [
   '(?:令和)?[0-9]+年(?:度|分)?(?:の?春|の?秋)?',
   '[0-9]+月(?:[0-9]+日)?',
@@ -211,6 +224,7 @@ export function changeSaid(question: string, updates: readonly UpdateItem[]): Ch
     i: e.i,
     words: e.words.map((w, k) => words[k] ?? w),
     only: !hasMore(q, [...new Set([...words, ...said])], text.get(c) ?? ''),
+    whole: !!e.whole,
     turn: TURN_RE.test(q),
     twins: refs.slice(1).map(x => ({ u: x.e.u, i: x.e.i })),
     about: e.words.flatMap((w, k) => (about.includes(w) ? [words[k] ?? w] : [])),

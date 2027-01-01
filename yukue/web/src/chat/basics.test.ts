@@ -46,7 +46,11 @@ describe('このサイトの中心の質問を読む', () => {
       [{ kind: 'debate', house: '' }, ['話し合い中のことは？', '審議中のものは？', '議論中の案は？']],
       [{ kind: 'comments', how: false }, ['意見を出せることは？', '意見を出せるものは？', 'いま意見を募集しているものは？', '国が意見を集めている案は？', '意見を受け付けているのは？']],
       [{ kind: 'comments', how: true }, ['国に意見を送りたい', '意見を言うには？', '意見はどこに送ればいい？', '意見はどうやって出せばいい？', '意見の送り先は？', '政府に意見を伝えたい']],
-      [{ kind: 'budget', year: null }, ['予算案のポイントは？', '予算案で何が変わる？', '予算で暮らしはどう変わる？']]
+      [{ kind: 'budget', year: null }, ['予算案のポイントは？', '予算案で何が変わる？', '予算で暮らしはどう変わる？']],
+      [{ kind: 'budget', year: null, from: true }, ['予算はいつから？', '新しい予算はいつ始まる？', '予算はいつから使われる？', '予算が変わるのはいつ？']],
+      [{ kind: 'budget', year: null, extra: 0 }, ['補正予算で何が変わる？', '補正予算のポイントは？']],
+      [{ kind: 'budget', year: null, extra: 2 }, ['第2次補正予算で何が変わる？', '二次補正予算案のポイントは？']],
+      [{ kind: 'budget', year: null, extra: 1, from: true }, ['第一次補正予算はいつから？']]
     ];
     for (const [want, qs] of SAID) for (const q of qs) expect(read(q), q).toEqual(want);
     for (const q of ['来年度の予算で何が変わる？', '令和9年度予算で変わることは？']) expect(read(q), q).toMatchObject({ kind: 'budget', year: { fy: 2027 } });

@@ -32,8 +32,11 @@ export type BasicAsk =
   | { kind: 'undecided'; ahead: boolean }
   /** 意見を出せること（受付中の意見募集）。how は「意見を言うには？」 */
   | { kind: 'comments'; how: boolean }
-  /** 次の年度の予算の案で、変わること（「来年度の予算で何が変わる？」「予算案のポイントは？」） */
-  | { kind: 'budget'; year: YearSaid | null }
+  /**
+   * 予算の案で変わること・いつからの予算か（「来年度の予算で何が変わる？」「予算案のポイントは？」「2027年度の予算はいつから？」）。
+   * extra：補正予算のとき、何回目か（「補正予算で何が変わる？」のように言っていなければ 0）。from：「いつから？」と聞いているか
+   */
+  | { kind: 'budget'; year: YearSaid | null; extra?: number; from?: boolean }
   /** 国会の会期・日程。next は「次の国会」、of は言われた国会の種類（「臨時国会はいつまで？」）、year は言われた年（「来年の国会はいつから？」）、no は言われた回次 */
   | { kind: 'session'; next: boolean; of: NonNullable<DietSession['kind']> | ''; year: number | null; no?: number }
   /** 国のお金の、使いみち（year は、言われた年度）・入り口・足りているか */
@@ -147,10 +150,11 @@ const COMMENTS_RE = full(
   `${WHEN}(?:${CABINET}(?:が|で|の)?)?${WHEN}(?:(?:私|わたし|国民|市民|みんな)(?:たち)?の?)?意見(?:を|の)?(?:(?:募集|受付)(?:中の?|して(?:い)?る)|(?:受け付け|集め|募っ|聞い)て(?:い)?る)(?:こと|もの|案|の)?`
 );
 const HOW_TO = /(?:には|どこ|方法|やり方|しかた|仕方|どう|ところ|所|先|場所|たい)/;
-/** 「来年度の予算で何が変わる？」「予算案のポイントは？」「令和9年度予算で変わることは？」 */
-const NEXT_BUDGET = '(?:(?:来年度?|次の?年度?|新年度|今度|こんど|(?:令和)?\\d{1,4}年度?|政府|国|新しい|決まった)の?)*(?:当初)?予算(?:の?政府)?案?';
+/** 「来年度の予算で何が変わる？」「予算案のポイントは？」「令和9年度予算で変わることは？」「第2次補正予算はいつから？」（1つめのかっこは、補正予算のときだけ。2つめは「いつから」） */
+const WHICH_BUDGET = '(?:(?:来年度?|次の?年度?|新年度|今度|こんど|[今本]年度|(?:令和)?\\d{1,4}年度?|政府|国|新しい|決まった)の?)*(?:当初|((?:第?[1-9一二三四]次)?補正))?予算(?:の?政府)?案?';
+const BUDGET_FROM = '(いつから(?:(?:始ま|はじま)(?:る|ります)|使(?:う|える|われる|います|えます|われます))?|いつ(?:始ま|はじま)(?:る|ります)|が?(?:変わ|かわ|始ま|はじま)るのは?いつ(?:から)?)';
 const BUDGET_RE = full(
-  `${NEXT_BUDGET}(?:では?|によって|の|は|って|が(?:決まる|通る|成立する)と)*(?:私たちの)?(?:(?:生活|暮らし|くらし)(?:は|が|で|に)?)?(?:(?:何|なに|どこ|どう|どんなこと)(?:が|か|は)?(?:どう)?(?:変わ|かわ)(?:る|ります|った|りました)|(?:変わ|かわ)(?:る|った)(?:こと|もの|点|ところ)|(?:おもな|主な)?(?:ポイント|要点|目玉|特徴|変更点|新しいこと)(?:は|って)?)`
+  `${WHICH_BUDGET}(?:では?|によって|の|は|って|が(?:決まる|通る|成立する)と)*(?:私たちの)?(?:(?:生活|暮らし|くらし)(?:は|が|で|に)?)?(?:(?:何|なに|どこ|どう|どんなこと)(?:が|か|は)?(?:どう)?(?:変わ|かわ)(?:る|ります|った|りました)|(?:変わ|かわ)(?:る|った)(?:こと|もの|点|ところ)|(?:おもな|主な)?(?:ポイント|要点|目玉|特徴|変更点|新しいこと)(?:は|って)?|${BUDGET_FROM})`
 );
 /** 「最近の決定は？」「今週の決定事項は？」「最近の変更点は？」（時期のことばが、1つは要る） */
 const LATEST_RE = full(`(?:(?:${PAST}|(?:ここ)?(?:${NOW}))(?:に|で|の|は)*)+(?:新しい)?(?:決定(?:事項|内容)?|(?:(?:法律|制度|ルール)(?:の|で))?変更(?:点|事項|内容)?)`);
@@ -254,6 +258,12 @@ const pastIn = (s: string, today: string): Past | null => {
   return w ? pastSpan(w, today) : null;
 };
 
+/** 「第2次」「二次」の数。無ければ 0 */
+const nthOf = (said: string): number => {
+  const n = /[1-9一二三四]/.exec(said)?.[0] ?? '';
+  return Number(n) || '一二三四'.indexOf(n || '？') + 1;
+};
+
 /** このサイトの中心の質問か。そうでなければ null */
 export function basicAsk(q: string, today: string): BasicAsk | null {
   const s = plain(q).replace(/[?!？！]/g, '');
@@ -263,7 +273,7 @@ export function basicAsk(q: string, today: string): BasicAsk | null {
   if (INCOME_RE.test(s)) return { kind: 'income' };
   if (SHORT_RE.test(s)) return { kind: 'short' };
   const extra = EXTRA_RE.exec(s);
-  if (extra) return { kind: 'extra', nth: extra[1] ? Number(extra[1]) || '一二三四'.indexOf(extra[1]) + 1 : 0, year, after: false };
+  if (extra) return { kind: 'extra', nth: nthOf(extra[1] ?? ''), year, after: false };
   if (AFTER_RE.test(s)) return { kind: 'extra', nth: 0, year, after: true };
   if (REQUEST_RE.test(s)) return { kind: 'request', year };
   // 「予算の使い残しは？」「国の予算はちゃんと使われた？」：使った額と、使わずに残った額は、決算の記録にある
@@ -273,7 +283,8 @@ export function basicAsk(q: string, today: string): BasicAsk | null {
   if (UNDECIDED_RE.test(s)) return { kind: 'undecided', ahead: false };
   if (TO_DECIDE_RE.test(s)) return { kind: 'undecided', ahead: true };
   if (COMMENTS_RE.test(s)) return { kind: 'comments', how: HOW_TO.test(s) };
-  if (BUDGET_RE.test(s)) return { kind: 'budget', year };
+  const budget = BUDGET_RE.exec(s);
+  if (budget) return { kind: 'budget', year, ...(budget[1] ? { extra: nthOf(budget[1]) } : {}), ...(budget[2] ? { from: true } : {}) };
   if (DEBATE_RE.test(s)) return { kind: 'debate', house: /衆/.test(s) ? '衆議院' : /参/.test(s) ? '参議院' : '' };
   const past = pastIn(s, today);
   const diet = dietSaid(s);

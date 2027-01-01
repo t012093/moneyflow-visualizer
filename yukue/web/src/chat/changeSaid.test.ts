@@ -5,7 +5,7 @@ import { rowKey } from '../lib/changes.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { appData, matter, program, update } from '../test/fixtures.ts';
 import type { Change, Matter, UpdateItem } from '../types.ts';
-import { changeNamed, changeSaid, changesFor, changesMain, changesWith, lawNamesIn, partsOf, saysWhich, spokenWords } from './changeSaid.ts';
+import { changeNamed, changeSaid, changesFor, changesMain, changesWith, isBudgetTotal, lawNamesIn, partsOf, saysWhich, spokenWords } from './changeSaid.ts';
 import { localAnswer } from './local.ts';
 import { screenLabel } from './screen.ts';
 import type { ChatContext, ChatReply } from './types.ts';
@@ -77,6 +77,12 @@ function ctxOf(at?: (s: AppStore) => void, data: AppData = DATA): ChatContext {
 /** 作ったデータで聞く */
 const ask = (q: string, at?: (s: AppStore) => void, data: AppData = DATA): ChatReply => localAnswer(q, ctxOf(at, data));
 const runs = (a: ChatReply) => [a.action, ...(a.actions ?? [])].flatMap(x => (x ? [x.run] : []));
+/** 作ったデータに、動きと案件を足したもの */
+const plus = (own: readonly ReturnType<typeof move>[]): AppData => ({
+  ...DATA,
+  updates: { ...DATA.updates, items: [...DATA.updates.items, ...own.map(x => x.u)] },
+  matters: { ...DATA.matters, items: [...DATA.matters.items, ...own.flatMap(x => (x.m ? [x.m] : []))] }
+});
 
 describe('質問が言っている「変わること」', () => {
   it('呼び方は「の」「・」「、」で区切って、ことばに。つなぎのことばと（ ）の中は除く', () => {
@@ -120,6 +126,29 @@ describe('質問が言っている「変わること」', () => {
     expect(said('船の保険は変わる？')?.key).toBe('ship');
     expect(said('船保険は変わる？')?.key).toBe('ship');
     expect(said('船員保険は変わる？')).toBeNull();
+  });
+
+  it('1行で並べるもの（group）の、7字からの名前は、画面に出ているまま言えば当たる（「、」は、あってもなくても）。区切ったことばでは、当てない', () => {
+    const own = [
+      move('pole', '南極の法律が公布', 'law', [change('南極に行く船の確認', { aka: ['南極旅行'], group: 'そのほか' })]).u,
+      move('gift', '地方税の法律が公布', 'law', [change('ふるさと納税で、自治体が使えるお金', { aka: ['ふるさと納税の経費'], group: '自治体のお金' })]).u
+    ];
+    for (const q of ['南極に行く船の確認はいつから？', '南極に行く船の確認は？']) expect(changeSaid(q, own), q).toMatchObject({ u: { id: 'curated:pole' }, words: ['南極に行く船の確認'], whole: true, only: true });
+    for (const q of ['ふるさと納税で、自治体が使えるお金はどう変わる？', 'ふるさと納税で自治体が使えるお金は？']) expect(changeSaid(q, own), q).toMatchObject({ u: { id: 'curated:gift' }, whole: true, only: true });
+    for (const q of ['船の確認で南極に行くのはいつから？', '自治体が使えるお金は変わる？']) expect(changeSaid(q, own), q).toBeNull();
+    expect(changeSaid('南極旅行は変わる？', own)?.whole).toBe(false);
+    // ほかのことばもあれば、その名前のことだけを言っているのではない
+    expect(changeSaid('東京都は、南極に行く船の確認をする？', own)).toMatchObject({ whole: true, only: false });
+  });
+
+  it('予算の総額の行は見ない（専用の規則が答える）。名前に「予算」とあるだけの変更は、見る', () => {
+    expect(said('2027年度の国の予算は変わる？')).toBeNull();
+    for (const [name, want] of [['2027年度の国の予算', true], ['2026年度の追加の予算（第2次補正）', true], ['足りない予算を補う国債', false], ['予算の決め方', false]] as const) expect(isBudgetTotal(change(name)), name).toBe(want);
+    const own = [move('bond', '国債の法律が公布', 'law', [change('足りない予算を補う国債', { aka: ['特例公債'], group: '国のお金' })]).u];
+    expect(changeSaid('足りない予算を補う国債はいつから？', own)).toMatchObject({ u: { id: 'curated:bond' }, whole: true });
+    // 「続く？」も、変わることを聞いている。「手続き」は、ちがう
+    expect(changeSaid('特例公債は続く？', own)).toMatchObject({ only: true, turn: true });
+    expect(changeSaid('特例公債の手続きは？', own)?.turn).toBe(false);
   });
 
   it('短いカタカナのことばは、もっと長いことばの一部（「カードローン」の「ドローン」）なら、当てない', () => {
@@ -227,10 +256,7 @@ const GIFTS = (fate: Fate): ReturnType<typeof move>[] => [
   move('ban', '会社の寄附を禁止する法律案', fate, [change('会社の寄附と、催しの券', { aka: ['会社の献金の禁止'], to: '寄附と券の購入を、すべて禁止する' })], { date: '2026-10-06' }),
   move('think', '政党のお金を検討する法律案', fate, [change('政党のお金の集め方', { aka: ['会社の献金の検討'], to: '国会の組織で検討する' })], { date: '2026-10-07' })
 ];
-const withGifts = (fate: Fate): AppData => {
-  const own = GIFTS(fate);
-  return { ...DATA, updates: { ...DATA.updates, items: [...DATA.updates.items, ...own.map(x => x.u)] }, matters: { ...DATA.matters, items: [...DATA.matters.items, ...own.flatMap(x => (x.m ? [x.m] : []))] } };
-};
+const withGifts = (fate: Fate): AppData => plus(GIFTS(fate));
 
 describe('同じ主題で、中身のちがう案がいくつも国会に出ているとき', () => {
   const all = withGifts('open').updates.items;
@@ -278,13 +304,50 @@ describe('同じ主題で、中身のちがう案がいくつも国会に出て�
     expect(runs(a)).toEqual(['ban', 'limit1', 'think', 'limit2'].map(id => ({ kind: 'update', id: `curated:${id}` })));
   });
 
-  it('ほかの案が、もう国会に出ていなければ（法律になった・成立しなかった）、これまでどおり', () => {
+  it('ほかの案が、もう国会に出ていなければ（法律になった・成立しなかった）、その説明だけ。法律になったものは、終わりに1行で', () => {
     for (const fate of ['law', 'lost'] as const) {
       const text = ask('会社の献金はどうなった？', undefined, withGifts(fate)).text;
       expect(text, fate).toContain('会社の寄附を制限する法律案（11月25日提出）で変わることの説明です。');
       expect(text, fate).toContain('同じ名前の案が、ほかにもあります。');
       expect(text, fate).not.toContain('ほかの案も、国会に出ています');
+      const law = ['「会社の献金」のことは、成立した法律にもあります。', '・政党のお金の集め方：国会の組織で検討する（成立した法律）', '・会社の寄附と、催しの券：寄附と券の購入を、すべて禁止する（成立した法律）'];
+      if (fate === 'law') expect(text.split('\n').slice(-3)).toEqual(law);
+      else expect(text).not.toContain('成立した法律にもあります');
     }
+  });
+});
+
+describe('同じ主題で、成立した法律と、まだ決まっていない案の両方があるとき', () => {
+  const bond = (own: Partial<Change> = {}): AppData =>
+    plus([
+      move('bond', '赤字の国債を出せる期間をのばす法律が公布', 'law', [change('足りない予算を補う国債', { aka: ['赤字国債', '赤字国債の法律'], from: '2025年度まで', to: '2030年度まで', start: { on: '2026-04-01' }, group: '国のお金', ...own })]),
+      move('bond2', '2026年度に赤字の国債を出せるようにする法律案', 'open', [change('赤字国債を出すための決まり', { aka: ['赤字国債の法案'], to: '1年だけ、出せるようにする' })])
+    ]);
+
+  it('成立した法律を答え、まだ決まっていない案のことも、終わりに。案を聞かれたら、その逆', () => {
+    for (const q of ['赤字国債はどうなる？', '赤字国債は続く？', '赤字国債の法律は？']) {
+      const a = ask(q, undefined, bond());
+      expect(a.text, q).toContain('赤字の国債を出せる期間をのばす法律が公布で変わることの説明です。');
+      expect(a.text.split('\n').slice(-2), q).toEqual(['「赤字国債」のことは、まだ決まっていない案も、国会に出ています。', '・赤字国債を出すための決まり：1年だけ、出せるようにする（国会に出ている案）']);
+      expect(runs(a), q).toEqual(['bond', 'bond2'].map(id => ({ kind: 'update', id: `curated:${id}` })));
+    }
+    const bill = ask('赤字国債の法案は？', undefined, bond());
+    expect(bill.text).toContain('2026年度に赤字の国債を出せるようにする法律案で変わることの説明です。');
+    expect(bill.text.split('\n').slice(-2)).toEqual(['「赤字国債」のことは、成立した法律にもあります。', '・足りない予算を補う国債：「2025年度まで」を「2030年度まで」に（成立した法律。4月1日（水）から）']);
+    expect(runs(bill)).toEqual(['bond2', 'bond'].map(id => ({ kind: 'update', id: `curated:${id}` })));
+  });
+
+  it('画面に出ている名前（1行で並べるもの）をそのまま言えば、変わることを聞いていなくても、名前に「予算」とあっても、その行のこと', () => {
+    for (const q of ['足りない予算を補う国債はいつから？', '足りない予算を補う国債は？', '足りない予算を補う国債のことを教えて']) expect(ask(q, undefined, bond()).action?.run, q).toEqual({ kind: 'update', id: 'curated:bond' });
+  });
+
+  it('1字のことばだけが同じなら（「年収の壁」の「壁」）、同じ主題とみなさない', () => {
+    const data = plus([
+      move('wall', '所得税の法律が公布', 'law', [change('所得税がかからない年収', { aka: ['年収の壁'], to: '178万円まで' })]),
+      move('wall2', '障害のある人の支援の法律案', 'open', [change('障害のある人と、家族への支援', { aka: ['18歳の壁'], to: '18歳からも続ける' })])
+    ]);
+    expect(changeSaid('年収の壁はどうなった？', data.updates.items)).toMatchObject({ about: ['壁'], near: [{ u: { id: 'curated:wall2' } }] });
+    expect(ask('年収の壁はどうなった？', undefined, data).text).not.toContain('国会に出ています');
   });
 });
 

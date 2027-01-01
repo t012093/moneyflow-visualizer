@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { placeOf, rowKey } from '../lib/changes.ts';
 import { ask, lastDay, model, open } from '../test/realData.ts';
 import type { Change, UpdateItem } from '../types.ts';
-import { changeSaid } from './changeSaid.ts';
+import { changeSaid, isBudgetTotal } from './changeSaid.ts';
 
 /** 人が書いた「変わること」（yukue/data/updates/curated.json の changes）を、名前やふだんの呼び方で聞いたとき（実際のデータ。作ったデータでの確かめは changeSaid.test.ts） */
 interface Row {
@@ -12,9 +12,9 @@ interface Row {
 }
 const ROWS: Row[] = model.visibleUpdates.flatMap(u => (u.changes ?? []).map((c, i) => ({ u, i, c })));
 /** 予算の総額は、専用の規則が答える（chat/draftBudget.ts） */
-const NAMED = ROWS.filter(({ c }) => !c.name.includes('予算'));
-/** 1行で並べるもの（group）は、短い名前だけでは当てない */
-const saidOf = ({ c }: Row): string[] => [...(c.group ? [] : [c.name]), ...(c.aka ?? [])];
+const NAMED = ROWS.filter(({ c }) => !isBudgetTotal(c));
+/** 1行で並べるもの（group）は、短い名前（6字まで）だけでは当てない */
+const saidOf = ({ c }: Row): string[] => [...(c.group && c.name.length < 7 ? [] : [c.name]), ...(c.aka ?? [])];
 /** その行を開くボタンか（同じ名前の案が、ほかにもあれば、そのどれか） */
 const opens = (run: ReturnType<typeof ask>['action'], { c }: Row): boolean => run?.run.kind === 'update' && NAMED.some(r => r.c.name === c.name && rowKey(r.u, r.i) === (run.run as { id: string }).id);
 
@@ -44,6 +44,30 @@ describe('「変わること」の呼び方（実際のデータ）', () => {
           else if (tail === 'はいつから？' && model.programs.some(p => p.name === said)) expect(a.action?.run.kind, said + tail).toBe('program');
           else expect(opens(a.action, r), `${said + tail}：${JSON.stringify(a.action?.run)} ${a.text}`).toBe(true);
         }
+  });
+
+  it('予算の総額の行：名前のまま「いつから？」「どう変わる？」と聞けば、その予算の説明', () => {
+    for (const { u, c } of ROWS.filter(r => isBudgetTotal(r.c)))
+      for (const tail of ['はいつから？', 'はどう変わる？', 'で何が変わる？', 'が変わるのはいつ？']) expect(ask(c.name + tail, undefined, lastDay).text, c.name + tail).toContain(`・いつから：${u.qa!.when}`);
+  });
+
+  it('同じ主題で、成立した法律と、まだ決まっていない案の両方があれば（「赤字国債」「高額療養費」）、どちらかだけを言わない', () => {
+    const at = (r: { u: UpdateItem }): string => placeOf(model, r.u, lastDay);
+    for (const r of NAMED)
+      for (const said of saidOf(r)) {
+        const q = `${said}はどうなった？`;
+        const hit = changeSaid(q, model.visibleUpdates)!;
+        const other = { law: 'bill', bill: 'law' }[at(hit)];
+        if (!other || manyBills(q) || hit.about.some(w => w.length < 2)) continue;
+        for (const x of hit.near.filter(n => at(n) === other).slice(0, 3)) expect(ask(q, undefined, lastDay).text, q).toContain(`\n・${x.u.changes![x.i]!.name}：`);
+      }
+  });
+
+  it('国の借金の名前（「赤字国債」「特例公債」）：額のことは、お金の流れの「国債（借金）」。続くか・法律のことは、その法律', () => {
+    const r = NAMED.find(({ c }) => c.aka?.includes('赤字国債'));
+    if (!r) return;
+    for (const q of ['赤字国債は？', '赤字国債はいくら？', '赤字国債は増える？', '特例公債の額は？']) expect(ask(q, undefined, lastDay).action?.run.kind, q).toBe('flow');
+    for (const q of ['赤字国債は続く？', '赤字国債はいつまで出せる？', '赤字国債の法律は？', '特例公債法はどうなった？']) expect(opens(ask(q, undefined, lastDay).action, r), q).toBe(true);
   });
 
   it('企業献金の案（制限する・禁止する・検討する）：どれが国会に出ていても、主題だけの質問には、ぜんぶを同じ形で', () => {

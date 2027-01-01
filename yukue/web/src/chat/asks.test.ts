@@ -8,6 +8,7 @@ import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { acts, ask, data, lastDay, model, nextBudgetLine, open, prog, today } from '../test/realData.ts';
 import { worked } from '../test/worked.ts';
 import { aboutMe, bareThing, cityIn, coverAsk, dataAsk, doItForMeAsk, firmKindAsk, foreignersIn, fundsAsk, grantRuleAsk, handoutAsk, howAsk, localMoney, needAsk, notifyAsk, otherAidAsk, othersAsk, ownCase, ownDataAsk, ownWish, paperAsk, resultAsk, saysThing, sentAsk, sourceAsk, stateAsk, thingIn, thingToBuy, townIn, wasteAsk, watchHelpAsk, whoAsk, yearDigits } from './asks.ts';
+import { isBudgetTotal } from './changeSaid.ts';
 import { prefShort } from './grants.ts';
 import { ansSelf, nounWords } from './local.ts';
 import { BRIEF_QUESTION } from './screen.ts';
@@ -714,6 +715,30 @@ describe('予算の政府案', () => {
     if (!/成立(?:し|$)|記録に/.test(old.split('\n').slice(1).join('\n'))) expect(old).toMatch(/^その予算が成立した日は、載せていません。\n/);
     // 成立した記録があれば、言わない
     for (const q of ['補正予算はいつ成立した？', '今年度の予算はいつ成立した？']) expect(ask(q).text, q).not.toContain('成立した日は、載せていません');
+  });
+
+  it('「二次補正」「2次補正」は、第2次補正予算のこと。「補正予算（第1号）」は、第1次補正予算のこと', () => {
+    for (const tail of ['はどうなった？', 'はいくら？', 'はいつから？', 'で何が変わる？']) {
+      for (const said of ['二次補正', '2次補正', '第2次補正']) expect(ask(said + tail).text, said + tail).toBe(ask(`第2次補正予算${tail}`).text);
+      expect(ask(`令和8年度補正予算（第1号）${tail}`).text, tail).toBe(ask(`令和8年度の第1次補正予算${tail}`).text);
+    }
+  });
+
+  it('予算の「いつ成立した？」：その予算のことを答え、まだ成立していなければ、そう言う', () => {
+    for (const m of model.matters.filter(x => /^令和\d+年度.*予算/.test(x.title) && x.steps.includes('成立'))) {
+      const q = `${m.title.replace(/[\s　]/g, '')}はいつ成立した？`;
+      const text = ask(q, undefined, lastDay).text;
+      expect(text, q).toContain(m.title);
+      if (m.cur < m.steps.indexOf('成立')) expect(text, q).toMatch(/^まだ成立していません。\n/);
+      else expect(text, q).not.toMatch(/まだ成立していません|成立した日は、載せていません/);
+    }
+  });
+
+  it('「今年度の予算はいつから？」：いつからいつまでの予算か（年をまたぐので、年も）と、その予算の、いまの段階', () => {
+    const fy = fyOf(today)!;
+    // 人が書いた動きのある予算なら、その説明
+    if (model.visibleUpdates.some(u => u.changes?.some(c => isBudgetTotal(c) && c.name.startsWith(`${fy}年度の国の予算`)))) return;
+    expect(ask('今年度の予算はいつから？').text).toMatch(new RegExp(`^今年度（${fyLabel(fy)}）の予算は、${fy}年4月1日（.）から、${fy + 1}年3月31日（.）までの分です。\n`));
   });
 });
 
