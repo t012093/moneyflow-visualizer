@@ -2619,40 +2619,7 @@
         "at": 0,
         "text": "衆議院の財務金融委員会に付託"
       }
-    ],
-    "item": {
-      "id": "gian:shu-221-2",
-      "date": "2026-10-05",
-      "type": "law",
-      "theme": "debt",
-      "title": "令和八年度における公債の発行の特例に関する法律案",
-      "summary": "衆議院議員提出の法案です。3月10日に提出されました。いまの状況は「衆議院で閉会中審査」です。",
-      "ministry": "衆議院議員提出の法案",
-      "stage": {
-        "steps": [
-          "国会審議",
-          "成立",
-          "公布",
-          "施行"
-        ],
-        "index": 0,
-        "label": "衆議院で閉会中審査"
-      },
-      "links": [
-        {
-          "name": "衆議院 議案経過",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2D52.htm"
-        },
-        {
-          "name": "法案の本文",
-          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105002.htm"
-        }
-      ],
-      "sourceId": "shugiin",
-      "firstSeen": "2026-11-24T22:06:48.044Z",
-      "importance": 55,
-      "enriched": "rules"
-    }
+    ]
   },
   "gian:shu-221-20": {
     "status": "衆議院で閉会中審査",
@@ -3723,6 +3690,5544 @@
       "sourceId": "shugiin",
       "firstSeen": "2026-12-09T05:51:57.981Z",
       "importance": 55,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-27": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2076.htm",
+    "events": [
+      {
+        "date": "2026-03-17",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-21",
+        "at": 2,
+        "text": "衆議院の財務金融委員会に付託"
+      },
+      {
+        "date": "2026-05-14",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-25",
+        "at": 2,
+        "text": "参議院の財政金融委員会に付託"
+      },
+      {
+        "date": "2026-05-29",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-05",
+        "at": 4,
+        "text": "公布（法律第30号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-27",
+      "date": "2026-06-05",
+      "type": "law",
+      "theme": "industry",
+      "title": "外国為替及び外国貿易法の一部を改正する法律",
+      "originalTitle": "外国為替及び外国貿易法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月17日に提出、5月14日に衆議院で可決、5月29日に参議院で可決、6月5日に公布されました（法律第30号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2076.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109027.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-38": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2362.htm",
+    "events": [
+      {
+        "date": "2026-03-27",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-14",
+        "at": 2,
+        "text": "衆議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-05-26",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-08",
+        "at": 2,
+        "text": "参議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-07-15",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-23",
+        "at": 4,
+        "text": "公布（法律第65号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-38",
+      "date": "2026-07-23",
+      "type": "law",
+      "theme": "infra",
+      "title": "下水道法等の一部を改正する法律",
+      "originalTitle": "下水道法等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月27日に提出、5月26日に衆議院で可決、7月15日に参議院で可決、7月23日に公布されました（法律第65号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2362.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109038.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-54": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE26F2.htm",
+    "events": [
+      {
+        "date": "2026-04-07",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-21",
+        "at": 2,
+        "text": "衆議院の地域活性化・こども政策・デジタル社会形成に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-05-26",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-12",
+        "at": 2,
+        "text": "参議院のデジタル社会の形成及び人工知能の活用等に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-07-10",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 4,
+        "text": "公布（法律第56号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-54",
+      "date": "2026-07-17",
+      "type": "law",
+      "theme": "other",
+      "title": "個人情報の保護に関する法律等の一部を改正する法律",
+      "originalTitle": "個人情報の保護に関する法律等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。4月7日に提出、5月26日に衆議院で可決、7月10日に参議院で可決、7月17日に公布されました（法律第56号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE26F2.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109054.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-63": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE28F2.htm",
+    "events": [
+      {
+        "date": "2026-06-09",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-23",
+        "at": 2,
+        "text": "衆議院の厚生労働委員会に付託"
+      },
+      {
+        "date": "2026-06-30",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-22",
+        "at": 2,
+        "text": "参議院の厚生労働委員会に付託"
+      },
+      {
+        "date": "2026-07-24",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-31",
+        "at": 4,
+        "text": "公布（法律第76号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-63",
+      "date": "2026-07-31",
+      "type": "law",
+      "theme": "other",
+      "title": "予防接種法の一部を改正する法律",
+      "originalTitle": "予防接種法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。6月9日に提出、6月30日に衆議院で可決、7月24日に参議院で可決、7月31日に公布されました（法律第76号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE28F2.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109063.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-33": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE218A.htm",
+    "events": [
+      {
+        "date": "2026-03-24",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-27",
+        "at": 2,
+        "text": "衆議院の総務委員会に付託"
+      },
+      {
+        "date": "2026-05-14",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-18",
+        "at": 2,
+        "text": "参議院の総務委員会に付託"
+      },
+      {
+        "date": "2026-05-22",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-05-29",
+        "at": 4,
+        "text": "公布（法律第25号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-33",
+      "date": "2026-05-29",
+      "type": "law",
+      "theme": "other",
+      "title": "携帯音声通信事業者による契約者等の本人確認等及び携帯音声通信役務の不正な利用の防止に関する法律の一部を改正する法律",
+      "originalTitle": "携帯音声通信事業者による契約者等の本人確認等及び携帯音声通信役務の不正な利用の防止に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月24日に提出、5月14日に衆議院で可決、5月22日に参議院で可決、5月29日に公布されました（法律第25号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE218A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109033.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-51": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2616.htm",
+    "events": [
+      {
+        "date": "2026-04-03",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-13",
+        "at": 2,
+        "text": "参議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-04-17",
+        "at": 2,
+        "text": "参議院で可決"
+      },
+      {
+        "date": "2026-05-26",
+        "at": 2,
+        "text": "衆議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-06-02",
+        "at": 3,
+        "text": "衆議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-10",
+        "at": 4,
+        "text": "公布（法律第34号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-51",
+      "date": "2026-06-10",
+      "type": "law",
+      "theme": "other",
+      "title": "犯罪による収益の移転防止に関する法律の一部を改正する法律",
+      "originalTitle": "犯罪による収益の移転防止に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。4月3日に提出、4月17日に参議院で可決、6月2日に衆議院で可決、6月10日に公布されました（法律第34号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2616.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109051.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-35": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE21B2.htm",
+    "events": [
+      {
+        "date": "2026-03-24",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-15",
+        "at": 2,
+        "text": "衆議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-04-23",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-11",
+        "at": 2,
+        "text": "参議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-05-15",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-05-19",
+        "at": 4,
+        "text": "公布（法律第20号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-35",
+      "date": "2026-05-19",
+      "type": "law",
+      "theme": "other",
+      "title": "家畜伝染病予防法の一部を改正する法律",
+      "originalTitle": "家畜伝染病予防法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月24日に提出、4月23日に衆議院で可決、5月15日に参議院で可決、5月19日に公布されました（法律第20号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE21B2.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109035.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-16": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE164E.htm",
+    "events": [
+      {
+        "date": "2026-03-06",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-07",
+        "at": 2,
+        "text": "衆議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-04-14",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-04-22",
+        "at": 2,
+        "text": "参議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-05-13",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-05-20",
+        "at": 4,
+        "text": "公布（法律第21号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-16",
+      "date": "2026-05-20",
+      "type": "law",
+      "theme": "other",
+      "title": "物資の流通の効率化に関する法律の一部を改正する法律",
+      "originalTitle": "物資の流通の効率化に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月6日に提出、4月14日に衆議院で可決、5月13日に参議院で可決、5月20日に公布されました（法律第21号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE164E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109016.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-23": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1F52.htm",
+    "events": [
+      {
+        "date": "2026-03-10",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-23",
+        "at": 2,
+        "text": "衆議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-05-14",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-27",
+        "at": 2,
+        "text": "参議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-06-03",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-10",
+        "at": 4,
+        "text": "公布（法律第35号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-23",
+      "date": "2026-06-10",
+      "type": "law",
+      "theme": "other",
+      "title": "地域公共交通の活性化及び再生に関する法律の一部を改正する法律",
+      "originalTitle": "地域公共交通の活性化及び再生に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月10日に提出、5月14日に衆議院で可決、6月3日に参議院で可決、6月10日に公布されました（法律第35号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1F52.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109023.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-22": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1F3E.htm",
+    "events": [
+      {
+        "date": "2026-03-10",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-14",
+        "at": 2,
+        "text": "衆議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-04-23",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-13",
+        "at": 2,
+        "text": "参議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-05-20",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-05-27",
+        "at": 4,
+        "text": "公布（法律第23号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-22",
+      "date": "2026-05-27",
+      "type": "law",
+      "theme": "infra",
+      "title": "都市再生特別措置法等の一部を改正する法律",
+      "originalTitle": "都市再生特別措置法等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月10日に提出、4月23日に衆議院で可決、5月20日に参議院で可決、5月27日に公布されました（法律第23号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1F3E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109022.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-37": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE234E.htm",
+    "events": [
+      {
+        "date": "2026-03-27",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-15",
+        "at": 2,
+        "text": "衆議院の地域活性化・こども政策・デジタル社会形成に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-04-28",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-19",
+        "at": 2,
+        "text": "参議院の沖縄・北方問題及び地方に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-05-27",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-03",
+        "at": 4,
+        "text": "公布（法律第27号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-37",
+      "date": "2026-06-03",
+      "type": "law",
+      "theme": "other",
+      "title": "地域の自主性及び自立性を高めるための改革の推進を図るための関係法律の整備に関する法律",
+      "originalTitle": "地域の自主性及び自立性を高めるための改革の推進を図るための関係法律の整備に関する法律案",
+      "summary": "内閣提出の法案です。3月27日に提出、4月28日に衆議院で可決、5月27日に参議院で可決、6月3日に公布されました（法律第27号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE234E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109037.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-39": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2376.htm",
+    "events": [
+      {
+        "date": "2026-03-27",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-28",
+        "at": 2,
+        "text": "衆議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-06-04",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-15",
+        "at": 2,
+        "text": "参議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-07-24",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-31",
+        "at": 4,
+        "text": "公布（法律第75号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-39",
+      "date": "2026-07-31",
+      "type": "law",
+      "theme": "industry",
+      "title": "建築物のエネルギー消費性能の向上等に関する法律の一部を改正する法律",
+      "originalTitle": "建築物のエネルギー消費性能の向上等に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月27日に提出、6月4日に衆議院で可決、7月24日に参議院で可決、7月31日に公布されました（法律第75号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2376.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109039.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-40": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE238A.htm",
+    "events": [
+      {
+        "date": "2026-03-27",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-14",
+        "at": 2,
+        "text": "参議院のデジタル社会の形成及び人工知能の活用等に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-04-24",
+        "at": 2,
+        "text": "参議院で可決"
+      },
+      {
+        "date": "2026-06-02",
+        "at": 2,
+        "text": "衆議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-06-11",
+        "at": 3,
+        "text": "衆議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-17",
+        "at": 4,
+        "text": "公布（法律第39号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-40",
+      "date": "2026-06-17",
+      "type": "law",
+      "theme": "other",
+      "title": "人工衛星等の打上げ及び人工衛星の管理に関する法律等の一部を改正する法律",
+      "originalTitle": "人工衛星等の打上げ及び人工衛星の管理に関する法律等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月27日に提出、4月24日に参議院で可決、6月11日に衆議院で可決、6月17日に公布されました（法律第39号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE238A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109040.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-48": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE25DA.htm",
+    "events": [
+      {
+        "date": "2026-04-03",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-12",
+        "at": 2,
+        "text": "衆議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-06-03",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-17",
+        "at": 2,
+        "text": "参議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-07-08",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-15",
+        "at": 4,
+        "text": "公布（法律第55号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-48",
+      "date": "2026-07-15",
+      "type": "law",
+      "theme": "other",
+      "title": "主要食糧の需給及び価格の安定に関する法律の一部を改正する法律",
+      "originalTitle": "主要食糧の需給及び価格の安定に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。4月3日に提出、6月3日に衆議院で可決、7月8日に参議院で可決、7月15日に公布されました（法律第55号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE25DA.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109048.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-49": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE25EE.htm",
+    "events": [
+      {
+        "date": "2026-04-03",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-16",
+        "at": 2,
+        "text": "衆議院の環境委員会に付託"
+      },
+      {
+        "date": "2026-05-12",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-20",
+        "at": 2,
+        "text": "参議院の環境委員会に付託"
+      },
+      {
+        "date": "2026-05-29",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-05",
+        "at": 4,
+        "text": "公布（法律第33号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-49",
+      "date": "2026-06-05",
+      "type": "law",
+      "theme": "other",
+      "title": "太陽電池廃棄物の再資源化等の推進に関する法律",
+      "originalTitle": "太陽電池廃棄物の再資源化等の推進に関する法律案",
+      "summary": "内閣提出の法案です。4月3日に提出、5月12日に衆議院で可決、5月29日に参議院で可決、6月5日に公布されました（法律第33号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE25EE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109049.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-55": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2706.htm",
+    "events": [
+      {
+        "date": "2026-04-07",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-21",
+        "at": 2,
+        "text": "衆議院の文部科学委員会に付託"
+      },
+      {
+        "date": "2026-04-28",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-29",
+        "at": 2,
+        "text": "参議院の文教科学委員会に付託"
+      },
+      {
+        "date": "2026-06-10",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-17",
+        "at": 4,
+        "text": "公布（法律第37号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-55",
+      "date": "2026-06-17",
+      "type": "law",
+      "theme": "edu",
+      "title": "学校教育法等の一部を改正する法律",
+      "originalTitle": "学校教育法等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。4月7日に提出、4月28日に衆議院で可決、6月10日に参議院で可決、6月17日に公布されました（法律第37号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2706.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109055.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-41": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2432.htm",
+    "events": [
+      {
+        "date": "2026-03-31",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-12",
+        "at": 2,
+        "text": "衆議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-06-25",
+        "at": 2,
+        "text": "衆議院で修正"
+      },
+      {
+        "date": "2026-07-07",
+        "at": 2,
+        "text": "参議院のデジタル社会の形成及び人工知能の活用等に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-07-13",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 4,
+        "text": "公布（法律第59号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-41",
+      "date": "2026-07-17",
+      "type": "law",
+      "theme": "edu",
+      "title": "科学技術・イノベーション創出の活性化に関する法律の一部を改正する法律",
+      "originalTitle": "科学技術・イノベーション創出の活性化に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月31日に提出、6月25日に衆議院で修正、7月13日に参議院で可決、7月17日に公布されました（法律第59号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2432.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109041.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-56": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE271A.htm",
+    "events": [
+      {
+        "date": "2026-04-07",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-26",
+        "at": 2,
+        "text": "衆議院の厚生労働委員会に付託"
+      },
+      {
+        "date": "2026-06-02",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-06",
+        "at": 2,
+        "text": "参議院の厚生労働委員会に付託"
+      },
+      {
+        "date": "2026-07-10",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 4,
+        "text": "公布（法律第60号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-56",
+      "date": "2026-07-17",
+      "type": "law",
+      "theme": "infra",
+      "title": "労働者災害補償保険法等の一部を改正する法律",
+      "originalTitle": "労働者災害補償保険法等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。4月7日に提出、6月2日に衆議院で可決、7月10日に参議院で可決、7月17日に公布されました（法律第60号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE271A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109056.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-45": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE259E.htm",
+    "events": [
+      {
+        "date": "2026-04-03",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-13",
+        "at": 2,
+        "text": "衆議院の厚生労働委員会に付託"
+      },
+      {
+        "date": "2026-05-26",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-10",
+        "at": 2,
+        "text": "参議院の厚生労働委員会に付託"
+      },
+      {
+        "date": "2026-06-19",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-25",
+        "at": 4,
+        "text": "公布（法律第51号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-45",
+      "date": "2026-06-25",
+      "type": "law",
+      "theme": "social",
+      "title": "社会福祉法等の一部を改正する法律",
+      "originalTitle": "社会福祉法等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。4月3日に提出、5月26日に衆議院で可決、6月19日に参議院で可決、6月25日に公布されました（法律第51号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE259E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109045.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-50": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2602.htm",
+    "events": [
+      {
+        "date": "2026-04-03",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-11",
+        "at": 2,
+        "text": "衆議院の安全保障委員会に付託"
+      },
+      {
+        "date": "2026-05-19",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-01",
+        "at": 2,
+        "text": "参議院の外交防衛委員会に付託"
+      },
+      {
+        "date": "2026-06-10",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-17",
+        "at": 4,
+        "text": "公布（法律第40号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-50",
+      "date": "2026-06-17",
+      "type": "law",
+      "theme": "other",
+      "title": "予備自衛官等の職務の円滑な遂行を図るための国家公務員及び地方公務員の兼業の特例に関する法律",
+      "originalTitle": "予備自衛官等の職務の円滑な遂行を図るための国家公務員及び地方公務員の兼業の特例に関する法律案",
+      "summary": "内閣提出の法案です。4月3日に提出、5月19日に衆議院で可決、6月10日に参議院で可決、6月17日に公布されました（法律第40号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2602.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109050.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 56,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-52": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE262A.htm",
+    "events": [
+      {
+        "date": "2026-04-03",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-13",
+        "at": 2,
+        "text": "参議院の環境委員会に付託"
+      },
+      {
+        "date": "2026-04-17",
+        "at": 2,
+        "text": "参議院で可決"
+      },
+      {
+        "date": "2026-05-25",
+        "at": 2,
+        "text": "衆議院の環境委員会に付託"
+      },
+      {
+        "date": "2026-06-02",
+        "at": 3,
+        "text": "衆議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-10",
+        "at": 4,
+        "text": "公布（法律第36号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-52",
+      "date": "2026-06-10",
+      "type": "law",
+      "theme": "other",
+      "title": "南極地域の環境の保護に関する法律の一部を改正する法律",
+      "originalTitle": "南極地域の環境の保護に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。4月3日に提出、4月17日に参議院で可決、6月2日に衆議院で可決、6月10日に公布されました（法律第36号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE262A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109052.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-9": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE152E.htm",
+    "events": [
+      {
+        "date": "2026-02-27",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-03-10",
+        "at": 2,
+        "text": "衆議院の文部科学委員会に付託"
+      },
+      {
+        "date": "2026-03-13",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-03-26",
+        "at": 2,
+        "text": "参議院の文教科学委員会に付託"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 4,
+        "text": "公布（法律第7号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-9",
+      "date": "2026-03-31",
+      "type": "law",
+      "theme": "edu",
+      "title": "公立義務教育諸学校の学級編制及び教職員定数の標準に関する法律の一部を改正する法律",
+      "originalTitle": "公立義務教育諸学校の学級編制及び教職員定数の標準に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。2月27日に提出、3月13日に衆議院で可決、3月31日に参議院で可決、3月31日に公布されました（法律第7号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE152E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109009.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-2": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE14D2.htm",
+    "events": [
+      {
+        "date": "2026-02-20",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-03-05",
+        "at": 2,
+        "text": "衆議院の財務金融委員会に付託"
+      },
+      {
+        "date": "2026-03-13",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-03-23",
+        "at": 2,
+        "text": "参議院の財政金融委員会に付託"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 4,
+        "text": "公布（法律第6号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-2",
+      "date": "2026-03-31",
+      "type": "law",
+      "theme": "other",
+      "title": "東日本大震災からの復興のための施策を実施するために必要な財源の確保に関する特別措置法の一部を改正する法律",
+      "originalTitle": "東日本大震災からの復興のための施策を実施するために必要な財源の確保に関する特別措置法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。2月20日に提出、3月13日に衆議院で可決、3月31日に参議院で可決、3月31日に公布されました（法律第6号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE14D2.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109002.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-57": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE278A.htm",
+    "events": [
+      {
+        "date": "2026-04-10",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-28",
+        "at": 2,
+        "text": "衆議院の財務金融委員会に付託"
+      },
+      {
+        "date": "2026-06-11",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-15",
+        "at": 2,
+        "text": "参議院の財政金融委員会に付託"
+      },
+      {
+        "date": "2026-07-15",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-23",
+        "at": 4,
+        "text": "公布（法律第64号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-57",
+      "date": "2026-07-23",
+      "type": "law",
+      "theme": "other",
+      "title": "金融商品取引法及び資金決済に関する法律の一部を改正する法律",
+      "originalTitle": "金融商品取引法及び資金決済に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。4月10日に提出、6月11日に衆議院で可決、7月15日に参議院で可決、7月23日に公布されました（法律第64号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE278A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109057.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-58": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE279E.htm",
+    "events": [
+      {
+        "date": "2026-04-10",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-09",
+        "at": 2,
+        "text": "衆議院の厚生労働委員会に付託"
+      },
+      {
+        "date": "2026-06-16",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-13",
+        "at": 2,
+        "text": "参議院の厚生労働委員会に付託"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-24",
+        "at": 4,
+        "text": "公布（法律第70号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-58",
+      "date": "2026-07-24",
+      "type": "law",
+      "theme": "other",
+      "title": "ヒトゲノム編集胚等の取扱いの規制に関する法律",
+      "originalTitle": "ヒトゲノム編集胚等の取扱いの規制に関する法律案",
+      "summary": "内閣提出の法案です。4月10日に提出、6月16日に衆議院で可決、7月17日に参議院で可決、7月24日に公布されました（法律第70号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE279E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109058.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-59": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE27B2.htm",
+    "events": [
+      {
+        "date": "2026-04-10",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-14",
+        "at": 2,
+        "text": "衆議院の環境委員会に付託"
+      },
+      {
+        "date": "2026-05-26",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-08",
+        "at": 2,
+        "text": "参議院の環境委員会に付託"
+      },
+      {
+        "date": "2026-06-12",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-19",
+        "at": 4,
+        "text": "公布（法律第43号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-59",
+      "date": "2026-06-19",
+      "type": "law",
+      "theme": "other",
+      "title": "廃棄物の処理及び清掃に関する法律等の一部を改正する法律",
+      "originalTitle": "廃棄物の処理及び清掃に関する法律等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。4月10日に提出、5月26日に衆議院で可決、6月12日に参議院で可決、6月19日に公布されました（法律第43号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE27B2.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109059.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-60": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE27C6.htm",
+    "events": [
+      {
+        "date": "2026-04-10",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-14",
+        "at": 2,
+        "text": "衆議院の環境委員会に付託"
+      },
+      {
+        "date": "2026-05-26",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-08",
+        "at": 2,
+        "text": "参議院の環境委員会に付託"
+      },
+      {
+        "date": "2026-06-12",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-19",
+        "at": 4,
+        "text": "公布（法律第44号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-60",
+      "date": "2026-06-19",
+      "type": "law",
+      "theme": "other",
+      "title": "ポリ塩化ビフェニル廃棄物の適正な処理の推進に関する特別措置法及び中間貯蔵・環境安全事業株式会社法の一部を改正する法律",
+      "originalTitle": "ポリ塩化ビフェニル廃棄物の適正な処理の推進に関する特別措置法及び中間貯蔵・環境安全事業株式会社法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。4月10日に提出、5月26日に衆議院で可決、6月12日に参議院で可決、6月19日に公布されました（法律第44号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE27C6.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109060.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-61": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2822.htm",
+    "events": [
+      {
+        "date": "2026-05-15",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-26",
+        "at": 2,
+        "text": "衆議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-06-16",
+        "at": 2,
+        "text": "衆議院で修正"
+      },
+      {
+        "date": "2026-06-19",
+        "at": 2,
+        "text": "参議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-24",
+        "at": 4,
+        "text": "公布（法律第67号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-61",
+      "date": "2026-07-24",
+      "type": "law",
+      "theme": "other",
+      "title": "刑事訴訟法の一部を改正する法律",
+      "originalTitle": "刑事訴訟法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。5月15日に提出、6月16日に衆議院で修正、7月17日に参議院で可決、7月24日に公布されました（法律第67号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2822.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109061.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-62": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2836.htm",
+    "events": [
+      {
+        "date": "2026-05-15",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-28",
+        "at": 2,
+        "text": "衆議院の文部科学委員会に付託"
+      },
+      {
+        "date": "2026-06-04",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-10",
+        "at": 2,
+        "text": "参議院の文教科学委員会に付託"
+      },
+      {
+        "date": "2026-06-17",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-24",
+        "at": 4,
+        "text": "公布（法律第48号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-62",
+      "date": "2026-06-24",
+      "type": "law",
+      "theme": "other",
+      "title": "著作権法の一部を改正する法律",
+      "originalTitle": "著作権法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。5月15日に提出、6月4日に衆議院で可決、6月17日に参議院で可決、6月24日に公布されました（法律第48号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2836.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109062.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-53": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE26DE.htm",
+    "events": [
+      {
+        "date": "2026-04-07",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-21",
+        "at": 2,
+        "text": "衆議院の地域活性化・こども政策・デジタル社会形成に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-05-26",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-12",
+        "at": 2,
+        "text": "参議院のデジタル社会の形成及び人工知能の活用等に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-07-10",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 4,
+        "text": "公布（法律第57号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-53",
+      "date": "2026-07-17",
+      "type": "law",
+      "theme": "other",
+      "title": "情報通信技術を活用した行政の推進等に関する法律及び情報処理の促進に関する法律の一部を改正する法律",
+      "originalTitle": "情報通信技術を活用した行政の推進等に関する法律及び情報処理の促進に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。4月7日に提出、5月26日に衆議院で可決、7月10日に参議院で可決、7月17日に公布されました（法律第57号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE26DE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109053.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-13": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1612.htm",
+    "events": [
+      {
+        "date": "2026-03-06",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-14",
+        "at": 2,
+        "text": "衆議院の災害対策特別委員会に付託"
+      },
+      {
+        "date": "2026-05-19",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-22",
+        "at": 2,
+        "text": "参議院の災害対策及び東日本大震災復興特別委員会に付託"
+      },
+      {
+        "date": "2026-07-13",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 4,
+        "text": "公布（法律第61号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-13",
+      "date": "2026-07-17",
+      "type": "law",
+      "theme": "infra",
+      "title": "防災庁設置法",
+      "originalTitle": "防災庁設置法案",
+      "summary": "内閣提出の法案です。3月6日に提出、5月19日に衆議院で可決、7月13日に参議院で可決、7月17日に公布されました（法律第61号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1612.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109013.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-14": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1626.htm",
+    "events": [
+      {
+        "date": "2026-03-06",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-14",
+        "at": 2,
+        "text": "衆議院の災害対策特別委員会に付託"
+      },
+      {
+        "date": "2026-05-19",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-22",
+        "at": 2,
+        "text": "参議院の災害対策及び東日本大震災復興特別委員会に付託"
+      },
+      {
+        "date": "2026-07-13",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 4,
+        "text": "公布（法律第62号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-14",
+      "date": "2026-07-17",
+      "type": "law",
+      "theme": "infra",
+      "title": "防災庁設置法の施行に伴う関係法律の整備等に関する法律",
+      "originalTitle": "防災庁設置法の施行に伴う関係法律の整備等に関する法律案",
+      "summary": "内閣提出の法案です。3月6日に提出、5月19日に衆議院で可決、7月13日に参議院で可決、7月17日に公布されました（法律第62号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1626.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109014.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-43": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2576.htm",
+    "events": [
+      {
+        "date": "2026-04-03",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-15",
+        "at": 2,
+        "text": "衆議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-05-26",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-01",
+        "at": 2,
+        "text": "参議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-06-17",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-24",
+        "at": 4,
+        "text": "公布（法律第45号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-43",
+      "date": "2026-06-24",
+      "type": "law",
+      "theme": "other",
+      "title": "民法等の一部を改正する法律",
+      "originalTitle": "民法等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。4月3日に提出、5月26日に衆議院で可決、6月17日に参議院で可決、6月24日に公布されました（法律第45号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2576.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109043.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-44": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE258A.htm",
+    "events": [
+      {
+        "date": "2026-04-03",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-15",
+        "at": 2,
+        "text": "衆議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-05-26",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-01",
+        "at": 2,
+        "text": "参議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-06-17",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-24",
+        "at": 4,
+        "text": "公布（法律第46号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-44",
+      "date": "2026-06-24",
+      "type": "law",
+      "theme": "other",
+      "title": "民法等の一部を改正する法律の施行に伴う関係法律の整備等に関する法律",
+      "originalTitle": "民法等の一部を改正する法律の施行に伴う関係法律の整備等に関する法律案",
+      "summary": "内閣提出の法案です。4月3日に提出、5月26日に衆議院で可決、6月17日に参議院で可決、6月24日に公布されました（法律第46号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE258A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109044.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-18": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1E66.htm",
+    "events": [
+      {
+        "date": "2026-03-06",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-16",
+        "at": 2,
+        "text": "衆議院の安全保障委員会に付託"
+      },
+      {
+        "date": "2026-04-28",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-24",
+        "at": 2,
+        "text": "参議院の外交防衛委員会に付託"
+      },
+      {
+        "date": "2026-06-26",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-03",
+        "at": 4,
+        "text": "公布（法律第53号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-18",
+      "date": "2026-07-03",
+      "type": "law",
+      "theme": "defense",
+      "title": "防衛省設置法等の一部を改正する法律",
+      "originalTitle": "防衛省設置法等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月6日に提出、4月28日に衆議院で可決、6月26日に参議院で可決、7月3日に公布されました（法律第53号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1E66.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109018.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-20": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1F16.htm",
+    "events": [
+      {
+        "date": "2026-03-10",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-14",
+        "at": 2,
+        "text": "衆議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-04-28",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-15",
+        "at": 2,
+        "text": "参議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-05-29",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-05",
+        "at": 4,
+        "text": "公布（法律第32号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-20",
+      "date": "2026-06-05",
+      "type": "law",
+      "theme": "other",
+      "title": "出入国管理及び難民認定法及び出入国管理及び難民認定法第二条第五号ロの旅券を所持する外国人の上陸申請の特例に関する法律の一部を改正する法律",
+      "originalTitle": "出入国管理及び難民認定法及び出入国管理及び難民認定法第二条第五号ロの旅券を所持する外国人の上陸申請の特例に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月10日に提出、4月28日に衆議院で可決、5月29日に参議院で可決、6月5日に公布されました（法律第32号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1F16.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109020.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-25": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1FDE.htm",
+    "events": [
+      {
+        "date": "2026-03-13",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-09",
+        "at": 2,
+        "text": "衆議院の厚生労働委員会に付託"
+      },
+      {
+        "date": "2026-04-28",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-13",
+        "at": 2,
+        "text": "参議院の厚生労働委員会に付託"
+      },
+      {
+        "date": "2026-05-29",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-05",
+        "at": 4,
+        "text": "公布（法律第31号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-25",
+      "date": "2026-06-05",
+      "type": "law",
+      "theme": "social",
+      "title": "健康保険法等の一部を改正する法律",
+      "originalTitle": "健康保険法等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月13日に提出、4月28日に衆議院で可決、5月29日に参議院で可決、6月5日に公布されました（法律第31号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1FDE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109025.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-26": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1FF2.htm",
+    "events": [
+      {
+        "date": "2026-03-13",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-19",
+        "at": 2,
+        "text": "衆議院の経済産業委員会に付託"
+      },
+      {
+        "date": "2026-06-02",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-08",
+        "at": 2,
+        "text": "参議院の経済産業委員会に付託"
+      },
+      {
+        "date": "2026-06-12",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-19",
+        "at": 4,
+        "text": "公布（法律第41号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-26",
+      "date": "2026-06-19",
+      "type": "law",
+      "theme": "industry",
+      "title": "産業技術力強化法の一部を改正する法律",
+      "originalTitle": "産業技術力強化法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月13日に提出、6月2日に衆議院で可決、6月12日に参議院で可決、6月19日に公布されました（法律第41号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1FF2.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109026.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-30": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE20F6.htm",
+    "events": [
+      {
+        "date": "2026-03-19",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-28",
+        "at": 2,
+        "text": "衆議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-05-19",
+        "at": 2,
+        "text": "衆議院で修正"
+      },
+      {
+        "date": "2026-05-27",
+        "at": 2,
+        "text": "参議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-06-10",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-17",
+        "at": 4,
+        "text": "公布（法律第38号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-30",
+      "date": "2026-06-17",
+      "type": "law",
+      "theme": "defense",
+      "title": "経済施策を一体的に講ずることによる安全保障の確保の推進に関する法律及び株式会社国際協力銀行法の一部を改正する法律",
+      "originalTitle": "経済施策を一体的に講ずることによる安全保障の確保の推進に関する法律及び株式会社国際協力銀行法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月19日に提出、5月19日に衆議院で修正、6月10日に参議院で可決、6月17日に公布されました（法律第38号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE20F6.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109030.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-36": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE21C6.htm",
+    "events": [
+      {
+        "date": "2026-03-24",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-09",
+        "at": 2,
+        "text": "衆議院の経済産業委員会に付託"
+      },
+      {
+        "date": "2026-06-25",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-06",
+        "at": 2,
+        "text": "参議院の経済産業委員会に付託"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-24",
+        "at": 4,
+        "text": "公布（法律第68号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-36",
+      "date": "2026-07-24",
+      "type": "law",
+      "theme": "other",
+      "title": "電気事業法の一部を改正する法律",
+      "originalTitle": "電気事業法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月24日に提出、6月25日に衆議院で可決、7月17日に参議院で可決、7月24日に公布されました（法律第68号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE21C6.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109036.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-3": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE14D6.htm",
+    "events": [
+      {
+        "date": "2026-02-20",
+        "at": 3,
+        "text": "提出"
+      },
+      {
+        "date": "2026-03-05",
+        "at": 3,
+        "text": "衆議院の財務金融委員会に付託"
+      },
+      {
+        "date": "2026-03-13",
+        "at": 3,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-03-23",
+        "at": 3,
+        "text": "参議院の財政金融委員会に付託"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 4,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 4,
+        "text": "公布（法律第12号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-3",
+      "date": "2026-03-31",
+      "type": "tax",
+      "theme": "whole",
+      "title": "所得税法等の一部を改正する法律",
+      "originalTitle": "所得税法等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。2月20日に提出、3月13日に衆議院で可決、3月31日に参議院で可決、3月31日に公布されました（法律第12号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "要望",
+          "与党大綱",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE14D6.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109003.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-4": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE14DA.htm",
+    "events": [
+      {
+        "date": "2026-02-20",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-03-05",
+        "at": 2,
+        "text": "衆議院の総務委員会に付託"
+      },
+      {
+        "date": "2026-03-13",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-03-23",
+        "at": 2,
+        "text": "参議院の総務委員会に付託"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 4,
+        "text": "公布（法律第2号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-4",
+      "date": "2026-03-31",
+      "type": "law",
+      "theme": "other",
+      "title": "地方税法等の一部を改正する法律",
+      "originalTitle": "地方税法等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。2月20日に提出、3月13日に衆議院で可決、3月31日に参議院で可決、3月31日に公布されました（法律第2号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE14DA.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109004.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-6": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE14E2.htm",
+    "events": [
+      {
+        "date": "2026-02-20",
+        "at": 3,
+        "text": "提出"
+      },
+      {
+        "date": "2026-03-05",
+        "at": 3,
+        "text": "衆議院の財務金融委員会に付託"
+      },
+      {
+        "date": "2026-03-13",
+        "at": 3,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-03-25",
+        "at": 3,
+        "text": "参議院の財政金融委員会に付託"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 4,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 4,
+        "text": "公布（法律第5号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-6",
+      "date": "2026-03-31",
+      "type": "tax",
+      "theme": "whole",
+      "title": "関税定率法等の一部を改正する法律",
+      "originalTitle": "関税定率法等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。2月20日に提出、3月13日に衆議院で可決、3月31日に参議院で可決、3月31日に公布されました（法律第5号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "要望",
+          "与党大綱",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE14E2.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109006.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-64": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2B16.htm",
+    "events": [
+      {
+        "date": "2026-06-30",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-07-09",
+        "at": 2,
+        "text": "衆議院の議院運営委員会に付託"
+      },
+      {
+        "date": "2026-07-10",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-14",
+        "at": 2,
+        "text": "参議院の皇室典範等の一部を改正する法律案特別委員会に付託"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-24",
+        "at": 4,
+        "text": "公布（法律第66号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-64",
+      "date": "2026-07-24",
+      "type": "law",
+      "theme": "other",
+      "title": "皇室典範等の一部を改正する法律",
+      "originalTitle": "皇室典範等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。6月30日に提出、7月10日に衆議院で可決、7月17日に参議院で可決、7月24日に公布されました（法律第66号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2B16.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109064.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-1": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE14CE.htm",
+    "events": [
+      {
+        "date": "2026-02-20",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-03-05",
+        "at": 2,
+        "text": "衆議院の財務金融委員会に付託"
+      },
+      {
+        "date": "2026-03-13",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-03-23",
+        "at": 2,
+        "text": "参議院の財政金融委員会に付託"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 4,
+        "text": "公布（法律第13号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-1",
+      "date": "2026-03-31",
+      "type": "law",
+      "theme": "debt",
+      "title": "財政運営に必要な財源の確保を図るための公債の発行の特例に関する法律の一部を改正する法律",
+      "originalTitle": "財政運営に必要な財源の確保を図るための公債の発行の特例に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。2月20日に提出、3月13日に衆議院で可決、3月31日に参議院で可決、3月31日に公布されました（法律第13号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE14CE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109001.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-5": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE14DE.htm",
+    "events": [
+      {
+        "date": "2026-02-20",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-03-05",
+        "at": 2,
+        "text": "衆議院の総務委員会に付託"
+      },
+      {
+        "date": "2026-03-13",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-03-23",
+        "at": 2,
+        "text": "参議院の総務委員会に付託"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 4,
+        "text": "公布（法律第3号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-5",
+      "date": "2026-03-31",
+      "type": "law",
+      "theme": "local",
+      "title": "地方交付税法等の一部を改正する法律",
+      "originalTitle": "地方交付税法等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。2月20日に提出、3月13日に衆議院で可決、3月31日に参議院で可決、3月31日に公布されました（法律第3号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE14DE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109005.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-7": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1506.htm",
+    "events": [
+      {
+        "date": "2026-02-27",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-09",
+        "at": 2,
+        "text": "衆議院の財務金融委員会に付託"
+      },
+      {
+        "date": "2026-04-16",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-04-20",
+        "at": 2,
+        "text": "参議院の財政金融委員会に付託"
+      },
+      {
+        "date": "2026-04-24",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-05-07",
+        "at": 4,
+        "text": "公布（法律第15号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-7",
+      "date": "2026-05-07",
+      "type": "law",
+      "theme": "other",
+      "title": "金融機能の強化のための特別措置に関する法律等の一部を改正する法律",
+      "originalTitle": "金融機能の強化のための特別措置に関する法律等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。2月27日に提出、4月16日に衆議院で可決、4月24日に参議院で可決、5月7日に公布されました（法律第15号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1506.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109007.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-8": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE151A.htm",
+    "events": [
+      {
+        "date": "2026-02-27",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-03-05",
+        "at": 2,
+        "text": "衆議院の文部科学委員会に付託"
+      },
+      {
+        "date": "2026-03-13",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-03-23",
+        "at": 2,
+        "text": "参議院の文教科学委員会に付託"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 4,
+        "text": "公布（法律第8号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-8",
+      "date": "2026-03-31",
+      "type": "law",
+      "theme": "edu",
+      "title": "高等学校等就学支援金の支給に関する法律の一部を改正する法律",
+      "originalTitle": "高等学校等就学支援金の支給に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。2月27日に提出、3月13日に衆議院で可決、3月31日に参議院で可決、3月31日に公布されました（法律第8号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE151A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109008.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-11": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1596.htm",
+    "events": [
+      {
+        "date": "2026-03-03",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-03-10",
+        "at": 2,
+        "text": "衆議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-03-13",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-03-23",
+        "at": 2,
+        "text": "参議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 4,
+        "text": "公布（法律第10号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-11",
+      "date": "2026-03-31",
+      "type": "law",
+      "theme": "industry",
+      "title": "農業構造転換の推進に必要な施策の集中的な実施の財源に充てるための日本中央競馬会の国庫納付金の納付に関する臨時措置法",
+      "originalTitle": "農業構造転換の推進に必要な施策の集中的な実施の財源に充てるための日本中央競馬会の国庫納付金の納付に関する臨時措置法案",
+      "summary": "内閣提出の法案です。3月3日に提出、3月13日に衆議院で可決、3月31日に参議院で可決、3月31日に公布されました（法律第10号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1596.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109011.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-12": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE15AA.htm",
+    "events": [
+      {
+        "date": "2026-03-03",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-03-10",
+        "at": 2,
+        "text": "衆議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-03-13",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-03-23",
+        "at": 2,
+        "text": "参議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 4,
+        "text": "公布（法律第11号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-12",
+      "date": "2026-03-31",
+      "type": "law",
+      "theme": "other",
+      "title": "日本中央競馬会法の一部を改正する法律",
+      "originalTitle": "日本中央競馬会法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月3日に提出、3月13日に衆議院で可決、3月31日に参議院で可決、3月31日に公布されました（法律第11号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE15AA.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109012.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-10": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1582.htm",
+    "events": [
+      {
+        "date": "2026-03-03",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-03-06",
+        "at": 2,
+        "text": "衆議院の外務委員会に付託"
+      },
+      {
+        "date": "2026-03-13",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-03-23",
+        "at": 2,
+        "text": "参議院の外交防衛委員会に付託"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 4,
+        "text": "公布（法律第1号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-10",
+      "date": "2026-03-31",
+      "type": "law",
+      "theme": "other",
+      "title": "在外公館の名称及び位置並びに在外公館に勤務する外務公務員の給与に関する法律の一部を改正する法律",
+      "originalTitle": "在外公館の名称及び位置並びに在外公館に勤務する外務公務員の給与に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月3日に提出、3月13日に衆議院で可決、3月31日に参議院で可決、3月31日に公布されました（法律第1号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1582.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109010.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 56,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-15": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE163A.htm",
+    "events": [
+      {
+        "date": "2026-03-06",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-14",
+        "at": 2,
+        "text": "衆議院の経済産業委員会に付託"
+      },
+      {
+        "date": "2026-05-14",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-20",
+        "at": 2,
+        "text": "参議院の経済産業委員会に付託"
+      },
+      {
+        "date": "2026-05-29",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-05",
+        "at": 4,
+        "text": "公布（法律第29号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-15",
+      "date": "2026-06-05",
+      "type": "law",
+      "theme": "industry",
+      "title": "経済社会情勢の変化を踏まえた企業の事業活動の持続的な発展を図るための産業競争力強化法等の一部を改正する法律",
+      "originalTitle": "経済社会情勢の変化を踏まえた企業の事業活動の持続的な発展を図るための産業競争力強化法等の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月6日に提出、5月14日に衆議院で可決、5月29日に参議院で可決、6月5日に公布されました（法律第29号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE163A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109015.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-17": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1662.htm",
+    "events": [
+      {
+        "date": "2026-03-06",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-09",
+        "at": 2,
+        "text": "衆議院の環境委員会に付託"
+      },
+      {
+        "date": "2026-04-16",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-11",
+        "at": 2,
+        "text": "参議院の環境委員会に付託"
+      },
+      {
+        "date": "2026-05-15",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-05-22",
+        "at": 4,
+        "text": "公布（法律第22号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-17",
+      "date": "2026-05-22",
+      "type": "law",
+      "theme": "other",
+      "title": "環境省設置法の一部を改正する法律",
+      "originalTitle": "環境省設置法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月6日に提出、4月16日に衆議院で可決、5月15日に参議院で可決、5月22日に公布されました（法律第22号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1662.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109017.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-19": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1F02.htm",
+    "events": [
+      {
+        "date": "2026-03-10",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-09",
+        "at": 2,
+        "text": "衆議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-04-16",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-04-20",
+        "at": 2,
+        "text": "参議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-04-24",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-05-07",
+        "at": 4,
+        "text": "公布（法律第14号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-19",
+      "date": "2026-05-07",
+      "type": "law",
+      "theme": "other",
+      "title": "裁判所職員定員法の一部を改正する法律",
+      "originalTitle": "裁判所職員定員法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月10日に提出、4月16日に衆議院で可決、4月24日に参議院で可決、5月7日に公布されました（法律第14号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1F02.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109019.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-21": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1F2A.htm",
+    "events": [
+      {
+        "date": "2026-03-10",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-07",
+        "at": 2,
+        "text": "衆議院の外務委員会に付託"
+      },
+      {
+        "date": "2026-04-14",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-04-20",
+        "at": 2,
+        "text": "参議院の外交防衛委員会に付託"
+      },
+      {
+        "date": "2026-04-24",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-05-07",
+        "at": 4,
+        "text": "公布（法律第19号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-21",
+      "date": "2026-05-07",
+      "type": "law",
+      "theme": "other",
+      "title": "旅券法の一部を改正する法律",
+      "originalTitle": "旅券法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月10日に提出、4月14日に衆議院で可決、4月24日に参議院で可決、5月7日に公布されました（法律第19号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1F2A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109021.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-24": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1FCA.htm",
+    "events": [
+      {
+        "date": "2026-03-13",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-02",
+        "at": 2,
+        "text": "衆議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-04-23",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-08",
+        "at": 2,
+        "text": "参議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-05-27",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-03",
+        "at": 4,
+        "text": "公布（法律第28号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-24",
+      "date": "2026-06-03",
+      "type": "law",
+      "theme": "other",
+      "title": "国家情報会議設置法",
+      "originalTitle": "国家情報会議設置法案",
+      "summary": "内閣提出の法案です。3月13日に提出、4月23日に衆議院で可決、5月27日に参議院で可決、6月3日に公布されました（法律第28号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1FCA.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109024.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-28": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE209E.htm",
+    "events": [
+      {
+        "date": "2026-03-17",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-08",
+        "at": 2,
+        "text": "衆議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-04-16",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-04-20",
+        "at": 2,
+        "text": "参議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-04-24",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-05-07",
+        "at": 4,
+        "text": "公布（法律第16号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-28",
+      "date": "2026-05-07",
+      "type": "law",
+      "theme": "industry",
+      "title": "農林中央金庫法の一部を改正する法律",
+      "originalTitle": "農林中央金庫法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月17日に提出、4月16日に衆議院で可決、4月24日に参議院で可決、5月7日に公布されました（法律第16号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE209E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109028.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-29": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE20B2.htm",
+    "events": [
+      {
+        "date": "2026-03-17",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-08",
+        "at": 2,
+        "text": "衆議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-04-16",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-04-20",
+        "at": 2,
+        "text": "参議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-04-24",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-05-07",
+        "at": 4,
+        "text": "公布（法律第17号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-29",
+      "date": "2026-05-07",
+      "type": "law",
+      "theme": "industry",
+      "title": "農業近代化資金融通法の一部を改正する法律",
+      "originalTitle": "農業近代化資金融通法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月17日に提出、4月16日に衆議院で可決、4月24日に参議院で可決、5月7日に公布されました（法律第17号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE20B2.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109029.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-31": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2162.htm",
+    "events": [
+      {
+        "date": "2026-03-24",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-19",
+        "at": 2,
+        "text": "衆議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-05-26",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-10",
+        "at": 2,
+        "text": "参議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-06-17",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-24",
+        "at": 4,
+        "text": "公布（法律第47号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-31",
+      "date": "2026-06-24",
+      "type": "law",
+      "theme": "other",
+      "title": "重要施設の周辺地域の上空における小型無人機等の飛行の禁止に関する法律の一部を改正する法律",
+      "originalTitle": "重要施設の周辺地域の上空における小型無人機等の飛行の禁止に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月24日に提出、5月26日に衆議院で可決、6月17日に参議院で可決、6月24日に公布されました（法律第47号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2162.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109031.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-32": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2176.htm",
+    "events": [
+      {
+        "date": "2026-03-24",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-08",
+        "at": 2,
+        "text": "衆議院の総務委員会に付託"
+      },
+      {
+        "date": "2026-04-16",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-04-20",
+        "at": 2,
+        "text": "参議院の総務委員会に付託"
+      },
+      {
+        "date": "2026-04-24",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-05-07",
+        "at": 4,
+        "text": "公布（法律第18号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-32",
+      "date": "2026-05-07",
+      "type": "law",
+      "theme": "other",
+      "title": "株式会社海外通信・放送・郵便事業支援機構法の一部を改正する法律",
+      "originalTitle": "株式会社海外通信・放送・郵便事業支援機構法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月24日に提出、4月16日に衆議院で可決、4月24日に参議院で可決、5月7日に公布されました（法律第18号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2176.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109032.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-34": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE219E.htm",
+    "events": [
+      {
+        "date": "2026-03-24",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-25",
+        "at": 2,
+        "text": "衆議院の総務委員会に付託"
+      },
+      {
+        "date": "2026-06-02",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-08",
+        "at": 2,
+        "text": "参議院の総務委員会に付託"
+      },
+      {
+        "date": "2026-06-12",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-19",
+        "at": 4,
+        "text": "公布（法律第42号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-34",
+      "date": "2026-06-19",
+      "type": "law",
+      "theme": "other",
+      "title": "郵便法及び民間事業者による信書の送達に関する法律の一部を改正する法律",
+      "originalTitle": "郵便法及び民間事業者による信書の送達に関する法律の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月24日に提出、6月2日に衆議院で可決、6月12日に参議院で可決、6月19日に公布されました（法律第42号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE219E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109034.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-42": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE24AA.htm",
+    "events": [
+      {
+        "date": "2026-03-31",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-13",
+        "at": 2,
+        "text": "参議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-04-17",
+        "at": 2,
+        "text": "参議院で可決"
+      },
+      {
+        "date": "2026-06-16",
+        "at": 2,
+        "text": "衆議院の法務委員会に付託"
+      },
+      {
+        "date": "2026-06-25",
+        "at": 3,
+        "text": "衆議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-01",
+        "at": 4,
+        "text": "公布（法律第52号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-42",
+      "date": "2026-07-01",
+      "type": "law",
+      "theme": "infra",
+      "title": "自動車の運転により人を死傷させる行為等の処罰に関する法律及び道路交通法の一部を改正する法律",
+      "originalTitle": "自動車の運転により人を死傷させる行為等の処罰に関する法律及び道路交通法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。3月31日に提出、4月17日に参議院で可決、6月25日に衆議院で可決、7月1日に公布されました（法律第52号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE24AA.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109042.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-46": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE25B2.htm",
+    "events": [
+      {
+        "date": "2026-04-03",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-08",
+        "at": 2,
+        "text": "衆議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-06-19",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-08",
+        "at": 2,
+        "text": "参議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-24",
+        "at": 4,
+        "text": "公布（法律第71号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-46",
+      "date": "2026-07-24",
+      "type": "law",
+      "theme": "other",
+      "title": "重要品種の育成及びその種苗の生産の振興に関する法律",
+      "originalTitle": "重要品種の育成及びその種苗の生産の振興に関する法律案",
+      "summary": "内閣提出の法案です。4月3日に提出、6月19日に衆議院で可決、7月17日に参議院で可決、7月24日に公布されました（法律第71号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE25B2.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109046.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:kaku-221-47": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE25C6.htm",
+    "events": [
+      {
+        "date": "2026-04-03",
+        "at": 2,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-08",
+        "at": 2,
+        "text": "衆議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-06-19",
+        "at": 2,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-08",
+        "at": 2,
+        "text": "参議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 3,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-24",
+        "at": 4,
+        "text": "公布（法律第72号）"
+      }
+    ],
+    "item": {
+      "id": "gian:kaku-221-47",
+      "date": "2026-07-24",
+      "type": "law",
+      "theme": "other",
+      "title": "種苗法の一部を改正する法律",
+      "originalTitle": "種苗法の一部を改正する法律案",
+      "summary": "内閣提出の法案です。4月3日に提出、6月19日に衆議院で可決、7月17日に参議院で可決、7月24日に公布されました（法律第72号）。",
+      "ministry": "内閣提出の法案",
+      "stage": {
+        "steps": [
+          "検討",
+          "閣議決定",
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 4,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE25C6.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22109047.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 78,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-4": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1E6A.htm",
+    "events": [
+      {
+        "date": "2026-03-10",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-03-13",
+        "at": 0,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-03-30",
+        "at": 0,
+        "text": "参議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 2,
+        "text": "公布（法律第9号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-4",
+      "date": "2026-03-31",
+      "type": "law",
+      "theme": "other",
+      "title": "運輸事業の振興の助成に関する法律の一部を改正する法律",
+      "originalTitle": "運輸事業の振興の助成に関する法律の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案です。3月10日に提出、3月13日に衆議院で可決、3月31日に参議院で可決、3月31日に公布されました（法律第9号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1E6A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105004.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-5": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1F66.htm",
+    "events": [
+      {
+        "date": "2026-03-12",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-03-13",
+        "at": 0,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-03-30",
+        "at": 0,
+        "text": "参議院の災害対策及び東日本大震災復興特別委員会に付託"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-03-31",
+        "at": 2,
+        "text": "公布（法律第4号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-5",
+      "date": "2026-03-31",
+      "type": "law",
+      "theme": "infra",
+      "title": "地震防災対策特別措置法の一部を改正する法律",
+      "originalTitle": "地震防災対策特別措置法の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案です。3月12日に提出、3月13日に衆議院で可決、3月31日に参議院で可決、3月31日に公布されました（法律第4号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE1F66.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105005.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-8": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE280E.htm",
+    "events": [
+      {
+        "date": "2026-04-22",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-04-23",
+        "at": 0,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-18",
+        "at": 0,
+        "text": "参議院の農林水産委員会に付託"
+      },
+      {
+        "date": "2026-05-20",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-05-27",
+        "at": 2,
+        "text": "公布（法律第24号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-8",
+      "date": "2026-05-27",
+      "type": "law",
+      "theme": "other",
+      "title": "食育基本法の一部を改正する法律",
+      "originalTitle": "食育基本法の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案です。4月22日に提出、4月23日に衆議院で可決、5月20日に参議院で可決、5月27日に公布されました（法律第24号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE280E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105008.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-10": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE28CA.htm",
+    "events": [
+      {
+        "date": "2026-05-26",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-05-26",
+        "at": 0,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-05-28",
+        "at": 0,
+        "text": "参議院の議院運営委員会に付託"
+      },
+      {
+        "date": "2026-05-29",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-05-29",
+        "at": 2,
+        "text": "公布（法律第26号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-10",
+      "date": "2026-05-29",
+      "type": "law",
+      "theme": "other",
+      "title": "国会議員の歳費、旅費及び手当等に関する法律の一部を改正する法律",
+      "originalTitle": "国会議員の歳費、旅費及び手当等に関する法律の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案です。5月26日に提出、5月26日に衆議院で可決、5月29日に参議院で可決、5月29日に公布されました（法律第26号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE28CA.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105010.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-11": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE28DE.htm",
+    "events": [
+      {
+        "date": "2026-06-05",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-10",
+        "at": 0,
+        "text": "衆議院の憲法審査会委員会に付託"
+      },
+      {
+        "date": "2026-06-19",
+        "at": 0,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-23",
+        "at": 0,
+        "text": "参議院の憲法審査会委員会に付託"
+      },
+      {
+        "date": "2026-07-24",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-31",
+        "at": 2,
+        "text": "公布（法律第73号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-11",
+      "date": "2026-07-31",
+      "type": "law",
+      "theme": "other",
+      "title": "日本国憲法の改正手続に関する法律の一部を改正する法律",
+      "originalTitle": "日本国憲法の改正手続に関する法律の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案です。6月5日に提出、6月19日に衆議院で可決、7月24日に参議院で可決、7月31日に公布されました（法律第73号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE28DE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105011.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-13": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE28F6.htm",
+    "events": [
+      {
+        "date": "2026-06-11",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-16",
+        "at": 0,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-17",
+        "at": 0,
+        "text": "参議院の総務委員会に付託"
+      },
+      {
+        "date": "2026-06-19",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-25",
+        "at": 2,
+        "text": "公布（法律第50号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-13",
+      "date": "2026-06-25",
+      "type": "law",
+      "theme": "other",
+      "title": "郵政民営化法等の一部を改正する法律",
+      "originalTitle": "郵政民営化法等の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案です。6月11日に提出、6月16日に衆議院で可決、6月19日に参議院で可決、6月25日に公布されました（法律第50号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE28F6.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105013.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-15": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE293E.htm",
+    "events": [
+      {
+        "date": "2026-06-16",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-16",
+        "at": 0,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-06-18",
+        "at": 0,
+        "text": "参議院の議院運営委員会に付託"
+      },
+      {
+        "date": "2026-06-19",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-06-25",
+        "at": 2,
+        "text": "公布（法律第49号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-15",
+      "date": "2026-06-25",
+      "type": "law",
+      "theme": "other",
+      "title": "国立国会図書館法及び国立国会図書館法の規定により行政各部門に置かれる支部図書館及びその職員に関する法律の一部を改正する法律",
+      "originalTitle": "国立国会図書館法及び国立国会図書館法の規定により行政各部門に置かれる支部図書館及びその職員に関する法律の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案です。6月16日に提出、6月16日に衆議院で可決、6月19日に参議院で可決、6月25日に公布されました（法律第49号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE293E.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105015.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-18": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE29A2.htm",
+    "events": [
+      {
+        "date": "2026-06-16",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-23",
+        "at": 0,
+        "text": "衆議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-06-30",
+        "at": 0,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-07",
+        "at": 0,
+        "text": "参議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-24",
+        "at": 2,
+        "text": "公布（法律第69号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-18",
+      "date": "2026-07-24",
+      "type": "law",
+      "theme": "other",
+      "title": "国旗の損壊等の処罰に関する法律",
+      "originalTitle": "国旗の損壊等の処罰に関する法律案",
+      "summary": "衆議院議員提出の法案です。6月16日に提出、6月30日に衆議院で可決、7月17日に参議院で可決、7月24日に公布されました（法律第69号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE29A2.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105018.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-22": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2A26.htm",
+    "events": [
+      {
+        "date": "2026-06-24",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-25",
+        "at": 0,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-06",
+        "at": 0,
+        "text": "参議院の内閣委員会に付託"
+      },
+      {
+        "date": "2026-07-08",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-15",
+        "at": 2,
+        "text": "公布（法律第54号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-22",
+      "date": "2026-07-15",
+      "type": "law",
+      "theme": "other",
+      "title": "有人国境離島地域の保全及び特定有人国境離島地域に係る地域社会の維持に関する特別措置法の一部を改正する法律",
+      "originalTitle": "有人国境離島地域の保全及び特定有人国境離島地域に係る地域社会の維持に関する特別措置法の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案です。6月24日に提出、6月25日に衆議院で可決、7月8日に参議院で可決、7月15日に公布されました（法律第54号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2A26.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105022.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-23": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2A2A.htm",
+    "events": [
+      {
+        "date": "2026-06-24",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-25",
+        "at": 0,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-13",
+        "at": 0,
+        "text": "参議院の文教科学委員会に付託"
+      },
+      {
+        "date": "2026-07-15",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-23",
+        "at": 2,
+        "text": "公布（法律第63号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-23",
+      "date": "2026-07-23",
+      "type": "law",
+      "theme": "edu",
+      "title": "高等学校の定時制教育及び通信教育振興法の一部を改正する法律",
+      "originalTitle": "高等学校の定時制教育及び通信教育振興法の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案です。6月24日に提出、6月25日に衆議院で可決、7月15日に参議院で可決、7月23日に公布されました（法律第63号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2A2A.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105023.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-26": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2AAA.htm",
+    "events": [
+      {
+        "date": "2026-06-24",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-25",
+        "at": 0,
+        "text": "衆議院の政治改革に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-06-26",
+        "at": 0,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-09",
+        "at": 0,
+        "text": "参議院の政治改革に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-07-13",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-17",
+        "at": 2,
+        "text": "公布（法律第58号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-26",
+      "date": "2026-07-17",
+      "type": "law",
+      "theme": "other",
+      "title": "公職選挙法及び特定電気通信による情報の流通によって発生する権利侵害等への対処に関する法律の一部を改正する法律",
+      "originalTitle": "公職選挙法及び特定電気通信による情報の流通によって発生する権利侵害等への対処に関する法律の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案です。6月24日に提出、6月26日に衆議院で可決、7月13日に参議院で可決、7月17日に公布されました（法律第58号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2AAA.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105026.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-27": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2ACE.htm",
+    "events": [
+      {
+        "date": "2026-06-24",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-06-26",
+        "at": 0,
+        "text": "衆議院の地域活性化・こども政策・デジタル社会形成に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-07-15",
+        "at": 0,
+        "text": "衆議院で修正"
+      },
+      {
+        "date": "2026-07-21",
+        "at": 0,
+        "text": "参議院の沖縄・北方問題及び地方に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-07-24",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-31",
+        "at": 2,
+        "text": "公布（法律第78号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-27",
+      "date": "2026-07-31",
+      "type": "law",
+      "theme": "other",
+      "title": "国家社会機能継続性確保施策及び副首都の整備に係る施策の推進に関する法律",
+      "originalTitle": "国家社会機能継続性確保施策及び副首都の整備に係る施策の推進に関する法律案",
+      "summary": "衆議院議員提出の法案です。6月24日に提出、7月15日に衆議院で修正、7月24日に参議院で可決、7月31日に公布されました（法律第78号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2ACE.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105027.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-29": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2BCA.htm",
+    "events": [
+      {
+        "date": "2026-07-10",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-07-14",
+        "at": 0,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-21",
+        "at": 0,
+        "text": "参議院のこども・子育て・若者活躍に関する特別委員会に付託"
+      },
+      {
+        "date": "2026-07-24",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-31",
+        "at": 2,
+        "text": "公布（法律第77号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-29",
+      "date": "2026-07-31",
+      "type": "law",
+      "theme": "social",
+      "title": "医療的ケア児及びその家族に対する支援に関する法律の一部を改正する法律",
+      "originalTitle": "医療的ケア児及びその家族に対する支援に関する法律の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案です。7月10日に提出、7月14日に衆議院で可決、7月24日に参議院で可決、7月31日に公布されました（法律第77号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2BCA.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105029.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
+      "enriched": "rules"
+    }
+  },
+  "gian:shu-221-38": {
+    "status": "成立",
+    "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2CF6.htm",
+    "events": [
+      {
+        "date": "2026-07-22",
+        "at": 0,
+        "text": "提出"
+      },
+      {
+        "date": "2026-07-22",
+        "at": 0,
+        "text": "参議院の国土交通委員会に付託"
+      },
+      {
+        "date": "2026-07-22",
+        "at": 0,
+        "text": "衆議院で可決"
+      },
+      {
+        "date": "2026-07-24",
+        "at": 1,
+        "text": "参議院で可決し、成立"
+      },
+      {
+        "date": "2026-07-31",
+        "at": 2,
+        "text": "公布（法律第74号）"
+      }
+    ],
+    "item": {
+      "id": "gian:shu-221-38",
+      "date": "2026-07-31",
+      "type": "law",
+      "theme": "infra",
+      "title": "建築士法の一部を改正する法律",
+      "originalTitle": "建築士法の一部を改正する法律案",
+      "summary": "衆議院議員提出の法案です。7月22日に提出、7月22日に衆議院で可決、7月24日に参議院で可決、7月31日に公布されました（法律第74号）。",
+      "ministry": "衆議院議員提出の法案",
+      "stage": {
+        "steps": [
+          "国会審議",
+          "成立",
+          "公布",
+          "施行"
+        ],
+        "index": 2,
+        "label": "公布"
+      },
+      "links": [
+        {
+          "name": "衆議院 議案経過",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/keika/1DE2CF6.htm"
+        },
+        {
+          "name": "法案の本文",
+          "url": "https://www.shugiin.go.jp/internet/itdb_gian.nsf/html/gian/honbun/g22105038.htm"
+        }
+      ],
+      "sourceId": "shugiin",
+      "firstSeen": "2026-12-31T19:24:00.000Z",
+      "importance": 70,
       "enriched": "rules"
     }
   }
