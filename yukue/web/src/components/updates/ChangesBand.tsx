@@ -48,7 +48,7 @@ export function ChangesBand({ page, today }: { page: ChangesPage; today: string 
   const show = (l: Lead): void => {
     store.showChange(l.row.key);
     requestAnimationFrame(() => {
-      const head = document.getElementById(rowId(l.row.key))?.querySelector<HTMLElement>('h3');
+      const head = document.getElementById(rowId(l.row.key))?.querySelector<HTMLElement>('.chg-n :is(h3, h4)');
       if (head) focusQuietly(head);
     });
   };

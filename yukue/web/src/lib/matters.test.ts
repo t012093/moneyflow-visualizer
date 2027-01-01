@@ -243,9 +243,9 @@ describe('次の節目・次の段階の言い方（nextWord）：ウォッチ�
       short: '日付は未記録・12月4日（金）に閣議で公布を決定'
     });
     const twice = matter({ ...decided, events: [...decided.events, { date: '2026-12-11', at: 3, text: CABINET_PROMULGATION }] });
-    expect(nextWord(twice, TODAY)?.note).toMatch(/。12月11日（金）の閣議で、公布が決定されました。$/);
+    expect(nextWord(twice, TODAY)).toMatchObject({ note: expect.stringMatching(/。12月11日（金）の閣議で、公布が決定されました。$/) });
     // 年がちがえば年も書く（日付の書き方は lib/dates.ts の dayText。docs/dates.md の「文と一覧の日」）
-    expect(nextWord(decided, '2027-01-05')?.note).toMatch(/。2026年12月4日（金）の閣議で/);
+    expect(nextWord(decided, '2027-01-05')).toMatchObject({ note: expect.stringMatching(/。2026年12月4日（金）の閣議で/) });
     expect(nextWord(decided, '2027-01-05')).toMatchObject({ short: '日付は未記録・2026年12月4日（金）に閣議で公布を決定' });
   });
 
@@ -364,6 +364,22 @@ describe('人が書いた動きから引くもの：3つの答え・次の段階
     // 次の節目があれば、それを先に。公布を待つ法律は、いままでどおり、公布の日の記録のこと
     expect(nextWord({ ...m, next: { at: 2, when: '未定', what: '施行' } }, TODAY, by)).toMatchObject({ kind: 'next', when: '未定' });
     expect(nextWord({ ...m, steps: ['国会審議', '成立', '公布', '施行'] }, TODAY, by)).toMatchObject({ what: '公布', note: `${PROMULGATION_UNDATED}。` });
+  });
+
+  it('公布された法律は、次の段階（施行）ではなく、書いてある「いつから」を言う。始まったこと（施行）は、記録に入らないので', () => {
+    const { m: law, by } = withHand(hand('curated:b', '2026-12-18', FUTURE));
+    const m = { ...law, steps: ['国会審議', '成立', '公布', '施行'], cur: 2 } as Matter;
+    expect(nextSentence(m, TODAY, by)).toBe(`いつから：${FUTURE}`);
+    expect(nextWord(m, TODAY, by)).toEqual({ kind: 'start', when: FUTURE, short: FUTURE.slice(0, -1), ahead: true });
+    // もう始まった日の文も、そのまま。先のことではないと分かるように、印で言う
+    expect(nextWord(m, '2029-04-01', by)).toMatchObject({ kind: 'start', when: FUTURE, ahead: false });
+    // 税の法案の段階には「公布」が無い。公布の記録があれば、同じに扱う
+    const tax = { ...law, steps: ['国会審議', '成立', '施行'], cur: 1 } as Matter;
+    expect(nextWord(tax, TODAY, by)).toMatchObject({ kind: 'step', what: '施行' });
+    expect(nextWord({ ...tax, events: [...tax.events, { date: '2026-12-18', at: 1, text: '公布（法律第102号）' }] }, TODAY, by)).toMatchObject({ kind: 'start', when: FUTURE });
+    // 人が書いた動きが無ければ、いままでどおり。次の節目があれば、それを先に
+    expect(nextWord(m, TODAY)).toMatchObject({ kind: 'step', what: '施行', note: `${NEXT_UNDATED}。` });
+    expect(nextWord({ ...m, next: { at: 3, when: '未定', what: '施行' } }, TODAY, by)).toMatchObject({ kind: 'next' });
   });
 
   it('分かりやすい題は、国会の議案の案件だけ。同じ題なら出さない', () => {

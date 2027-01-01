@@ -60,10 +60,12 @@ function Track({ stops }: { stops: readonly TrackStop[] }) {
   );
 }
 
+/** 文の長さのもの（「18歳になったあとの、最初の3月31日まで」）は、額のように1行で右に寄せず、名前の横か下に、折って出す */
+const LONG_FACT = 20;
 /** 名前と額の並び。額の「→」は、読み上げでは「から」 */
 function FactList({ list }: { list: NonNullable<ChangeFact['list']> }) {
   return (
-    <ul className="chg-mm">
+    <ul className={list.some(x => x.v.length > LONG_FACT) ? 'chg-mm is-text' : 'chg-mm'}>
       {list.map(x => {
         const [a, b] = x.v.split(' → ');
         return (

@@ -32,7 +32,7 @@ describe('人が書いた動きから引くもの（実際のデータの、す�
     }
   });
 
-  it('「時期の記録は、まだありません」と言うのは、先の日を言う動きが無い案件だけ。過ぎた日だけの文は使わない', () => {
+  it('「時期の記録は、まだありません」と言うのは、先の日を言う動きが無い案件だけ。過ぎた日だけの文は使わない。公布された法律は、書いてある「いつから」を言う', () => {
     for (const m of matters.filter(x => hasStages(x) && !matterStop(x) && !x.next)) {
       const hand = handOf([m.id, ...m.updateIds]).find(u => u.qa);
       const when = hand?.qa?.when ?? '';
@@ -41,6 +41,11 @@ describe('人が書いた動きから引くもの（実際のデータの、す�
       const due = !later && !!hand && namesLaterDay(when, hand.date);
       const s = nextSentence(m, TODAY, upById);
       if (m.steps[m.cur + 1] === '公布' || !m.steps[m.cur + 1]) continue;
+      // 公布された法律：始まったこと（施行）は記録に入らないので、次の段階としては言わない（税の法案の段階には「公布」が無い）
+      if (when && m.steps[m.cur + 1] === '施行' && (m.steps[m.cur] === '公布' || m.events.some(e => e.text.startsWith('公布')))) {
+        expect(s, m.id).toBe(`いつから：${/。$/.test(when) ? when : `${when}。`}`);
+        continue;
+      }
       expect(s, m.id).toBe(`次の段階は「${m.steps[m.cur + 1]}」です。${later ? when : `${due ? NEXT_DUE : NEXT_UNDATED}。`}`);
     }
   });

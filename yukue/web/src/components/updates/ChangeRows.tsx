@@ -1,7 +1,8 @@
 /**
  * 「政策の動き」の行。
  *   ChangeRows … 変わること1つを、1行で：いつから ／ 何が・だれに ／ いくらから、いくらに ／ くわしく
- *   ChangeLines … 名前と、何が変わるかだけの、短い行（小さな法律、法律にならなかった案、中身をまだ書いていない法律と案）
+ *   ChangeLines … 名前と、何が変わるかだけの、短い行（決まったことの、のこりと小さな法律、法律にならなかった案、中身をまだ書いていない法律と案）。
+ *                 決まったことでは、いつからも（when）
  * どちらも、行のどこを押しても、その場で開く（押せるのは右はしの「くわしく」で、押せる所を行の全体に広げる：styles/changes.css）。
  */
 import { fileUnsure } from '../../data/fileState.ts';
@@ -33,12 +34,12 @@ export function RowToggle({ open, controls, of, onClick }: { open: boolean; cont
 }
 
 /** 始まる日が、2週間以内か（もうすぐ：朱） */
-const soonOf = (r: ChangeRow, today: string): boolean => {
+const soonOf = (r: Pick<ChangeRow, 'start'>, today: string): boolean => {
   const n = r.start?.state && r.start.sort ? daysBetween(today, r.start.sort) : null;
   return n !== null && n >= 0 && n <= NEAR_DAYS;
 };
 
-function Item({ r, first, talk, today }: { r: ChangeRow; first: boolean; talk: boolean; today: string }) {
+function Item({ r, first, talk, H, today }: { r: ChangeRow; first: boolean; talk: boolean; H: 'h3' | 'h4'; today: string }) {
   const { model } = useApp();
   const { c, u, m, name, start } = r;
   const [open, toggle] = useRowOpen(r.key, first);
@@ -48,9 +49,9 @@ function Item({ r, first, talk, today }: { r: ChangeRow; first: boolean; talk: b
       {/* 文書の順は、名前から（見出しへ移って読むと、いつから・いくらに、と続く）。見える場所は styles が決める */}
       <div className="chg-r">
         <div className="chg-n">
-          <h3>
+          <H>
             <Ja text={name} title />
-          </h3>
+          </H>
           {c.who && <P className="chg-w">{c.who}</P>}
         </div>
         {at && <StartDay at={at} soon={!talk && soonOf(r, today)} />}
@@ -64,13 +65,13 @@ function Item({ r, first, talk, today }: { r: ChangeRow; first: boolean; talk: b
   );
 }
 
-/** first は、はじめから開いておく行（帯の答えの行）。talk は、話し合いの続いている案（いつからの列に、いまどこで話し合っているか） */
-export function ChangeRows({ rows, first, talk = false, today, label, className }: { rows: readonly ChangeRow[]; first?: string | undefined; talk?: boolean; today: string; label?: string; className?: string }) {
+/** first は、はじめから開いておく行（帯の答えの行）。talk は、話し合いの続いている案（いつからの列に、いまどこで話し合っているか）。under は、上に小見出しがあるか（あれば、行の見出しを1つ下げる） */
+export function ChangeRows({ rows, first, talk = false, under = false, today, label, className }: { rows: readonly ChangeRow[]; first?: string | undefined; talk?: boolean; under?: boolean; today: string; label?: string; className?: string }) {
   if (!rows.length) return null;
   return (
     <ol className={className ? `chg-rows ${className}` : 'chg-rows'} aria-label={label}>
       {rows.map(r => (
-        <Item key={r.key} r={r} first={r.key === first} talk={talk} today={today} />
+        <Item key={r.key} r={r} first={r.key === first} talk={talk} H={under ? 'h4' : 'h3'} today={today} />
       ))}
     </ol>
   );
@@ -99,16 +100,17 @@ function LineOpen({ l, today, of }: { l: ChangeLine; today: string; of: string }
   return <UpdateOpen u={u} st={updateStage(u, m ?? undefined, fileUnsure(model.data, 'matters') !== null)} twin={twin} borrowed={!!borrowed} today={today} of={of} />;
 }
 
-function Line({ l, today }: { l: ChangeLine; today: string }) {
+function Line({ l, when, today }: { l: ChangeLine; when: boolean; today: string }) {
   const [open, toggle] = useRowOpen(l.key);
   // AIが書いた題は、題のあとの札と、ボタンの読み上げの名前の印で分かるように
   const ai = !l.c && !!l.u && aiTitle(l.u);
   const of = aiMarked(l.name, ai);
   // 何が変わるか・終わり方の書かれていない行は、題を横いっぱいに
   const bare = !l.to && !l.end;
+  const soon = when && soonOf(l, today);
   return (
     <li className="chg-l" id={rowId(l.key)}>
-      <div className={bare ? 'chg-lr is-bare' : 'chg-lr'}>
+      <div className={['chg-lr', bare && 'is-bare', when && 'is-when'].filter(Boolean).join(' ')}>
         <p className="chg-ln">
           <Ja text={l.name} title />
           {ai && (
@@ -118,6 +120,8 @@ function Line({ l, today }: { l: ChangeLine; today: string }) {
             </>
           )}
         </p>
+        {/* 「あと◯日」は、2週間以内のものだけ（それより先と、もう始まったものは、日付と小見出しで分かる） */}
+        {when && l.start && <StartDay at={soon ? l.start : { ...l.start, state: null }} soon={soon} />}
         {!bare && (
           <p className="chg-w">
             <Ja text={l.to} />
@@ -140,12 +144,12 @@ function Line({ l, today }: { l: ChangeLine; today: string }) {
   );
 }
 
-export function ChangeLines({ lines, today }: { lines: readonly ChangeLine[]; today: string }) {
+export function ChangeLines({ lines, when = false, today }: { lines: readonly ChangeLine[]; when?: boolean; today: string }) {
   if (!lines.length) return null;
   return (
     <ul className="chg-ls">
       {lines.map(l => (
-        <Line key={l.key} l={l} today={today} />
+        <Line key={l.key} l={l} when={when} today={today} />
       ))}
     </ul>
   );

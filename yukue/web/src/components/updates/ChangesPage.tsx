@@ -5,7 +5,7 @@
  */
 import type { ReactNode } from 'react';
 import { MOVES_LIST } from '../../content.ts';
-import type { ChangeLine, ChangeRow, ChangesPage as Page } from '../../lib/changes.ts';
+import { cutPart, lawParts, shortLine, type ChangeLine, type ChangeRow, type ChangesPage as Page, type LawPart } from '../../lib/changes.ts';
 import { dayText } from '../../lib/dates.ts';
 import { useStackedOnScreen } from '../../lib/hooks.ts';
 import { staleSetText } from '../../lib/stale.ts';
@@ -22,8 +22,8 @@ import { ChangesBand, SEC } from './ChangesBand.tsx';
 import { DayRows } from './DayRows.tsx';
 import { useRestOpen } from './openRows.ts';
 
-/** はじめから出す行の数（電話の幅／それより広い幅）。のこりは「ほかの◯本の法律を見る」などで */
-const FIRST = { done: [6, 10], gov: [5, 9], yet: [6, 10], say: [4, 5], day: [3, 5] } as const;
+/** はじめから出す行の数（電話の幅／それより広い幅）。のこりは「これから始まる、ほかの◯件を見る」などで */
+const FIRST = { done: [6, 10], begun: [3, 5], gov: [5, 9], yet: [6, 10], say: [4, 5], day: [3, 5] } as const;
 
 /** 1つだけをたたんでも、ボタンの行と高さは変わらない：1つなら、そのまま出す。more は、行のほかにもたたむものがあるか */
 function split<T>(list: readonly T[], limit: number, more = false): [T[], T[]] {
@@ -43,7 +43,7 @@ function splitBoth(rows: readonly ChangeRow[], lines: readonly ChangeLine[], lim
 
 /**
  * のこりをたたんだもの。中の行が指されたら開く。first は、はじめから開けておく（上に、出している行が無いとき）。
- * what は、ボタンのことば（「ほかの17本の法律」を見る）。どの節のものかも言う（ほかの節のボタンと、数が同じになっても、名前が分かれるように）。
+ * what は、ボタンのことば（「ほかの17件の案」を見る）。どの節のものかも言う（ほかの節のボタンと、数が同じになっても、名前が分かれるように）。
  * paper は、紙に刷る文（紙にはボタンを刷らないので、刷っていないものがあることを、文で）
  */
 function Rest({ name, what, paper, keys = [], first = false, children }: { name: string; what: string; paper: string; keys?: readonly string[]; first?: boolean; children: ReactNode }) {
@@ -84,38 +84,89 @@ const says = (...list: (string | false | null | undefined)[]): ReactNode =>
     </span>
   ));
 
-const bills = (rows: readonly ChangeRow[]): number => new Set(rows.map(r => r.u.id)).size;
 const keysOf = (...lists: (readonly { key: string }[])[]): string[] => lists.flatMap(list => list.map(x => x.key));
 
+/** 決まったことの、2つの分け。name は、のこりのたたみの名前。head は、小見出し（もう一方が無ければ、付けない）、order は並び、what は、のこりのボタンと紙の文 */
+const LAW_PARTS = {
+  ahead: { name: 'done', head: 'これから始まること', order: '始まる日が近い順', what: 'これから始まる', paper: 'これから始まること' },
+  begun: { name: 'begun', head: 'もう始まったこと', order: '新しく始まった順', what: 'もう始まった', paper: 'もう始まったこと' }
+} as const;
+
+/** 1つの分け。under は、小見出しを付けるか（付けないときは、並びを節の説明で言う） */
+function LawRows({ part, kind, max, under, first, today }: { part: LawPart; kind: keyof typeof LAW_PARTS; max: number; under: boolean; first?: string | undefined; today: string }) {
+  const { name, head, what, paper } = LAW_PARTS[kind];
+  const { groups } = part;
+  const { shown, rest, left } = cutPart(part, max);
+  const H = under ? 'h4' : 'h3';
+  const small = groups.map(g => (
+    <div className="chg-g" key={g.title}>
+      <H className="k-h3">{g.title}</H>
+      <ChangeLines lines={g.lines} when today={today} />
+    </div>
+  ));
+  const list = (
+    <>
+      <ChangeRows rows={shown} first={first} under={under} today={today} />
+      {left > 0 ? (
+        <Rest name={name} what={`${what}、${shown.length ? 'ほかの' : ''}${left}件`} paper={`${shown.length ? 'ほかに、' : ''}${paper}が、${left}件あります。`} keys={keysOf(rest, ...groups.map(g => g.lines))} first={!shown.length}>
+          {/* のこりは、さがしやすいように、いつから・何が・いくらに だけの短い行で */}
+          {rest.length > 0 && <ChangeLines lines={rest.map(shortLine)} when today={today} />}
+          {small}
+        </Rest>
+      ) : (
+        small
+      )}
+    </>
+  );
+  if (!under) return list;
+  return (
+    <div className="chg-pt">
+      <h3 className="k-h3">{head}</h3>
+      {shown.length > 1 && <P className="k-note">{orderOf(kind, rest.length > 0)}</P>}
+      {list}
+    </div>
+  );
+}
+/** 何を、どの順で出しているか。picked は、はじめから出す行を選んでいるか */
+const orderOf = (kind: keyof typeof LAW_PARTS, picked: boolean): string => `${picked ? '暮らしに広くかかわるものを、' : ''}${LAW_PARTS[kind].order}${picked ? 'に載せています' : 'です'}。`;
+
 function Laws({ page, wide, today }: { page: Page; wide: 0 | 1; today: string }) {
-  const { rows, groups, only, begun, n } = page.laws;
-  const [shown, rest] = split(rows, FIRST.done[wide], groups.length > 0);
-  const left = n - bills(shown);
+  const { rows, groups, only, from, n } = page.laws;
+  const parts = lawParts(page.laws);
+  const kinds = (['ahead', 'begun'] as const).filter(k => parts[k].rows.length + parts[k].groups.length > 0);
+  const under = kinds.length > 1;
+  const max = { ahead: FIRST.done[wide], begun: FIRST[under ? 'begun' : 'done'][wide] };
   // 帯で、その国会のことを言っていれば、くり返さない
-  const where = !only ? '国会でできた法律です。' : page.sessionNo === only.no ? null : today > only.to ? `${dayText(only.to, today)}に閉じた国会で、できた法律です。` : 'いまの国会で、できた法律です。';
+  const where = !only
+    ? `${from ? `${monthOf(from)}からの` : ''}国会でできた法律です。`
+    : page.sessionNo === only.no
+      ? null
+      : today > only.to
+        ? `${dayText(only.to, today)}に閉じた国会で、できた法律です。`
+        : 'いまの国会で、できた法律です。';
+  const [sole] = kinds;
+  const many = rows.length + groups.reduce((k, g) => k + g.lines.length, 0) > n;
   return (
     <Section
       id={SEC.done}
       title="決まったこと"
       n={n}
       unit="本"
-      note={says(where, rows.length > 1 && '始まる日が近い順です。', begun && 'もう始まっているものは、下にあります。')}
-    >
-      <ChangeRows rows={shown} first={page.lead?.row.key} today={today} />
-      {(rest.length > 0 || groups.length > 0) && (
-        <Rest name="done" what={`ほかの${left}本の法律`} paper={`ほかに、${left}本の法律があります。`} keys={keysOf(rest, ...groups.map(g => g.lines))} first={!shown.length}>
-          <ChangeRows rows={rest} today={today} />
-          {groups.map(g => (
-            <div className="chg-g" key={g.title}>
-              <h3 className="k-h3">{g.title}</h3>
-              <ChangeLines lines={g.lines} today={today} />
-            </div>
-          ))}
-        </Rest>
+      note={says(
+        where,
+        !only && !!from && 'それより前の法律は、載せていません。',
+        many && '1本の法律でも、変わることごとに分けています。',
+        !under && !!sole && parts[sole].rows.length > 1 && orderOf(sole, cutPart(parts[sole], max[sole]).rest.length > 0)
       )}
+    >
+      {kinds.map(k => (
+        <LawRows key={k} part={parts[k]} kind={k} max={max[k]} under={under} first={page.lead?.row.key} today={today} />
+      ))}
     </Section>
   );
 }
+/** 「2026年2月」：何年からのことかが分かるように、いつも年から */
+const monthOf = (d: string): string => `${Number(d.slice(0, 4))}年${Number(d.slice(5, 7))}月`;
 
 function Drafts({ page, wide, today }: { page: Page; wide: 0 | 1; today: string }) {
   const { n, rows, lines, day } = page.drafts;

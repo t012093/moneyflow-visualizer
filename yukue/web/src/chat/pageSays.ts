@@ -49,6 +49,21 @@ export interface LawsSay {
   left: { n: number; page: boolean };
 }
 
+/** おもなものに並べる、1本の法律からの行の数（1本の法律だけで埋まらないように） */
+const PER_LAW = 2;
+/** おもなもの：暮らしに広くかかわるものから max 行。1本の法律からは PER_LAW 行まで（それで足りなければ、残りからも） */
+function mainRows(rows: readonly ChangeRow[], max: number): ChangeRow[] {
+  const of = new Map<string, number>();
+  const few = rows.filter(r => {
+    const n = (of.get(r.u.id) ?? 0) + 1;
+    of.set(r.u.id, n);
+    return n <= PER_LAW;
+  });
+  const got = new Set(few.slice(0, max));
+  for (const r of rows) if (got.size < max) got.add(r);
+  return rows.filter(r => got.has(r));
+}
+
 /**
  * 決まったこと：いちばん新しい国会でできた法律を、暮らしに広くかかわるものから max 件。said は、言われた国会（「臨時国会で」「第221回国会で」「前の国会で」）。
  * 新しい国会が始まっていて、まだ1本もできていなければ、そのことと、その前の国会のもの。中身を書いた法律が1つも無ければ null
@@ -87,7 +102,7 @@ export function lawsSay(ctx: ChatContext, max: number, said?: DietSaid): LawsSay
   const show = own ? [own] : [...new Set([having[0]!, written[0]!])];
   for (const no of show) {
     const laws = lawsOf(model, no, today);
-    const shown = cut(laws.rows, max);
+    const shown = laws.rows.length > max + 1 ? mainRows(laws.rows, max) : cut(laws.rows, max);
     const plain = laws.plain.slice(0, Math.max(0, max - shown.length));
     // 新しい国会のことを、先に言っていれば「その前の」
     const before = (!said || said.prev) && lines.length ? 'その前の' : '';

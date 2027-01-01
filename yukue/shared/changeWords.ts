@@ -18,11 +18,15 @@ export const isOnce = (c: Pick<Change, 'label' | 'start'>): boolean => c.label =
  * 「上乗せを、なくす」（法律案がなくすのではなく、なくすことを国に求める）
  */
 const LABEL_SAY: Readonly<Record<string, string>> = { 上乗せ: 'を上乗せ', 追加: 'を追加', これから: 'に', 国に求める: 'ことを、国に求める' };
+/** 文の形で終わるもの（「ほかの人も使える」「かからない」「まとめる」）。「…からほかの人も使えるに」と続けると、読めない */
+const CLAUSE = /[うくぐすつぬぶむるいただ]$/;
+/** 前か後が、文の形のものか（「8%」のような額ではなく、「薬代の1〜3割を払う」） */
+export const isClause = (c: Pick<Change, 'from' | 'to'>): boolean => CLAUSE.test(c.from ?? '') || CLAUSE.test(c.to);
 /** 1行の文で言う、いくらから、いくらに：「8%から1%に」「年3,000円から9,400円を上乗せ」「無料に」「国の許可が要る区域をつくる」 */
 export function changeSay(c: Pick<Change, 'from' | 'to' | 'label'>): string {
   if (!c.from) return c.to + (LABEL_SAY[c.label ?? ''] ?? '');
   // 「18歳から」が「…最初の4月から」に、「40日以内」が「26日以後、40日以内」に変わるもの（どこからどこまでが、前と後のことばか、分かるように）
-  if (/から$|、/.test(c.from) || c.to.includes('、')) return `「${c.from}」を「${c.to}」に`;
+  if (/から$|、/.test(c.from) || c.to.includes('、') || isClause(c)) return `「${c.from}」を「${c.to}」に`;
   return `${c.from}から${/日$/.test(c.from) ? '、' : ''}${c.to}に`;
 }
 

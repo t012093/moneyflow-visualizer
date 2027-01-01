@@ -217,8 +217,39 @@ const sooner = (a: ChangeRow, b: ChangeRow): number => {
   const y = b.start?.sort ?? '9999';
   return x < y ? -1 : x > y ? 1 : 0;
 };
-/** 決まったこと：始まる日が近い順。日の分からないものは、そのあと。もう始まっているものは、いちばん下（大事な順） */
-const byStart = (a: ChangeRow, b: ChangeRow): number => PHASE_ORDER[phaseOf(a)] - PHASE_ORDER[phaseOf(b)] || (phaseOf(a) === 'ahead' ? sooner(a, b) : 0) || weightier(a, b);
+/** 始まっているか（終わったものも） */
+const hasBegun = (r: { start: StartView | null }): boolean => r.start?.phase === 'begun' || r.start?.phase === 'ended';
+/** 新しく始まったものから。始まった日の分からないものは、そのあと */
+const newer = (a: Pick<ChangeRow, 'start'>, b: Pick<ChangeRow, 'start'>): number => {
+  const x = a.start?.sort ?? '';
+  const y = b.start?.sort ?? '';
+  return x > y ? -1 : x < y ? 1 : 0;
+};
+/** 決まったこと：始まる日が近い順。日の分からないものは、そのあと。もう始まっているものは、いちばん下（新しく始まったものから） */
+const byStart = (a: ChangeRow, b: ChangeRow): number =>
+  PHASE_ORDER[phaseOf(a)] - PHASE_ORDER[phaseOf(b)] || (phaseOf(a) === 'ahead' ? sooner(a, b) : phaseOf(a) === 'begun' ? newer(a, b) : 0) || weightier(a, b);
+
+/** 暮らしに広くかかわる順の段（動きの大事さ）。はじめから出す行は、上の段のものから選ぶ */
+const TIERS = [80, 70, 60, 0];
+/**
+ * 出す順に並んだもの（list）から、暮らしに広くかかわるものを max 件まで選ぶ（順は変えない）。上の段から、先にあるものを。同じ日のものは、半分まで
+ * （4月1日のように、いくつも重なる日だけで埋まらないように）。足りなければ、残りを先にあるものから
+ */
+export function widest<T>(list: readonly T[], max: number, of: (x: T) => { weight: number; day: string }): T[] {
+  const got = new Set<T>();
+  const onDay = new Map<string, number>();
+  for (const tier of TIERS) {
+    for (const x of list) {
+      const { weight, day } = of(x);
+      const n = onDay.get(day) ?? 0;
+      if (got.size >= max || got.has(x) || weight < tier || n >= Math.ceil(max / 2)) continue;
+      got.add(x);
+      onDay.set(day, n + 1);
+    }
+  }
+  for (const x of list) if (got.size < max) got.add(x);
+  return list.filter(x => got.has(x));
+}
 /** 変わることを、決まったことと同じ順（これから始まるものを、近い順に。日の分からないもの、もう始まっているものは、あと）に並べるときの、くらべることば */
 export const startOrder = (s: ChangeStart | undefined, today: string): string => {
   const v = startView(s, today, { decided: true });
@@ -400,7 +431,11 @@ function leadOf(rows: readonly ChangeRow[], today: string): Lead | null {
   const parts = at < 0 ? [{ t: text, big: false }] : [{ t: text.slice(0, at), big: false }, { t: c.to, big: true }, { t: text.slice(at + c.to.length), big: false }].filter(p => p.t);
   const support: Lead['support'] = [];
   const say = (t: string, strong = false): unknown => t && support.push({ t, strong });
-  if (dated) {
+  if (dated && words.isClause(c)) {
+    // 文の形のもの（「薬代の4分の1を、別に払う」）は、「…です」「…になります」につながらない。大きな1文で言っているので、いつからと、添えることばだけ
+    say(`${dayText(on, today)}から`, true);
+    say(`${c.start?.until ? spanText(on, c.start.until, today) : ''}です。${c.note ? `${c.note}。` : ''}`);
+  } else if (dated) {
     say(`いまは${c.from}です。`);
     say(`${dayText(on, today)}から`, true);
     say(`${c.start?.until ? spanText(on, c.start.until, today) : ''}、${c.to}になります。`);
@@ -438,8 +473,8 @@ export interface ChangesPage {
     groups: LineGroup[];
     /** どの国会の法律か。前の国会の法律も入っていれば null */
     only: DietSession | null;
-    /** もう始まっているものが、行の中にあるか */
-    begun: boolean;
+    /** 載せている法律の、いちばん前の国会が始まった日。会期の記録が無ければ null */
+    from: string | null;
   };
   drafts: {
     n: number;
@@ -507,9 +542,9 @@ export function placeOf(model: Model, u: UpdateItem, today: string): Place {
   return over || !fresh() ? 'unsure' : 'plan';
 }
 
-/** 前の国会の法律を、始まってからも載せておく日数（始まったその日に、ページから消えないように） */
-const BEGUN_DAYS = 92;
-/** 前の国会の法律の、まだ載せておく行か：これから始まるもの、始まる日の決まっていないもの、始まったばかりのもの */
+/** 前の国会の法律を、始まってからも載せておく日数（およそ1年。「去年の4月から、何が変わった」も、このページで分かるように） */
+const BEGUN_DAYS = 366;
+/** 前の国会の法律の、まだ載せておく行か：これから始まるもの、始まる日の決まっていないもの、始まって1年たたないもの */
 const stillShown = (s: StartView | null, today: string): boolean =>
   !!s && (s.phase === 'ahead' || s.phase === 'unknown' || (s.phase === 'begun' && !!s.sort && (daysBetween(s.sort, today) ?? Infinity) <= BEGUN_DAYS));
 
@@ -533,13 +568,14 @@ export function changesPage(model: Model, today: string): ChangesPage {
   const newest = (list: readonly Matter[]): number => Math.max(0, ...list.map(noOf));
   const inOrder = (list: Matter[]): Matter[] => list.sort((a, b) => billOrder(a.id) - billOrder(b.id));
 
-  /* 決まったこと：いちばん新しい国会の法律と、それより前の国会の、これから始まる法律・始まったばかりの法律 */
+  /* 決まったこと：いちばん新しい国会の法律と、それより前の国会の、これから始まる法律・始まって1年たたない法律 */
   const passed = inOrder(bills.filter(hasPassed));
   const lawSession = newest(passed);
   const lawRows: ChangeRow[] = [];
   const lawLines: { title: string; line: ChangeLine }[] = [];
   let laws = 0;
   let older = false;
+  const lawNos = new Set<number>();
   /** 1本の法律を入れる。all は、前に始まったものも入れるか */
   const addLaw = (u: UpdateItem | null, m: Matter | null, all: boolean): void => {
     const own = u ? rowsOf(u, m, today, true) : [];
@@ -547,6 +583,7 @@ export function changesPage(model: Model, today: string): ChangesPage {
     if (!own.length ? !all : !shown.length) return;
     laws += 1;
     if (!all) older = true;
+    if (m) lawNos.add(noOf(m));
     if (!own.length && m) lawLines.push({ title: REST_GROUP, line: plainLine(u, m) });
     for (const r of shown) {
       if (r.c.group) lawLines.push({ title: r.c.group, line: lineOf(r) });
@@ -648,7 +685,7 @@ export function changesPage(model: Model, today: string): ChangesPage {
     session: newestSession && sessionText(newestSession, seen, today),
     sessionNo: newestSession?.session.no ?? null,
     seen,
-    laws: { n: laws, rows: lawList, groups, only: older ? null : sessionNo(lawSession), begun: lawList.some(r => phaseOf(r) === 'begun' || phaseOf(r) === 'ended') },
+    laws: { n: laws, rows: lawList, groups, only: older ? null : sessionNo(lawSession), from: (lawNos.size && sessionNo(Math.min(...lawNos))?.from) || null },
     drafts: { n: planList.length + draftList.length, rows: planList, lines: draftList, day: (planDays.size === 1 && [...planDays][0]) || null },
     undecided: {
       n: talks.length + talkList.length + stopped.length,
@@ -663,6 +700,35 @@ export function changesPage(model: Model, today: string): ChangesPage {
     days: groupByDay(others.filter(u => !mainIds.has(u.id))),
     checked: days.length ? { from: days[0]!, to: days[days.length - 1]! } : null
   };
+}
+
+/* ---------- 決まったことの、2つの分け ---------- */
+
+/** 決まったことを、これから始まることと、もう始まったことに分けたもの。groups は、1行だけのもの（まとまりの中は、行と同じ順） */
+export interface LawPart {
+  rows: ChangeRow[];
+  groups: LineGroup[];
+}
+export function lawParts({ rows, groups }: Pick<ChangesPage['laws'], 'rows' | 'groups'>): { ahead: LawPart; begun: LawPart } {
+  const part = (begun: boolean): LawPart => ({
+    rows: rows.filter(r => hasBegun(r) === begun),
+    groups: groups.flatMap(g => {
+      const lines = g.lines.filter(l => hasBegun(l) === begun);
+      // 同じ日のものは、もとの順（法案の番号の順）のまま
+      const day = (l: ChangeLine): string => l.start?.sort ?? '9999';
+      return lines.length ? [{ title: g.title, lines: lines.sort(begun ? newer : (a, b) => (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : 0)) }] : [];
+    })
+  });
+  return { ahead: part(false), begun: part(true) };
+}
+/** 変わること1つを、短い行に：いくらから、いくらに も、1つの文で（「35万円から38万円に」） */
+export const shortLine = (r: ChangeRow): ChangeLine => ({ ...lineOf(r), name: r.name, to: changeSay(r.c) });
+/** はじめから出す行：暮らしに広くかかわるものから max 行。left は、のこりの数（1行だけのものも）。のこりが1つだけなら、たたまずに全部を出す（left は 0） */
+export function cutPart({ rows, groups }: LawPart, max: number): { shown: ChangeRow[]; rest: ChangeRow[]; left: number } {
+  const n = rows.length + groups.reduce((k, g) => k + g.lines.length, 0);
+  if (n <= max + 1) return { shown: rows, rest: [], left: 0 };
+  const shown = widest(rows, max, r => ({ weight: r.u.importance, day: r.start?.sort ?? '' }));
+  return { shown, rest: rows.filter(r => !shown.includes(r)), left: n - shown.length };
 }
 
 /* ---------- アドレスの1件が、どの行か ---------- */

@@ -65,6 +65,17 @@ const MATTERS: Matter[] = [
 const SESSIONS = [{ no: 222, from: '2026-10-05', to: '2026-12-23' }];
 const model = buildModel(appData({ updates: { generatedAt: '2026-12-16T19:30:00Z', items: UPDATES }, matters: { generatedAt: '2026-12-31T03:30:00Z', sessions: SESSIONS, items: MATTERS } }));
 
+/** 法律の多いページ：これから始まるもの14件と、もう始まったもの8件（x0…x21） */
+const LAWS = Array.from({ length: 22 }, (_, i) =>
+  hand(`x${i}`, '2026-12-01', [change({ name: `こと${i}`, from: '10円', to: `${i}円`, start: { on: i < 14 ? `2027-06-${String(i + 1).padStart(2, '0')}` : `2026-11-${String(i).padStart(2, '0')}` } })], { importance: 60 })
+);
+const withLaws = (items: UpdateItem[], matters: Matter[]): Model => buildModel(appData({ updates: { generatedAt: '2026-12-16T19:30:00Z', items }, matters: { generatedAt: '2026-12-31T03:30:00Z', sessions: SESSIONS, items: matters } }));
+const MANY = withLaws([...UPDATES, ...LAWS], [...MATTERS, ...LAWS.map((u, i) => bill(`kaku-222-${30 + i}`, 4, '2026-10-09 2 提出|2026-11-13 3 参議院で可決し、成立|2026-11-18 4 公布（法律第84号）', { updateIds: [u.id] }))]);
+/** これから始まる法律だけのページ */
+const FEW = withLaws(UPDATES.filter(u => u.id !== 'curated:pay'), MATTERS.filter(m => m.id !== 'gian:kaku-222-2'));
+/** 節1つ */
+const sect = (h: string, id: string): string => /^[\s\S]*?<\/section>/.exec(h.slice(h.search(new RegExp(`<section[^>]* id="${id}"`))))![0];
+
 describe('ページの形', () => {
   const page = html(model);
 
@@ -72,8 +83,11 @@ describe('ページの形', () => {
     expect(heads(page)).toEqual([
       'h1 政策の動き',
       'h2 決まったこと',
-      'h3 飲食料品の消費税',
-      'h3 働く人への支援金',
+      'h3 これから始まること',
+      'h4 飲食料品の消費税',
+      'h4 働く人への支援金',
+      'h3 もう始まったこと',
+      'h4 公務員などの給与',
       'h2 政府の案',
       'h3 ベビーシッター',
       'h2 決まっていないこと',
@@ -107,9 +121,26 @@ describe('ページの形', () => {
     }
   });
 
-  it('紙には「ほかの◯本の法律を見る」のボタンを刷らないので、残りの数を文でも持つ。どの節のものかも言う', () => {
-    expect(page).toMatch(/ほかの1本の法律を見る<\/button><span class="chg-pr">ほかに、1本の法律があります。<\/span>/);
+  it('紙には「ほかの◯件を見る」のボタンを刷らないので、残りの数を文でも持つ。どの節の、どちらの分けのものかも言う', () => {
+    const many = html(MANY);
+    expect(many).toMatch(/これから始まる、ほかの(\d+)件を見る<\/button><span class="chg-pr">ほかに、これから始まることが、\1件あります。<\/span>/);
+    expect(many).toMatch(/もう始まった、ほかの(\d+)件を見る<\/button><span class="chg-pr">ほかに、もう始まったことが、\1件あります。<\/span>/);
     expect(textOf(page)).toContain('決まらなかった1本をとじる');
+  });
+
+  it('決まったことは、これから始まることと、もう始まったことに分ける。どちらかしか無ければ、分けずに、並びを節の説明で言う', () => {
+    const law = sect(html(MANY), 'chg-done');
+    expect(textOf(law)).toContain('これから始まること暮らしに広くかかわるものを、始まる日が近い順に載せています。');
+    expect(textOf(law)).toContain('もう始まったこと暮らしに広くかかわるものを、新しく始まった順に載せています。');
+    // たたんだ中の行は、いつから・何が・どう変わるか だけの短い行
+    expect(law).not.toContain('is-when');
+    const [on] = sect(html(MANY, storeOf(MANY, 'updates/curated:x13')), 'chg-done').match(/<li class="chg-l" id="up-curated:x13">[\s\S]*?<\/li>/) ?? [];
+    expect(textOf(on ?? '')).toMatch(/^こと132027年6月14日（月）から10円から13円にとじる/);
+    // 1つの分けしか無い
+    const only = sect(html(FEW), 'chg-done');
+    expect(heads(only)).toEqual(['h2 決まったこと', 'h3 飲食料品の消費税', 'h3 働く人への支援金']);
+    expect(textOf(only)).toContain('始まる日が近い順です。');
+    expect(textOf(sect(page, 'chg-done'))).not.toContain('始まる日が近い順です。暮らし');
   });
 
   it('古いことは、集めた所（意見募集・そのほかの発表）の説明で言う。法律と法案の記録が新しいあいだは、帯では言わない', () => {
@@ -127,8 +158,6 @@ const pageOf = (day: string, matters: Partial<AppData['matters']>, items: Update
   const m = buildModel(appData({ updates: { generatedAt, items }, matters: { generatedAt, sessions: SESSIONS, items: MATTERS, ...matters } }));
   return html(m, storeOf(m, 'updates', `${day}T04:00:00Z`));
 };
-/** 節1つ */
-const sect = (h: string, id: string): string => /^[\s\S]*?<\/section>/.exec(h.slice(h.search(new RegExp(`<section[^>]* id="${id}"`))))![0];
 /** のこりを見るボタンの名前 */
 const buttons = (h: string): string[] => [...h.matchAll(/<button [^>]*aria-controls="chg-rest-[^"]*"[^>]*>([\s\S]*?)<\/button>/g)].map(m => textOf(m[1]!));
 
@@ -316,9 +345,10 @@ describe('行を開いた中', () => {
   });
 
   it('たたんだ中の行を指すアドレスで来たら、たたんだものも開いて、その行を見せる', () => {
-    const page = html(model, storeOf(model, 'updates/curated:pay'));
+    const page = html(MANY, storeOf(MANY, 'updates/curated:x13'));
     expect(page).toMatch(/aria-expanded="true" aria-controls="chg-rest-done"/);
-    expect(textOf(opened(page, 'curated:pay'))).toContain('法律の名前：kaku-222-2の正式な名前');
+    expect(page).toMatch(/aria-expanded="false" aria-controls="chg-rest-begun"/);
+    expect(textOf(opened(page, 'curated:x13'))).toContain('法律の名前：kaku-222-43の正式な名前');
   });
 });
 

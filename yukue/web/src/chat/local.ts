@@ -13,7 +13,7 @@ import { apiBase } from '../lib/api.ts';
 import { APPLY_HELPS, applySteps, DRAFT_HELP } from '../lib/apply.ts';
 import { AI_MARK_TEXT } from '../lib/aiMark.ts';
 import { callProgram } from '../lib/callProgram.ts';
-import { changeOfKey, changeSay, idOfKey, placeOf, rowKey, startOrder, startSay, startsIn, startWords, toFace, type Place } from '../lib/changes.ts';
+import { changeOfKey, changeSay, idOfKey, placeOf, rowKey, startOrder, startSay, startsIn, startWords, toFace, widest, type Place } from '../lib/changes.ts';
 import { calendarEnd, dayText, daysBetween, fyLabel, fyOf, jstDayOf, parseYmd, spanAhead } from '../lib/dates.ts';
 import { rowAmt, rowWho } from '../lib/due.ts';
 import { confirmNow, cutNextText, cutoffOf, fitList, groupPrograms, isOpenNow, isOver, namesDate, programsFor, statusLine, statusWord, type ProgramGroups } from '../lib/find.ts';
@@ -3921,7 +3921,7 @@ function ansChanges(q: string, ctx: ChatContext): ChatReply | null {
   // 日か週を言っていれば、日まで書いてある記録だけ
   const within = (d: string): boolean => (d.length === 7 ? asked !== 'soon' && from.slice(0, 7) <= d && d <= to.slice(0, 7) : (from.length === 7 ? `${from}-01` : from) <= d && d <= to);
   /** 1件ずつ：plan は、まだ決まっていないもの（政府や議員の案、意見を集めている案） */
-  const hit = model.visibleUpdates.flatMap((u): { u: UpdateItem; id: string; plan: boolean; name: string; line: string }[] => {
+  const hit = model.visibleUpdates.flatMap((u): { u: UpdateItem; id: string; plan: boolean; name: string; line: string; order: string }[] => {
     const at = placeOf(model, u, today);
     // 成立しなかった法案は、これから変わることではない
     if (at === 'stopped') return [];
@@ -3932,9 +3932,9 @@ function ansChanges(q: string, ctx: ChatContext): ChatReply | null {
       if (at === 'unsure') return [];
       const plan = !sure;
       const own = u.changes.flatMap((c, i) => (startsIn(c.start, from.length === 7 ? `${from}-01` : from, to) || (ahead && c.start?.none) ? [{ c, i }] : []));
-      return own.map(({ c, i }) => ({ u, id: rowKey(u, i), plan, name: c.name, line: `${changeSay(c)}（${startSay(c, today)}）` }));
+      return own.map(({ c, i }) => ({ u, id: rowKey(u, i), plan, name: c.name, line: `${changeSay(c)}（${startSay(c, today)}）`, order: startOrder(c.start, today) }));
     }
-    const row = { u, id: u.id, plan: !sure && !!u.stage && u.type !== 'grant' && !DONE_STEP.test(u.stage.steps[u.stage.index] ?? ''), name: `${aiMark(aiTitle(u))}${u.title}` };
+    const row = { u, id: u.id, plan: !sure && !!u.stage && u.type !== 'grant' && !DONE_STEP.test(u.stage.steps[u.stage.index] ?? ''), name: `${aiMark(aiTitle(u))}${u.title}`, order: '1' };
     if (u.qa?.when && datesIn(u.qa.when).some(within)) return [{ ...row, line: u.qa.when }];
     return fromSaid(u.title).some(within) ? [{ ...row, line: '' }] : [];
   });
@@ -3943,7 +3943,10 @@ function ansChanges(q: string, ctx: ChatContext): ChatReply | null {
   if (!hit.length) return ansNext([`${when}は、記録にありません。${only}`], ctx, to) ?? { text: `${when}は、記録にありません。${only}`, actions: [ALL_MOVES] };
   // 暮らしに広くかかわるものから（同じ重さなら、一覧の順）
   hit.sort((a, b) => b.u.importance - a.u.importance);
-  const [sure, plans] = [hit.filter(x => !x.plan), hit.filter(x => x.plan)];
+  const [all, plans] = [hit.filter(x => !x.plan), hit.filter(x => x.plan)];
+  // 「これから何が変わる？」は、暮らしに広くかかわるもののうち、始まる日が近いもの（「政策の動き」のページの、はじめの行と同じ選び方）
+  const first = ahead ? widest([...all].sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0)), UPDATE_ROWS, x => ({ weight: x.u.importance, day: x.order })) : [];
+  const sure = [...first, ...all.filter(x => !first.includes(x))];
   const rows = (xs: typeof hit): string[] => [...xs.slice(0, UPDATE_ROWS).map(x => `・${x.name}${x.line && `：${x.line}`}`), ...moreLine(xs.length - UPDATE_ROWS)];
   // ボタンは、並べた順に、1つの動きは1回だけ。出典は、1件に1つずつ
   const shown = [...sure.slice(0, UPDATE_ROWS), ...plans.slice(0, UPDATE_ROWS)];
