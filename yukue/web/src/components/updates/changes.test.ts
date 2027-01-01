@@ -292,6 +292,23 @@ describe('行を開いた中', () => {
     expect(textOf(track(NOW))).toContain('公布12月18日');
   });
 
+  it('名前と額の並び：額は、折れ目を入れずに1行で。文の長さのものは、文節の切れ目で折る形にして、かっこ書きを1つのまとまりにする', () => {
+    const say = '妊娠中（その可能性がある人も）や授乳中の人が、決められた薬を使うとき';
+    const facts = [
+      { k: 'いくら変わる？', list: [{ name: '痛み止め', v: '50円 → 70円' }] },
+      { k: '別に払わなくてよい人', list: [{ name: '子ども', v: '18歳まで' }, { name: '妊娠中', v: say }] }
+    ];
+    const u = hand('kusuri', '2026-12-18', [change({ name: '薬代', start: { on: '2027-03-01' }, lead: '2027年3月から、薬代が変わります。', more: facts })], { importance: 95 });
+    const h = opened(html(withLaws([u], [bill('kaku-222-9', 4, '2026-12-18 4 公布（法律第9号）', { updateIds: [u.id] })])), u.id);
+    const [sums, texts] = [...h.matchAll(/<ul class="(chg-mm[^"]*)">([\s\S]*?)<\/ul>/g)].map(m => ({ name: m[1]!, values: [...m[2]!.matchAll(/<b>([\s\S]*?)<\/b>/g)].map(b => b[1]!) }));
+    expect(sums!.name).toBe('chg-mm');
+    expect(sums!.values.map(textOf)).toEqual(['50円から → 70円']);
+    expect(sums!.values[0]).not.toContain('<wbr');
+    expect(texts!.name).toBe('chg-mm is-text');
+    expect(texts!.values.map(textOf)).toEqual(['18歳まで', say]);
+    expect(textOf(/<ja-b>([\s\S]*?)<\/ja-b>/.exec(texts!.values[1]!)![1]!)).toBe('（その可能性がある人も）や');
+  });
+
   it('「だれに関係」は、行に出ている文と同じなら、くり返さない。くわしければ、出す', () => {
     expect(at('curated:vat')).not.toContain('だれに関係');
     expect(textOf(at('curated:vat~2'))).toContain('だれに関係給与の収入が、年480万円までの人です。');
