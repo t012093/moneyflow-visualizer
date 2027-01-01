@@ -30,6 +30,7 @@ import {
   freshHits,
   isFreshEvent,
   isSavable,
+  lastChecked,
   namedCondition,
   nearCondition,
   noAudNote,
@@ -96,6 +97,11 @@ describe('いちばん新しい情報の日時（前回より新しい情報が�
     // 日で書いてあるもの（日本時間のはじめ）も、日時としてくらべる
     expect(at('2026-12-17T00:00:00+09:00')).toBe('2026-12-16T19:31:00.000Z');
     expect(at('2026-12-18T00:00:00+09:00')).toBe('2026-12-18T00:00:00+09:00');
+  });
+  it('待ち受けの「最後に確かめた」：法律だけを待っていれば、そのあとの分も。補助金や、種類を言わない待ち受けは、まとめて集めた日時', () => {
+    const ix = buildWatchIndex({ updates: [], updatesAt: '2026-12-16T19:30:00.000Z', jgrants: [], jgrantsAt: '2026-12-16T19:31:00.000Z', laterAt: '2027-01-02T00:00:00+09:00', programs: [] });
+    expect(lastChecked({ kind: ['法律'] }, ix)).toBe('2027-01-02T00:00:00+09:00');
+    for (const kind of [[], ['補助金・助成金'], ['法律', '補助金・助成金'], ['税']]) expect(lastChecked({ kind }, ix), kind.join()).toBe('2026-12-16T19:31:00.000Z');
   });
 });
 

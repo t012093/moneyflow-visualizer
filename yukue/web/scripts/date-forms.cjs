@@ -46,11 +46,17 @@ const ageText = (ymd, today) => {
   const n = daysBetween(ymd, today);
   return n < 0 ? '' : n === 0 ? 'きょう' : n === 1 ? 'きのう' : `${n}日前`;
 };
-/** 集めた日時：「12月5日（土）7:05（3日前）」 */
-const collectedText = (iso, today) => {
+/** 日だけが分かっている記録（人が資料で確かめた日。yukue/shared/recorded.ts の isDayOnly と同じ決まり）か */
+const isDayOnly = iso => /T00:00:00\+09:00$/.test(iso);
+/** 集めた日時（日だけが分かっている記録なら、時刻は書かない）：「12月5日（土）7:05」「12月5日（土）」 */
+const gatheredText = (iso, today) => {
   const j = jstOf(iso);
-  const age = ageText(j.ymd, today);
-  return `${dayText(j.ymd, today)}${j.time}${age && `（${age}）`}`;
+  return `${dayText(j.ymd, today)}${isDayOnly(iso) ? '' : j.time}`;
+};
+/** 集めた日時と、その古さ：「12月5日（土）7:05（3日前）」。日だけが分かっている記録なら「12月5日（土）・3日前」 */
+const collectedText = (iso, today) => {
+  const age = ageText(jstOf(iso).ymd, today);
+  return `${gatheredText(iso, today)}${age && (isDayOnly(iso) ? `・${age}` : `（${age}）`)}`;
 };
 /** 年度：「令和8年度」「平成29年度」（元年は「元」） */
 const fyLabel = year => {
@@ -104,7 +110,7 @@ const BARE_DAY = /(?<![\d年])(?:\d{4}年)?\d{1,2}月\d{1,2}日(?!（[日月火�
  */
 const unread = (iso, today) => ({
   answer: '新しい情報は、まだありません。',
-  body: `いちばん新しい情報は、${collectedText(iso, today).replace(/（[^（）]*）$/, '')}に集めたものです。このあとに集めた情報に動きがあれば、ここに出します。`
+  body: `いちばん新しい情報は、${gatheredText(iso, today)}に集めたものです。このあとに集めた情報に動きがあれば、ここに出します。`
 });
 
-module.exports = { unread, DOW, partsOf, dowOf, daysBetween, jstOf, dayText, dayCompact, ageText, collectedText, fyLabel, fyFull, leftText, timeOf, deadlineLabel, RULE_BREAKS, BARE_DAY };
+module.exports = { unread, DOW, partsOf, dowOf, daysBetween, jstOf, dayText, dayCompact, ageText, gatheredText, collectedText, fyLabel, fyFull, leftText, timeOf, deadlineLabel, RULE_BREAKS, BARE_DAY };

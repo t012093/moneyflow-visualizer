@@ -8,6 +8,7 @@
 const fs = require('fs');
 /** 日付の書き方の決まり（docs/dates.md）を、このスクリプトの側で別に書いたもの */
 const forms = require('../date-forms.cjs');
+const { handDays } = require('./pin.cjs');
 
 const BASE = process.env.YUKUE_URL || 'http://127.0.0.1:4173/';
 const SHOTS = process.env.YUKUE_SHOTS || '';
@@ -254,13 +255,19 @@ const staleAt = (iso, today) => {
   return age > 7 ? { day: forms.dayText(ymd, today), age } : null;
 };
 /**
- * いちばん新しい情報を集めた日時（lib/watch.ts の checkedAt と同じ決まり）：動き・補助金と、それよりあとの日に入った分（法律と法案の記録）。
+ * いちばん新しい情報を集めた日時（lib/watch.ts の checkedAt と同じ決まり）：動き・補助金と、それよりあとの日に入った分（法律と法案の記録と、人が資料で確かめて
+ * 書いた動き。人の記録は日だけが分かるので、その日のはじめ：「2027-01-02T00:00:00+09:00」）。
  * 案件の記録（matters.json）が、動きと同じ日のものなら数えない（同じ回の収集の、少しあとの時刻なので）
  */
 const newestAt = data => {
-  const at = [data.updates.generatedAt, data.jgrants && data.jgrants.generatedAt].filter(Boolean).sort().pop();
+  const from = jst(data.updates.generatedAt).ymd;
   const m = data.matters && data.matters.generatedAt;
-  return m && m > at && jst(m).ymd > jst(data.updates.generatedAt).ymd ? m : at;
+  const day = Math.max(...handDays(data.updates));
+  const hand = Number.isFinite(day) ? jst(new Date(day).toISOString()).ymd : '';
+  return [data.updates.generatedAt, data.jgrants && data.jgrants.generatedAt, m && jst(m).ymd > from ? m : '', hand > from ? `${hand}T00:00:00+09:00` : '']
+    .filter(Boolean)
+    .sort((a, b) => Date.parse(a) - Date.parse(b))
+    .pop();
 };
 /**
  * 動きを集めた日よりあとの分として入っているもの（yukue/shared/recorded.ts の laterRecords と同じ決まりを、こちらで別に書いたもの）：

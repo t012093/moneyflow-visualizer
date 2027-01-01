@@ -9,6 +9,7 @@
  *   ・締切は「締切 12月21日（月）・あと16日」（deadlineLabel）
  *   ・集めた日時は「12月5日（土）7:05（3日前）」。きょうなら「（きょう）」（collectedText）
  */
+import { isDayOnly } from '../../../shared/recorded.ts';
 
 const DOW = '日月火水木金土';
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
@@ -226,11 +227,10 @@ export function timeText(iso: string | null | undefined): string | null {
   return s ? `${Number(s.time.slice(0, 2))}:${s.time.slice(3)}` : null;
 }
 
-/** 日時：「12月5日（土）7:05」（日は dayText）。読めない日時は null */
+/** 日時：「12月5日（土）7:05」（日は dayText）。日だけが分かっている記録なら「12月5日（土）」（shared/recorded.ts の isDayOnly）。読めない日時は null */
 export function dateTimeText(iso: string | null | undefined, today: string): string | null {
-  const s = stampJst(iso);
-  const t = timeText(iso);
-  return s && t ? `${dayText(s.ymd, today)}${t}` : null;
+  const p = collectedParts(iso, today);
+  return p && `${p.day}${p.time}`;
 }
 
 /** 期間の終わりの日（「2027年4月1日から2029年3月31日まで」の2つめ） */
@@ -266,7 +266,7 @@ export function ageText(ymd: string, today: string): string | null {
 export interface CollectedParts {
   /** 「12月5日（土）」 */
   day: string;
-  /** 「7:05」 */
+  /** 「7:05」。日だけが分かっている記録なら '' */
   time: string;
   /** 「きょう」「きのう」「3日前」。先の日なら null（ageText） */
   age: string | null;
@@ -277,17 +277,17 @@ export function collectedParts(iso: string | null | undefined, today: string): C
   const s = stampJst(iso);
   const time = timeText(iso);
   const age = s ? ageText(s.ymd, today) : null;
-  return s && time ? { day: dayText(s.ymd, today), time, age } : null;
+  return s && time ? { day: dayText(s.ymd, today), time: isDayOnly(iso) ? '' : time, age } : null;
 }
 
 /**
  * 集めた日時と、その古さ：「12月5日（土）7:05（3日前）」。きょうなら「（きょう）」、きのうなら「（きのう）」。
- * 端末の時計が集めた日より前なら、古さは書かない（「12月5日（土）7:05」）。
+ * 端末の時計が集めた日より前なら、古さは書かない（「12月5日（土）7:05」）。日だけが分かっている記録なら「12月5日（土）・3日前」（かっこを、2つ続けない）。
  * ホームの上と下・政策の動き・このサイトについて・かんたん応答は、どれもこれで書く。読めない日時は null
  */
 export function collectedText(iso: string | null | undefined, today: string): string | null {
   const p = collectedParts(iso, today);
-  return p ? `${p.day}${p.time}${p.age ? `（${p.age}）` : ''}` : null;
+  return p ? `${p.day}${p.time}${!p.age ? '' : p.time ? `（${p.age}）` : `・${p.age}`}` : null;
 }
 
 /* ---------- 年度 ---------- */

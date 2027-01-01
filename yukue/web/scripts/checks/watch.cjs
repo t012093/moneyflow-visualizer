@@ -3761,7 +3761,8 @@ async function unread(R) {
 
 /**
  * 国会の議案の案件に、人が書いた動きがあれば：正式な名前の下にその題（行・はじめにの行・ほかに動いている案件の行）、開いた中に
- * その3つの答えといつの動きか、時期の記録の無い次の段階には、先の日を言う「いつから」の文。過ぎた日だけの文は、時期の代わりにしない
+ * その3つの答えといつの動きか。公布された法律は、次の段階（施行）の代わりに、人が書いた「いつから」の文：始まったことは、記録に入らないので。
+ * そのほかの、時期の記録の無い次の段階には、先の日を言う「いつから」の文。過ぎた日だけの文は、時期の代わりにしない
  */
 async function laws(R) {
   const { data, today } = R;
@@ -3786,7 +3787,10 @@ async function laws(R) {
       // 書いた日には先だった日が、もう来ていれば、「時期の記録は、まだありません」とは言わない（記録に、その日がある）
       const dated = !u ? null : later(u.qa.when, today) ? squash(u.qa.when) : later(u.qa.when, u.date) ? 'この段階の記録は、まだありません。' : null;
       const sub = await flat(row.locator('.k-sub'));
-      if (nx && nx !== '公布' && !m.next) check(where, `${m.id}：次の段階の時期`, sub.endsWith(`次の段階は「${nx}」です。${dated || '時期の記録は、まだありません。'}`), sub);
+      // 税の法律の段階には「公布」が無い（公布の記録は、成立の段階にある）
+      const out = nx === '施行' && (m.steps[m.cur] === '公布' || (m.steps[m.cur] === '成立' && m.events.some(e => e.text.startsWith('公布'))));
+      const next = out && u ? `いつから：${squash(u.qa.when)}` : `次の段階は「${nx}」です。${dated || '時期の記録は、まだありません。'}`;
+      if (nx && nx !== '公布' && !m.next) check(where, `${m.id}：${out && u ? '公布された法律の「いつから」' : '次の段階の時期'}`, sub.endsWith(next), { sub, next });
       await row.locator('.k-act .btn').click();
       const more = await flat(page.locator(`[id="wlog-${m.id}"]`));
       const answers = u ? `何が変わる${u.qa.what}だれに関係${u.qa.who}いつから${u.qa.when}この3つは、${forms.dayText(u.date, today)}の政策の動きに書いたものです。` : null;

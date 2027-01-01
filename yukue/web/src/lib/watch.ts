@@ -1135,9 +1135,17 @@ export interface WatchIndex {
   aiTitles: ReadonlySet<string>;
   /** 動きのIDから動き（案件のいまの段階のことばを、画面と同じ決まりで引く：lib/updates.ts の matterStage）。無ければ段階の名前で言う */
   upById?: ReadonlyMap<string, UpdateItem>;
-  /** データの新しさ（「最後に確かめた」）：動き・補助金を集めた日時と、そのあとの分（laterAt）の、いちばん新しいもの */
+  /** データの新しさ（前回より新しい情報があるか）：動き・補助金を集めた日時と、そのあとの分（laterAt）の、いちばん新しいもの */
   checkedAt: string;
+  /** 動きと補助金を、まとめて集めた日時（そのあとの分は、数えない） */
+  gatheredAt: string;
 }
+
+/**
+ * その待ち受けに合うものを、最後に確かめた日時（「まだ出ていません」の行の「最後に確かめた」）。法律だけを待っているなら、集めた日よりあとの分（議案の記録）も。
+ * ほかの待ち受けは、まとめて集めた日時：そのあとの分には、法律・法案と、予算・税のおもな動きしか入っていない（補助金は、集めた日のまま）
+ */
+export const lastChecked = (c: Pick<Condition, 'kind'>, ix: Pick<WatchIndex, 'checkedAt' | 'gatheredAt'>): string => (c.kind.length && c.kind.every(k => k === '法律') ? ix.checkedAt : ix.gatheredAt);
 
 export const jgrantKey = (id: string): string => 'jg:' + id;
 export const programKey = (id: string): string => 'prog:' + id;
@@ -1333,8 +1341,8 @@ export function buildWatchIndex(src: {
     byKey.set(own, c);
     candidates.push(c);
   }
-  const checkedAt = newestAt(src.updatesAt, src.jgrantsAt, src.laterAt);
-  return { candidates, byKey, shut, updateSeen, aiTitles, upById, checkedAt };
+  const gatheredAt = newestAt(src.updatesAt, src.jgrantsAt);
+  return { candidates, byKey, shut, updateSeen, aiTitles, upById, checkedAt: newestAt(gatheredAt, src.laterAt), gatheredAt };
 }
 
 /** 条件のことばを当てる字：題と、正式な名前 */

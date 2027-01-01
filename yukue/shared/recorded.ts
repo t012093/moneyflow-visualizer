@@ -22,8 +22,10 @@ export function newestAt(...isos: readonly (string | undefined)[]): string {
   return out;
 }
 
-/** その日（日本時間）のはじめ */
+/** その日（日本時間）のはじめ。日だけが分かっている記録（人が資料で確かめた日・動きの日付）を、日時とくらべるための形 */
 const dayStart = (ymd: string): string => `${ymd}T00:00:00+09:00`;
+/** 日だけが分かっている記録の日時か（上の dayStart の形）。画面には、時刻を書かない（「0:00 に集めた」と言わない：web/src/lib/dates.ts） */
+export const isDayOnly = (iso: string | null | undefined): boolean => !!iso && /^\d{4}-\d{2}-\d{2}T00:00:00\+09:00$/.test(iso);
 /** その日時の、日本時間の日。読めなければ '' */
 const dayOf = (iso: string): string => (Number.isNaN(Date.parse(iso)) ? '' : new Date(Date.parse(iso) + 9 * 3_600_000).toISOString().slice(0, 10));
 

@@ -189,6 +189,22 @@ describe('題だけの案と、次の国会が始まったあと', () => {
     expect(buttons(only)[0]).toMatch(/^話し合い中の、ほかの\d本を見る$/);
   });
 
+  it('できた法律も、中身をまだ書いていないものは、題だけを載せている法律として、行のあとに1つにたたむ。行が無ければ、はじめの何本かは出す', () => {
+    const law = (n: number): Matter => bill(`shu-222-${40 + n}`, 2, '2026-10-20 0 提出|2026-11-13 1 参議院で可決し、成立|2026-11-18 2 公布（法律第90号）');
+    const more = [law(0), law(1), law(2)];
+    const done = sect(pageOf('2026-12-31', { items: [...MATTERS, ...more] }), 'chg-done');
+    expect(heads(done, 'h[1-3]')).toEqual(['h2 決まったこと', 'h3 これから始まること', 'h3 もう始まったこと']);
+    expect(buttons(done)).toEqual(['題だけを載せている法律、3本を見る']);
+    // 数には入れる。紙には、ボタンの代わりの文
+    expect(textOf(done)).toContain('決まったこと5本');
+    expect(textOf(done)).toContain('題だけを載せている法律が、3本あります。');
+    // 行が1つも無ければ、題を出しておく。何が変わるかが、どこで読めるかを言う
+    const only = sect(pageOf('2026-12-31', { items: more }, UPDATES.filter(u => !['curated:vat', 'curated:pay'].includes(u.id))), 'chg-done');
+    expect(heads(only, 'h[1-3]')).toEqual(['h2 決まったこと', 'h3 題だけを載せている法律']);
+    expect(textOf(only)).toContain('何が変わるかは、開いた中の、公式のページで読めます。');
+    expect(buttons(only)).toEqual([]);
+  });
+
   it('決まらなかった案も、題だけのものは分けて、あとに。何をする案かが、どこで読めるかを言う。題だけのものしか無ければ、分けない', () => {
     const gone = bill('shu-221-28', 0, '2026-10-05 0 衆議院の委員会に付託', { stop: '撤回' });
     const yetOf = (list: Matter[], hash: string, items = UPDATES): string => {

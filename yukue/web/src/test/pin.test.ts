@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { expect, it } from 'vitest';
 
 interface Files {
-  updates?: { generatedAt: string } | null;
+  updates?: { generatedAt: string; items?: { sourceId: string; date: string; changes?: { checked: string }[] }[] } | null;
   run?: { finishedAt: string } | null;
   programs?: { deadline?: string; statusText: string }[] | null;
 }
@@ -19,6 +19,14 @@ const until15 = [{ deadline: '2026-12-25', statusText: '受付中 ・ 2026年12�
 
 it('集めたデータのいちばん新しい日時の1分あと', () => {
   expect(jst(pinOf({ ...at('2026-12-17T04:30:00+09:00'), run: { finishedAt: '2026-12-17T04:33:10+09:00' } }))).toBe('2026-12-17 04:34');
+});
+it('集めた日よりあとに、人が資料で確かめて書いた動きがあれば、その日から（まだ書かれていない記録を、見ていることにしない）', () => {
+  const items = [
+    { sourceId: 'curated', date: '2026-07-17', changes: [{ checked: '2026-12-31' }, { checked: '2027-01-02' }] },
+    { sourceId: 'mof', date: '2027-01-05' }
+  ];
+  expect(jst(pinOf({ updates: { generatedAt: '2026-12-17T04:30:00+09:00', items } }))).toBe('2027-01-02 00:01');
+  expect(jst(pinOf({ updates: { generatedAt: '2027-01-02T04:30:00+09:00', items } })), '集めた日時のほうが新しければ、それ').toBe('2027-01-02 04:31');
 });
 it('日本時間の23時をすぎるときは、次の日の9時', () => {
   expect(jst(pinOf(at('2026-12-31T22:58:00+09:00')))).toBe('2026-12-31 22:59');

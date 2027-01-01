@@ -17,7 +17,17 @@ function closingHour(p) {
 }
 
 /**
- * 確かめの「いま」（ミリ秒）：集めたデータのいちばん新しい日時（政策の動き・補助金・収集の記録・まとめ・案件）の1分あと。
+ * 人が書いた動きの日と、それを資料で確かめた日（変わることの checked）の、日本時間のはじめ（ミリ秒）。画面は、これも「いちばん新しい情報」に数える
+ * （yukue/shared/recorded.ts）。確かめの時計がそれより前だと、まだ書かれていない記録を見ていることになる
+ */
+const handDays = updates =>
+  ((updates && updates.items) || [])
+    .filter(u => u.sourceId === 'curated')
+    .flatMap(u => [u.date, ...(u.changes || []).map(c => c.checked)])
+    .map(day => Date.parse(`${day}T00:00:00+09:00`));
+
+/**
+ * 確かめの「いま」（ミリ秒）：集めたデータのいちばん新しい日時（政策の動き・補助金・収集の記録・まとめ・案件。人が資料で確かめて書いた動きは、その日のはじめ）の1分あと。
  * 次の2つのときは、次の日の9時にする。
  *   ・日本時間の23時をすぎるとき（ひとつの窓を使うあいだに、日付が変わらないように）
  *   ・その日が締切の制度の、締切の時刻をもう過ぎているとき（夕方に集めた日。画面はその制度を「受付は終わりました」にするが、確かめは日付で
@@ -26,9 +36,7 @@ function closingHour(p) {
  * files：{ updates, jgrants, run, datasets, briefing, matters, programs }（読めなかったものは null でよい）
  */
 function pinOf(files) {
-  const stamps = ['updates', 'jgrants', 'run', 'datasets', 'briefing', 'matters']
-    .map(k => Date.parse((files[k] && (files[k].generatedAt || files[k].finishedAt)) || ''))
-    .filter(Number.isFinite);
+  const stamps = [...['updates', 'jgrants', 'run', 'datasets', 'briefing', 'matters'].map(k => Date.parse((files[k] && (files[k].generatedAt || files[k].finishedAt)) || '')), ...handDays(files.updates)].filter(Number.isFinite);
   if (!stamps.length) return null;
   const at = Math.max(...stamps) + 60 * 1000;
   const day = jstDay(at);
@@ -55,4 +63,4 @@ async function pinFrom(read) {
   return pinOf(files);
 }
 
-module.exports = { pinOf, pinFrom, PIN_FILES };
+module.exports = { pinOf, pinFrom, PIN_FILES, handDays };
