@@ -26,6 +26,7 @@ import { Start } from '../components/watch/Start.tsx';
 import { WatchBand } from '../components/watch/WatchBand.tsx';
 import { isThemeId } from '../content.ts';
 import { fileStatus, type OptionalKey } from '../data/load.ts';
+import { allBegun } from '../lib/changes.ts';
 import { prefersReducedMotion } from '../lib/hooks.ts';
 import { isDeciding, isMoving } from '../lib/matters.ts';
 import { watchWith } from '../lib/removed.ts';
@@ -64,11 +65,11 @@ function useRows(sum: WatchSummary, undo: Undo): WatchSummary {
   );
 }
 
-/** ほかに動いている案件：top の付いたもの、中身が決まっていく途中のもの、そのほか動いているものの順（出してある案件は除く） */
-function movingMatters(list: readonly Matter[], skip: (id: string) => boolean): Matter[] {
+/** ほかに動いている案件：top の付いたもの、中身が決まっていく途中のもの、そのほか動いているものの順。skip は、除くもの（出してある案件と、もう全部始まった法律） */
+function movingMatters(list: readonly Matter[], skip: (m: Matter) => boolean): Matter[] {
   const passed = (m: Matter) => m.steps.includes('成立') && m.cur >= m.steps.indexOf('成立');
   const rank = (m: Matter): number => (m.top ? (passed(m) ? 1 : 0) : isDeciding(m) ? 2 : 3);
-  return list.filter(m => isMoving(m) && !skip(m.id)).sort((a, b) => rank(a) - rank(b));
+  return list.filter(m => isMoving(m) && !skip(m)).sort((a, b) => rank(a) - rank(b));
 }
 
 export function WatchView() {
@@ -103,7 +104,10 @@ export function WatchView() {
   const state = bandState(sum.changes.length, watching, { waiting: waits.waiting.length, failed: waits.failed.length }, { seen: w.seen, checkedAt: model.watchIndex.checkedAt });
 
   const previewId = preview?.id;
-  const moving = useMemo(() => movingMatters(model.matters, id => watchedIds.has(id) || id === previewId), [model.matters, watchedIds, previewId]);
+  const moving = useMemo(
+    () => movingMatters(model.matters, m => watchedIds.has(m.id) || m.id === previewId || allBegun(m, model.upById, today)),
+    [model, watchedIds, previewId, today]
+  );
   /**
    * はじめに出す候補：top の付いた案件から。足りなければ、中身が決まっていく途中の案件も（法案がつぎつぎに公布された週は、
    * top の付いた案件が1つか2つになる）。どちらも無ければ、いま動いている案件から

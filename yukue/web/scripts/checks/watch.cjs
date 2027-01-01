@@ -887,8 +887,11 @@ async function track(R) {
           }
           return out.filter(r => r.width > 0.5 && r.height > 0.5);
         };
-        /** 句を折らずに並べた幅（同じ列の中に、同じ札の形で、折り返さずに置いて測る） */
+        /** 句を折らずに並べた幅（同じ列の中に、同じ札の形で、折り返さずに置いて測る）。同じ形の、同じ句は、1度だけ測る（案件が140件あると、置いて測るたびに、ページの全部が並べ直される） */
+        const widths = new Map();
         const phraseWidth = (el, li, phrase) => {
+          const key = [el.className, li.className, li.parentElement.className, phrase].join('|');
+          if (widths.has(key)) return widths.get(key);
           const probe = document.createElement('span');
           probe.className = el.className;
           probe.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;white-space:nowrap';
@@ -896,6 +899,7 @@ async function track(R) {
           li.appendChild(probe);
           const w = probe.getBoundingClientRect().width;
           probe.remove();
+          widths.set(key, w);
           return w;
         };
         /** 名前の句（手で書いた句の切れ目。ひらがなも「、」も無い名前は、それで1つの句。分からなければ null） */
@@ -1037,7 +1041,9 @@ async function track(R) {
         ([longId, phrases, phraseId]) => {
           const els = [...document.querySelectorAll('#v-watch li.wm ol.life .tk-l, #v-watch li.wm ol.life .tk-w, #v-watch li.wm ol.life .tk-x')];
           const was = els.map(el => el.style.letterSpacing);
-          for (const el of els) el.style.letterSpacing = `${(parseFloat(getComputedStyle(el).letterSpacing) || 0) + 0.35}px`;
+          // 読んでから、まとめて書く（1つずつ読み書きすると、そのたびに、ページの全部が並べ直される）
+          const space = els.map(el => parseFloat(getComputedStyle(el).letterSpacing) || 0);
+          els.forEach((el, i) => (el.style.letterSpacing = `${space[i] + 0.35}px`));
           const out = { labels: 0, broken: [] };
           for (const el of els) {
             const id = el.closest('li.wm').id.replace(/^wm-/, '');
@@ -3944,7 +3950,10 @@ async function pressWords(R) {
  * 待ち受けの行の「待ち受けを外す」は、どの幅でも1行で、行の中におさまる
  */
 async function others(R) {
-  const { data, NOW_MS } = R;
+  const { data, today, NOW_MS } = R;
+  // もう全部始まった法律（人が書いた「変わること」の、どれも、始まる日が来ている）は、動いている案件に入れない
+  const begun = s => !!s && !s.none && (s.on ? (s.and || s.on) <= today : s.month ? s.month <= today.slice(0, 7) : s.by ? s.by < today : `${s.fy + 1}-04-01` <= today);
+  const over = new Set(data.updates.items.filter(u => u.changes && u.changes.length && u.changes.every(c => begun(c.start))).map(u => u.id));
   const items = data.matters ? data.matters.items : [];
   if (!items.length) return skip('ウォッチの約束：ほかに動いている案件', 'ほかに動いている案件の数', '案件のファイルが無い');
   const cond = { id: 'yk-name', q: '子育ての補助金', kind: ['補助金・助成金'], words: ['子育て'], aud: [], theme: [], area: [] };
@@ -3980,6 +3989,8 @@ async function others(R) {
     const ids = await page.locator(`${rows} button[id^="wa-"]`).evaluateAll(bs => bs.map(b => b.id.slice(3)));
     check(where, 'ほかに動いている案件：ボタンの数は、たどれる数と同じ。8件ずつ足し、フォーカスは出てきたはじめの1件へ', n > 0 && bad.length === 0, { n, steps, bad });
     check(where, 'ほかに動いている案件：どれも1回ずつで、案件のファイルにあり、もう追っている案件は無い', new Set(ids).size === n && ids.every(id => id !== own && items.some(m => m.id === id)), { n, ids: ids.length });
+    const begunLaws = items.filter(m => m.origin === 'bill' && m.events.some(e => e.text.startsWith('公布')) && m.updateIds.some(id => over.has(id))).map(m => m.id);
+    check(where, 'ほかに動いている案件：もう全部始まった法律は、入れない', begunLaws.length > 0 && !ids.some(id => begunLaws.includes(id)), { begun: begunLaws.length, listed: ids.filter(id => begunLaws.includes(id)) });
     await fits('ほかに動いている案件を全部開いたとき');
     if (SHOTS) await page.locator('#w-m').screenshot({ path: path.join(SHOTS, `watch-others-${frame.width}.png`) });
     for (const width of frame.width === 390 ? [320, 390, 820] : [1024, 1440]) {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildModel } from '../data/model.ts';
 import { appData, matter, update } from '../test/fixtures.ts';
 import type { Change, Matter, MatterEvent, UpdateItem } from '../types.ts';
-import { billTrack, changeSay, changesPage, currentBills, cutPart, draftTrack, everydayName, fromWord, idOfKey, isLawMove, keyFor, lawName, lawParts, lawsOf, linkName, moveOf, placeOf, sessionText, shortLine, startPlain, startsIn, startView, startWords, talkView, toFace, widest, type ChangesPage, type TrackStop } from './changes.ts';
+import { allBegun, billTrack, changeSay, changesPage, currentBills, cutPart, draftTrack, everydayName, fromWord, idOfKey, isLawMove, keyFor, lawName, lawParts, lawsOf, linkName, moveOf, placeOf, sessionText, shortLine, startPlain, startsIn, startView, startWords, talkView, toFace, widest, type ChangesPage, type TrackStop } from './changes.ts';
 import { endWord } from './updates.ts';
 
 const DAY = '2026-12-31';
@@ -353,6 +353,14 @@ describe('「AIに聞く」が、ページと同じ中身から答えるため�
     // AIが書いた題には、印
     const ai = buildModel(data({ updates: { generatedAt: '2026-12-16T19:30:00Z', items: UPDATES.map(u => (u.id === 'gian:shu-222-9' ? { ...u, enriched: 'ai' as const, originalTitle: '正式な名前' } : u)) } }));
     expect(lawsOf(ai, 222, DAY).plain).toEqual(['［AI要約］中身をまだ書いていない法律']);
+  });
+  it('もう全部始まった法律か：始まる日の決まっていないもの・年度しか分からないものが残っていれば、まだ。中身の書かれていない法律と、話し合っている案は、そう言わない', () => {
+    const begun = (day: string): string[] => MATTERS.filter(m => allBegun(m, model.upById, day)).map(m => m.updateIds[0]!.replace('curated:', ''));
+    expect(begun('2026-11-01')).toEqual([]);
+    expect(begun(DAY)).toEqual(['snow', 'pay2', 'pay1']);
+    // 消費税は始まっても、働く人への支援金（2027年度）が残っている。船の保険は、いちばん遅い日を過ぎた
+    expect(begun('2027-04-02')).toEqual(['snow', 'pay2', 'pay1', 'ship']);
+    expect(begun('2028-04-01')).toEqual(['vat', 'snow', 'pay2', 'pay1', 'ship']);
   });
   it('法案の、ふだんの呼び方：変わることの名前。書かれていなければ空', () => {
     const say = (id: string): string => everydayName(MATTERS.find(m => m.updateIds.includes(id))!, model.upById);

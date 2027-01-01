@@ -477,8 +477,9 @@
   .life.is-many li:has(~ .now)::before{left:5px;width:4px}
   .life.is-many li:has(+ .go)::before{background:repeating-linear-gradient(180deg,var(--bar) 0 6px,transparent 6px 11px)}
   .life.is-many li::after{top:5px}
-  .life.is-many .tk-l,.life.is-many .tk-d{display:inline}
-  .life.is-many .tk-d{margin-left:12px}
+  /* 名前・日付・いまのことばの間は、右に空ける：次の行へ折れたものが、名前と同じ左の端にそろう。入るものは、名前の行から順に入れる（行の長さをそろえない） */
+  .life.is-many li{text-wrap:wrap}
+  .life.is-many .tk-l,.life.is-many .tk-d{display:inline;margin-right:12px}
   .k-form-r{display:block}
   .k-form-r .inp{max-width:none}
   .k-form-r .btn{width:100%;max-width:420px;margin-top:12px}

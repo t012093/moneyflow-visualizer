@@ -124,8 +124,8 @@ button.qchip:hover{text-decoration-thickness:3px}
   .w-ev li{display:block}
   .w-ev time{display:block}
   /* 縦にならべた段階の線：名前のとなりに日付、その下に、いまのことば・時期・決まっていないこと */
-  .life.is-many .tk-w{display:inline-block;margin:0 0 0 12px;padding:0;border:0}
-  .life.is-many .tk-x{display:inline;margin-left:12px}
+  .life.is-many .tk-w{display:inline-block;margin:0 12px 0 0;padding:0;border:0}
+  .life.is-many .tk-x{display:inline}
   .tk-b{font-size:16px}
   .tk-q{gap:0 12px}
   /* 押せる高さは 44px のまま、行の高さは広げない（点と名前の高さをそろえる） */

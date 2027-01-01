@@ -289,6 +289,16 @@ const rowsOf = (u: UpdateItem, m: Matter | null, today: string, decided: boolean
   (u.changes ?? []).map((c, i) => ({ key: rowKey(u, i), name: c.name, u, c, m, start: startView(c.start, today, { decided, once: words.isOnce(c) }) }));
 
 /**
+ * できた法律の、人が書いた「変わること」が、どれも、もう始まっているか（終わったものも）。始まる日の決まっていないもの・書かれていないものが
+ * 1つでもあれば、まだ。中身の書かれていない法律は、分からないので false
+ */
+export function allBegun(m: Matter, upById: ReadonlyMap<string, UpdateItem>, today: string): boolean {
+  const own = hasPassed(m) ? ownUpdate(m, upById) : null;
+  const rows = own ? rowsOf(own, m, today, true) : [];
+  return rows.length > 0 && rows.every(hasBegun);
+}
+
+/**
  * 1つの国会でできた法律：本数と、変わること1件ずつの行（大事な順）、中身をまだ書いていないものの題（「AIに聞く」の「国会で何が決まった？」。AIが書いた題には、印を付ける）。
  * 1行だけで並べる小さな法律（給料の額など）は、ほかに行が無いときだけ
  */
