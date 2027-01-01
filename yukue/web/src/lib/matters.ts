@@ -120,9 +120,21 @@ function datedLine(m: Matter, upById: UpById | undefined, today: string): { line
  * 目安の時期を過ぎていれば、過ぎたことと、記録が無いことを、添える一文に足す（past）。
  * step なら、段階の並びから言う次の段階（名前と、時期について記録から言えること）。note は、ウォッチの案件を開いた中に出す文
  * （どの文も「。」で終わる）。short は、行（ウォッチの「これからのこと」・ホームの「ウォッチ中の動き」）とかんたん応答のかっこの中に出す、
- * 文にしない短い言い方（「。」を入れない）。dated は、note と short が、人が書いた動きの、先の日を言う文のとき（datedLine。文が2つ以上あれば、short ははじめの1つ）
+ * 文にしない短い言い方（「。」を入れない）。dated は、note と short が、人が書いた動きの、先の日を言う文のとき（datedLine。文が2つ以上あれば、short ははじめの1つ）。
+ * start なら、公布された法律の、人が書いた「いつから」（when は文、short は、はじめの1つ。ahead は、きょうより先の日か月を言っているか）：始まったこと（施行）は記録に
+ * 入らないので、次の段階としては言わない
  */
-export type NextWord = { kind: 'next'; what: string; when: string; note: string | null; past?: true } | { kind: 'step'; what: string; note: string; short: string; dated?: true };
+export type NextWord =
+  | { kind: 'next'; what: string; when: string; note: string | null; past?: true }
+  | { kind: 'step'; what: string; note: string; short: string; dated?: true }
+  | { kind: 'start'; when: string; short: string; ahead: boolean };
+
+/** 公布された法律の「いつから」（NextWord の start）。公布の前・人が書いた動きが無ければ null */
+function startOf(m: Matter, upById: UpById | undefined, today: string): NextWord | null {
+  if (m.steps[m.cur] !== '公布' || nextStepName(m) !== '施行') return null;
+  const when = handWritten(m, upById, u => !!u.qa)?.qa?.when.trim();
+  return when ? { kind: 'start', when: /。$/.test(when) ? when : `${when}。`, short: when.split('。')[0]!, ahead: namesLaterDay(when, today) } : null;
+}
 
 /**
  * 案件の次の節目・次の段階の言い方。ウォッチの案件の「次の節目」の欄（components/watch/MatterMore.tsx。note）、かんたん応答の答え（chat/watch.ts。short）、
@@ -142,6 +154,8 @@ export function nextWord(m: Matter, today: string, upById?: UpById): NextWord | 
   }
   const nx = nextStepName(m);
   if (!nx || !isMoving(m)) return null;
+  const start = startOf(m, upById, today);
+  if (start) return start;
   const what = stepLabel(nx);
   const dated = nx === '公布' ? null : datedLine(m, upById, today);
   if (dated === 'due') return { kind: 'step', what, note: `${NEXT_DUE}。`, short: NEXT_DUE_SHORT };
@@ -164,6 +178,7 @@ export function nextSentence(m: Matter, today: string, upById?: UpById): string 
   if (matterStop(m)) return 'この先の段階の記録はありません。';
   const nw = nextWord(m, today, upById);
   if (!nw) return '最後の段階まで進んでいます。';
+  if (nw.kind === 'start') return `いつから：${nw.when}`;
   if (nw.kind === 'step') return `次の段階は「${nw.what}」です。${nw.note}`;
   return `次の節目は「${nw.what}」です。${nw.when.replace(/。$/, '')}。${nw.past ? `${NEXT_PAST}。` : ''}`;
 }

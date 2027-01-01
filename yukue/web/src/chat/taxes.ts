@@ -74,11 +74,11 @@ const PAST_RE = /去年|昨年|前年|年度|より/;
 /**
  * 税・国債の額の前に言うこと。name は質問の中の名前（「所得税」「国債」「復興特別所得税」）、rest は q から予算の名前を除いた残り、topic はその残りの話題のことば、
  * law は、その税の率を変える、成立した法律が一覧にあるか。
- *   ・line ：額の前の1文（額を載せていない、ほかの税・載せていない税率・変える法律が無いこと）
+ *   ・line ：額の前の1文（額を載せていない、ほかの税・載せていない税率・変える法律が無いこと）。turns は、税率がこれから変わるかを聞かれているとき
  *   ・words：額のほかの話題があるとき、さがすことば（「所得税 減税」。つながっていれば「所得税減税」「建設国債」）
  * どちらも無ければ null（額だけを答える）
  */
-export function taxFirst(q: string, rest: string, name: string, src: Pick<FlowSource, 'name' | 'desc' | 'tax'>, topic: string, law: boolean): { words: string } | { line: string } | null {
+export function taxFirst(q: string, rest: string, name: string, src: Pick<FlowSource, 'name' | 'desc' | 'tax'>, topic: string, law: boolean): { words: string } | { line: string; turns?: true } | null {
   const other = src.tax ? rest.match(OTHER_TAX_RE)?.find(t => !NOT_A_TAX_RE.test(t)) : undefined;
   if (other) return { line: `${other}だけの額は、載せていません。国の予算に入る${src.name}の額を答えます。` };
   const said = [...new Set(topic.split(' '))];
@@ -92,6 +92,6 @@ export function taxFirst(q: string, rest: string, name: string, src: Pick<FlowSo
   // 税率が説明にある税（消費税）と、変える法律のある税は、額の答えと法律の答えで分かる
   if (!src.tax || law || src.desc.includes('税率')) return null;
   if (RATE_RE.test(rest)) return { line: `${name}の税率は、載せていません。国の予算に入る${src.name}の額を答えます。` };
-  if (CHANGE_RE.test(rest) && !PAST_RE.test(rest)) return { line: `${name}の税率を変える法律は、このサイトのデータには見つかりませんでした。国の予算に入る${src.name}の額を答えます。` };
+  if (CHANGE_RE.test(rest) && !PAST_RE.test(rest)) return { line: `${name}の税率を変える法律は、このサイトのデータには見つかりませんでした。国の予算に入る${src.name}の額を答えます。`, turns: true };
   return null;
 }

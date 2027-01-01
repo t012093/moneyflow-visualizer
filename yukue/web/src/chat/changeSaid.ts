@@ -4,7 +4,7 @@
  * 当て方：
  *   ・名前か、ほかの呼び方（aka）の、「の」「・」で区切ったことばが、順番にかかわらず、ぜんぶ質問に入っている（「EVの重量税」は「重量税はEVだと上がる？」にも）
  *   ・呼び方の中の「見直し」「削減」「廃止」「無償化」「年齢」は、質問の「上がる？」「減る？」「なくなる？」「無料になる？」「何歳から？」にも当たる（TURNS）
- *   ・いくつも当たれば、長く当たったほう
+ *   ・いくつも当たれば、長く当たったほう。同じ長さなら、変わることのことばも当たったほう
  * 予算の総額のように、専用の規則がほかにあるもの（名前に「予算」のあるもの）は、見ない。
  *
  * 当たっても、その変更のことを聞いているとは限らない（「働いたら生活保護は減る？」は、制度のこと）。そこで、ほかの話が混ざっていないか（only）と、
@@ -117,12 +117,19 @@ function found(text: string, word: string): string | null {
   return forms.find(w => holdsWord(text, w)) ?? null;
 }
 
+/** 短い（4字までの）カタカナのことば。前かうしろにカタカナが続けば、もっと長いことばの一部（「カードローン」の「ドローン」、「バスケット」の「バス」） */
+const SHORT_KATAKANA = /^[\p{Script=Katakana}ー]{2,4}$/u;
+const standsAlone = (q: string, word: string): boolean => new RegExp(`(?<![\\p{Script=Katakana}ー])${word}(?![\\p{Script=Katakana}ー])`, 'u').test(q);
+
 /**
- * 質問の中の、そのことば。1字のことば（「船の保険」の「船」）は、ほかのことばの一部（「船員保険」）なら、当てない。
- * すぐあとに、いっしょに言うことばが続けば（「船保険」）、当てる
+ * 質問の中の、そのことば。短いカタカナのことばと、1字のことば（「船の保険」の「船」）は、ほかのことばの一部（「船員保険」）なら、当てない。
+ * 1字のことばは、すぐあとに、いっしょに言うことばが続けば（「船保険」）、当てる
  */
 function inAsk(q: string, word: string, words: readonly string[]): string | null {
-  if ([...word].length > 1) return found(q, word);
+  if ([...word].length > 1) {
+    const said = found(q, word);
+    return said && SHORT_KATAKANA.test(said) && !standsAlone(q, said) ? null : said;
+  }
   for (let at = q.indexOf(word); at >= 0; at = q.indexOf(word, at + 1)) {
     const rest = q.slice(at + word.length);
     if (!/^\p{Script=Han}/u.test(rest) || words.some(w => w !== word && rest.startsWith(w))) return word;
@@ -164,23 +171,30 @@ function hasMore(q: string, words: readonly string[], text: string): boolean {
 
 const newer = (a: ChangeRef, b: ChangeRef): number => (a.u.date < b.u.date ? 1 : a.u.date > b.u.date ? -1 : b.u.importance - a.u.importance);
 
-/** 法律の名前（「生活保護法」「国籍法」）。「方法」「法案」「法律」は、ちがう */
-const LAW_NAME = /[\p{Script=Han}ー]{2,}(?<!方)法(?![案律制的])/gu;
+/** 法律の名前（「生活保護法」「国籍法」）。「方法」「法案」「法律」「法人」は、ちがう */
+const LAW_NAME = /[\p{Script=Han}ー]{2,}(?<!方)法(?![案律制的人])/gu;
+/** 質問の中の、法律の名前（カタカナのあとだけのことも：「医療的ケア児支援法」の「児支援法」） */
+export const lawNamesIn = (question: string): string[] => normalizeText(question).replace(/\s+/g, '').match(LAW_NAME) ?? [];
+
+/** 変わること・決まったことを聞いているか（「上がる？」「どうなった？」「法律は？」） */
+export const turnIn = (question: string): boolean => TURN_RE.test(normalizeText(question));
 
 /** 質問が言っている変更。無ければ null */
 export function changeSaid(question: string, updates: readonly UpdateItem[]): ChangeHit | null {
   const { entries, text } = indexOf(updates);
   const q = normalizeText(question).replace(/\s+/g, '');
-  // 法律の名前（「生活保護法の改正は？」）を言っていれば、法案のさがし方で答える（chat/bills.ts）。呼び方に書いてある名前（「外国人土地法」）なら、その変更のこと
-  if ((q.match(LAW_NAME) ?? []).some(name => !entries.some(e => e.words.includes(name)))) return null;
+  // 法律の名前（「生活保護法の改正は？」）を言っていれば、法案のさがし方で答える（chat/bills.ts）。呼び方に書いてある名前（「外国人土地法」「医療的ケア児支援法」）なら、その変更のこと
+  if (lawNamesIn(q).some(name => !entries.some(e => e.words.some(w => w.endsWith(name) && q.includes(w))))) return null;
   let top: { e: Entry; words: string[] }[] = [];
   for (const e of entries) {
     if (!e.turns.every(re => re.test(q))) continue;
     const words = e.words.map(w => inAsk(q, w, e.words));
     if (words.some(w => w === null)) continue;
-    const best = top[0]?.e.len ?? 0;
-    if (e.len > best) top = [{ e, words: words as string[] }];
-    else if (e.len === best) top.push({ e, words: words as string[] });
+    // 同じ長さなら、変わることのことばも当たったほう（「インボイスの廃止」は、「インボイス」とだけ呼ぶものより）
+    const best = top[0]?.e;
+    const more = best ? e.len - best.len || e.turns.length - best.turns.length : 1;
+    if (more > 0) top = [{ e, words: words as string[] }];
+    else if (!more) top.push({ e, words: words as string[] });
   }
   if (!top.length) return null;
   const refs = top.filter((x, k) => top.findIndex(y => y.e.u === x.e.u && y.e.i === x.e.i) === k).sort((a, b) => newer(a.e, b.e));
@@ -255,12 +269,15 @@ const SAME_THINGS: readonly (readonly [RegExp, RegExp])[] = [
   [/^(?:くるま|クルマ|マイカー|車検|.*(?<![電列]|自転|消防|救急)車)$/u, /(?<![電列]|自転|消防|救急)車(?!(?!税|重量税)\p{Script=Han})/u],
   [/^(?:家|自宅|住宅|住居|住まい|すまい|不動産|マイホーム|一軒家|戸建て?|持ち家|(?:新築|中古|分譲|タワー)?マンション|タワマン)$/u, /家(?!(?!税)\p{Script=Han})|住宅|マンション/u]
 ];
-/** 変わることの名前が、そのもののことを言っているか。「税」のほかの漢字が続くなら、ほかのことばの一部（「電気自動車」は「電気」のことではない） */
+/**
+ * 変わることの名前が、そのもののことを言っているか。「税」のほかの漢字が続くなら、ほかのことばの一部（「電気自動車」は「電気」のことではない）。
+ * 「を」が続くなら、だれの税かを言うことば（「給料を上げた会社の減税」は、給料にかかる税ではない）
+ */
 function tellerOf(thing: string): (said: string) => boolean {
   const same = SAME_THINGS.find(([asked]) => asked.test(thing))?.[1];
   if (same) return said => same.test(said);
   const word = normalizeText(thing);
-  return said => said.split(word).slice(1).some(after => !/^(?!税)\p{Script=Han}/u.test(after));
+  return said => said.split(word).slice(1).some(after => !/^(?:を|(?!税)\p{Script=Han})/u.test(after));
 }
 /**
  * そのもの（「車」「マンション」）にかかる税の、変わること：名前か呼び方に、そのものと税の両方がある変更（「電気自動車の重量税」「古い車の税金」）。新しい順
@@ -297,6 +314,8 @@ export function changesFor(question: string, words: readonly string[], updates: 
   const all = changesWith(own, updates);
   if (own.length > 1) return { words: own, refs: all, main: false };
   const word = normalizeText(own[0]!);
+  // 「パソコンで作る遺言書」は、遺言書のこと。「無償化でパソコンは買える？」に、当てない
+  if (all.some(r => normalizeText(r.u.changes![r.i]!.name).startsWith(`${word}で`))) return { words: own, refs: [], main: false };
   const named = indexOf(updates).entries.filter(e => e.words.includes(word));
   if (named.some(e => e.words[0] === word)) return { words: own, refs: all.filter(r => named.some(e => e.u === r.u && e.i === r.i)), main: true };
   const inside = (r: ChangeRef): boolean => found(normalizeText([r.u.title, r.u.originalTitle ?? '', ...changeTexts(r.u.changes![r.i]!)].join('\n')), word) !== null;

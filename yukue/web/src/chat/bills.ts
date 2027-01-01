@@ -24,6 +24,7 @@
  * 段階のことばは、画面のどこでも同じ matterStageWord。記録のことだけを言い、この先のことは言わない
  */
 import { billNo } from '../../../shared/billNo.ts';
+import { sessionOf } from '../../../shared/session.ts';
 import { changeSay, everydayName, startSay } from '../lib/changes.ts';
 import { eventDateLabel, dayText, jstDayOf } from '../lib/dates.ts';
 import { billLines, billShort, type BillLine } from '../lib/flow2/bills.ts';
@@ -127,6 +128,8 @@ const PROGRESS = [NOW, PASSED, STOPPED, STATE, HOW];
 const FORM = '(?:法律?|法令|税|[こそあ]の|制度|措置|特別|特例|臨時|規制|規則|関係|利用|支給|推進|確保|整備|創設|実施|見直し|一部|状況|等|国|議員|議会|政府|内閣|[与野]党|立法)';
 /** 法律の名前（「道路交通法」「憲法」）。「申請方法」は、ちがう */
 const LAW_NAME = /(?:(?<=医療)|(?<![方手技療作製司立違合適]))(?<=[\p{Script=Han}\p{Script=Katakana}ー])法$/u;
+/** その名前だけで、べつの法律か、分野の名前になるもの（「医療法」「労働法」）。もっと長い名前の法律（「医療的ケア児…」「労働者災害補償保険法」）を略した名前とは、みない */
+const FIELD_LAW = /^(?:会社|医療|労働|健康|環境|教育|保険|予防|福祉|介護|経済|行政|農業|食品|電気|通信|交通|建築|土地|住宅|学校|家族|企業|金融|社会|個人|地方|国民)法$/;
 /** どの法律のことでもない「…法」（「現行法」「関係法案」「重要法案」「特別措置法」） */
 export const anyLaw = (law: string): boolean => only(law.slice(0, -1), FORM, KEY, '現行|新|旧|改正|同|本|当|関連|基本|一般|時限|共通');
 /** 名前の前の、いつのことか（「今年の国籍法の改正」「2022年の国籍法改正」「前回の国籍法の改正」）。名前には入れない（前の改正のことなら、答えの前にそう言う：askedAgo） */
@@ -265,7 +268,8 @@ function holding(all: readonly Bill[], word: string): Bill[] {
   // 「特別措置法」のように、どの法律にも付くことばなら、名前のどこにあっても。短いことばは、話題として（「環境」に「受けられる環境の整備」は、ちがう：topicTitle）
   if (!LAW_NAME.test(word) || anyLaw(word)) return all.filter(b => titleKey(word.length > 4 ? b.l.title : topicTitle(b.l.title)).includes(titleKey(word)));
   const own = all.filter(b => lawIn(b.l.title, word));
-  return own.length ? own : all.filter(b => lawIn(b.l.title, word, true));
+  // 「会社法」は、「…株式会社法」ではない
+  return own.length || word === '会社法' ? own : all.filter(b => lawIn(b.l.title, word, true));
 }
 /** ようすのことば（「古い」「新しい」「厳しい」） */
 const LOOKS = /^(?:.{0,3}しい|[古高安良悪強弱長短早遅広狭深浅重軽厚薄近遠多怖若]い|少ない|大きい|小さい|危ない|よい|いい|すごい|ひどい)$/;
@@ -333,7 +337,7 @@ function stopRow(b: Bill, ctx: ChatContext, topic?: string): string {
  * 制度の名前の法律（「児童手当法」）は、略した名前ではない（「児童扶養手当法」とみない）。amended なら、いまある法律を改正する法案の題だけから
  */
 function fullName(short: string, bills: readonly Bill[], { model }: ChatContext, amended: boolean): string | null {
-  if (short.length < 3 || model.programs.some(p => plain(p.name) === short.replace(/法$/, ''))) return null;
+  if (short.length < 3 || FIELD_LAW.test(short) || model.programs.some(p => plain(p.name) === short.replace(/法$/, ''))) return null;
   const names = new Set(
     bills
       .map(b => plain(b.l.title).split('の一部を改正する'))
@@ -548,10 +552,16 @@ function toldRow(b: Bill, tell: Tell, ctx: ChatContext): string[] {
   const u = tell && writtenOf(b, ctx);
   if (!u) return [];
   const [c, ...more] = u.changes!;
-  if (tell === 'what') return [`　${b.l.stop ? '案の中身' : '何が変わる'}：${more.length ? u.changes!.map(x => `${x.name} ${changeSay(x)}`).join('、') : changeSay(c!)}`];
+  if (tell === 'what') {
+    // いくつもあれば、はじめの3つまで
+    const some = u.changes!.slice(0, TOLD).map(x => `${x.name} ${changeSay(x)}`).join('、');
+    return [`　${b.l.stop ? '案の中身' : '何が変わる'}：${more.length ? `${some}${u.changes!.length > TOLD ? 'など' : ''}` : changeSay(c!)}`];
+  }
   const when = more.length ? '' : ((c!.qa ?? u.qa)?.when.split(/(?<=。)/)[0] ?? startSay(c!, ctx.today));
   return when && !b.l.stop ? [`　いつから：${when}`] : [];
 }
+/** 1行に並べる、変わることの数 */
+const TOLD = 3;
 /** 並べる順：審議中のもの、成立したもの、止まったもの */
 const placeOfBill = (b: Bill): number => (b.l.stop ? 2 : isOpen(b) ? 0 : 1);
 /** 法案を1件ずつ、段階といっしょに。多ければ、残りは数だけ */
@@ -586,11 +596,11 @@ const withinLonger = (b: Bill, word: string): boolean =>
     .slice(0, -1)
     .every(before => /[\p{Script=Han}\p{Script=Katakana}ー]$/u.test(before));
 /**
- * 分野の名前（「教育」「産業」）が、1つの題の途中にあるだけか：その分野の法案とは限らない（「障害者及びその家族に対する福祉、教育等に係る支援…」）ので、
- * 中身を書いた法案でも、分野の動きを先に。「医療」「中小企業」のような、分野より狭いことばは、ちがう（その法案のことを答える）。開いているか、
+ * 分野の名前（「教育」「産業」）が、どの題でも途中にあるだけか：その分野の法案とは限らず（「障害者及びその家族に対する福祉、教育等に係る支援…」）、題にそのことばの無い、
+ * その分野の法案もあるので、中身を書いた法案でも、分野の動きを先に。「医療」「中小企業」のような、分野より狭いことばは、ちがう（その法案のことを答える）。開いているか、
  * ウォッチしている法案も
  */
-const inPassing = (bs: readonly Bill[], word: string, ctx: ChatContext): boolean => bs.length === 1 && !begins(bs[0]!, word) && !atHand(bs[0]!.m, ctx) && isTheme(word, ctx);
+const inPassing = (bs: readonly Bill[], word: string, ctx: ChatContext): boolean => bs.length > 0 && isTheme(word, ctx) && bs.every(b => !begins(b, word) && !atHand(b.m, ctx));
 
 /**
  * 正式な名前で当たった法案の答えに添える、呼び方だけにそのことばのある法案（「国籍の法案は？」に、国籍法の改正と、外国の国籍も持つ人の立候補の案）。
@@ -868,8 +878,13 @@ export function ansLawTime({ past, promulgated, passed }: { past: Past; promulga
   if (half.length) lines.push(`このほか、一方の院で可決され、成立していない法案が${half.length}件あります。`, ...half.map(b => openRow(b, ctx)));
   if (undated) lines.push(promulgated ? `成立していて、公布された日の記録がまだない法律が、ほかに${undated}件あります。` : `成立した日の記録がない法律が、ほかに${undated}件あります。`);
   // 記録より前の時期も入っていれば、数え落としがありうることを言う
-  const start = model.data.updates.items.reduce((a, u) => (u.date < a ? u.date : a), today);
-  if (past.from < start) lines.push(`このサイトに載せているのは、${dayText(start, today)}からの動きです。それより前のものは、入っていないことがあります。`);
+  // 会期が分かれば、いちばん前の国会が始まった日（その国会からの法律は、ぜんぶ入れている）。分からなければ、いちばん前の動きの日
+  const { sessions } = model.data.matters;
+  const nos = new Set(known.map(b => sessionOf(b.m, sessions)));
+  const first = (sessions ?? []).filter(s => nos.has(s.no)).reduce<string | null>((a, s) => (a && a <= s.from ? a : s.from), null);
+  const start = first ?? model.data.updates.items.reduce((a, u) => (u.date < a ? u.date : a), today);
+  if (past.from < start)
+    lines.push(first ? `このサイトに載せている法律は、${dayText(first, today)}に始まった国会からのものです。それより前のものは、入っていません。` : `このサイトに載せているのは、${dayText(start, today)}からの動きです。それより前のものは、入っていないことがあります。`);
   return { text: lines.join('\n'), actions: [LAWS] };
 }
 

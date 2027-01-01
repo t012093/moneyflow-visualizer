@@ -219,6 +219,11 @@ const sooner = (a: ChangeRow, b: ChangeRow): number => {
 };
 /** 決まったこと：始まる日が近い順。日の分からないものは、そのあと。もう始まっているものは、いちばん下（大事な順） */
 const byStart = (a: ChangeRow, b: ChangeRow): number => PHASE_ORDER[phaseOf(a)] - PHASE_ORDER[phaseOf(b)] || (phaseOf(a) === 'ahead' ? sooner(a, b) : 0) || weightier(a, b);
+/** 変わることを、決まったことと同じ順（これから始まるものを、近い順に。日の分からないもの、もう始まっているものは、あと）に並べるときの、くらべることば */
+export const startOrder = (s: ChangeStart | undefined, today: string): string => {
+  const v = startView(s, today, { decided: true });
+  return `${PHASE_ORDER[v?.phase ?? 'unknown']}${v?.phase === 'ahead' ? v.sort : ''}`;
+};
 /** 政府の案：始まる日が近い順（日の書かれていないものは、いちばん下） */
 const byPlan = (a: ChangeRow, b: ChangeRow): number => sooner(a, b) || weightier(a, b);
 

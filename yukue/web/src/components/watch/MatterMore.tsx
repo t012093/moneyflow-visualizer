@@ -79,6 +79,8 @@ function NextItem({ m, stopped }: { m: Matter; stopped: ReturnType<typeof stoppe
       </Item>
     );
   const nw = nextWord(m, today, model.upById);
+  // 公布された法律の「いつから」は、上の「何が変わる・だれに関係・いつから」にある
+  if (nw?.kind === 'start') return null;
   if (!nw) return <Item title="次の節目">最後の段階まで進んでいます。</Item>;
   return (
     <Item title="次の節目">

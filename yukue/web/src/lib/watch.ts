@@ -2112,6 +2112,8 @@ export function summarizeWatch(w: WatchState, index: WatchIndex, deps: WatchDeps
       if (!nw) return [];
       const row = { date: null, of: nameOf(m), kind: 'matter' as const, target: 'wm-' + m.id, ...ai };
       if (nw.kind === 'next') return [{ ...row, text: nw.what, note: `${nw.when}${nw.past ? ` ・ ${NEXT_PAST_SHORT}` : ''}` }];
+      // 公布された法律は、始まる日か月が先のものだけ（もう始まっているものは、これからのことではない）
+      if (nw.kind === 'start') return nw.ahead ? [{ ...row, text: '変わる時期', note: nw.short }] : [];
       // 次の段階の時期は、行の短い言い方（文にしない。くわしい文は、案件を開いた中の「次の節目」の欄：lib/matters.ts の nextWord）
       return [{ ...row, text: `次は「${nw.what}」`, note: nw.short }];
     })
