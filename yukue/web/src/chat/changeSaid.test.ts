@@ -5,7 +5,7 @@ import { rowKey } from '../lib/changes.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { appData, matter, program, update } from '../test/fixtures.ts';
 import type { Change, Matter, UpdateItem } from '../types.ts';
-import { changeNamed, changeSaid, changesFor, changesMain, changesWith, partsOf, saysWhich, spokenWords } from './changeSaid.ts';
+import { changeNamed, changeSaid, changesFor, changesMain, changesWith, lawNamesIn, partsOf, saysWhich, spokenWords } from './changeSaid.ts';
 import { localAnswer } from './local.ts';
 import { screenLabel } from './screen.ts';
 import type { ChatContext, ChatReply } from './types.ts';
@@ -122,10 +122,31 @@ describe('質問が言っている「変わること」', () => {
     expect(said('船員保険は変わる？')).toBeNull();
   });
 
+  it('短いカタカナのことばは、もっと長いことばの一部（「カードローン」の「ドローン」）なら、当てない', () => {
+    const own = [move('drone', 'ドローンの法律', 'law', [change('ドローンの規制', { to: '飛ばせない場所を広げる' })]).u];
+    for (const q of ['ドローンの規制は？', '規制されるドローンは？', 'ドローン、規制は変わる？']) expect(changeSaid(q, own)?.u.id, q).toBe('curated:drone');
+    for (const q of ['カードローンの規制は？', 'ドローンレースの規制は？']) expect(changeSaid(q, own), q).toBeNull();
+  });
+
+  it('同じ長さで当たれば、変わることのことば（「廃止」）も当たったほう', () => {
+    const own = [
+      move('invoice', 'インボイスの特例の法律', 'law', [change('小さな会社の消費税の特例', { aka: ['インボイス'], to: '2年のばす' })]).u,
+      move('end', 'インボイスをやめる法律案', 'open', [change('消費税の請求書の決まり', { aka: ['インボイスの廃止'], to: 'なくす' })]).u
+    ];
+    for (const q of ['インボイスは？', 'インボイスはどうなった？']) expect(changeSaid(q, own)?.u.id, q).toBe('curated:invoice');
+    for (const q of ['インボイスの廃止は？', 'インボイスはなくなる？']) expect(changeSaid(q, own)?.u.id, q).toBe('curated:end');
+  });
+
   it('法律の名前は、呼び方に書いてあるものだけ（ほかは、法案のさがし方で）', () => {
     expect(said('外国人土地法は改正される？')?.key).toBe('land');
     expect(said('食料品の消費税法の改正は？')).toBeNull();
     expect(said('食料品の消費税が下がる方法は？')?.key).toBe('vat');
+    // 「法人」は、法律の名前ではない。カタカナの入った名前は、漢字の所だけを見て、呼び方とくらべる
+    expect(lawNamesIn('学校法人の寄付の方法は？')).toEqual([]);
+    expect(lawNamesIn('医療的ケア児支援法と国籍法は？')).toEqual(['児支援法', '国籍法']);
+    const own = [move('care', '医療的ケア児の法律', 'law', [change('医療的ケア児の支援', { aka: ['医療的ケア児支援法'], to: '大人になっても続ける' })]).u];
+    expect(changeSaid('医療的ケア児支援法はどうなった？', own)?.u.id).toBe('curated:care');
+    expect(changeSaid('医療的ケア児の支援と、生活保護法の改正は？', own)).toBeNull();
   });
 
   it('同じ名前の案が2つ（衆議院と参議院）なら、新しいほうと、もう1つ。中身のちがうものが同じ長さで当たれば、決めない', () => {
@@ -341,6 +362,9 @@ describe('変わることの答え', () => {
     const data: AppData = { ...DATA, updates: { ...DATA.updates, items: [...DATA.updates.items, ...over.map(x => x.u)] }, matters: { ...DATA.matters, items: [...DATA.matters.items, ...over.map(x => x.m!)] } };
     const names = (q: string): string[] => ask(q, undefined, data).text.split('\n').flatMap(l => /^・(.+?)：/.exec(l)?.[1] ?? []);
     const CARS = ['電気自動車の重量税', '古い車の、自動車税の上乗せ'];
+    // 「給料を上げた会社の減税」は、給料にかかる税のことではない（「を」が続く）
+    const pay = move('chinage', '税制改正の法律', 'law', [change('給料を上げた会社の減税', { to: '大企業は対象から外す' })], { type: 'tax' });
+    expect(ask('給料の税金は？', undefined, { ...DATA, updates: { ...DATA.updates, items: [pay.u] } }).text).not.toContain('給料を上げた会社の減税');
     for (const q of ['車の税金はどうなる？', '車の税金は？', '自動車の税金は上がる？', 'マイカーにかかる税金は？', 'くるまの税金は変わる？', '車検の税金は？', '車にはどんな税金がかかる？']) expect(names(q).sort(), q).toEqual([...CARS].sort());
     // 「家」は「家事」のことではない。住まいの言い方は、どれも同じ
     for (const q of ['家の税金は？', '住宅の税金はどうなる？', 'マンションの税金は上がる？']) expect(names(q).sort(), q).toEqual(['マンションの短い期間の売り買いの税', '人の住んでいない家などの税'].sort());

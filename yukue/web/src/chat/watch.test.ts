@@ -8,7 +8,7 @@ import { hitsOf, readCond, STANDS_MAX, wordGroupFacts, wordMissesOf, wordMissTex
 import { argText, textArg } from '../state/route.ts';
 import { AppStore, type Env } from '../state/store.ts';
 import { fakeStorage, jgrant, makeModel, matter, program, update } from '../test/fixtures.ts';
-import type { Change, Matter, Program } from '../types.ts';
+import type { Change, DietSession, Matter, Program } from '../types.ts';
 import { applyChatEffects, runViewAction } from './actions.ts';
 import { ChatController } from './controller.ts';
 import { createLocalProvider, localAnswer } from './local.ts';
@@ -57,13 +57,13 @@ const grants = [
   jgrant({ id: 'j2', title: '受付が近く終わる補助金', start: '2026-11-01', end: '2026-12-05' })
 ];
 
-function setup(matters = [hosei], more: typeof updates = []) {
+function setup(matters = [hosei], more: typeof updates = [], sessions?: DietSession[]) {
   let hash = 'home';
   const env: Env = { readHash: () => hash, writeHash: v => void (hash = v), isOverlay: () => false, now: () => new Date('2026-12-02T03:00:00Z') };
   const model = makeModel({
     updates: { generatedAt: '2026-12-01T21:00:00.000Z', items: [...updates, ...more] },
     jgrants: { generatedAt: '2026-12-01T22:00:00.000Z', items: grants },
-    matters: { generatedAt: '', items: matters }
+    matters: { generatedAt: '', items: matters, ...(sessions && { sessions }) }
   });
   const store = new AppStore(model, env);
   const ctx = (): ChatContext => ({ model, state: store.getState(), screen: screenLabel(model, store.getState()), today: TODAY });
@@ -289,6 +289,56 @@ describe('AIに聞く：ウォッチの聞き方', () => {
     expect(store.getState().watch.matters.map(m => m.id)).toEqual(['gian:kaku-222-21', comment.id]);
     // 「その後どうなった？」も同じ
     expect(ask('医療の確保の法案は、その後どうなった？').text).not.toContain('省令');
+  });
+
+  describe('前の国会までにできた法律：公布のあとの動きは、記録に入らないので、これから出るものを待つ頼みでは、えらばない', () => {
+    const sessions: DietSession[] = [
+      { no: 222, kind: '臨時会', from: '2026-10-05', to: '2026-12-23' },
+      { no: 221, kind: '特別会', from: '2026-02-18', to: '2026-07-25' }
+    ];
+    const law = (id: string, title: string, easy: string, name: string, aka: string[]): { m: Matter; u: (typeof updates)[number] } => ({
+      m: matter({ id: `gian:${id}`, title, type: 'law', origin: 'bill', steps: LAW, cur: LAW.indexOf('公布'), updateIds: [`curated:${id}`], events: [{ date: '2026-03-06', at: 2, text: '国会に提出' }, { date: '2026-07-10', at: 3, text: '参議院で可決し、成立' }, { date: '2026-07-17', at: 4, text: '公布（法律第56号）' }], updatedAt: '2026-07-17' }),
+      u: update({ id: `curated:${id}`, sourceId: 'curated', title: easy, type: 'law', date: '2026-07-17', stage: { steps: LAW, index: LAW.indexOf('公布'), label: '公布' }, changes: [{ name, aka, to: '新しくする', start: { on: '2027-04-01' }, checked: TODAY }] })
+    });
+    const MADE = [
+      law('kaku-221-30', '刑事訴訟法の一部を改正する法律', '裁判のやり直し（再審）の決まりを見直す法律が公布', '再審を求める手続きの証拠', ['再審の法律']),
+      law('kaku-221-31', '種苗法の一部を改正する法律', '新しい品種をつくった人の権利を、長く守る法律が公布', '新しい品種の権利の期間', ['育成者の権利']),
+      law('kaku-221-32', '経済施策を一体的に講ずることによる安全保障の確保の推進に関する法律等の一部を改正する法律', '医療の設備の審査などで、経済の安全を守る法律が公布', '病院などの、大事な設備の審査', ['医療の設備の審査'])
+    ];
+    const open = (on: DietSession[] | undefined = sessions) => setup([hosei, ...MADE.map(x => x.m)], MADE.map(x => x.u), on);
+
+    it('変わることの名前か呼び方で言われたら、待ち受けにして、もう公布されていることと、いつからかを添える。開くボタンも', () => {
+      const { ask, store } = open();
+      const a = ask('再審の法律をウォッチして');
+      expect(store.getState().watch.matters).toEqual([]);
+      expect(a.text).toMatch(/^待ち受けに足しました：「再審の法律」\n/);
+      expect(a.text).toContain('\n「再審を求める手続きの証拠」のことは、もう公布された法律「刑事訴訟法の一部を改正する法律」に入っています（2027年4月1日（木）から）。');
+      expect([a.action, ...(a.actions ?? [])].map(x => x?.run.kind)).toContain('update');
+    });
+    it('題のはじめの法律の名前（「種苗法の改正」）なら、どの案件か分からないと言って、似た名前の案件として。題をそのまま言われたら、足す', () => {
+      const { ask, store } = open();
+      const a = ask('種苗法の改正をウォッチして');
+      expect(a.text).toMatch(/^どの案件のことか、分かりませんでした。.*\n似た名前の案件に、「種苗法の一部を改正する法律」（公布）があります。$/);
+      expect(a.action?.run.kind).toBe('update');
+      expect(store.getState().watch.matters).toEqual([]);
+      expect(ask('「種苗法の一部を改正する法律」をウォッチして').text).toMatch(/^ウォッチに足しました：「種苗法の一部を改正する法律」\n/);
+      expect(store.getState().watch.matters.map(x => x.id)).toEqual(['gian:kaku-221-31']);
+    });
+    it('開いていれば、足す。会期の記録が無ければ、どの国会のものか分からないので、これまでどおり、えらぶ', () => {
+      const { ask, store } = open();
+      store.openUpdate('curated:kaku-221-31');
+      ask('これをウォッチして');
+      expect(store.getState().watch.matters.map(x => x.id)).toEqual(['gian:kaku-221-31']);
+      const old = open([]);
+      old.ask('種苗法の改正をウォッチして');
+      expect(old.store.getState().watch.matters.map(x => x.id)).toEqual(['gian:kaku-221-31']);
+    });
+    it('「その後どうなった？」：言ったことばが、題か、人が書いた題にあるものだけ。字が似ているだけの法律では、答えない', () => {
+      const { ask } = open();
+      expect(ask('種苗法は、その後どうなった？').text).toMatch(/^「種苗法の一部を改正する法律」は、いま「公布」の段階です。\n何が変わる\n・新しい品種の権利の期間：/);
+      expect(ask('経済の法案は、その後どうなった？').text).not.toContain('刑事訴訟法');
+      expect(ask('介護の法案は、その後どうなった？').text).not.toMatch(/一体的に講ずる|刑事訴訟法|種苗法/);
+    });
   });
 
   it('法律の名前だけ（「国籍法」「商法改正」）でも、題がその法律から始まる案件。2つ言ったら、どちらも足さずに並べる', () => {

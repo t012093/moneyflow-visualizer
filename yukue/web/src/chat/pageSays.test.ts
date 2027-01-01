@@ -86,6 +86,25 @@ describe('決まったこと', () => {
     for (const q of ['成立した法律は？', '決まった法律は？', '成立した法律は何本？', '臨時国会で何が決まった？', '第222回国会で成立した法律は？']) expect(asker(LAWS)(q), q).toEqual(a);
   });
 
+  it('1本の法律で変わることが多くても、おもなものに並べるのは、その法律からは2つまで。ほかの法律で足りなければ、残りからも', () => {
+    const many = bill('kaku-222-10', '税制改正の法律が公布', '公布', ['年収の壁', '会社の減税', '暗号資産の税', '海外の通販の税', '電子データの調べ'].map(name => change(name)), { importance: 99 });
+    const shown = (made: readonly Made[]): string[] => asker(made)('国会で何が決まった？').text.split('\n').flatMap(l => /^・(.+?)[：が]/.exec(l)?.[1] ?? []);
+    const own = (made: readonly Made[]): number => shown(made).filter(n => many.u.changes!.some(c => c.name === n)).length;
+    const others = ['橋', '道', '川'].map((w, i) => bill(`kaku-222-2${i}`, `${w}の法律が公布`, '公布', [change(`${w}の利用料`)], { importance: 50 }));
+    expect(shown([many, ...others])).toEqual(['年収の壁', '会社の減税', '橋の利用料', '道の利用料', '川の利用料']);
+    // ほかに1本しか無ければ、その法律の残りからも
+    expect(own([many, others[0]!])).toBe(shown([many, others[0]!]).length - 1);
+  });
+
+  it('「前の国会で」：閉じたばかりの国会の本数と、その前の国会の法律。その前の国会の記録が無ければ、そう言う', () => {
+    const before = bill('kaku-221-5', '港の利用料の法律が公布', '公布', [change('港の利用料', { to: '無料' })], { date: '2026-06-10' }, '2026-04-02');
+    const past = { ...before, m: { ...before.m!, events: before.m!.events.map(e => (e.at === 1 ? { ...e, date: '2026-06-03' } : e)) } };
+    for (const q of ['前の国会で決まった法律は？', '前の国会で何が決まった？', 'その前の国会で成立した法律は？', '前の国会は何本の法律ができた？']) {
+      expect(asker([...LAWS, past])(q).text, q).toBe(['12月23日（水）に閉じた国会で、4本の法律ができました。', 'その前の特別国会（第221回）でできた法律は、1本です。', '・港の利用料：無料（始まる日は、書かれていません）'].join('\n'));
+    }
+    expect(asker(LAWS)('前の国会で決まった法律は？').text).toMatch(/^その前の国会でできた法律は、記録にありません。載せているのは、臨時国会（第222回）のものです。\n/);
+  });
+
   it('小さな法律だけなら、それを並べる。全部並べたら、「おもなもの」と言わない', () => {
     expect(asker([PAY])('国会で何が決まった？').text).toBe('12月23日（水）に閉じた国会で、1本の法律ができました。\n・検察官：給料の額を変える（始まる日は、書かれていません）');
   });

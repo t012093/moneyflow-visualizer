@@ -231,5 +231,9 @@ describe('額のほかのことを聞いた質問', () => {
     expect(taxFirst('建設国債は？', '建設　　は？', '国債', { name: '国債（借金）', desc: '' }, '建設', false)).toEqual({ words: '建設国債' });
     expect(taxFirst('所得税は何%？', '　　　は何%？', '所得税', income, '', true)).toBeNull();
     expect(taxFirst('所得税は何%？', '　　　は何%？', '所得税', income, '', false)).toEqual({ line: '所得税の税率は、載せていません。国の予算に入る所得税の額を答えます。' });
+    // これから変わるかを聞かれていれば（turns）、その税の、ほかの変わることも答える。前の年とくらべる質問は、額だけ
+    const turns = taxFirst('所得税は上がる？', '　　　は上がる？', '所得税', income, '', false);
+    expect(turns).toEqual({ line: '所得税の税率を変える法律は、このサイトのデータには見つかりませんでした。国の予算に入る所得税の額を答えます。', turns: true });
+    expect(taxFirst('所得税は去年より上がった？', '　　　は去年より上がった？', '所得税', income, '', false)).toBeNull();
   });
 });
