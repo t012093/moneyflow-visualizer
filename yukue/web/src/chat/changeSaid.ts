@@ -5,6 +5,7 @@
  *   ・名前か、ほかの呼び方（aka）の、「の」「・」で区切ったことばが、順番にかかわらず、ぜんぶ質問に入っている（「EVの重量税」は「重量税はEVだと上がる？」にも）
  *   ・呼び方の中の「見直し」「削減」「廃止」「無償化」「年齢」は、質問の「上がる？」「減る？」「なくなる？」「無料になる？」「何歳から？」にも当たる（TURNS）
  *   ・いくつも当たれば、長く当たったほう。同じ長さなら、変わることのことばも当たったほう
+ *   ・「国旗を燃やすこと」「品種の持ち出し」のような呼び方は、「国旗を燃やしたら？」「品種を持ち出すと？」にも
  *   ・1行で並べるもの（group）の名前は、画面に出ているまま言ったときだけ（「南極に行く船の確認はいつから？」）
  * 予算の総額は、専用の規則が答えるので（chat/draftBudget.ts）、見ない。
  *
@@ -30,6 +31,8 @@ export interface ChangeHit extends ChangeRef {
   whole: boolean;
   /** 変わること・決まったことを聞いているか（「上がる？」「どうなった？」「法律は？」） */
   turn: boolean;
+  /** 呼び方のとおりのことをするか、言っているか（「国旗を燃やしたら」） */
+  deed: boolean;
   /** 同じ名前の、ほかの記録（衆議院と参議院に出た、同じことの案） */
   twins: ChangeRef[];
   /** words のうち、何のことか（主題）を言うことば：「企業献金の禁止」の「企業献金」（「禁止」「検討」のような、変わること・決まり方のことばを除いたもの） */
@@ -40,32 +43,51 @@ export interface ChangeHit extends ChangeRef {
 
 /** 「何歳から？」「17歳でも？」（「2歳児」は、子どものこと） */
 const AGE = /年齢|何[歳才]|[0-9]+[歳才](?!児)/;
-/** 呼び方の中の、変わることのことば・年齢と、質問の中の同じ意味の言い方 */
-const TURNS: readonly (readonly [RegExp, RegExp])[] = [
-  [/^(?:見直し|引き上げ|引き下げ|増額|減額|加算)$/, /上が|上げ|上乗せ|下が|下げ|増え|増や|増額|加算|足[すさし]|減[るらりっ]|減額|変わ|変え|変更|見直|改[正定]|引き?上|引き?下|高くな|安くな|なくな|無くな/],
+/** 呼び方の中の、変わることのことば・年齢と、質問の中の同じ意味の言い方。3つめは、そのうち、はっきりその意味の言い方（無ければ、どれも） */
+const TURNS: readonly (readonly [RegExp, RegExp, RegExp?])[] = [
+  [/^見直し$/, /上が|上げ|上乗せ|下が|下げ|増え|増や|増額|加算|足[すさし]|減[るらりっ]|減額|変わ|変え|変更|見直|改[正定]|引き?上|引き?下|高くな|安くな|なくな|無くな/],
+  // 「労災の遺族年金は変わる？」は、「労災の遺族年金の増額」より、「労災の遺族年金」と呼ぶもの
+  [
+    /^(?:引き上げ|引き下げ|増額|減額|加算)$/,
+    /上が|上げ|上乗せ|下が|下げ|増え|増や|増額|加算|足[すさし]|減[るらりっ]|減額|変わ|変え|変更|見直|改[正定]|引き?上|引き?下|高くな|安くな|なくな|無くな/,
+    /上が|上げ|上乗せ|下が|下げ|増え|増や|増額|加算|足[すさし]|減[るらりっ]|減額|引き?上|引き?下|高くな|安くな|なくな|無くな/
+  ],
   [/^(?:削減|減少)$/, /減[るらりっ]|減少|削減|削[らりるっ]/],
   [/^廃止$/, /廃止|なくな|なくす|無くな|無くす|やめ|終わ/],
   [/^無償化$/, /無償|無料|ただ(?:に|で)|タダ/],
+  [/^(?:支援|補助|助成)$/, /支援|支え|助け|助成|補助|応援/],
+  [/^(?:廃棄|処分)$/, /廃棄|処分|捨て|片[付づ]け/],
+  [/^(?:手数料|料金|値段)$/, /手数料|料金|値段|費用|いくら|何円/],
+  [/^不足$/, /不足|足り(?:な|ま)|足らな/],
   [/^年齢$/, AGE]
 ];
 
 /** 変わること・決まったことを聞いていることば */
 const TURN_RE =
-  /上が|上げ|上乗せ|下が|下げ|増え|増や|増額|加算|減[るらりっ]|減額|減少|削減|変わ|かわ[るりっ]|変え|変更|見直|改[正定]|引き?上|引き?下|高くな|安くな|無くな|なく(?:な|す)|廃止|無料|無償|くな[るり]|ようにな[るりっ]|始ま|はじま|いつから|いつまで|続[かくけ]|何歳|どうな[るりっ]|決ま[るりっ]|決め|成立|可決|否決|通[るりっ]|法律|法案|動き|ニュース|禁止|規制|義務|違法|導入|新しい|これから|増税|減税|延長|延び|拡[充大]|緩和|厳し/;
+  /半額|(?:%|割|円|額|歳)にな[るりっ]|上が|上げ|上乗せ|下が|下げ|増え|増や|増額|加算|減[るらりっ]|減額|減少|削減|変わ|かわ[るりっ]|変え|変更|見直|改[正定]|引き?上|引き?下|高くな|安くな|無くな|なく(?:な|す)|廃止|無料|無償|くな[るり]|ようにな[るりっ]|始ま|はじま|いつから|いつまで|続[かくけ]|何歳|どうな[るりっ]|決ま[るりっ]|決め|成立|可決|否決|通[るりっ]|法律|法案|動き|ニュース|禁止|規制|義務|違法|導入|新しい|これから|増税|減税|延長|延び|拡[充大]|緩和|厳し/;
 
-/** 呼び方・名前を、区切ったことばに（「衆議院の議員の数」→「衆議院」「議員」「数」。「（…）」と、まわり・ためのような、つなぎのことばは除く） */
+/** 呼び方・名前を、区切ったことばに（「衆議院の議員の数」→「衆議院」「議員」「数」、「離島への支援」→「離島」「支援」、「AIと個人情報」→「AI」「個人情報」。「（…）」と、まわり・ためのような、つなぎのことばは除く） */
 const LINK_PART = /^(?:まわり|周辺|近く|ため|とき|こと|もの|場合|中)$/;
 export const partsOf = (name: string): string[] =>
   normalizeText(name)
     .replace(/\([^()]*\)/g, '')
-    .split(/[の・、,\s]/)
+    .split(/(?:へ|から|で|と)の|[の・、,\s]|(?<=[^ぁ-ゖ])と(?=[^ぁ-ゖ])/)
     .filter(w => w && !LINK_PART.test(w));
+
+/** 「国旗を燃やすこと」「口座を売ること」のような呼び方の、もの（「国旗」）と、すること（「燃」）。質問では「国旗を燃やしたら」「口座を売って」と言う */
+const DEED_NAME = /^([^を]+)を(\p{Script=Han}{1,2})[ぁ-ゖ]{1,3}こと$/u;
+/** その漢字と、送りがな。された側の言い方（「個人情報を盗まれた」）は、困っている人のことなので、ちがう */
+const deedOf = (stem: string): RegExp => new RegExp(`${stem}(?![ぁ-ゖ]{1,2}れ[たてま])[ぁ-ゖ]`);
 
 interface Entry extends ChangeRef {
   /** そのまま質問に入っているはずのことば */
   words: string[];
+  /** すること（「燃」と送りがな） */
+  deed: RegExp | null;
   /** 変わることのことば・年齢（TURNS）の、質問での言い方 */
   turns: RegExp[];
+  /** そのうち、はっきりその意味の言い方 */
+  clear: RegExp[];
   /** くらべるための長さ */
   len: number;
   /** 1行で並べるもの（group）の名前の、画面に出ているままの形か */
@@ -108,12 +130,13 @@ function indexOf(updates: readonly UpdateItem[]): Index {
       // 1行で並べるもの（group）の名前は「検察官」「国の建物」のように短く、それだけでは何のことか決まらないものがある。区切ったことばでは当てず、
       // 呼び方（aka）と、画面に出ているままの名前（「、」は、あってもなくても）を使う
       const name = normalizeText(c.name).replace(/\s+/g, '');
-      if (c.group && name.length >= WHOLE_NAME) for (const w of new Set([name, name.replaceAll('、', '')])) entries.push({ u, i, words: [w], turns: [], len: w.length, whole: true });
+      if (c.group && name.length >= WHOLE_NAME) for (const w of new Set([name, name.replaceAll('、', '')])) entries.push({ u, i, words: [w], deed: null, turns: [], clear: [], len: w.length, whole: true });
       for (const said of [...(c.group ? [] : [c.name]), ...(c.aka ?? [])]) {
-        const parts = partsOf(said);
-        const turns = parts.flatMap(p => TURNS.filter(([own]) => own.test(p)).map(([, re]) => re));
+        const [, thing, act] = DEED_NAME.exec(normalizeText(said)) ?? [];
+        const parts = partsOf(thing ?? said);
+        const turns = parts.flatMap(p => TURNS.filter(([own]) => own.test(p)));
         const words = parts.filter(p => !TURNS.some(([own]) => own.test(p)));
-        if (words.length) entries.push({ u, i, words, turns, len: words.join('').length });
+        if (words.length) entries.push({ u, i, words, deed: act ? deedOf(act) : null, turns: turns.map(([, re]) => re), clear: turns.map(([, re, own]) => own ?? re), len: words.join('').length + (act ? 1 : 0) });
       }
     });
   }
@@ -134,18 +157,28 @@ function found(text: string, word: string): string | null {
 const SHORT_KATAKANA = /^[\p{Script=Katakana}ー]{2,4}$/u;
 const standsAlone = (q: string, word: string): boolean => new RegExp(`(?<![\\p{Script=Katakana}ー])${word}(?![\\p{Script=Katakana}ー])`, 'u').test(q);
 
+/** 「持ち出し」「建て替え」「値上げ」のような、動きの名前：「持ち出すと」「建て替えたい」「値上がりする」とも言う */
+const DEED_NOUN = /^((?:\p{Script=Han}[ぁ-ゖ]?){1,2}\p{Script=Han})[いしちりみきぎびえけせてねべめれげ]$/u;
+const deedIn = (q: string, word: string): string | null => {
+  const stem = DEED_NOUN.exec(word)?.[1];
+  return stem ? (deedOf(stem).exec(q)?.[0] ?? null) : null;
+};
+
 /**
  * 質問の中の、そのことば。短いカタカナのことばと、1字のことば（「船の保険」の「船」）は、ほかのことばの一部（「船員保険」）なら、当てない。
- * 1字のことばは、すぐあとに、いっしょに言うことばが続けば（「船保険」）、当てる
+ * 1字のことばは、すぐ前やあとに、いっしょに言うことばがあれば（「船保険」「議員数」）、当てる。送りがなが続けば（「足す」の「足」）、そのことばではない
  */
 function inAsk(q: string, word: string, words: readonly string[]): string | null {
   if ([...word].length > 1) {
-    const said = found(q, word);
+    const said = found(q, word) ?? deedIn(q, word);
     return said && SHORT_KATAKANA.test(said) && !standsAlone(q, said) ? null : said;
   }
   for (let at = q.indexOf(word); at >= 0; at = q.indexOf(word, at + 1)) {
+    const before = q.slice(0, at);
     const rest = q.slice(at + word.length);
-    if (!/^\p{Script=Han}/u.test(rest) || words.some(w => w !== word && rest.startsWith(w))) return word;
+    if (/\p{Script=Han}$/u.test(before) && !words.some(w => w !== word && before.endsWith(w))) continue;
+    if (words.some(w => w !== word && rest.startsWith(w))) return word;
+    if (!/^(?:\p{Script=Han}|[さすせそりるれきくけげ]|し(?!か)|っ(?!て))/u.test(rest)) return word;
   }
   return null;
 }
@@ -161,7 +194,8 @@ const HOW_WORDS = [
   '何[人歳円割年月日回件]?|幾ら|金額|総額|額|円|税率|税金|率|割合|基準|条件|対象者?|内容|中身|概要|詳細|意味|説明|理由|教え|知[りっる]|影響|関係|動き|ニュース|最新|時期|期限|期間|日程|日付|日|年収|所得|収入|状況|現状|結果|誰|方法|場合|必要|本当|具体的|簡単|可能|違[いう]',
   '特例(?:措置)?|特別措置|近く|まわり|周り|周辺|付近',
   '法律案?|法案|省令|政令|法改正|改正案|法|政府案|案|政府|国会|衆議院|参議院|[衆参]院選?|議員|委員会|本会議|閣議|大綱|与党|野党|内閣|制度|決まり|規則|話|件|事|私|人|方|国|日本|全国|物|時',
-  '[使買売持受取払引入言聞思見行来作出建住守支残働](?=[ぁ-ん])'
+  '[0-9]+つ',
+  '[使買売持受取払引入言聞思見行来作出建住守支残働助調](?=[ぁ-ん])'
 ].join('|');
 /** 長いことばを先に見る（「法律案」を「法律」と「案」に切らない）。どちらの並びも、その順に書いてある */
 const ASKING = new RegExp(`${TURN_WORDS}|${HOW_WORDS}`, 'g');
@@ -169,14 +203,19 @@ const HOW_ONLY = new RegExp(`^(?:${HOW_WORDS})+$`);
 const ASKING_ONLY = new RegExp(`^(?:${TURN_WORDS}|${HOW_WORDS})+$`);
 const RUN_RE = /[\p{Script=Han}々〆\p{Script=Katakana}ーa-z0-9.%]+/gu;
 
+/** 罰があるかを聞くことば（「捕まる？」「罪になる？」）と、罰を書いてある説明 */
+const PUNISHED = /捕ま[るりっらえ]|逮捕|刑務所|有罪|犯罪|罰[則金]?|罪/g;
+const PUNISHES = /拘禁刑|罰金|罰せ/;
+
 /** 当たったことばと、聞くときのことばを除いた残りに、その変更に書いてないことば（「働」「東京都」）があるか */
 function hasMore(q: string, words: readonly string[], text: string): boolean {
   let rest = q;
   for (const w of [...words].sort((a, b) => b.length - a.length)) rest = rest.replaceAll(w, '　');
+  if (PUNISHES.test(text)) rest = rest.replace(PUNISHED, '　');
   for (const [at] of rest.replace(ASKING, '　').matchAll(RUN_RE)) {
     const from = rest.indexOf(at);
-    // 漢字1字は、送りがなまで見る（「生まれたら」の「生」は、「生活」に当たっても、同じことばではない）
-    const said = [...at].length === 1 && from >= 0 ? rest.slice(from, from + 2) : at;
+    // 漢字1字は、送りがなまで見る（「生まれたら」の「生」は、「生活」に当たっても、同じことばではない）。すぐあとが助詞なら（「親の」）、その字だけ
+    const said = [...at].length === 1 && from >= 0 && !/^[のはがをにもとで]/.test(rest.slice(from + 1)) ? rest.slice(from, from + 2) : at;
     if (!text.includes(said)) return true;
   }
   return false;
@@ -195,17 +234,19 @@ export const turnIn = (question: string): boolean => TURN_RE.test(normalizeText(
 /** 質問が言っている変更。無ければ null */
 export function changeSaid(question: string, updates: readonly UpdateItem[]): ChangeHit | null {
   const { entries, text } = indexOf(updates);
-  const q = normalizeText(question).replace(/\s+/g, '');
+  // 「お米」「お店」は、「米」「店」のこと
+  const q = normalizeText(question).replace(/\s+/g, '').replace(/お(?=[米店薬])/g, '');
   // 法律の名前（「生活保護法の改正は？」）を言っていれば、法案のさがし方で答える（chat/bills.ts）。呼び方に書いてある名前（「外国人土地法」「医療的ケア児支援法」）なら、その変更のこと
   if (lawNamesIn(q).some(name => !entries.some(e => e.words.some(w => w.endsWith(name) && q.includes(w))))) return null;
+  const clear = (e: Entry): number => e.clear.filter(re => re.test(q)).length;
   let top: { e: Entry; words: string[] }[] = [];
   for (const e of entries) {
-    if (!e.turns.every(re => re.test(q))) continue;
+    if (!e.turns.every(re => re.test(q)) || (e.deed && !e.deed.test(q))) continue;
     const words = e.words.map(w => inAsk(q, w, e.words));
     if (words.some(w => w === null)) continue;
     // 同じ長さなら、変わることのことばも当たったほう（「インボイスの廃止」は、「インボイス」とだけ呼ぶものより）
     const best = top[0]?.e;
-    const more = best ? e.len - best.len || e.turns.length - best.turns.length : 1;
+    const more = best ? e.len - best.len || clear(e) - clear(best) || best.turns.length - e.turns.length : 1;
     if (more > 0) top = [{ e, words: words as string[] }];
     else if (!more) top.push({ e, words: words as string[] });
   }
@@ -223,9 +264,10 @@ export function changeSaid(question: string, updates: readonly UpdateItem[]): Ch
     u: e.u,
     i: e.i,
     words: e.words.map((w, k) => words[k] ?? w),
-    only: !hasMore(q, [...new Set([...words, ...said])], text.get(c) ?? ''),
+    only: !hasMore(q, [...new Set([...words, ...said, ...(e.deed?.exec(q) ?? [])])], text.get(c) ?? ''),
     whole: !!e.whole,
     turn: TURN_RE.test(q),
+    deed: !!e.deed,
     twins: refs.slice(1).map(x => ({ u: x.e.u, i: x.e.i })),
     about: e.words.flatMap((w, k) => (about.includes(w) ? [words[k] ?? w] : [])),
     near: near

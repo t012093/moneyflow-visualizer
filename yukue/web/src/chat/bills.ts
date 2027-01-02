@@ -823,12 +823,16 @@ export function lawFate(typed: string, ctx: ChatContext, hits: SiteHits, flow: b
   return (rest ? /どうな|その後|成立|可決|公布|施行|決ま|通[っる]|否決|廃案/.test(rest) && only(rest, OUTCOME, ...PROGRESS) : flow) ? ansNamed(`${law}の改正は？`, ctx, hits) : null;
 }
 
+/** 話題のことばの法律が、変わったか（「労災の法律は変わった？」） */
+const LAW_CHANGED = /の法律(?:は|って|が)(?:もう|どう)?(?:変わ(?:った|る|りました|ります)|(?:改正|見直)され(?:た|る|ました|ます))(?:の|ん)?(?:です)?か?[？?]?$/;
 /**
  * ほかの規則では答えられないか、新しい動きを並べるだけになる、話題のことばを言った法案の答え（「選挙の法案はいつ成立する？」「献金の法案は？」「空き家の法案で何が
  * 変わる？」）。themed は、その分野の動きを並べた答えがあるとき：分野の名前そのもの（「教育の法案は？」）なら、その並びのまま。無ければ null
  */
 export function billLate(typed: string, ctx: ChatContext, inside: (m: Matter) => ChatReply, themed = false): ChatReply | null {
   if (lateBills(ctx) || typed.includes('「') || billAsk(typed)) return null;
+  // 「労災の法律は変わった？」：何が変わるかを答える
+  if (LAW_CHANGED.test(typed)) return billLate(typed.replace(LAW_CHANGED, 'の法律で何が変わる？'), ctx, inside, themed);
   const topic = outcomeTopic(typed) ?? billTopic(typed.replace(DEBATE, '')) ?? billContent(typed);
   return !topic || LAW_NAME.test(topic) || (themed && isTheme(topic, ctx)) ? null : ansTopic(typed, topic, ctx, inside);
 }

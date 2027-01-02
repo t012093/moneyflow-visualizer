@@ -111,3 +111,82 @@ describe('「変わること」の呼び方（実際のデータ）', () => {
     }
   });
 });
+
+/** ふだんの言い方の質問と、その行（人が書いた動きのID。中身がいくつもある動きは「~2」のように、何番目か） */
+const EVERYDAY: readonly (readonly [string, string])[] = [
+  ['遺言はハンコなしでいい？', 'seinen-koken-yuigon'],
+  ['スマホで遺言を作れる？', 'seinen-koken-yuigon~2'],
+  ['成年後見は途中でやめられる？', 'seinen-koken-yuigon~3'],
+  ['国旗を燃やすと罪になる？', 'kokki'],
+  ['国旗を破ったら捕まる？', 'kokki'],
+  ['子どもの個人情報は親の同意がいる？', 'kojin-joho~2'],
+  ['会社の名簿を売ったら罰金は？', 'kojin-joho'],
+  ['お店の防犯カメラで顔を調べるのは違法？', 'kojin-joho~3'],
+  ['口座を売ったら罪が重くなる？', 'koza-baibai'],
+  ['お金を振り込むだけのバイトは捕まる？', 'koza-baibai~2'],
+  ['シャインマスカットが海外で作られるのを防げる？', 'shubyo~2'],
+  ['暑さに強いお米を広める法律は？', 'juyo-hinshu'],
+  ['お米が足りなくなったらどうなる？', 'kome~3'],
+  ['減反はなくなった？', 'kome~4'],
+  ['太陽光パネルの捨て方は変わる？', 'taiyoko-panel'],
+  ['金属くずの置き場は許可がいる？', 'scrap-yard'],
+  ['下水道がなくなる地域はある？', 'gesuido~2'],
+  ['ビルを建てるときのCO2の計算は義務になる？', 'tatemono-co2~2'],
+  ['家の設計を頼むとき契約書は必要？', 'kenchikushi'],
+  ['建築士の試験は学生でも受けられる？', 'kenchikushi~2'],
+  ['遺伝子を操作した子どもは作っていいの？', 'genome-hai'],
+  ['女性の皇族は結婚しても残れる？', 'koshitsu'],
+  ['スクールバスに一般の人も乗れる？', 'chiiki-kotsu'],
+  ['トラックの運転手が足りないのはどうする？', 'chukei-yuso'],
+  ['郵便局で住民票は取れる？', 'yusei'],
+  ['切手はまた値上がりする？', 'yubin-ryokin'],
+  ['外国の会社が日本の会社を買うのは厳しくなる？', 'gaishi'],
+  ['外国の肉を使った料理を出すと罰がある？', 'kachiku'],
+  ['豚熱のワクチンは農家が打てる？', 'kachiku~2'],
+  ['競馬場でライブはできる？', 'keiba'],
+  ['地方銀行の合併は進む？', 'kinyu-kino~2'],
+  ['永住許可はいくらになる？', 'nyukan-tesuryo'],
+  ['子どものパスポートはいくら？', 'ryoken~2'],
+  ['子どもの国保は半額になる？', 'kenko-hoken~2'],
+  ['妊婦健診は無料になる？', 'kenko-hoken~4'],
+  ['農家も労災に入らないといけない？', 'rosai~4'],
+  ['ケアマネの更新はなくなる？', 'fukushi-kaigo~4'],
+  ['中学校のクラスの人数は減る？', 'chugaku-35nin'],
+  ['私立高校も無料になった？', 'koko-jugyoryo'],
+  ['紙の教科書はなくなる？', 'kyokasho'],
+  ['カフェで音楽を流すとお金がかかる？', 'mise-ongaku'],
+  ['選挙のお願いをメールで送っていい？', 'senkyo-sns~3'],
+  ['ドローンはどこで飛ばせない？', 'drone'],
+  ['離島の運賃の補助は続く？', 'kokkyo-rito']
+];
+
+/** 中身を書いた法律や案のことばが入っていても、聞いているのは、その中身のことではない質問 */
+const OTHERS: readonly string[] = [
+  '健康保険の手続きは？', '健康保険はいつまで？', '健康保険の切り替えは？', 'パソコンは買える？', '投票率は？', '振込先の口座番号を変えたい', '観光客を増やしたい', '美容室の補助金は？',
+  'シャッターを直す補助金は？', '個人情報を盗まれた。どうすればいい？', 'パスポートをなくした', '国旗を買いたい', '詐欺の件数は？', '選挙に出たい', '郵便が届かない', 'バスの時間が知りたい', '銀行で払える？',
+  '公務員だともらえない？', '免許の更新はいくら？', '薬局で薬を受け取るには？', 'ワクチンはどこで打てる？', '警察に相談したい', '闇バイトに応募してしまった', '口座を売られた', 'ロケットの予算は？', '自衛官になりたい',
+  '空き家をどうにかしたい', '教科書の予算は？', '防衛費は何に使われている？'
+];
+
+describe('ふだんの言い方の質問（実際のデータ）', () => {
+  it('中身を書いた法律の行が、答えに出る。名前か呼び方が、質問にそのまま無くても', () => {
+    for (const [q, key] of EVERYDAY) {
+      const [id, n = '1'] = key.split('~');
+      const u = model.visibleUpdates.find(x => x.id === `curated:${id}`);
+      const c = u?.changes?.[+n - 1];
+      if (!u || !c) continue;
+      const text = ask(q, undefined, lastDay).text;
+      expect(text.includes(c.name) || (u.changes!.length === 1 && text.includes(u.summary.slice(0, 20))), `${q}（${c.name}）：${text}`).toBe(true);
+    }
+    expect(EVERYDAY.filter(([, key]) => model.visibleUpdates.some(u => u.id === `curated:${key.split('~')[0]}`)).length).toBeGreaterThan(0);
+  });
+
+  it('ことばが重なるだけの質問には、行を出さない', () => {
+    for (const q of OTHERS) {
+      const a = ask(q, undefined, lastDay);
+      const rows = [a.action, ...(a.actions ?? [])].flatMap(x => (x?.run.kind === 'update' ? [x.run.id] : [])).filter(id => NAMED.some(r => r.u.id === id.split('~')[0]));
+      expect(rows, `${q}：${a.text}`).toEqual([]);
+      expect(a.text, q).not.toContain('次の動きの説明');
+    }
+  });
+});

@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { update } from '../test/fixtures.ts';
+import type { Change, UpdateItem } from '../types.ts';
+import { changesNear, contentWords } from './changeNear.ts';
+
+/** 質問のことばが、どの「変わること」の説明にいちばん多く書いてあるか（changeNear.ts）。作ったデータで */
+const change = (name: string, over: Partial<Change> = {}): Change => ({ name, to: '新しくする', start: { none: '記載なし' }, checked: '2026-12-31', ...over });
+const move = (id: string, title: string, changes: Change[], over: Partial<UpdateItem> = {}): UpdateItem => update({ id: `curated:${id}`, sourceId: 'curated', title, type: 'law', summary: `${title}の説明です。`, changes, ...over });
+const ROWS = [
+  move('flag', '国旗を守る法律が公布', [change('国旗を壊したり、汚したりすること', { to: '2年以下の拘禁刑か、20万円以下の罰金', qa: { what: '国旗を燃やした人は、罰せられます。', when: '記載がありません。' } })]),
+  move('will', '遺言の法律が公布', [
+    change('自分で書く遺言書のはんこ', { aka: ['遺言のはんこ'], to: 'はんこは、いらない' }),
+    change('パソコンで作る遺言書', { to: '法務局に預ければ有効', qa: { what: '全文をパソコンで作り、署名をして、法務局に預けます。', when: '記載がありません。' } })
+  ]),
+  move('shop', '店の音楽の法律が公布', [change('店などで流す音楽の使用料', { aka: ['店のBGM'], to: '歌手にも払う', qa: { what: '店や会社で流す音楽のお金を、歌手にも払います。', when: '記載がありません。' } })]),
+  move('mail', '会社の備蓄の法律が公布', [change('会社が持つ、米の備蓄', { to: '決まった量の米を、いつも持っておく' })]),
+  move('total', '予算の政府案を閣議決定', [change('2027年度の国の予算', { to: '151.7兆円' })])
+];
+const light = (w: string): boolean => [...w].length < 2 || w === '会社';
+const near = (q: string) => changesNear(q, ROWS, light).map(r => ({ key: `${r.u.id.replace('curated:', '')}~${r.i + 1}`, named: r.named, subject: r.subject, covered: Math.round(r.covered * 100) / 100, deedsOnly: r.deedsOnly }));
+
+describe('質問の中身のことば', () => {
+  it('漢字・カタカナ・英数字の続きを1つのことばに。数と、どの質問にも出てくることばは除く。「お店」の「お」は除く', () => {
+    expect(contentWords('お店の防犯カメラの映像は、2027年から使っていい？').map(w => w.say)).toEqual(['店', '防犯カメラ', '映像']);
+    expect(contentWords('住宅ローンの省エネの条件は？').map(w => w.say)).toEqual(['住宅ローン', '省エネ']);
+    expect(contentWords('いつから？')).toEqual([]);
+  });
+
+  it('1字の漢字に送りがなが続けば、動きのことば（「燃やす」）。「使う」「出す」のように、どの話にも出るものは数えない', () => {
+    expect(contentWords('国旗を燃やすと罪になる？')).toEqual([{ say: '国旗', deed: false }, { say: '燃', deed: true }, { say: '罪', deed: false }]);
+    expect(contentWords('妻が使える年金は？')).toEqual([{ say: '妻', deed: false }, { say: '年金', deed: false }]);
+  });
+});
+
+describe('いちばん近い「変わること」', () => {
+  it('名前か呼び方に、質問のことばがあるものだけ。「ハンコ」と「はんこ」は同じ', () => {
+    expect(near('遺言はハンコなしでいい？')[0]).toMatchObject({ key: 'will~1', named: ['遺言', 'ハンコ'], covered: 1 });
+    // 「署名」は説明にだけある
+    expect(near('署名は必要？')).toEqual([]);
+    // 予算の総額は、専用の規則がある（chat/draftBudget.ts）
+    expect(near('国の予算は増える？')).toEqual([]);
+  });
+
+  it('名前と呼び方にあることばは、説明にだけあることばより重い。しぼれないことば（「会社」）だけでは、当てない', () => {
+    expect(near('遺言をパソコンで書いて法務局に預ける？').map(r => r.key)).toEqual(['will~2', 'will~1']);
+    expect(near('会社は変わる？')).toEqual([]);
+    expect(near('会社の備蓄は？').map(r => r.key)).toEqual(['mail~1']);
+  });
+
+  it('その行に書いていないことばがあれば、割合が下がる。無いのが動きのことばだけかも、分かる', () => {
+    expect(near('国旗を燃やすと？')[0]).toMatchObject({ key: 'flag~1', covered: 1, deedsOnly: true });
+    expect(near('国旗を破ったら？')[0]).toMatchObject({ key: 'flag~1', covered: 0.67, deedsOnly: true });
+    expect(near('国旗の工場の見学は？')[0]).toMatchObject({ key: 'flag~1', covered: 0.33, deedsOnly: false });
+  });
+
+  it('主題は、名前か呼び方の、はじめのことば。「パソコンで作る遺言書」は、パソコンのことではない', () => {
+    expect(near('国旗は？')[0]).toMatchObject({ subject: true });
+    expect(near('パソコンは買える？')[0]).toMatchObject({ key: 'will~2', subject: false });
+  });
+});
