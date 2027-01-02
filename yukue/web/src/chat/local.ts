@@ -49,7 +49,7 @@ import { ansDataAge, byAge, cutOld, grantsNow, grantsSay, grantsTill, oldLead, o
 import { basicAsk, saysNation, turnsAsk, type BasicAsk } from './basics.ts';
 import { billByNumber } from './billNumber.ts';
 import { AGO, ansLawTime, anyLaw, askedAgo, billAnswer, billBy, billInHouse, billLate, billMentioned, billsAbout, lawFate, enactedLine, firstDiet, lateBills, lawAside, lawsPassedIn, oldBills, onOpened, saidSponsor, sponsorName, type BillHelp } from './bills.ts';
-import { changesNear } from './changeNear.ts';
+import { changesNear, contentWords, typedWords } from './changeNear.ts';
 import { askingOnly, changeNamed, changeSaid, changesFor, changesMain, changesWith, lawNamesIn, saysWhich, spokenWords, taxChangesOf, turnIn, type ChangeHit, type ChangeRef } from './changeSaid.ts';
 import { DRAFT_NAMES, draftBudget } from './draftBudget.ts';
 import { budgetPassAsk, budgetWhenAsk, calendarLine, calendarSaid, dueAnswer } from './dues.ts';
@@ -347,8 +347,9 @@ const NO_RS: RsReader = { index: () => undefined, page: () => undefined };
  * そのほか、前に付く呼びかけ（「すみません、」。only.ts の withoutLead）は外し、年の数は数字の書き方にそろえる（「二年前」「R5年度」。asks.ts の yearDigits。かぎかっこで引いた題は、そのまま）
  */
 const SAID_AS: readonly (readonly [RegExp, string])[] = [
-  // 「お米の法律は？」：題にあることばで
+  // 「お米の法律は？」「お米の決まりは変わった？」：題にあることばで
   [/^お?米(?=の(?:法律|法案))/, '食糧'],
+  [/^お?米の(?:決まり|ルール)(?=は|って|が)/, '食糧の法律'],
   [/皇室典範(?=(?:は|って|が)(?:もう|どう)?(?:変わ|改正|見直|[?？]|$))/g, '皇室典範の法律'],
   [/皇室典範の見直し/g, '皇室典範の改正'],
   [/住宅確保給付金/g, '住居確保給付金'],
@@ -449,7 +450,7 @@ function answerTo(typed: string, ctx: ChatContext, hits: SiteHits, rs: RsReader)
   // 「年金法はどうなった？」「医療法は成立した？」：法律の名前の中のことばの予算や、分野の動きで答えない。税の名前（「消費税法は？」）は、その税のこと
   const fate = (flow && !(run?.kind === 'flow' && question.includes('税法'))) || unknown || news || none ? lawFate(question, ctx, hits, flow) : null;
   if (fate) return fate;
-  if (flow && !vatOf(question, ctx)) return (MONEY_ASK_RE.test(question) ? null : changeInstead(question, ctx)) ?? flowReply(question, a, ctx);
+  if (flow && !vatOf(question, ctx)) return (MONEY_ASK_RE.test(question) ? null : changeInstead(question, ctx)) ?? nearInstead(question, a, ctx) ?? flowReply(question, a, ctx);
   if (a.text.includes(ASIDE_SOS) || a.text.includes(TALK_SOS)) return a;
   // ほかの規則では答えられないか、新しい動きを並べるだけになる質問に、改正の記録がある法律の名前があれば、その法案のこと（「国籍法は、国会でどうなってる？」「ニュースで見たけど、国籍法って変わるの？」）
   const instead = a.text.includes('見つかりませんでした。かわりに');
@@ -462,7 +463,7 @@ function answerTo(typed: string, ctx: ChatContext, hits: SiteHits, rs: RsReader)
   const late = unknown || news || instead || a.text.endsWith(NOT_IN_DATA) ? billLate(question, ctx, m => billInside(m, ctx, hits, rs), !!news && news.theme !== 'all') : null;
   if (late) return late;
   // ほかの規則では答えられない質問のことばが、法律や案の中身に書いてあれば、それを
-  const change = changeLate(question, a, ctx) ?? (listed || run?.kind === 'programs' ? changeInstead(question, ctx) : null);
+  const change = changeLate(question, a, ctx) ?? (listed || run?.kind === 'programs' ? changeInstead(question, ctx) : null) ?? nearInstead(question, a, ctx);
   if (change) return change;
   if (!unknown) return a;
   // 制度を開いているときの、読み取れない質問（「振込先を子ども名義の口座にしたい」）：聞かれたことばのある文が、その制度の説明にあれば、その文を
@@ -1796,7 +1797,7 @@ function usualAnswer(q: string, ctx: ChatContext, hits: SiteHits, rs: RsReader):
 
 /** それだけでは、何のことかしぼれないことば（いくつものことばの中から、1つだけでさがすときは、選ばない） */
 const VAGUE_RE =
-  /^(?:レポート|数字|単位|使い方|先生(?:たち)?|友達|様子|夜中|職場|機械|相手|写真|名前|電話|場所|時間|作文|宿題|問題|原因|感想|意見|家内|子供|息子|娘|母|父|妻|夫|会社名|仕事|学校|前年度?比|合計|残高|所管|出典|出し方|更新|件名|原文|資料|本人|担当|勧告|不明|写し|番号|連絡|最後|笑|AI|事業|対策|方針|維持費?|育成|開発|計画|管理|調査|整備|安全|活動|運営|割合|順番|順位|推移|歴史|課題|効果|役割|見直し|改革|強化|推進|促進|普及|利用|使用|処理|処分|解体|撤去|建設|工事|修理|修繕|交換|購入|導入|設置|派遣|駆除|観測|検査|点検|補償|回収|案内|サイト|データ|状態|項目|段階|ホーム|設定|練習|画面|ページ|ボタン|(?:衆|参)議?院(?:議員)?|国会(?:議員)?|議員(?:立法)?|内閣(?:提出)?|政府|与党|野党|大臣|首相|総理|改正案?|法案|法律案?|審議|内容|費|数|量|[0-9０-９一二三四五六七八九十]+.{0,2}|(?:an?|the|and|or|of|for|to|in|on|at|by|is|are|do|does|can|my|your|not|but|with|from|about|what|how|when|where|who|why|which)|.)$/iu;
+  /^(?:レポート|数字|単位|ルール|決まり|使い方|先生(?:たち)?|友達|様子|夜中|職場|機械|相手|写真|名前|電話|場所|時間|作文|宿題|問題|原因|感想|意見|家内|子供|息子|娘|母|父|妻|夫|会社名|仕事|学校|前年度?比|合計|残高|所管|出典|出し方|更新|件名|原文|資料|本人|担当|勧告|不明|写し|番号|連絡|最後|笑|AI|事業|対策|方針|維持費?|育成|開発|計画|管理|調査|整備|安全|活動|運営|割合|順番|順位|推移|歴史|課題|効果|役割|見直し|改革|強化|推進|促進|普及|利用|使用|処理|処分|解体|撤去|建設|工事|修理|修繕|交換|購入|導入|設置|派遣|駆除|観測|検査|点検|補償|回収|案内|サイト|データ|状態|項目|段階|ホーム|設定|練習|画面|ページ|ボタン|(?:衆|参)議?院(?:議員)?|国会(?:議員)?|議員(?:立法)?|内閣(?:提出)?|政府|与党|野党|大臣|首相|総理|改正案?|法案|法律案?|審議|内容|費|数|量|[0-9０-９一二三四五六七八九十]+.{0,2}|(?:an?|the|and|or|of|for|to|in|on|at|by|is|are|do|does|can|my|your|not|but|with|from|about|what|how|when|where|who|why|which)|.)$/iu;
 
 /** 質問の中の、法律の名前（「国籍法の改正案」「商法が変わる」の「国籍法」「商法」）。「申請方法」「作法」「司法」は、ちがう */
 const LAW_IN_RE = /[\p{Script=Han}\p{Script=Katakana}ー]+(?<![方手技療作製司立違合適])法(?=の?(?:一部)?(?:改正|見直し)|の?法?案|[はがをも]|って|について|$)/u;
@@ -1861,12 +1862,16 @@ const CAN_ANSWER = '答えられるのは、国の予算と税金、政策の動
 
 /** 「個人情報の扱い」「外国人の取り扱い」の「…の扱い」：何のことかを言うのは、その前のことば */
 const HANDLING_RE = /の(?:取り?)?扱い(?=[はがもをの、？?]|$)/g;
+/** 「自転車の決まりは変わった？」「ペットのルールは？」の「…の決まりは変わった」：何のことかを言うのは、その前のことば（「会社の決まり」の「会社」のように、それだけでは決まらないことばなら、そのまま） */
+const RULES_RE = /(?<=[^ぁ-ゟ\s])の(?:決まり|きまり|ルール|規則)(?:(?:は|が|って)(?:もう|どう|いつ)?、?(?:変わ|かわ|なる|なった|なって|でき|厳し|きびし|緩|ゆる|見直|改正)[^。?!？！]*)?(?=(?:は|って)?[?？!！。\s]*$)/;
 /**
  * 答えられない質問の、さがすボタンのことば。searchWords のうち、名前として読めるものだけ（「入力したこ」「何がいる」「通知は来ますか」のような、
  * 切れ端や、たずねる文は出さない）。文になっていれば、文の中の、打ったままのまとまり（「レジを買いたい」の「レジ」）。なければ ''
  */
 export function nounWords(asked: string): string {
-  const q = asked.replace(HANDLING_RE, '');
+  const typed = asked.replace(HANDLING_RE, '');
+  const bare = typed.replace(RULES_RE, '');
+  const q = bare !== typed && lightWord(searchWords(bare)) ? typed.replace(RULES_RE, 'の決まり') : bare;
   // 「育休のことを教えて」は「育休」
   const parts = searchWords(q.replace(/(?:の|な)こと(?:を|も|について|に関して)?(?:もっと|くわしく|詳しく|ちょっと|少し|、)*(?:教え|おしえ|調べ|しらべ|知り|しり|説明|解説|聞き|見せ)[ぁ-ん]*[?？!！。\s]*$/, ''))
     .split(' ')
@@ -4324,8 +4329,7 @@ function changeLate(q: string, a: ChatReply, ctx: ChatContext): ChatReply | null
   if (tellsAnything(q) || sidesAsk(q, ctx) || (!hit && (q.includes('「') || asksToWatch(q) || TELL_LATER_RE.test(q) || WISH_END_RE.test(q)))) return null;
   const said = hit ? { words: spokenWords(q, hit.words), refs: [hit, ...hit.twins], main: true } : changesFor(q, nounWords(q).split(' '), ctx.model.visibleUpdates);
   // 「年金は変わる？」のように、載せていないと答えられた質問には、1つのことばで当たるだけの行（公務員の遺族への年金）を足さない
-  if (!hit && !unknown && said.words.length < 2) return null;
-  const list = changeList(said.words, said.refs, said.main, ctx, q) ?? nearList(q, ctx, unknown);
+  const list = (!hit && !unknown && said.words.length < 2 ? null : changeList(said.words, said.refs, said.main, ctx, q)) ?? nearList(q, ctx, unknown ? 'unknown' : 'absent');
   if (!list) return null;
   // 「見つかりませんでした。かわりに、最近の動きを並べます。」の並びは、要らなくなる
   const lead = unknown ? (said.main && MOVED_RE.test(q) ? '' : UNKNOWN_LINE) : a.text.includes('かわりに、') ? cutOld(a.text, ctx)[0] : `${a.text}\n`;
@@ -4346,6 +4350,40 @@ function changeInstead(q: string, ctx: ChatContext): ChatReply | null {
   return list ? withChanges({ ...list, text: `${UNKNOWN_LINE}${list.text}` }, { text: '' }) : null;
 }
 
+/** 国のお金の使い道・集め方のことばが無いか（「所得税は上がる？」は、変わること。「所得税の税収は増えた？」は、額） */
+const SUM_RE = /予算|支出|税収|歳入|歳出|財源|兆|億|総額|割合|内訳|どれくらい|どのくらい|どれだけ/;
+/** 話題の制度で答えたか（「子どもが生まれるときの制度で、このサイトの一覧に載せているのは、…」）、話題の無い、受付中の並びで答えたか */
+const LISTED_RE = /このサイトの一覧に載せている/;
+const CALLS_RE = /^制度の一覧で、/;
+/** 分野の動きを、新しい順に並べただけの答えか */
+const NEWS_RE = /^載せている情報は、|^その時点/;
+/**
+ * 予算の額・分野の動きの並び・制度の一覧で答えることになった質問（a）でも、その中身のことばが、2つ以上、1つの変わることの名前に書いてあれば、その行（「子どもの名前でNISAの口座を
+ * 作れる？」に、子ども・子育ての予算の額で、「建築士の試験は大学生でも受けられる？」に、学費の制度で答えない）。言われたのが、予算の項目の名前そのもの（「災害からの復旧は？」）なら、
+ * そのまま。話題の制度のかわりにするのは、変わることか、してよいことかを聞いているときだけ。行の名前にあることばが、もとの答えにもう書いてあれば（「高校の授業料は無料？」）、もとの答え
+ */
+function nearInstead(q: string, a: ChatReply, ctx: ChatContext): ChatReply | null {
+  const run = a.action?.run;
+  const flow = isFlow(a.action) || isFlow(a.actions?.[0]);
+  const calls = CALLS_RE.test(a.text);
+  const list = !calls && (LISTED_RE.test(a.text) || run?.kind === 'programs');
+  if (!flow && !list && !calls && !(run?.kind === 'updates' && NEWS_RE.test(a.text))) return null;
+  if (SPEND_RE.test(q) || SPENT_RE.test(q) || SUM_RE.test(q) || MOVED_RE.test(q) || sidesAsk(q, ctx) || tellsAnything(q) || asksToWatch(q) || TELL_LATER_RE.test(q)) return null;
+  if (list && !turnIn(q) && !RULE_ASK_RE.test(q)) return null;
+  const own = flow ? /^(?:令和\d+年度の?(?:当初予算)?では、)?([^、。]+?)は/.exec(a.text)?.[1] : undefined;
+  if (own && normalizeText(q).includes(normalizeText(own))) return null;
+  // 「ひとりで子育てしている人の税金は減る？」：分野の予算の額は、税の変わることの答えにならない
+  const ones = TAX_TOTAL_RE.test(a.text) && ONES_TAX_RE.test(q);
+  const near = nearList(q, ctx, ones || (flow && /税/.test(q) && turnIn(q)) ? 'unknown' : 'other');
+  // 終わりの「関連する動きは…」の題にあるだけのことば（「防災の新しい役所は？」の「防災庁をつくる法律」）は、答えたことにならない
+  const told = normalizeText(a.text.replace(/^関連する動きは.*$/gm, ''));
+  if (near && !near.said.every(w => told.includes(w))) return withChanges({ ...near, text: `${UNKNOWN_LINE}${near.text}` }, { text: '' });
+  return ones ? { text: `${UNKNOWN_LINE}${TAX.say}`, sources: [{ name: TAX.name, url: TAX.url }] } : null;
+}
+/** 国の税収の総額だけの答えと、それでは答えにならない、だれかの・何かのときの税金のこと（「土地を買ったときの税金は？」「ふるさと納税の寄付は…何割？」）。「人口が減ると税金は減る？」は、国の税収のこと */
+const TAX_TOTAL_RE = /^財源[^、。]*のうち、税収は/;
+const ONES_TAX_RE = /^(?!.*(?:人口|景気|物価|経済|株価|円安|円高|少子化|高齢化)).*(?:ふるさと納税|(?:とき|時|場合|人|[たっん][らだ]ら?|[うくすつぬむるぐぶ]と)(?:の|は|に|も|、)*税金?(?:の|が|は|を|って))/;
+
 /** したいことの言い切り（「観光客を増やしたい」）。「知りたいです」は、聞いていること */
 const WISH_END_RE = /(?<!知り|聞き|見|調べ|確かめ|わかり|分かり)たい(?:です|んですが|んだけど|のですが)?[。.]?\s*$/;
 /** それだけでは、どの動きのことか決まらないことば（1字のことば・「会社」「電話」・「申請」「対象」。「パソコン」「銀行」は、使うもの・行くところのことが多い） */
@@ -4356,35 +4394,48 @@ const asTopic = (q: string, w: string): boolean => {
   return at >= 0 && /^(?:[はがをのも、。?!]|って|につい|に関|への|$)/.test(normalizeText(q).slice(at + w.length));
 };
 /** だれなのか・ちがい・わけを聞いていること。変わることの説明では、答えにならない */
-const OTHER_ASK_RE = /(?:だれ|誰)(?!でも|も|が(?:使|対象|もら|受))|ちがい|違い|どっち|どちら|なぜ|どうして|理由/;
+const OTHER_ASK_RE = /同じ[?？]|(?:だれ|誰)(?!でも|も|が(?:使|対象|もら|受|払|負担|弁償|補償)|に(?:入|払|届))|ちがい|違い|どっち|どちら|なぜ|どうして|理由/;
+/** 自分のことを話してから聞いている文（「夫が亡くなった。年金は？」）。話のことばで、よく似た別の行を選ばない */
+const TOLD_RE = /(?:[ただ]|です|ます)。.*[^。\s]/;
 /** 受け取れるお金のことか（「トラック会社への補助は続く？」）と、その行 */
-const AID_RE = /補助|助成|給付|支援|手当|もら[えいうっ]/;
+const AID_RE = /補助|助成|給付|支援|手当|(?<![てで]|ても)もら[えいうっ]/;
 /** 値段や率を聞いているか（「利子はいくら？」）と、その額や率を書いた行 */
 const PRICE_RE = /いくら|料金|値段|金額|何円|何[%％]|何割|額は|金利/;
 const PRICED_RE = /[0-9]\s*(?:万|億|兆)?(?:円|%|割|倍)/;
 /**
  * 質問の中身のことばが、いちばん多く書いてある、変わること（chat/changeNear.ts）。3つまで1行ずつ（「国旗を燃やすと罪になる？」「遺言はハンコなしでいい？」）。
- * 聞いている文だけ。しぼれることばが名前か呼び方にあって（1つだけなら、それが主題のとき）、質問の中身のことばの、ほとんどが書いてあるときだけ
+ * 聞いている文だけ。しぼれることばが、2つ以上、名前か呼び方にあって、質問の中身のことばの、ほとんどが書いてあるときだけ。1つだけなら、しぼれないことば（「防災」「役所」の「役所」）も
+ * 名前にあるときか、それが主題で、ほかのことばも説明にあるとき。
+ * ほかに答えが無ければ（unknown）、その1つのことばを聞いているときも
  */
-function nearList(q: string, ctx: ChatContext, unknown: boolean): ChangeList | null {
+function nearList(q: string, ctx: ChatContext, when: 'unknown' | 'absent' | 'other'): (ChangeList & { said: string[] }) | null {
   if (!(ASKING_END_RE.test(q) || (turnIn(q) && !WISH_END_RE.test(q)))) return null;
-  if (q.includes('「') || ownWish(q) || ownCase(q) || LOST_RE.test(q) || PAST_SAY_RE.test(q) || OTHER_ASK_RE.test(q)) return null;
+  if (q.includes('「') || ownWish(q) || ownCase(q) || TOLD_RE.test(q) || LOST_RE.test(q) || PAST_SAY_RE.test(q) || OTHER_ASK_RE.test(q)) return null;
   const all = changesNear(q, ctx.model.visibleUpdates, lightWord);
   const textOf = ({ u, i }: ChangeRef): string => normalizeText([u.title, ...changeTexts(u.changes![i]!)].join('\n'));
   // 「国旗を破ったら捕まる？」：罰や許可のことを書いてある行なら、することの言い方がちがっていても
   const rule = (r: (typeof all)[number]): boolean => r.deedsOnly && RULE_ASK_RE.test(q) && /罰|禁止|許可|義務|届け出|同意/.test(textOf(r));
   // 1つのことばだけなら、話題として言っていて、そのことばの行が多すぎないとき（「選挙」の行は、いくつもある）
-  const one = (r: (typeof all)[number]): boolean => unknown && r.subject && (r.covered >= 0.7 || rule(r)) && asTopic(q, r.named[0]!) && all.filter(x => x.named.includes(r.named[0]!)).length <= CHANGE_ROWS;
-  const fits = all.filter(r => (r.named.length > 1 ? r.covered >= 0.65 : one(r)) && (!AID_RE.test(q) || AID_RE.test(textOf(r))) && (!PRICE_RE.test(q) || PRICED_RE.test(textOf(r))));
+  const one = (r: (typeof all)[number]): boolean => when === 'unknown' && r.subject && (r.covered >= 0.7 || rule(r)) && (asTopic(q, r.named[0]!) || /[ぁ-ゖ]{2}/.test(r.named[0]!)) && all.filter(x => x.named.includes(r.named[0]!)).length <= CHANGE_ROWS;
+  // 「手紙の料金は上がる？」は、いくらかを聞いていない
+  const priced = PRICE_RE.test(q) && !(turnIn(q) && !/いくら|何[円%％割]/.test(q));
+  const how = HOW_TO_RE.test(q) || /には[?？]?\s*$/.test(q);
+  // 1つのことばだけの質問（「マイナ保険証は？」「統計データは？」）は、ことばを分けた半分（「統計」）だけが同じ行を出さない
+  const lone = contentWords(q).length < 2;
+  if (lone && when !== 'unknown') return null;
+  const most = (r: (typeof all)[number]): boolean => when !== 'other' && !how && r.subject && ((r.hits > 1 && r.covered >= 0.7) || (r.met > 2 && r.covered >= 0.85));
+  const pair = (r: (typeof all)[number]): boolean => when !== 'absent' && !how && !lone && r.light > 0 && r.covered >= 0.8;
+  const fits = all.filter(r => (r.named.length > 1 ? r.covered >= 0.65 : pair(r) || most(r) || one(r)) && (!AID_RE.test(q) || AID_RE.test(textOf(r))) && (!priced || PRICED_RE.test(textOf(r))));
   const top = fits[0];
   if (!top) return null;
   const close = fits.filter(r => r.score >= top.score * 0.8);
   const said = top.named.filter(w => close.every(r => r.named.includes(w)));
   if (!said.length || close.length > CHANGE_ROWS) return null;
   return {
-    text: [changeLead(said, true), ...close.map(r => changeRow([r], ctx))].join('\n'),
+    text: [changeLead(typedWords(q, said), true), ...close.map(r => changeRow([r], ctx))].join('\n'),
     actions: close.map(r => (close.length > 1 ? openNamed(r) : openChange(r))),
-    refs: close
+    refs: close,
+    said
   };
 }
 

@@ -516,8 +516,13 @@ async function everyMain(R) {
         await pickMode(page, p);
         if (how === 'late') {
           await page.waitForFunction(() => document.querySelector('main') && /読み込んでいます/.test(document.querySelector('main').innerText));
-          await page.clock.runFor(4000);
-          const t = await told(page);
+          // はじめの「データを読み込んでいます…」は、起動のファイルを待つ文のこともある。「さがす」の結果の「まだ読み込んでいます」は、画面が出てから数えるので、起動がおそければ、もう一度進める
+          let t;
+          for (let i = 0; i < 3; i++) {
+            await page.clock.runFor(4000);
+            t = await told(page);
+            if (t.waits || t.fails.length || t.retry) break;
+          }
           check(at, '待っているあいだ：「読み込んでいます」と言い、読めなかったとは言わない', t.waits && t.fails.length === 0 && t.retry === 0, t);
           await menusWork(page, p);
           good = true;

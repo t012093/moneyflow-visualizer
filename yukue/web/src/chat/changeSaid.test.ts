@@ -127,6 +127,12 @@ describe('質問が言っている「変わること」', () => {
     expect(said('食料品の消費税')).toEqual({ key: 'vat', only: true, turn: false });
   });
 
+  it('「ルール」は「決まり」と同じに読む（「ドローンのルールは変わった？」は、その変更のことだけを言っている）', () => {
+    const own = [move('drone', 'ドローンの法律が公布', 'law', [change('ドローンを飛ばせない場所', { aka: ['ドローン'], to: '1,000メートルまで' })]).u];
+    for (const q of ['ドローンのルールは変わった？', 'ドローンの決まりは変わった？', 'ドローンのルールはいつから？']) expect(changeSaid(q, own), q).toMatchObject({ only: true, turn: true });
+    expect(changeSaid('ドローンの練習のルールは？', own)).toMatchObject({ only: false });
+  });
+
   it('主題が同じで、片方だけに「増額」と付いた呼び方：「変わる？」は付かないほう、「増える？」は付いたほう', () => {
     const own = [
       move('work', '労災の法律が公布', 'law', [

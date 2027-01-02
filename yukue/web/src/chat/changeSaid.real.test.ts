@@ -157,7 +157,29 @@ const EVERYDAY: readonly (readonly [string, string])[] = [
   ['カフェで音楽を流すとお金がかかる？', 'mise-ongaku'],
   ['選挙のお願いをメールで送っていい？', 'senkyo-sns~3'],
   ['ドローンはどこで飛ばせない？', 'drone'],
-  ['離島の運賃の補助は続く？', 'kokkyo-rito']
+  ['離島の運賃の補助は続く？', 'kokkyo-rito'],
+  // ふだんのことばの言いかえ（「印鑑」と「はんこ」、「田舎」と「過疎地」）と、かなのまじることば
+  ['手書きの遺言に印鑑は必要？', 'seinen-koken-yuigon'],
+  ['RSウイルスの注射は定期接種になる？', 'yobo-sesshu'],
+  ['無実の人の裁判のやり直しは変わる？', 'saishin'],
+  ['新しいイチゴの品種の権利は何年続く？', 'shubyo'],
+  ['いなかの郵便局は残る？', 'yusei~2'],
+  ['はがきや手紙の料金は来年上がる？', 'yubin-ryokin'],
+  ['ひとりで子育てしている人の税金は減る？', 'shotokuzei~7'],
+  ['海外旅行に行くとき3000円取られるって本当？', 'shotokuzei~5'],
+  ['身寄りのないお年寄りの手続きを手伝ってくれる？', 'fukushi-kaigo'],
+  // 予算の額や、ほかの話題の制度で答えないもの
+  ['子どもの名前でNISAの口座を作れる？', 'shotokuzei~4'],
+  ['建築士の試験は大学生でも受けられる？', 'kenchikushi~2'],
+  ['医療的ケアの子が20歳になったあとの支援は？', 'iryoteki-care'],
+  ['自衛隊を定年でやめた人の仕事は？', 'koku-uchu-jieitai~2'],
+  ['海外の安い通販に税金がかかるようになる？', 'shotokuzei~11'],
+  ['防災の新しい役所はどこにできる？', 'bosaicho']
+];
+/** もとの答え（税率・予算の項目・制度・載せていないことの案内）のままがよい質問 */
+const KEPT: readonly string[] = [
+  '食料品の消費税は？', '2027年4月1日の食料品の消費税は？', '消費税で何が買える？', '高校の授業料は無料？', '災害からの復旧は？', '道路はまだ申し込める？', '科学技術・研究は？', '国債費と国債は同じ？',
+  'マイナ保険証は？', '統計データは？', '障害者がもらえる手当は？', '夫が亡くなった。年金は？', '妻が亡くなりました。年金はどうなりますか', '人口が減ると税金は減る？'
 ];
 
 /** 中身を書いた法律や案のことばが入っていても、聞いているのは、その中身のことではない質問 */
@@ -179,6 +201,20 @@ describe('ふだんの言い方の質問（実際のデータ）', () => {
       expect(text.includes(c.name) || (u.changes!.length === 1 && text.includes(u.summary.slice(0, 20))), `${q}（${c.name}）：${text}`).toBe(true);
     }
     expect(EVERYDAY.filter(([, key]) => model.visibleUpdates.some(u => u.id === `curated:${key.split('~')[0]}`)).length).toBeGreaterThan(0);
+  });
+
+  it('税率・予算の項目・制度の答えがある質問は、その答えのまま。自分のことを話してから聞いた文に、ことばの似た別の行を出さない', () => {
+    for (const q of KEPT) expect(ask(q, undefined, lastDay).text, q).not.toContain('次の動きの説明');
+  });
+
+  it('だれかの・何かのときの税金のことに、国の税収の総額で答えない', () => {
+    for (const q of ['土地を買ったときの税金がかからないのはいくらまで？', 'ふるさと納税の寄付のうち市に残るのは何割？', '親が死ぬと税金はかかる？']) expect(ask(q, undefined, lastDay).text, q).not.toContain('税収は');
+    for (const q of ['税金は全部でいくら？', '人口が減ると税金は減る？']) expect(ask(q, undefined, lastDay).text, q).toContain('税収は');
+  });
+
+  it('見せることばは、打ったままの字で', () => {
+    expect(ask('手書きの遺言に印鑑は必要？', undefined, lastDay).text).toContain('「手書きの遺言」「印鑑」のことは');
+    expect(ask('RSウイルスの注射は定期接種になる？', undefined, lastDay).text).toContain('「RSウイルスの注射」');
   });
 
   it('ことばが重なるだけの質問には、行を出さない', () => {

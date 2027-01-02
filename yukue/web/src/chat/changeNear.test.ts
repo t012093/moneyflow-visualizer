@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { update } from '../test/fixtures.ts';
 import type { Change, UpdateItem } from '../types.ts';
-import { changesNear, contentWords } from './changeNear.ts';
+import { changesNear, contentWords, typedWords } from './changeNear.ts';
 
 /** 質問のことばが、どの「変わること」の説明にいちばん多く書いてあるか（changeNear.ts）。作ったデータで */
 const change = (name: string, over: Partial<Change> = {}): Change => ({ name, to: '新しくする', start: { none: '記載なし' }, checked: '2026-12-31', ...over });
@@ -17,7 +17,7 @@ const ROWS = [
   move('total', '予算の政府案を閣議決定', [change('2027年度の国の予算', { to: '151.7兆円' })])
 ];
 const light = (w: string): boolean => [...w].length < 2 || w === '会社';
-const near = (q: string) => changesNear(q, ROWS, light).map(r => ({ key: `${r.u.id.replace('curated:', '')}~${r.i + 1}`, named: r.named, subject: r.subject, covered: Math.round(r.covered * 100) / 100, deedsOnly: r.deedsOnly }));
+const near = (q: string) => changesNear(q, ROWS, light).map(r => ({ key: `${r.u.id.replace('curated:', '')}~${r.i + 1}`, named: r.named, light: r.light, subject: r.subject, covered: Math.round(r.covered * 100) / 100, deedsOnly: r.deedsOnly }));
 
 describe('質問の中身のことば', () => {
   it('漢字・カタカナ・英数字の続きを1つのことばに。数と、どの質問にも出てくることばは除く。「お店」の「お」は除く', () => {
@@ -29,6 +29,13 @@ describe('質問の中身のことば', () => {
   it('1字の漢字に送りがなが続けば、動きのことば（「燃やす」）。「使う」「出す」のように、どの話にも出るものは数えない', () => {
     expect(contentWords('国旗を燃やすと罪になる？')).toEqual([{ say: '国旗', deed: false }, { say: '燃', deed: true }, { say: '罪', deed: false }]);
     expect(contentWords('妻が使える年金は？')).toEqual([{ say: '妻', deed: false }, { say: '年金', deed: false }]);
+    expect(contentWords('薬を買ってもいい？')).toEqual([{ say: '薬', deed: false }, { say: '買', deed: true }]);
+    expect(contentWords('薬って何？')).toEqual([{ say: '薬', deed: false }]);
+  });
+
+  it('金額は「3000円」の形に。かなのまじる、ふだんのことば（「ひとりで子育て」）も、1つのことばに', () => {
+    expect(contentWords('海外旅行で3,000円取られる？').map(w => w.say)).toEqual(['海外旅行', '3000円']);
+    expect(contentWords('ひとりで子育てしている人の住宅は？').map(w => w.say)).toEqual(['ひとりで子育て', '住宅']);
   });
 });
 
@@ -39,6 +46,16 @@ describe('いちばん近い「変わること」', () => {
     expect(near('署名は必要？')).toEqual([]);
     // 予算の総額は、専用の規則がある（chat/draftBudget.ts）
     expect(near('国の予算は増える？')).toEqual([]);
+  });
+
+  it('同じものを指す、ふだんのことば（「印鑑」と「はんこ」、「曲」と「音楽」）は、同じことばとみなす', () => {
+    expect(near('遺言に印鑑は要る？')[0]).toMatchObject({ key: 'will~1', named: ['遺言', '印鑑'], covered: 1 });
+    expect(near('お店で流す曲は？')[0]).toMatchObject({ key: 'shop~1', named: ['曲'] });
+  });
+
+  it('しぼれないことば（「会社」）が名前にあれば、しぼれることばとは別に、数だけ', () => {
+    expect(near('会社の備蓄は？')[0]).toMatchObject({ key: 'mail~1', named: ['備蓄'], light: 1 });
+    expect(near('備蓄は？')[0]).toMatchObject({ key: 'mail~1', named: ['備蓄'], light: 0 });
   });
 
   it('名前と呼び方にあることばは、説明にだけあることばより重い。しぼれないことば（「会社」）だけでは、当てない', () => {
@@ -56,5 +73,18 @@ describe('いちばん近い「変わること」', () => {
   it('主題は、名前か呼び方の、はじめのことば。「パソコンで作る遺言書」は、パソコンのことではない', () => {
     expect(near('国旗は？')[0]).toMatchObject({ subject: true });
     expect(near('パソコンは買える？')[0]).toMatchObject({ key: 'will~2', subject: false });
+  });
+});
+
+describe('見せることば', () => {
+  it('打ったままの字で、送りがなまで。「の」でつながっていれば、ひとつながりに', () => {
+    expect(typedWords('手書きの遺言に印鑑は必要？', ['手書', '遺言', '印鑑'])).toEqual(['手書きの遺言', '印鑑']);
+    expect(typedWords('RSウイルスの注射は定期接種になる？', ['rsウイルス', '注射'])).toEqual(['RSウイルスの注射']);
+    expect(typedWords('賃上げしてくれない会社は？', ['賃上'])).toEqual(['賃上げ']);
+  });
+
+  it('文の中の動き（「手伝ってくれる」）は、ほかにことばがあれば、見せない', () => {
+    expect(typedWords('身寄りのない人の手続きを手伝ってくれる？', ['身寄', '手伝'])).toEqual(['身寄り']);
+    expect(typedWords('手伝ってくれる？', ['手伝'])).toEqual(['手伝']);
   });
 });
