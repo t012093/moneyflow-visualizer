@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { rowKey } from '../../shared/changeWords.ts';
 import { hasPassed } from '../../shared/session.ts';
 import type { Matter, UpdateItem } from '../../shared/types.ts';
+import { loadConfig } from '../src/config.ts';
 import { TOOL_BY_NAME } from '../src/tools.ts';
 import { ctx, store } from './helpers.ts';
 
@@ -54,6 +56,25 @@ describe('変わること（実際のデータ）', () => {
       // 公募・意見募集は、サーバーは状態を言わない段階の名前にする
       if (u.stage && !/公募|意見募集/.test(u.stage.label)) assert.equal(one.stage?.now, updateStage(u, m)?.word, u.id);
       if (m?.origin === 'bill') assert.deepEqual(run('get_matter', { id: m.id }, TODAY).changes, one.changes, m.id);
+    }
+  });
+
+  test('変わることが多くても、道具の結果の上限をこえず（こえると、一覧の半分が省かれる）、どの行も残る。くわしい説明は、その行のIDで聞けば返る', () => {
+    const max = loadConfig({}).chat.maxToolResultChars;
+    type One = { changes: { id: string; name: string; change?: string; whatChanges?: string }[]; changesNote?: string };
+    for (const u of written) {
+      const m = ownerOf(u);
+      for (const [name, id] of [['get_update', u.id], ...(m ? [['get_matter', m.id]] : [])] as [string, string][]) {
+        const one = run(name, { id }, TODAY) as unknown as One;
+        assert.ok(JSON.stringify(one).length <= max, `${name} ${id}：${JSON.stringify(one).length}字`);
+        if (name === 'get_update') assert.ok(one.changes.every(c => c.name && c.change), id);
+      }
+      u.changes!.forEach((c, i) => {
+        const one = run('get_update', { id: rowKey(u, i) }, TODAY) as unknown as One;
+        assert.equal(one.changes[i]!.whatChanges, c.qa?.what, rowKey(u, i));
+        assert.equal(one.changes.length, u.changes!.length);
+        if (one.changesNote) assert.equal(one.changes.filter(x => x.whatChanges).length, c.qa ? 1 : 0, rowKey(u, i));
+      });
     }
   });
 

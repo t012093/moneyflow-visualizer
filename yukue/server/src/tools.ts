@@ -724,10 +724,22 @@ const changeOut = (u: UpdateItem, c: Change, i: number, are: ChangesAre, today: 
     ...(c.checked ? { checkedOn: c.checked } : {})
   };
 };
-function changesOut(data: DataStore, u: UpdateItem | null, today: string): { changesStatus?: string; changes?: ReturnType<typeof changeOut>[] } {
+/**
+ * 変わることの全体に使う字数。これをこえる動き（変わることが19ある、所得税の法律）は、くわしい説明を1つだけにして、どの行も残す。
+ * 道具の結果の上限（config.ts の maxToolResultChars。はじめは 8000）をこえると、一覧の半分が省かれるため（chat.ts の fitJson）
+ */
+const CHANGES_ROOM = 6000;
+/** くわしい説明を省いたときに、いっしょに返す1文 */
+const CHANGES_SHORT = '変わることが多いので、くわしい説明を付けたのは1つだけです。ほかの行のくわしい説明は、その行の id で get_update を呼ぶと返します。';
+/** 変わることの全体（get_update・get_matter）。asked は、くわしい説明を残す行のID（ほかの行は、多いときだけ短くする）。はじめは、1つめの行 */
+function changesOut(data: DataStore, u: UpdateItem | null, today: string, asked?: string): { changesStatus?: string; changes?: Partial<ReturnType<typeof changeOut>>[]; changesNote?: string } {
   if (!u?.changes?.length) return {};
   const are = changesAre(data, u);
-  return { changesStatus: changesStatus(data, u, are, today), changes: u.changes.map((c, i) => changeOut(u, c, i, are, today)) };
+  const status = changesStatus(data, u, are, today);
+  const rows = u.changes.map((c, i) => changeOut(u, c, i, are, today));
+  if (JSON.stringify(rows).length <= CHANGES_ROOM) return { changesStatus: status, changes: rows };
+  const full = Math.max(0, rows.findIndex(r => r.id === asked));
+  return { changesStatus: status, changes: rows.map((r, i) => (i === full ? r : { id: r.id, name: r.name, change: r.change, ...(r.note ? { note: r.note } : {}), ...(r.start ? { start: r.start } : {}) })), changesNote: CHANGES_SHORT };
 }
 
 /** 国会の法案なら、議案の番号（同じ題の法案を見分けるため） */
@@ -1170,6 +1182,7 @@ const getUpdate = tool({
   description:
     '政策の動き1件の全体を返します：要約、いまの段階、「何が変わる／だれに関係／いつから」（あれば）、発表に付いていた資料と、資料から作ったポイント（ページと元の文つき）、一次情報のリンク、関係する案件。' +
     '法律・政府の案・議員の案には、変わることが1つずつ付きます（changes：何が、いくらから、いくらに、いつから、だれに、くわしいこと）。' +
+    '変わることが多い動きでは、くわしい説明を1つの行だけに付けます（changesNote）。ほかの行のくわしい説明は、その行の id（「…~2」）で、もう一度呼ぶと返します。' +
     'list_updates や search で見つけた動きについて、くわしく聞かれたら使います。' +
     CHANGES_RULE +
     CALL_RULE,
@@ -1200,7 +1213,7 @@ const getUpdate = tool({
       ...(u.stage ? { stage: { now: step ?? stageWord(data, u), steps: u.stage.steps.map(stepName), index: u.stage.index } } : {}),
       ...(step ? call : u.deadline ? { deadline: u.deadline } : {}),
       ...(u.qa ? { whatChanges: u.qa.what, whoIsAffected: u.qa.who, when: u.qa.when } : {}),
-      ...changesOut(data, u, today),
+      ...changesOut(data, u, today, id),
       ...(docs.length ? { documents: docs.map(d => ({ title: d.title, kind: d.kind, url: d.url })) } : {}),
       ...(u.points?.length
         ? { points: u.points.map(p => ({ text: p.text, document: docs[p.doc]?.title ?? null, page: p.page, quote: p.quote, by: 'AIが資料から作成' })) }
