@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { placeOf, rowKey } from '../lib/changes.ts';
+import { modelCorpora } from '../lib/search/corpora.ts';
+import { anyMatch, parseQuery } from '../lib/search/engine.ts';
 import { ask, lastDay, model, open } from '../test/realData.ts';
 import type { Change, UpdateItem } from '../types.ts';
 import { changeSaid, isBudgetTotal } from './changeSaid.ts';
@@ -174,7 +176,9 @@ const EVERYDAY: readonly (readonly [string, string])[] = [
   ['医療的ケアの子が20歳になったあとの支援は？', 'iryoteki-care'],
   ['自衛隊を定年でやめた人の仕事は？', 'koku-uchu-jieitai~2'],
   ['海外の安い通販に税金がかかるようになる？', 'shotokuzei~11'],
-  ['防災の新しい役所はどこにできる？', 'bosaicho']
+  ['防災の新しい役所はどこにできる？', 'bosaicho'],
+  ['老人ホームのケアプランはお金がかかるようになる？', 'fukushi-kaigo~3'],
+  ['大工の一人親方の労災保険はどう変わる？', 'rosai~5']
 ];
 /** もとの答え（税率・予算の項目・制度・載せていないことの案内）のままがよい質問 */
 const KEPT: readonly string[] = [
@@ -212,9 +216,36 @@ describe('ふだんの言い方の質問（実際のデータ）', () => {
     for (const q of ['税金は全部でいくら？', '人口が減ると税金は減る？']) expect(ask(q, undefined, lastDay).text, q).toContain('税収は');
   });
 
+  it('「一人親方」は、ひとり親ではない。使える制度を聞いていれば、個人事業主のこと。労災と変わることは、その名前のまま', () => {
+    for (const q of ['一人親方が使える補助金は？', '一人親方です。使える制度は？', '大工の一人親方の労災保険はどう変わる？']) expect(ask(q, undefined, lastDay).text, q).not.toMatch(/ひとり親|児童扶養手当/);
+    expect(ask('一人親方が使える補助金は？', undefined, lastDay).text).toBe(ask('個人事業主が使える補助金は？', undefined, lastDay).text);
+    expect(ask('一人親方の労災はどう変わる？', undefined, lastDay).text).toContain('一人親方など');
+    for (const q of ['一人親が使える制度は？', 'ひとり親が使える制度は？']) expect(ask(q, undefined, lastDay).text, q).toContain('ひとり親');
+  });
+
+  it('「労災で夫を亡くした」は、妻を亡くした夫の年金のことではない', () => {
+    for (const q of ['労災で夫を亡くしたときの年金は増える？', '夫が労災で死んだら年金は？']) {
+      const a = ask(q, undefined, lastDay).text;
+      expect(a, q).not.toMatch(/^「仕事が原因で妻を亡くした夫の年金」は/);
+      expect(a, q).toContain('遺族が1人のときの、労災の年金の額');
+    }
+    expect(ask('労災で妻を亡くした夫の年金は？', undefined, lastDay).text).toMatch(/^「仕事が原因で妻を亡くした夫の年金」は/);
+  });
+
   it('見せることばは、打ったままの字で', () => {
     expect(ask('手書きの遺言に印鑑は必要？', undefined, lastDay).text).toContain('「手書きの遺言」「印鑑」のことは');
     expect(ask('RSウイルスの注射は定期接種になる？', undefined, lastDay).text).toContain('「RSウイルスの注射」');
+  });
+
+  it('行のあとに付ける「〜でさがす」は、手元の記録に当たることばだけ', () => {
+    const corpora = Object.values(modelCorpora(model, lastDay));
+    const seeks = EVERYDAY.flatMap(([q]) => {
+      const a = ask(q, undefined, lastDay);
+      return a.text.includes('次の動きの説明') ? (a.actions ?? []).flatMap(x => (x.run.kind === 'search' ? [[q, x.run.query] as const] : [])) : [];
+    });
+    expect(seeks.filter(([, w]) => !corpora.some(c => anyMatch(c, parseQuery(w))))).toEqual([]);
+    expect(seeks.length).toBeGreaterThan(0);
+    expect((ask('手書きの遺言に印鑑は必要？', undefined, lastDay).actions ?? []).map(x => x.run.kind)).toEqual(['update']);
   });
 
   it('ことばが重なるだけの質問には、行を出さない', () => {
